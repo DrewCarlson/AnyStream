@@ -50,7 +50,6 @@ import io.ktor.server.plugins.partialcontent.*
 import io.ktor.server.response.*
 import io.ktor.server.sessions.*
 import io.ktor.server.websocket.*
-import io.ktor.util.AttributeKey
 import io.ktor.util.collections.ConcurrentMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -114,6 +113,7 @@ fun Application.module(serverGraph: ServerGraph) {
     }
 
     check(runMigrations(config.databaseUrl, log))
+    logConfiguration(config)
     applicationScope.launch {
         serverGraph.libraryService.initializeLibraries(
             buildMap {
@@ -210,4 +210,26 @@ fun Application.module(serverGraph: ServerGraph) {
     installWebClientRoutes(serverGraph.config)
 
     serverGraph.routingControllers.init(this)
+}
+
+private fun Application.logConfiguration(config: AnyStreamConfig) {
+    val libs = config.libraries
+    val movieDirs = libs.movies.directories
+    val tvDirs = libs.tv.directories
+    val musicDirs = libs.music.directories
+
+    if (config.qbittorrent == null) {
+        log.info("qBittorrent: not configured")
+    } else {
+        log.info("qBittorrent: configured (${config.qbittorrent.url})")
+    }
+    if (config.oidc.enable && config.oidc.provider != null) {
+        log.info("OIDC: enabled (provider=${config.oidc.provider.name})")
+    } else {
+        log.info("OIDC: disabled")
+    }
+    log.info("Libraries: movies=${movieDirs.size} dirs, tv=${tvDirs.size} dirs, music=${musicDirs.size} dirs")
+    if (movieDirs.isNotEmpty()) log.info("  Movies: ${movieDirs.joinToString()}")
+    if (tvDirs.isNotEmpty()) log.info("  TV: ${tvDirs.joinToString()}")
+    if (musicDirs.isNotEmpty()) log.info("  Music: ${musicDirs.joinToString()}")
 }
