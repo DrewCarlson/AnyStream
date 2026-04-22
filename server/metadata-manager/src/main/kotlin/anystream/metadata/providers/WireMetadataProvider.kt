@@ -223,7 +223,8 @@ class WireMetadataProvider(
         val episodes = wireShow.seasons
             .filter { it.seasonNumber > 0 }
             .flatMap { season ->
-                val seasonMetadata = seasonsByNumber[season.seasonNumber] ?: return@flatMap emptyList()
+                val seasonMetadata =
+                    seasonsByNumber[season.seasonNumber] ?: return@flatMap emptyList()
                 season.episodes.map { episode ->
                     episode.toEpisodeMetadata(
                         id = episode.toMetadataId(),
@@ -236,12 +237,21 @@ class WireMetadataProvider(
         return try {
             queries.insertTvShow(tvShowMetadata, seasons, episodes)
             val showCredits = wireShow.credits.toCreditsDb()
-            queries.insertCredits(tvShowId, showCredits)
+            val dbCredits = queries.insertCredits(tvShowId, showCredits)
             supervisorScope {
                 wireShow.images.forEach { image ->
                     image.toAnystreamImageType()?.let { type ->
                         launch { imageStore.cacheImage(tvShowId.value, type, image.url) }
                     }
+                }
+
+                val personImages = wireShow.credits.collectPersonImages()
+                dbCredits.forEach { (person, _) ->
+                    val profileImageUrl = personImages[person.tmdbId] ?: return@forEach
+                    val imagePath =
+                        imageStore.getPersonImagePath(person.id.value).takeUnless(Path::exists)
+                            ?: return@forEach
+                    launch { imageStore.downloadInto(imagePath, profileImageUrl) }
                 }
                 wireShow.seasons.forEach { season ->
                     val seasonId = seasonsByNumber[season.seasonNumber]?.id ?: return@forEach
@@ -255,6 +265,34 @@ class WireMetadataProvider(
                                     rootMetadataId = tvShowId.value,
                                 )
                             }
+                        }
+                    }
+                    season.episodes.forEach { wireEpisode ->
+                        val episodeId = wireEpisode.toMetadataId()
+                        wireEpisode.images.forEach { image ->
+                            image.toEpisodeImageType()?.let { type ->
+                                launch {
+                                    imageStore.cacheImage(
+                                        metadataId = episodeId.value,
+                                        imageType = type,
+                                        url = image.url,
+                                        rootMetadataId = tvShowId.value,
+                                    )
+                                }
+                            }
+                        }
+                        val episodeCredits = wireEpisode.credits.toCreditsDb()
+                        val episodeDbCredits = queries.insertCredits(episodeId, episodeCredits)
+                        val episodePersonImages = wireEpisode.credits.collectPersonImages()
+                        episodeDbCredits.forEach { (person, _) ->
+                            val profileImageUrl =
+                                episodePersonImages[person.tmdbId] ?: return@forEach
+                            val imagePath =
+                                imageStore
+                                    .getPersonImagePath(person.id.value)
+                                    .takeUnless(Path::exists)
+                                    ?: return@forEach
+                            launch { imageStore.downloadInto(imagePath, profileImageUrl) }
                         }
                     }
                 }
@@ -376,7 +414,8 @@ class WireMetadataProvider(
                 .associate { (wire, meta) -> wire.seasonNumber to meta.id }
             val episodeModels = filteredSeasons
                 .flatMap { season ->
-                    val seasonId = seasonIdByNumber[season.seasonNumber] ?: return@flatMap emptyList()
+                    val seasonId =
+                        seasonIdByNumber[season.seasonNumber] ?: return@flatMap emptyList()
                     season.episodes
                         .filter { episode ->
                             tvShowExtras?.episodeNumber == null ||
@@ -598,6 +637,21 @@ class WireMetadataProvider(
             WireCoverType.Banner,
             WireCoverType.Headshot,
             WireCoverType.Screenshot,
+            -> null
+        }
+    }
+
+    // Wire returns episode stills as Screenshot, but the client fetches them under the "poster" type.
+    private fun WireImage.toEpisodeImageType(): String? {
+        return when (coverType) {
+            WireCoverType.Screenshot,
+            WireCoverType.Poster,
+            -> "poster"
+
+            WireCoverType.Fanart -> "backdrop"
+
+            WireCoverType.Banner,
+            WireCoverType.Headshot,
             -> null
         }
     }

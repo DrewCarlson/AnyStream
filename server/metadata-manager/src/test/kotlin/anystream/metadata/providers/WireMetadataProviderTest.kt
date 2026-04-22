@@ -33,8 +33,11 @@ import io.kotest.assertions.asClue
 import io.kotest.assertions.throwables.shouldThrowExactly
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlin.io.path.exists
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -56,8 +59,8 @@ class WireMetadataProviderTest :
 
         val db by bindTestDatabase()
         val metadataDao by bindForTest({ MetadataDao(db) })
+        val tagsDao by bindForTest({ TagsDao(db) })
         val queries by bindForTest({
-            val tagsDao = TagsDao(db)
             val playbackStatesDao = PlaybackStatesDao(db)
             val mediaLinkDao = MediaLinkDao(db)
             MetadataDbQueries(db, metadataDao, tagsDao, mediaLinkDao, playbackStatesDao)
@@ -74,8 +77,9 @@ class WireMetadataProviderTest :
             return ImageStore(fs.getPath("/test"), httpClient)
         }
 
+        val store by bindForTest({ imageStore() })
         val provider by bindForTest({
-            WireMetadataProvider(WireFixtures.mockWireApi(), queries, imageStore())
+            WireMetadataProvider(WireFixtures.mockWireApi(), queries, store)
         })
 
         // Literal values pulled from the recorded fixtures.
@@ -515,5 +519,84 @@ class WireMetadataProviderTest :
                 .shouldBeInstanceOf<MetadataMatch.MovieMatch>()
             match.exists shouldBe true
             match.movie.id shouldBe MetadataId(mementoWireId)
+        }
+
+        // -- Credits + image persistence --------------------------------------------------------------
+
+        suspend fun importPitt() {
+            provider
+                .importMetadata(
+                    ImportMetadata(
+                        metadataIds = listOf("250307"),
+                        providerId = "wire",
+                        mediaKind = MediaKind.TV,
+                    ),
+                ).first()
+                .shouldBeInstanceOf<ImportMetadataResult.Success>()
+        }
+
+        test("import movie persists cast/crew credits and downloads person profile images") {
+            provider
+                .importMetadata(
+                    ImportMetadata(
+                        metadataIds = listOf("77"),
+                        providerId = "wire",
+                        mediaKind = MediaKind.MOVIE,
+                    ),
+                ).first()
+                .shouldBeInstanceOf<ImportMetadataResult.Success>()
+
+            val (cast, crew) = tagsDao.findCastAndCrewForMetadata(MetadataId(mementoWireId))
+            cast.shouldNotBe(emptyList<Any>())
+            cast.any { it.person.name == "Guy Pearce" } shouldBe true
+            crew.shouldNotBe(emptyList<Any>())
+
+            // Guy Pearce (tmdbId 529) has a profile image — it should be downloaded into the people folder.
+            val guy = tagsDao.findPersonByTmdbId(529).shouldNotBeNull()
+            store.getPersonImagePath(guy.id.value).exists() shouldBe true
+        }
+
+        test("import tv show persists show-level cast/crew credits") {
+            importPitt()
+
+            val (cast, crew) = tagsDao.findCastAndCrewForMetadata(MetadataId(pittShowWireId))
+            cast.any { it.person.name == "Noah Wyle" } shouldBe true
+            // Only crew with a matching CreditJob enum are persisted; Michelle Lankwarden (Producer) qualifies.
+            crew.any { it.person.name == "Michelle Lankwarden" } shouldBe true
+        }
+
+        test("import tv show persists per-episode cast/crew credits") {
+            importPitt()
+
+            val (cast, crew) = tagsDao.findCastAndCrewForMetadata(MetadataId(pittSeason1Episode1WireId))
+            // Previously episode credits were never written. Shawn Hatosy appears in S1E1 cast.
+            cast.any { it.person.name == "Shawn Hatosy" } shouldBe true
+            // S1E1 crew: R. Scott Gemmill (Writer), John Wells (Director).
+            crew.any { it.person.name == "John Wells" } shouldBe true
+        }
+
+        test("import tv show downloads per-episode still images under the episode id") {
+            importPitt()
+
+            // Wire exposes episode images as Screenshot; the client fetches them under the "poster" type.
+            val episodePoster = store.getMetadataImagePath(
+                imageType = "poster",
+                metadataId = pittSeason1Episode1WireId,
+                rootMetadataId = pittShowWireId,
+            )
+            episodePoster.exists() shouldBe true
+        }
+
+        test("import tv show downloads profile images for show-level and episode-only persons") {
+            importPitt()
+
+            // Show-level cast: Noah Wyle (tmdbId 13526) appears in the show credits with a profile image.
+            val noah = tagsDao.findPersonByTmdbId(13526).shouldNotBeNull()
+            store.getPersonImagePath(noah.id.value).exists() shouldBe true
+
+            // Episode-only crew: John Wells (tmdbId 47333) is only referenced via S1E1 crew.
+            // Previously episode credits were never inserted, so his image was never downloaded.
+            val wells = tagsDao.findPersonByTmdbId(47333).shouldNotBeNull()
+            store.getPersonImagePath(wells.id.value).exists() shouldBe true
         }
     })
