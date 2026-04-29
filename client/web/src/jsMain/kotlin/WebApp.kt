@@ -36,7 +36,6 @@ import anystream.routing.Routes
 import anystream.routing.WebRouter
 import anystream.screens.*
 import anystream.screens.settings.SettingsScreen
-import anystream.screens.settings.SettingsSideMenu
 import app.softwork.routingcompose.BrowserRouter
 import app.softwork.routingcompose.Router
 import io.ktor.http.Url
@@ -97,39 +96,48 @@ private fun ContentContainer(appGraph: JsAppGraph) {
     var isWebExclusiveRoute by remember { mutableStateOf(false) }
     BrowserRouter("/") {
         route("home") {
+            isWebExclusiveRoute = false
             noMatch { currentRoute = Routes.Home }
         }
         route("login") {
+            isWebExclusiveRoute = false
             noMatch { currentRoute = Routes.Login }
         }
         route("signup") {
+            isWebExclusiveRoute = false
             noMatch { currentRoute = Routes.SignUp }
         }
         route("library") {
+            isWebExclusiveRoute = false
             string { id -> currentRoute = Routes.Library(LibraryId(id)) }
             noMatch { redirect("/home") }
         }
-        route("downloads") {
+        route("requests") {
             noMatch {
-                DisposableEffect(Unit) {
-                    isWebExclusiveRoute = true
-                    onDispose { isWebExclusiveRoute = false }
-                }
+                isWebExclusiveRoute = true
                 ScreenContainer(client) { DownloadsScreen() }
+            }
+        }
+        route("downloads") {
+            noMatch { redirect("/requests") }
+        }
+        route("search") {
+            noMatch {
+                isWebExclusiveRoute = true
+                ScreenContainer(client) { SearchScreen() }
             }
         }
         route("settings") {
             string { subScreen ->
-                DisposableEffect(Unit) {
-                    isWebExclusiveRoute = true
-                    onDispose { isWebExclusiveRoute = false }
-                }
-                ScreenContainer(client, { SettingsSideMenu() }) {
+                isWebExclusiveRoute = true
+                ScreenContainer(client) {
                     SettingsScreen(subScreen)
                 }
             }
+            noMatch { redirect("/settings/server") }
         }
         route("media") {
+            isWebExclusiveRoute = false
             string { id -> currentRoute = Routes.Details(MetadataId(id)) }
             noMatch { redirect("/home") }
         }
@@ -190,16 +198,13 @@ private fun ScreenContainer(
     val router = Router.current
     val currentPath by router.getPath("/")
 
-    Div { Navbar() }
     Div(
         {
             classes(
-                "container-fluid",
                 "d-flex",
                 "flex-row",
                 "flex-grow-1",
                 "flex-shrink-1",
-                "px-0",
                 "overflow-hidden",
             )
             style {
@@ -214,8 +219,10 @@ private fun ScreenContainer(
                 classes("vstack", "w-100")
                 style { overflowX("hidden") }
             },
-            content,
-        )
+        ) {
+            Navbar()
+            content()
+        }
     }
 
     remember(isAuthenticated, currentPath) {

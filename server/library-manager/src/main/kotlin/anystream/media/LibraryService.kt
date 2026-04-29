@@ -243,9 +243,16 @@ class LibraryService(
             val rootDirectories = libraryDao
                 .fetchLibraryRootDirectories()
                 .map(Directory::filePath)
-            val (foldersList, filesList) = fs.rootDirectories.partition { it.isDirectory() }
-            folders = rootDirectories + foldersList.map(Path::absolutePathString).filterNot(rootDirectories::contains)
-            files = filesList.map(Path::absolutePathString)
+            val (foldersList, filesList) = fs.rootDirectories
+                .filterNot(Path::isHidden)
+                .partition { it.isDirectory() }
+            folders = (
+                rootDirectories +
+                    foldersList
+                        .map(Path::absolutePathString)
+                        .filterNot(rootDirectories::contains)
+            ).sortedBy { it.lowercase() }
+            files = filesList.map(Path::absolutePathString).sortedBy { it.lowercase() }
         } else {
             val rootDir = try {
                 fs.getPath(root)
@@ -258,11 +265,17 @@ class LibraryService(
             if (rootDir.isDirectory()) {
                 val (folderPaths, filePaths) = withContext(Dispatchers.IO) {
                     Files.newDirectoryStream(rootDir).use { stream ->
-                        stream.partition { it.isDirectory() }
+                        stream
+                            .filterNot(Path::isHidden)
+                            .partition { it.isDirectory() }
                     }
                 }
-                folders = folderPaths.map { it.absolutePathString() }
-                files = filePaths.map { it.absolutePathString() }
+                folders = folderPaths
+                    .map { it.absolutePathString() }
+                    .sortedBy { it.lowercase() }
+                files = filePaths
+                    .map { it.absolutePathString() }
+                    .sortedBy { it.lowercase() }
             } else {
                 folders = listOf(rootDir.absolutePathString())
             }
@@ -344,51 +357,58 @@ class LibraryService(
     }
 
     suspend fun getLibraryFolders(): List<LibraryFolderList.RootFolder> {
-        return try {
-            libraryDao.fetchLibrariesAndRootDirectories()
+        // NOTE: do not use `libraryDao.fetchLibrariesAndRootDirectories()`. Its
+        // joined SELECT returns a Map<Library, Directory?> where jOOQ's
+        // `intoMap` cannot safely split the row across two tables whose
+        // columns overlap (LIBRARY.ID vs DIRECTORY.ID, NAME, etc.) — the
+        // produced Library objects carry the Directory's id in `id`, which
+        // silently corrupts any downstream work keyed by library id.
+        val libraries = try {
+            libraryDao.all()
         } catch (e: Throwable) {
-            logger.error("Failed to load ROOT_DIRECTORY media links", e)
-            emptyMap()
-        }.map { (library, directory) ->
-            val filePath = directory?.filePath?.run(fs::getPath)
-            // TODO: Use count query to get matched/unmatched numbers
-            // val (matched, unmatched) = links.partition { it.metadataId != null || it.rootMetadataId != null }
-            val matched = emptyList<String>()
-            val unmatched = emptyList<String>()
-            val fileStore = try {
-                filePath?.fileStore()
-            } catch (e: NoSuchFileException) {
-                null
-            }
-            val freeSpace = try {
-                fileStore?.usableSpace?.toHumanReadableSize()
-            } catch (e: FileSystemException) {
-                e.printStackTrace()
-                null
-            }
-            val sizeOnDisk: String? = try {
-                /* TODO: calculate this elsewhere or get the size estimate from OS apis
-                  filePath
-                    .walk()
-                    .filter(Path::isRegularFile)
-                    .sumOf { it.fileSize() }
-                    .toHumanReadableSize()*/
-                null
-            } catch (e: IOException) {
-                e.printStackTrace()
-                null
-            }
-
-            LibraryFolderList.RootFolder(
-                libraryId = library.id.value,
-                path = filePath?.absolutePathString() ?: "",
-                mediaKind = library.mediaKind,
-                mediaMatchCount = matched.size,
-                unmatchedCount = unmatched.size,
-                sizeOnDisk = sizeOnDisk,
-                freeSpace = freeSpace,
-            )
+            logger.error("Failed to load libraries", e)
+            return emptyList()
         }
+        return libraries.flatMap { library ->
+            val directories = runCatching { libraryDao.fetchDirectoriesByLibrary(library.id) }
+                .getOrDefault(emptyList())
+            val byParent = directories.groupBy { it.parentId }
+            val roots = directories.filter { it.parentId == null }
+            roots.map { rootDirectory ->
+                val descendantIds = collectDescendantIds(byParent, rootDirectory.id)
+                val (matched, unmatched) = mediaLinkDao.countMatchedUnmatchedByDirectoryIds(descendantIds)
+                val filePath = runCatching { fs.getPath(rootDirectory.filePath) }.getOrNull()
+                val fileStore = runCatching { filePath?.fileStore() }.getOrNull()
+                val freeSpace = runCatching { fileStore?.usableSpace?.toHumanReadableSize() }
+                    .getOrNull()
+
+                LibraryFolderList.RootFolder(
+                    libraryId = library.id.value,
+                    path = filePath?.absolutePathString() ?: rootDirectory.filePath,
+                    mediaKind = library.mediaKind,
+                    mediaMatchCount = matched,
+                    unmatchedCount = unmatched,
+                    sizeOnDisk = null, // TODO: compute via OS APIs
+                    freeSpace = freeSpace,
+                )
+            }
+        }
+    }
+
+    private fun collectDescendantIds(
+        byParent: Map<DirectoryId?, List<Directory>>,
+        rootId: DirectoryId,
+    ): List<DirectoryId> {
+        val result = mutableListOf(rootId)
+        val queue = ArrayDeque(listOf(rootId))
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst()
+            byParent[current]?.forEach { child ->
+                result += child.id
+                queue += child.id
+            }
+        }
+        return result
     }
 
     suspend fun analyzeMediaFiles(

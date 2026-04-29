@@ -24,6 +24,7 @@ import anystream.di.ServerScope
 import anystream.di.TRANSCODE_PATH
 import anystream.media.LibraryService
 import anystream.routes.RoutingControllers
+import anystream.service.stats.ServerTrafficMeter
 import anystream.service.user.OidcProviderService
 import anystream.util.SqlSessionStorage
 import com.github.kokorin.jaffree.ffmpeg.FFmpeg
@@ -60,6 +61,7 @@ interface ServerGraph {
     val sessionStorage: SqlSessionStorage
     val routingControllers: RoutingControllers
     val oidcProviderService: OidcProviderService
+    val trafficMeter: ServerTrafficMeter
 
     @Named(DATA_PATH)
     val dataPath: Path

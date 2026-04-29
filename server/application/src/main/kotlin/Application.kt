@@ -25,6 +25,7 @@ import anystream.models.MediaKind
 import anystream.models.Permission
 import anystream.modules.installStatusPages
 import anystream.routes.installWebClientRoutes
+import anystream.service.stats.TrafficMeter
 import anystream.util.SqlSessionStorage
 import anystream.util.WebsocketAuthorization
 import anystream.util.headerOrQuery
@@ -125,6 +126,9 @@ fun Application.module(serverGraph: ServerGraph) {
     }
     registerJobs()
 
+    install(TrafficMeter) {
+        meter = serverGraph.trafficMeter
+    }
     install(DefaultHeaders) {}
     install(ContentNegotiation) {
         json(json)

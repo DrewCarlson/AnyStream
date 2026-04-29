@@ -20,6 +20,7 @@ package anystream.presentation.auth.login
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,6 +39,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onCompletion
 
 data class LoginScreenProps(
     val supportsPairing: Boolean,
@@ -59,6 +61,8 @@ class LoginScreenPresenter(
         var username by remember { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
         var pairingCode by remember { mutableStateOf<String?>(null) }
+        var pairingExpired by remember { mutableStateOf(false) }
+        var pairingRestartNonce by remember { mutableIntStateOf(0) }
         var loginError by remember { mutableStateOf<CreateSessionResponse.Error?>(null) }
         var state by remember { mutableStateOf(State.IDLE) }
 
@@ -88,12 +92,24 @@ class LoginScreenPresenter(
         LaunchedEffect(
             props.supportsPairing,
             props.serverValidation,
+            pairingRestartNonce,
         ) {
             if (props.serverValidation != ServerValidation.VALID) return@LaunchedEffect
+            if (!props.supportsPairing) return@LaunchedEffect
+            pairingExpired = false
+            var authorized = false
             client.user
                 .createPairingSession()
-                .catch { state = State.IDLE }
-                .mapNotNull { message ->
+                .catch {
+                    state = State.IDLE
+                    pairingExpired = true
+                    pairingCode = null
+                }.onCompletion {
+                    if (!authorized) {
+                        pairingExpired = true
+                        pairingCode = null
+                    }
+                }.mapNotNull { message ->
                     when (message) {
                         PairingMessage.Idle -> {
                             null // waiting for remote pairing
@@ -101,9 +117,11 @@ class LoginScreenPresenter(
 
                         is PairingMessage.Started -> {
                             pairingCode = message.pairingCode
+                            pairingExpired = false
                         }
 
                         is PairingMessage.Authorized -> {
+                            authorized = true
                             state = State.AUTHENTICATING
                             val result = client.user
                                 .createPairedSession(
@@ -126,6 +144,7 @@ class LoginScreenPresenter(
                         PairingMessage.Failed -> {
                             state = State.IDLE
                             pairingCode = null
+                            pairingExpired = true
                         }
                     }
                 }.collect()
@@ -136,6 +155,7 @@ class LoginScreenPresenter(
             username = username,
             password = password,
             pairingCode = pairingCode,
+            pairingExpired = pairingExpired,
             loginError = loginError,
             state = state,
             serverValidation = props.serverValidation,
@@ -147,6 +167,11 @@ class LoginScreenPresenter(
             onServerUrlChanged = props.onServerUrlChange,
             onSubmitLogin = loginTrigger::trigger,
             onOidcLogin = props.authSubProps.onStartOidcAuth,
+            onRestartPairing = {
+                pairingExpired = false
+                pairingCode = null
+                pairingRestartNonce += 1
+            },
         )
     }
 }

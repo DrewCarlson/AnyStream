@@ -19,397 +19,205 @@ package anystream.components
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
-import anystream.libs.PopperElement
-import anystream.libs.popperOptions
-import anystream.models.Permission
-import anystream.models.api.LibraryActivity
 import anystream.models.api.SearchResponse
-import anystream.models.backend.MediaScannerState
-import anystream.util.*
+import anystream.util.ExternalClickMask
+import anystream.util.rememberDomElement
+import anystream.util.tooltip
 import app.softwork.routingcompose.Router
-import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import org.jetbrains.compose.web.attributes.ATarget
-import org.jetbrains.compose.web.attributes.onSubmit
-import org.jetbrains.compose.web.attributes.target
+import js.uri.encodeURIComponent
+import kotlinx.coroutines.delay
+import org.jetbrains.compose.web.attributes.placeholder
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
-import kotlin.time.Duration.Companion.seconds
-
-val searchQuery = MutableStateFlow<String?>(null)
 
 @Composable
 fun Navbar() {
+    val client = LocalAnyStreamClient.current
     val router = Router.current
-    val client = LocalAnyStreamClient.current
-    val isAuthenticated = client.user.authenticated.collectAsState(client.user.isAuthenticated())
-    Nav({ classes("navbar", "navbar-dark", "navbar-expand-lg", "bg-dark-translucent", "rounded", "shadow", "m-2") }) {
-        Div({ classes("container-fluid") }) {
-            A(attrs = {
-                classes("navbar-brand", "mx-2")
-                style {
-                    cursor("pointer")
-                }
-                onClick { router.navigate("/home") }
-            }) {
-                Img(src = "/images/as-logo.svg")
-            }
-            Div({ classes("collapse", "navbar-collapse") }) {
-                val permissionsState = client.user.permissions.collectAsState(null)
-                if (isAuthenticated.value) {
-                    SearchBar()
-                    SecondaryMenu(permissionsState.value ?: emptySet())
-                }
-            }
-        }
-    }
-}
+    val currentPath by router.getPath("/")
+    val isAuthenticated by client.user.authenticated
+        .collectAsState(client.user.isAuthenticated())
+    val isSearchPage = currentPath.startsWith("/search")
 
-@Composable
-private fun SecondaryMenu(permissions: Set<Permission>) {
-    val router = Router.current
-    val client = LocalAnyStreamClient.current
-    val scope = rememberCoroutineScope()
-    val authMutex = remember { Mutex() }
-    var isMenuVisible by remember { mutableStateOf(false) }
-    Ul({ classes("nav", "nav-pills", "ms-auto") }) {
-        if (Permission.check(Permission.ConfigureSystem, permissions)) {
-            var activityIsVisible by remember { mutableStateOf(false) }
-            val libraryActivity by remember {
-                client.admin.libraryActivity
-                    .throttleLatest(0.5.seconds)
-            }.collectAsState(LibraryActivity())
-            val sessionCount by derivedStateOf { libraryActivity.playbackSessions.playbackStates.size }
-            val scannerIsActive by derivedStateOf { libraryActivity.scannerState != MediaScannerState.Idle }
-            val hasActivity by remember { derivedStateOf { sessionCount > 0 || scannerIsActive } }
-            Li({ classes("nav-item") }) {
-                val activityIconRef by rememberDomElement()
-                A(attrs = {
-                    classes("nav-link", "nav-link-large", "d-flex", "align-items-center")
-                    if (hasActivity) {
-                        classes("active")
-                    }
-                    tooltip("Activity", "bottom")
-                    onClick { activityIsVisible = !activityIsVisible }
-                }) {
-                    if (sessionCount > 0) {
-                        Div({ classes("fs-6", "pe-1") }) {
-                            Text(sessionCount.toString())
-                        }
-                    }
-                    I({ classes("bi", "bi-activity") })
-                }
-                if (activityIsVisible) {
-                    activityIconRef?.let {
-                        LaunchedEffect(hasActivity) {
-                            if (!hasActivity) {
-                                activityIsVisible = false
-                            }
-                        }
-                        ServerActivityPopper(it, libraryActivity) {
-                            activityIsVisible = false
-                        }
-                    }
-                }
-            }
-            Li({ classes("nav-item") }) {
-                A(attrs = {
-                    classes("nav-link", "nav-link-large")
-                    tooltip("Settings", "bottom")
-                    onClick { router.navigate("/settings/activity") }
-                }) {
-                    I({ classes("bi", "bi-gear") })
-                }
-            }
-        }
-        var overflowMenuButtonElement by remember { mutableStateOf<HTMLElement?>(null) }
-        A(attrs = {
-            onClick { isMenuVisible = !isMenuVisible }
-            classes("nav-link", "nav-link-large")
-        }) {
-            DisposableEffect(Unit) {
-                overflowMenuButtonElement = scopeElement
-                onDispose { overflowMenuButtonElement = null }
-            }
-            I({ classes("bi", "bi-three-dots-vertical") })
-        }
-        if (isMenuVisible) {
-            overflowMenuButtonElement?.let { element ->
-                OverflowMenu(
-                    element,
-                    onLogout = {
-                        scope.launch {
-                            authMutex.withLock { client.user.logout() }
-                        }
-                    },
-                    onClose = { isMenuVisible = false },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun OverflowMenu(
-    element: HTMLElement,
-    onLogout: () -> Unit,
-    onClose: () -> Unit,
-) {
-    PopperElement(
-        element,
-        popperOptions(placement = "bottom-end"),
-        attrs = {
-            style { property("z-index", 100) }
-        },
-    ) { popper ->
-        Div({ classes("d-flex", "flex-column", "px-2", "bg-dark", "rounded", "shadow", "animate-popup") }) {
-            var globalClickHandler by remember { mutableStateOf<ExternalClickMask?>(null) }
-            DisposableEffect(Unit) {
-                globalClickHandler = ExternalClickMask(scopeElement) { remove ->
-                    onClose()
-                    remove()
-                }
-                globalClickHandler?.attachListener()
-                onDispose {
-                    globalClickHandler?.dispose()
-                    globalClickHandler = null
-                }
-            }
-            A("https://docs.anystream.dev", {
-                classes("nav-link", "nav-link-large", "fs-6")
-                target(ATarget.Blank)
-            }) {
-                I({ classes("bi", "bi-book", "me-2") })
-                Text("Documentation")
-            }
-            A(null, {
-                classes("nav-link", "nav-link-large", "fs-6")
-                onClick { onLogout() }
-            }) {
-                I({ classes("bi", "bi-box-arrow-right", "me-2") })
-                Text("Logout")
-            }
-        }
-        LaunchedEffect(Unit) { popper.update() }
-    }
-}
-
-@Composable
-private fun SearchBar() {
-    val client = LocalAnyStreamClient.current
-    val focused = remember { mutableStateOf(false) }
-    var elementValue by remember { mutableStateOf<String?>(null) }
-    val inputRef = remember { mutableStateOf<HTMLInputElement?>(null) }
-    val queryState by searchQuery
-        .debounce(500)
-        .collectAsState(null)
-    val isDisplayingSearch = searchQuery
-        .map { it != null }
-        .collectAsState(queryState != null)
-
-    val searchResponse by produceState<SearchResponse?>(null, queryState) {
-        value = queryState?.let { query ->
-            try {
-                client.library.search(query)
-            } catch (e: Throwable) {
-                null
-            }
-        }
-    }
-
-    Form(null, {
-        onSubmit { it.preventDefault() }
-        classes("d-flex", "flex-row", "mx-4", "p-1", "rounded-pill")
-        style {
-            width(320.px)
-            maxWidth(320.px)
-            backgroundColor(if (focused.value) Color.white else hsla(0, 0, 100, .08))
-            property("transition", "background-color .2s")
-        }
-    }) {
-        val formRef by rememberDomElement()
-        I({
-            classes("bi", "bi-search", "p-1")
+    Div(
+        {
+            classes("as-topbar", "d-flex", "align-items-center", "gap-3", "w-100")
             style {
-                if (focused.value) {
-                    color(rgba(0, 0, 0, .8))
-                }
-                property("transition", "color .2s")
-            }
-        })
-        SearchInput {
-            ref { newRef ->
-                inputRef.value = newRef
-                onDispose {
-                    inputRef.value = null
-                }
-            }
-            value(elementValue.orEmpty())
-            onFocusIn {
-                focused.value = true
-                searchQuery.value = (it.target as? HTMLInputElement)
-                    ?.value
-                    ?.takeUnless(String::isNullOrBlank)
-            }
-            onFocusOut {
-                focused.value = false
-            }
-            onInput { event ->
-                searchQuery.value = event.value.takeUnless(String::isNullOrBlank)
-                elementValue = event.value
-            }
-            classes("w-100")
-            style {
-                backgroundColor(Color.transparent)
-                outline("0")
-                property("border", 0)
-                property("transition", "color .2s")
-                if (focused.value) {
-                    color(rgba(0, 0, 0, .8))
-                } else {
-                    color(Color.white)
-                }
-            }
-        }
-        I({
-            classes("bi", "bi-x-circle-fill", "p-1")
-            onClick {
-                inputRef.value?.run {
-                    value = ""
-                    elementValue = null
-                    focus()
-                }
-            }
-            style {
-                property("transition", "color .2s")
-                if (focused.value) {
-                    color(rgba(0, 0, 0, .8))
-                }
-                if (elementValue.isNullOrBlank()) {
-                    opacity(0)
-                } else {
-                    cursor("pointer")
-                }
-            }
-        })
-        if (isDisplayingSearch.value) {
-            searchResponse?.also { response ->
-                formRef?.also { element ->
-                    SearchResultPopper(
-                        formRef = element,
-                        focused = focused,
-                        response = response,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchResultPopper(
-    formRef: HTMLElement,
-    focused: MutableState<Boolean>,
-    response: SearchResponse,
-) {
-    var globalClickHandler by remember { mutableStateOf<ExternalClickMask?>(null) }
-    PopperElement(
-        formRef,
-        popperOptions(placement = "bottom"),
-        attrs = {
-            style {
-                property("z-index", 100)
+                position(Position.Sticky)
+                top(0.px)
+                property("z-index", 20)
+                paddingTop(16.px)
+                paddingBottom(16.px)
+                paddingLeft(24.px)
+                paddingRight(24.px)
+                background("linear-gradient(to bottom, var(--bs-body-bg) 30%, transparent)")
+                property("backdrop-filter", "blur(12px)")
+                property("-webkit-backdrop-filter", "blur(12px)")
             }
         },
     ) {
-        DisposableEffect(Unit) {
-            globalClickHandler = ExternalClickMask(scopeElement) { remove ->
-                // Hide search only if we're also unfocusing input
-                if (!focused.value) {
-                    searchQuery.value = null
-                    remove()
-                }
-            }
-            globalClickHandler?.attachListener()
-            onDispose {
-                globalClickHandler?.dispose()
-                globalClickHandler = null
-            }
+        if (isAuthenticated) {
+            SearchBar(hidden = isSearchPage)
+            Div({ classes("flex-grow-1") })
+            IconActionButton("bi-bell", "Notifications", showBadge = false)
         }
-        SearchResultsList(response)
     }
 }
 
 @Composable
-private fun ServerActivityPopper(
-    element: HTMLElement,
-    libraryActivity: LibraryActivity,
-    onClose: () -> Unit,
+private fun IconActionButton(
+    icon: String,
+    label: String,
+    showBadge: Boolean = false,
 ) {
-    var globalClickHandler by remember { mutableStateOf<ExternalClickMask?>(null) }
-    PopperElement(
-        element,
-        popperOptions(placement = "bottom-end"),
-        attrs = { style { property("z-index", 100) } },
-    ) { popper ->
-        Ul({
-            classes(
-                "dropdown-menu",
-                "dropdown-menu-dark",
-                "show",
-                "bg-dark",
-                "rounded",
-                "shadow",
-                "animate-popup",
-                "p-2",
+    A(
+        attrs = {
+            classes("as-iconbtn", "position-relative")
+            tooltip(label, "bottom")
+        },
+    ) {
+        I({ classes("bi", icon) })
+        if (showBadge) {
+            Span(
+                {
+                    classes("position-absolute")
+                    style {
+                        top(6.px)
+                        right(6.px)
+                        width(8.px)
+                        height(8.px)
+                        borderRadius(50.percent)
+                        background("var(--bs-primary)")
+                        property("box-shadow", "0 0 0 2px var(--bs-body-bg)")
+                    }
+                },
             )
-            style {
-                width(250.px)
-                property("transform", "translateX(-100%)")
-            }
-        }) {
-            DisposableEffect(Unit) {
-                globalClickHandler = ExternalClickMask(scopeElement) { remove ->
-                    onClose()
-                    remove()
-                }
-                globalClickHandler?.attachListener()
-                onDispose {
-                    globalClickHandler?.dispose()
-                    globalClickHandler = null
-                }
-            }
+        }
+    }
+}
 
-            if (libraryActivity.scannerState != MediaScannerState.Idle) {
-                val activeState by derivedStateOf { libraryActivity.scannerState as? MediaScannerState.Active }
-                Li {
-                    Div({ classes("vstack", "gap-1") }) {
-                        Div { Text("Scanning Media") }
-                        activeState?.let { state ->
-                            Div({ classes("hstack", "gap-1") }) {
-                                LoadingIndicator(small = true)
-                                Div({ classes("text-nowrap", "overflow-hidden") }) {
-                                    Text(state.directoryNames.lastOrNull().orEmpty())
-                                }
-                            }
-                        }
+@Composable
+private fun SearchBar(hidden: Boolean = false) {
+    val client = LocalAnyStreamClient.current
+    val router = Router.current
+    val focused = remember { mutableStateOf(false) }
+    val inputRef = remember { mutableStateOf<HTMLInputElement?>(null) }
+    var query by remember { mutableStateOf("") }
+    var dropdownOpen by remember { mutableStateOf(false) }
+    val debouncedQuery by produceState(query, query) {
+        delay(320)
+        value = query
+    }
+
+    val searchResponse by produceState<SearchResponse?>(null, debouncedQuery) {
+        value = debouncedQuery.trim().takeIf { it.isNotEmpty() }?.let { q ->
+            runCatching { client.library.search(q) }.getOrNull()
+        }
+    }
+
+    val resolvedState: SearchDropdownState = when {
+        query.isBlank() -> SearchDropdownState.Loading
+        debouncedQuery.trim() != query.trim() -> SearchDropdownState.Loading
+        searchResponse == null -> SearchDropdownState.Loading
+        !searchResponse!!.hasResult() -> SearchDropdownState.Empty
+        else -> SearchDropdownState.Results(searchResponse!!)
+    }
+
+    fun clearSearch() {
+        query = ""
+        dropdownOpen = false
+        inputRef.value?.value = ""
+        focused.value = false
+    }
+
+    fun goToSearchPage() {
+        val q = query.trim()
+        focused.value = false
+        dropdownOpen = false
+        if (q.isNotEmpty()) {
+            router.navigate("/search?q=${encodeURIComponent(q)}")
+        } else {
+            router.navigate("/search")
+        }
+        // Clear the topbar's local state now that the handoff is committed.
+        query = ""
+        inputRef.value?.value = ""
+    }
+    val showDropdown = dropdownOpen && query.isNotBlank() && !hidden
+
+    Div({
+        classes("as-topbar-search")
+        if (hidden) classes("hidden")
+    }) {
+        val element by rememberDomElement()
+        // Close the dropdown when the user clicks outside of the search wrapper.
+        if (showDropdown) {
+            DisposableEffect(element) {
+                val element = element ?: return@DisposableEffect onDispose {}
+                val mask = ExternalClickMask(element) { remove ->
+                    if (!focused.value) {
+                        dropdownOpen = false
+                        remove()
+                    }
+                }
+                mask.attachListener()
+                onDispose { mask.dispose() }
+            }
+        }
+
+        Div({ classes("as-topbar-search-field") }) {
+            I({ classes("bi", "bi-search", "as-topbar-search-icon") })
+            SearchInput {
+                ref { newRef ->
+                    inputRef.value = newRef
+                    onDispose { inputRef.value = null }
+                }
+                value(query)
+                placeholder("Search…")
+                classes("as-topbar-search-input")
+                onFocusIn {
+                    focused.value = true
+                    if (query.isNotBlank()) dropdownOpen = true
+                }
+                onFocusOut { focused.value = false }
+                onInput { event ->
+                    query = event.value
+                    dropdownOpen = event.value.isNotBlank()
+                }
+                onKeyDown { event ->
+                    if (event.key == "Enter" && query.isNotBlank()) {
+                        event.preventDefault()
+                        goToSearchPage()
+                    } else if (event.key == "Escape") {
+                        clearSearch()
                     }
                 }
             }
-            /*Li {
-                A(null, {
-                    classes("dropdown-item", "fs-6")
-                    style { cursor("pointer") }
-                    onClick { }
+            if (query.isNotEmpty()) {
+                Button(attrs = {
+                    classes("as-topbar-clear-btn")
+                    attr("type", "button")
+                    onClick { clearSearch() }
                 }) {
-                    Text("Refresh Metadata")
+                    I({ classes("bi", "bi-x-lg") })
                 }
-            }*/
+            } else {
+                // Span({ classes("as-kbd") }) { Text("⌘K") }
+            }
         }
-        LaunchedEffect(Unit) { popper.update() }
+
+        if (showDropdown) {
+            Div({ classes("as-topbar-search-dropdown") }) {
+                SearchDropdown(
+                    state = resolvedState,
+                    query = query,
+                    onSeeAll = { goToSearchPage() },
+                    onPick = { clearSearch() },
+                    onRequest = { goToSearchPage() },
+                )
+            }
+        }
     }
 }

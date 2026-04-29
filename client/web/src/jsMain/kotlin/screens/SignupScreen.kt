@@ -17,117 +17,101 @@
  */
 package anystream.screens
 
-import androidx.compose.runtime.*
-import anystream.models.*
+import androidx.compose.runtime.Composable
+import anystream.models.PASSWORD_LENGTH_MAX
+import anystream.models.PASSWORD_LENGTH_MIN
+import anystream.models.USERNAME_LENGTH_MAX
+import anystream.models.USERNAME_LENGTH_MIN
 import anystream.models.api.CreateUserResponse
 import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel.State
+import anystream.screens.auth.*
 import app.softwork.routingcompose.Router
-import org.jetbrains.compose.web.attributes.*
-import org.jetbrains.compose.web.css.*
+import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.dom.*
 
 @Composable
 fun SignupScreen(model: SignupScreenModel) {
     val router = Router.current
-    Div({
-        classes("d-flex", "flex-column", "justify-content-center", "align-items-center", "py-4")
-        style {
-            property("gap", 12.px)
-        }
-    }) {
-        Div { H3 { Text("Signup") } }
-        Div {
-            Input(InputType.Text) {
-                onInput { model.onUsernameChanged(it.value) }
-                classes("form-control")
-                placeholder("Username")
-                type(InputType.Text)
-                if (model.isInputLocked) disabled()
-            }
-        }
-        Div {
-            Input(InputType.Text) {
-                onInput { model.onPasswordChanged(it.value) }
-                onKeyDown {
-                    if (it.key == "Enter") {
-                        it.preventDefault()
-                        model.onSubmitSignup()
-                    }
-                }
-                classes("form-control")
-                placeholder("Password")
-                type(InputType.Password)
-                if (model.isInputLocked) disabled()
-            }
-        }
-        Div {
-            Input(InputType.Text) {
-                value(model.inviteCode)
-                onInput {
-                    if (model.isInviteCodeLocked) {
-                        return@onInput it.preventDefault()
-                    }
-                    model.onInviteCodeChanged(it.value)
-                }
-                classes("form-control")
-                placeholder("Invite Code")
-                type(InputType.Text)
-                if (model.isInputLocked || model.isInviteCodeLocked) disabled()
-            }
-        }
-        Div {
-            model.signupError?.run {
-                Text(
-                    usernameError?.message
-                        ?: passwordError?.message
-                        ?: reason?.message
-                        ?: "Unknown error",
-                )
-            }
-        }
-        Div {
-            Button({
-                classes("btn", "btn-primary")
-                type(ButtonType.Button)
-                if (model.isInputLocked) disabled()
-                onClick {
-                    model.onSubmitSignup()
-                }
-            }) {
-                Text("Confirm")
-            }
-        }
-        Div {
-            A(
-                href = "/login",
-                attrs = {
-                    style {
-                        property("cursor", "pointer")
-                    }
-                    onClick {
-                        it.preventDefault()
-                        if (model.state == State.IDLE) {
-                            router.navigate("/login")
+
+    AuthLayout(
+        headline = "Create your account",
+        subtext = "Your admin invited you to this AnyStream server. " +
+            "Create a profile to continue.",
+        form = {
+            AuthField(
+                label = "Username",
+                icon = "bi-person",
+                value = model.username,
+                onChange = model.onUsernameChanged,
+                placeholder = "you@home.local",
+                disabled = model.isInputLocked,
+                autoFocus = true,
+            )
+            AuthField(
+                label = "Password",
+                icon = "bi-shield-lock",
+                value = model.password,
+                onChange = model.onPasswordChanged,
+                placeholder = "••••••••",
+                type = InputType.Password,
+                disabled = model.isInputLocked,
+                extraAttrs = {
+                    onKeyDown {
+                        if (it.key == "Enter") {
+                            it.preventDefault()
+                            if (!model.isInputLocked) model.onSubmitSignup()
                         }
                     }
                 },
-            ) {
-                Text("Go to Login")
+            )
+            AuthField(
+                label = "Invite code",
+                icon = "bi-key",
+                value = model.inviteCode,
+                onChange = {
+                    if (!model.isInviteCodeLocked) model.onInviteCodeChanged(it)
+                },
+                placeholder = "Required to join",
+                disabled = model.isInputLocked || model.isInviteCodeLocked,
+                hint = if (model.isInviteCodeLocked) "Invite code was provided by your link." else null,
+            )
+
+            model.signupError?.formatMessage()?.let { AuthErrorBanner(it) }
+
+            AuthPrimaryButton(
+                label = "Create account",
+                disabled = model.isInputLocked,
+                onClick = model.onSubmitSignup,
+            )
+
+            Div({ classes("as-auth-footer") }) {
+                Text("Already have an account? ")
+                AuthLink("Sign in") {
+                    if (model.state == State.IDLE) router.navigate("/login")
+                }
             }
-        }
-    }
+        },
+    )
+}
+
+private fun CreateUserResponse.Error.formatMessage(): String {
+    return usernameError?.message
+        ?: passwordError?.message
+        ?: reason?.message
+        ?: "Something went wrong creating your account."
 }
 
 private val CreateUserResponse.ErrorReason?.message: String?
     get() = when (this) {
         is CreateUserResponse.ErrorReason.MissingOidcGroup -> "Missing groups: $groups"
-        CreateUserResponse.ErrorReason.SignupDisabled -> "Signup is disabled"
+        CreateUserResponse.ErrorReason.SignupDisabled -> "Signup is disabled on this server."
         null -> null
     }
+
 private val CreateUserResponse.PasswordError?.message: String?
     get() = when (this) {
-        CreateUserResponse.PasswordError.BLANK -> "Password cannot be blank"
+        CreateUserResponse.PasswordError.BLANK -> "Password cannot be blank."
         CreateUserResponse.PasswordError.TOO_SHORT -> "Password must be at least $PASSWORD_LENGTH_MIN characters."
         CreateUserResponse.PasswordError.TOO_LONG -> "Password must be $PASSWORD_LENGTH_MAX or fewer characters."
         null -> null
@@ -135,7 +119,7 @@ private val CreateUserResponse.PasswordError?.message: String?
 
 private val CreateUserResponse.UsernameError?.message: String?
     get() = when (this) {
-        CreateUserResponse.UsernameError.BLANK -> "Username cannot be blank"
+        CreateUserResponse.UsernameError.BLANK -> "Username cannot be blank."
         CreateUserResponse.UsernameError.TOO_SHORT -> "Username must be at least $USERNAME_LENGTH_MIN characters."
         CreateUserResponse.UsernameError.TOO_LONG -> "Username must be $USERNAME_LENGTH_MAX or fewer characters."
         CreateUserResponse.UsernameError.ALREADY_EXISTS -> "Username already exists."

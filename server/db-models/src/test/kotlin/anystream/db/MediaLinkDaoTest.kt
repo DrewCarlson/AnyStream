@@ -476,4 +476,86 @@ class MediaLinkDaoTest :
 
             mediaLinkDao.findLinksToAnalyze(limit = 2).shouldHaveSize(2)
         }
+
+        test("countMatchedUnmatchedByDirectoryIds - empty collection returns zeros") {
+            mediaLinkDao.countMatchedUnmatchedByDirectoryIds(emptyList()) shouldBe (0 to 0)
+        }
+
+        test("countMatchedUnmatchedByDirectoryIds - no links returns zeros") {
+            val dirId = setupLibraryAndDirectory()
+            mediaLinkDao.countMatchedUnmatchedByDirectoryIds(listOf(dirId)) shouldBe (0 to 0)
+        }
+
+        test("countMatchedUnmatchedByDirectoryIds - all matched via metadataId") {
+            val dirId = setupLibraryAndDirectory()
+            val metadata = createMetadata()
+            metadataDao.insertMetadata(metadata)
+
+            mediaLinkDao.insertLink(
+                createMediaLink(dirId, filePath = "/movies/a.mp4", metadataId = metadata.id),
+            )
+            mediaLinkDao.insertLink(
+                createMediaLink(dirId, filePath = "/movies/b.mp4", metadataId = metadata.id),
+            )
+
+            mediaLinkDao.countMatchedUnmatchedByDirectoryIds(listOf(dirId)) shouldBe (2 to 0)
+        }
+
+        test("countMatchedUnmatchedByDirectoryIds - rootMetadataId only counts as matched") {
+            val dirId = setupLibraryAndDirectory()
+            val metadata = createMetadata()
+            metadataDao.insertMetadata(metadata)
+
+            mediaLinkDao.insertLink(
+                createMediaLink(
+                    dirId,
+                    filePath = "/movies/a.mp4",
+                    rootMetadataId = metadata.id,
+                ),
+            )
+
+            mediaLinkDao.countMatchedUnmatchedByDirectoryIds(listOf(dirId)) shouldBe (1 to 0)
+        }
+
+        test("countMatchedUnmatchedByDirectoryIds - all unmatched when both nulls") {
+            val dirId = setupLibraryAndDirectory()
+            mediaLinkDao.insertLink(createMediaLink(dirId, filePath = "/movies/a.mp4"))
+            mediaLinkDao.insertLink(createMediaLink(dirId, filePath = "/movies/b.mp4"))
+            mediaLinkDao.insertLink(createMediaLink(dirId, filePath = "/movies/c.mp4"))
+
+            mediaLinkDao.countMatchedUnmatchedByDirectoryIds(listOf(dirId)) shouldBe (0 to 3)
+        }
+
+        test("countMatchedUnmatchedByDirectoryIds - mixed matched and unmatched") {
+            val dirId = setupLibraryAndDirectory()
+            val metadata = createMetadata()
+            metadataDao.insertMetadata(metadata)
+
+            mediaLinkDao.insertLink(
+                createMediaLink(dirId, filePath = "/movies/matched.mp4", metadataId = metadata.id),
+            )
+            mediaLinkDao.insertLink(
+                createMediaLink(dirId, filePath = "/movies/unmatched1.mp4"),
+            )
+            mediaLinkDao.insertLink(
+                createMediaLink(dirId, filePath = "/movies/unmatched2.mp4"),
+            )
+
+            mediaLinkDao.countMatchedUnmatchedByDirectoryIds(listOf(dirId)) shouldBe (1 to 2)
+        }
+
+        test("countMatchedUnmatchedByDirectoryIds - restricted to given directories only") {
+            libraryDao.insertDefaultLibraries()
+            val movieLib = libraryDao.all().first { it.mediaKind == MediaKind.MOVIE }
+            val dir1 = libraryDao.insertDirectory(null, movieLib.id, "/movies/a").id
+            val dir2 = libraryDao.insertDirectory(null, movieLib.id, "/movies/b").id
+
+            mediaLinkDao.insertLink(createMediaLink(dir1, filePath = "/movies/a/x.mp4"))
+            mediaLinkDao.insertLink(createMediaLink(dir2, filePath = "/movies/b/y.mp4"))
+            mediaLinkDao.insertLink(createMediaLink(dir2, filePath = "/movies/b/z.mp4"))
+
+            mediaLinkDao.countMatchedUnmatchedByDirectoryIds(listOf(dir1)) shouldBe (0 to 1)
+            mediaLinkDao.countMatchedUnmatchedByDirectoryIds(listOf(dir2)) shouldBe (0 to 2)
+            mediaLinkDao.countMatchedUnmatchedByDirectoryIds(listOf(dir1, dir2)) shouldBe (0 to 3)
+        }
     })

@@ -71,6 +71,31 @@ class MediaLinkDao(
         return db.fetchCountAsync(STREAM_ENCODING, STREAM_ENCODING.MEDIA_LINK_ID.eq(mediaLinkId))
     }
 
+    /**
+     * Returns (matched, unmatched) counts for media links whose directory falls in [directoryIds].
+     * "Matched" is a link with a metadata row (itself or via its parent).
+     */
+    suspend fun countMatchedUnmatchedByDirectoryIds(directoryIds: Collection<DirectoryId>): Pair<Int, Int> {
+        if (directoryIds.isEmpty()) return 0 to 0
+        val matched = db.fetchCountAsync(
+            MEDIA_LINK,
+            MEDIA_LINK.DIRECTORY_ID
+                .`in`(directoryIds)
+                .and(
+                    MEDIA_LINK.METADATA_ID.isNotNull
+                        .or(MEDIA_LINK.ROOT_METADATA_ID.isNotNull),
+                ),
+        )
+        val unmatched = db.fetchCountAsync(
+            MEDIA_LINK,
+            MEDIA_LINK.DIRECTORY_ID
+                .`in`(directoryIds)
+                .and(MEDIA_LINK.METADATA_ID.isNull)
+                .and(MEDIA_LINK.ROOT_METADATA_ID.isNull),
+        )
+        return matched to unmatched
+    }
+
     suspend fun findStreamEncodings(mediaLinkId: MediaLinkId): List<StreamEncoding> {
         return db
             .selectFrom(STREAM_ENCODING)

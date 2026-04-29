@@ -115,6 +115,8 @@ dependencies {
 
     implementation(libsServer.imageio.webp)
 
+    implementation(libsServer.oshi.core)
+
     implementation(libsServer.qbittorrent.client)
     implementation(libsServer.torrentSearch)
     implementation(libsCommon.ktor.client.apache)

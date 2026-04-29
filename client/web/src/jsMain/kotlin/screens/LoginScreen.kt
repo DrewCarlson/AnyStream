@@ -17,113 +17,83 @@
  */
 package anystream.screens
 
-import androidx.compose.runtime.*
-import anystream.libs.QRCodeImage
+import androidx.compose.runtime.Composable
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.LoginScreenModel.State
+import anystream.screens.auth.*
 import app.softwork.routingcompose.Router
-import org.jetbrains.compose.web.attributes.*
-import org.jetbrains.compose.web.css.*
+import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.dom.*
 
 @Composable
 fun LoginScreen(model: LoginScreenModel) {
     val router = Router.current
 
-    Div({
-        classes("d-flex", "flex-column", "justify-content-center", "align-items-center", "py-4")
-        style {
-            property("gap", 12.px)
-        }
-    }) {
-        Div { H3 { Text("Login") } }
-        if (model.hasInternalAuth) {
-            Div {
-                Input(InputType.Text) {
-                    onInput { model.onUsernameChanged(it.value) }
-                    classes("form-control")
-                    placeholder("Username")
-                    type(InputType.Text)
-                    if (model.isInputLocked) disabled()
-                }
+    AuthLayout(
+        headline = "Welcome back",
+        subtext = "Sign in to access your household's libraries and watch history.",
+        rightPane = if (model.supportsPairing) {
+            @Composable {
+                AuthPairingPane(
+                    code = model.pairingCode,
+                    expired = model.pairingExpired,
+                    onRestart = model.onRestartPairing,
+                )
             }
-            Div {
-                Input(InputType.Text) {
-                    onInput { model.onPasswordChanged(it.value) }
-                    onKeyDown {
-                        if (it.key == "Enter") {
-                            it.preventDefault()
-                            model.onSubmitLogin()
-                        }
-                    }
-                    classes("form-control")
-                    placeholder("Password")
-                    type(InputType.Password)
-                    if (model.isInputLocked) disabled()
-                }
-            }
-            Div {
-                model.loginError?.run { Text(toString()) }
-            }
-            Div {
-                Button({
-                    classes("btn", "btn-primary")
-                    type(ButtonType.Button)
-                    if (model.isInputLocked) disabled()
-                    onClick { model.onSubmitLogin() }
-                }) {
-                    Text("Confirm")
-                }
-            }
-        }
-        val oidcProviderName = model.oidcProviderName
-        val onOidcLogin = model.onOidcLogin
-        if (oidcProviderName != null && onOidcLogin != null) {
-            Div {
-                A(
-                    attrs = {
-                        style {
-                            property("cursor", "pointer")
-                        }
-                        onClick {
-                            if (model.state == State.IDLE) {
-                                onOidcLogin()
+        } else {
+            null
+        },
+        form = {
+            if (model.hasInternalAuth) {
+                AuthField(
+                    label = "Username",
+                    icon = "bi-person",
+                    value = model.username,
+                    onChange = model.onUsernameChanged,
+                    placeholder = "you@home.local",
+                    disabled = model.isInputLocked,
+                    autoFocus = true,
+                )
+                AuthField(
+                    label = "Password",
+                    icon = "bi-shield-lock",
+                    value = model.password,
+                    onChange = model.onPasswordChanged,
+                    placeholder = "••••••••",
+                    type = InputType.Password,
+                    disabled = model.isInputLocked,
+                    extraAttrs = {
+                        onKeyDown {
+                            if (it.key == "Enter") {
+                                it.preventDefault()
+                                if (!model.isInputLocked) model.onSubmitLogin()
                             }
                         }
                     },
-                ) {
-                    Text("Login with ${model.oidcProviderName}")
+                )
+                model.loginError?.let { AuthErrorBanner(it.toString()) }
+                AuthPrimaryButton(
+                    label = "Sign in",
+                    disabled = model.isInputLocked,
+                    onClick = model.onSubmitLogin,
+                )
+            }
+
+            val oidcProviderName = model.oidcProviderName
+            val onOidcLogin = model.onOidcLogin
+            if (oidcProviderName != null && onOidcLogin != null) {
+                if (model.hasInternalAuth) AuthDivider()
+                AuthOidcButton(providerName = oidcProviderName) {
+                    if (model.state == State.IDLE) onOidcLogin()
                 }
             }
-        }
-        Div {
-            A(
-                href = "/signup",
-                attrs = {
-                    style {
-                        property("cursor", "pointer")
-                    }
-                    onClick {
-                        it.preventDefault()
-                        if (model.state == State.IDLE) {
-                            router.navigate("/signup")
-                        }
-                    }
-                },
-            ) {
-                Text("Go to Signup")
-            }
-        }
-        Div {
-            val pairingCode = model.pairingCode
-            if (pairingCode != null) {
-                QRCodeImage(pairingCode) {
-                    style {
-                        width(300.px)
-                        height(300.px)
-                    }
+
+            Div({ classes("as-auth-footer") }) {
+                Text("New here? ")
+                AuthLink("Create an account") {
+                    if (model.state == State.IDLE) router.navigate("/signup")
                 }
             }
-        }
-    }
+        },
+    )
 }

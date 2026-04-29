@@ -27,6 +27,7 @@ data class LoginScreenModel(
     val password: String = "",
     val supportsPairing: Boolean = false,
     val pairingCode: String? = null,
+    val pairingExpired: Boolean = false,
     val state: State = State.IDLE,
     val serverValidation: ServerValidation = ServerValidation.VALIDATING,
     val loginError: CreateSessionResponse.Error? = null,
@@ -38,6 +39,7 @@ data class LoginScreenModel(
     val onPasswordChanged: (String) -> Unit = {},
     val onSubmitLogin: () -> Unit = {},
     val onOidcLogin: (() -> Unit)? = null,
+    val onRestartPairing: () -> Unit = {},
 ) : AuthScreenModel {
     val isInputLocked: Boolean = state != State.IDLE
     val isServerUrlValid: Boolean = serverValidation == ServerValidation.VALID

@@ -19,9 +19,12 @@ package anystream.client.api
 
 import anystream.models.api.LibraryActivity
 import anystream.models.api.PlaybackSessions
+import anystream.models.api.ServerStats
+import io.ktor.client.call.body
 import io.ktor.client.plugins.websocket.WebSocketException
 import io.ktor.client.plugins.websocket.receiveDeserialized
 import io.ktor.client.plugins.websocket.wss
+import io.ktor.client.request.get
 import io.ktor.serialization.WebsocketDeserializeException
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
@@ -46,11 +49,20 @@ class AdminApiClient(
     private val libraryActivityFlow by lazy {
         createWsStateFlow("/api/ws/admin/activity", LibraryActivity())
     }
+    private val serverStatsFlow by lazy {
+        createWsStateFlow("/api/ws/admin/stats", ServerStats())
+    }
 
     val playbackSessions: StateFlow<PlaybackSessions>
         get() = playbackSessionsFlow
     val libraryActivity: StateFlow<LibraryActivity>
         get() = libraryActivityFlow
+    val serverStats: StateFlow<ServerStats>
+        get() = serverStatsFlow
+
+    suspend fun getServerStats(): ServerStats {
+        return core.http.get("/api/admin/stats").body()
+    }
 
     fun observeLogs(): Flow<String> =
         callbackFlow {

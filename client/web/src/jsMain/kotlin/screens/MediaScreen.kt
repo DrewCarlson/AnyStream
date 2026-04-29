@@ -74,10 +74,9 @@ private fun MediaScreenBody(
     }
     when (mediaResponse) {
         is MovieResponse -> {
-            val mediaItem = remember(mediaResponse) {
-                mediaResponse.toMediaItem().also {
-                    backdropImageUrl.value = "/api/image/${it.mediaId.value}/backdrop.jpg?width=1280"
-                }
+            val mediaItem = remember(mediaResponse) { mediaResponse.toMediaItem() }
+            LaunchedEffect(Unit) {
+                backdropImageUrl.value = "/api/image/${mediaItem.mediaId}/backdrop.jpg?width=1280"
             }
             BaseDetailsView(
                 mediaItem = mediaItem,
@@ -89,10 +88,9 @@ private fun MediaScreenBody(
         }
 
         is TvShowResponse -> {
-            val mediaItem = remember(mediaResponse) {
-                mediaResponse.toMediaItem().also {
-                    backdropImageUrl.value = "/api/image/${it.mediaId.value}/backdrop.jpg?width=1280"
-                }
+            val mediaItem = remember(mediaResponse) { mediaResponse.toMediaItem() }
+            LaunchedEffect(Unit) {
+                backdropImageUrl.value = "/api/image/${mediaItem.mediaId}/backdrop.jpg?width=1280"
             }
             BaseDetailsView(
                 mediaItem = mediaItem,
@@ -108,10 +106,9 @@ private fun MediaScreenBody(
         }
 
         is SeasonResponse -> {
-            val mediaItem = remember(mediaResponse) {
-                mediaResponse.toMediaItem().also {
-                    backdropImageUrl.value = "/api/image/${mediaResponse.show.id.value}/backdrop.jpg?width=1280"
-                }
+            val mediaItem = remember(mediaResponse) { mediaResponse.toMediaItem() }
+            LaunchedEffect(Unit) {
+                backdropImageUrl.value = "/api/image/${mediaItem.parentMetadataId}/backdrop.jpg?width=1280"
             }
             BaseDetailsView(
                 mediaItem = mediaItem,
@@ -128,10 +125,9 @@ private fun MediaScreenBody(
         }
 
         is EpisodeResponse -> {
-            val mediaItem = remember(mediaResponse) {
-                mediaResponse.toMediaItem().also {
-                    backdropImageUrl.value = "/api/image/${mediaResponse.show.id.value}/backdrop.jpg?width=1280"
-                }
+            val mediaItem = remember(mediaResponse) { mediaResponse.toMediaItem() }
+            LaunchedEffect(Unit) {
+                backdropImageUrl.value = "/api/image/${mediaItem.rootMetadataId}/backdrop.jpg?width=1280"
             }
             BaseDetailsView(
                 mediaItem = mediaItem,
@@ -270,32 +266,36 @@ private fun BaseDetailsView(
                     }
                 }
 
-                var isMenuVisible by remember { mutableStateOf(false) }
+                val overflowMenu = rememberContextMenuState()
                 var overflowMenuButtonElement by remember { mutableStateOf<HTMLElement?>(null) }
+
+                fun overflowItems(): List<ContextMenuItem> = buildList {
+                    add(ContextMenuItem.header(mediaItem.contentTitle))
+                    menuOptions.forEach { option ->
+                        add(ContextMenuItem.action(option.label, onClick = option.onClick))
+                    }
+                }
 
                 Button({
                     classes("btn", "btn-sm", "btn-dark")
                     tooltip("More", "top")
-                    onClick { isMenuVisible = !isMenuVisible }
-                }) {
-                    DisposableEffect(Unit) {
-                        overflowMenuButtonElement = scopeElement
+                    ref { element ->
+                        overflowMenuButtonElement = element
                         onDispose { overflowMenuButtonElement = null }
                     }
+                    onClick { event ->
+                        event.stopPropagation()
+                        overflowMenuButtonElement?.let { el ->
+                            overflowMenu.openFrom(el, overflowItems())
+                        }
+                    }
+                }) {
                     I({
                         classes("bi", "bi-three-dots")
                         style { property("pointer-events", "none") }
                     })
                 }
-                if (isMenuVisible) {
-                    overflowMenuButtonElement?.let { element ->
-                        OptionsPopper(
-                            element = element,
-                            onClose = { isMenuVisible = false },
-                            menuOptions = menuOptions,
-                        )
-                    }
-                }
+                overflowMenu.Render()
             }
 
             Div({
@@ -668,80 +668,3 @@ private fun BaseRow(
     }
 }
 
-@Composable
-private fun OptionsPopper(
-    element: HTMLElement,
-    onDelete: (() -> Unit)? = null,
-    onViewInfo: (() -> Unit)? = null,
-    onRefreshMetadata: (() -> Unit)? = null,
-    menuOptions: List<MenuOptionModel>,
-    onClose: () -> Unit,
-) {
-    var globalClickHandler by remember { mutableStateOf<ExternalClickMask?>(null) }
-    PopperElement(
-        element,
-        popperOptions(placement = "bottom-start"),
-        attrs = { style { property("z-index", 100) } },
-    ) { popper ->
-        Div({ classes("bg-dark", "rounded", "shadow", "animate-popup") }) {
-            DisposableEffect(Unit) {
-                globalClickHandler = ExternalClickMask(scopeElement) { remove ->
-                    onClose()
-                    remove()
-                }
-                globalClickHandler?.attachListener()
-                onDispose {
-                    globalClickHandler?.dispose()
-                    globalClickHandler = null
-                }
-            }
-            Ul({ classes("dropdown-menu", "dropdown-menu-dark", "show") }) {
-                if (onRefreshMetadata != null) {
-                    Li {
-                        A(null, {
-                            classes("dropdown-item", "fs-6")
-                            style { cursor("pointer") }
-                            onClick { onRefreshMetadata() }
-                        }) {
-                            Text("Refresh Metadata")
-                        }
-                    }
-                }
-                menuOptions.forEach { option ->
-                    Li {
-                        A(null, {
-                            classes("dropdown-item", "fs-6")
-                            style { cursor("pointer") }
-                            onClick { option.onClick() }
-                        }) {
-                            Text(option.label)
-                        }
-                    }
-                }
-                if (onDelete != null) {
-                    Li {
-                        A(null, {
-                            classes("dropdown-item", "fs-6")
-                            style { cursor("pointer") }
-                            onClick { }
-                        }) {
-                            Text("Delete")
-                        }
-                    }
-                }
-                if (onViewInfo != null) {
-                    Li {
-                        A(null, {
-                            classes("dropdown-item", "fs-6")
-                            style { cursor("pointer") }
-                            onClick { }
-                        }) {
-                            Text("View Info")
-                        }
-                    }
-                }
-            }
-        }
-        LaunchedEffect(Unit) { popper.update() }
-    }
-}

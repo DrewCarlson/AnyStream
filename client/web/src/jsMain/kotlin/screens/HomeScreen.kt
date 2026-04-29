@@ -18,10 +18,16 @@
 package anystream.screens
 
 import androidx.compose.runtime.*
+import anystream.LocalAnyStreamClient
+import anystream.components.EmptyAction
+import anystream.components.EmptyState
+import anystream.components.EmptyStateKind
+import anystream.components.EmptyStepCard
 import anystream.components.FullSizeCenteredLoader
 import anystream.components.HorizontalScroller
 import anystream.components.LinkedText
 import anystream.components.PosterCard
+import anystream.models.Permission
 import anystream.models.api.CurrentlyWatching
 import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
@@ -34,9 +40,7 @@ import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.attributes.max
 import org.jetbrains.compose.web.attributes.min
 import org.jetbrains.compose.web.attributes.step
-import org.jetbrains.compose.web.css.overflow
-import org.jetbrains.compose.web.css.px
-import org.jetbrains.compose.web.css.width
+import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 
 private const val KEY_POSTER_SIZE_MULTIPLIER = "key_poster_size_multiplier"
@@ -53,21 +57,21 @@ fun HomeScreen(screenModel: HomeScreenModel) {
         }
 
         HomeScreenModel.Empty -> {
-            TODO()
+            HomeEmpty()
         }
 
         HomeScreenModel.LoadingFailed -> {
-            TODO()
+            HomeLoadFailed()
         }
 
         is HomeScreenModel.Loaded -> {
-            Div({ classes("d-flex", "justify-content-between", "align-items-center", "p-3") }) {
+            /*Div({ classes("d-flex", "justify-content-between", "align-items-center", "p-3") }) {
                 Div { H4 { Text("Home") } }
                 PosterSizeSelector(sizeMultiplier) {
                     sizeMultiplier = it
                     localStorage.setItem(KEY_POSTER_SIZE_MULTIPLIER, it.toString())
                 }
-            }
+            }*/
 
             Div({
                 classes("vh-100")
@@ -295,5 +299,95 @@ private fun PosterSizeSelector(
             }
         }
         I({ classes("bi", "bi-grid-3x3-gap-fill") })
+    }
+}
+
+@Composable
+private fun HomeEmpty() {
+    val client = LocalAnyStreamClient.current
+    val router = Router.current
+    val permissions by remember {
+        client.user.permissions
+    }.collectAsState(client.user.userPermissions())
+    val canConfigure = Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
+
+    Div({
+        classes("overflow-auto", "w-100")
+    }) {
+        Div({
+            style {
+                paddingTop(72.px)
+                paddingBottom(40.px)
+                paddingLeft(32.px)
+                paddingRight(32.px)
+            }
+        }) {
+            EmptyState(
+                kind = EmptyStateKind.LIBRARY,
+                eyebrow = "Welcome to AnyStream",
+                title = "Your home library is empty.",
+                body = if (canConfigure) {
+                    "Get started by pointing AnyStream at a folder of movies, shows, or music. " +
+                        "We'll match titles, fetch artwork, and make everything streamable in seconds."
+                } else {
+                    "Ask your server administrator to add a library. Once media appears here, " +
+                        "you'll see it on your home screen."
+                },
+                primary = if (canConfigure) {
+                    EmptyAction(
+                        label = "Add your first library",
+                        icon = "bi-plus-lg",
+                        onClick = { router.navigate("/settings/library") },
+                    )
+                } else {
+                    null
+                },
+            )
+
+            if (canConfigure) {
+                Div({
+                    classes("as-empty-step-grid")
+                }) {
+                    EmptyStepCard(
+                        number = 1,
+                        icon = "bi-folder2-open",
+                        title = "Add a folder",
+                        description = "Point AnyStream at where your media lives.",
+                    )
+                    EmptyStepCard(
+                        number = 2,
+                        icon = "bi-arrow-clockwise",
+                        title = "Scan & match",
+                        description = "We identify titles, fetch art and metadata.",
+                    )
+                    EmptyStepCard(
+                        number = 3,
+                        icon = "bi-play",
+                        title = "Watch anywhere",
+                        description = "Stream to browser, TV, phone — or download.",
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeLoadFailed() {
+    Div({
+        classes("overflow-auto")
+        style {
+            paddingTop(72.px)
+            paddingBottom(40.px)
+            paddingLeft(32.px)
+            paddingRight(32.px)
+        }
+    }) {
+        EmptyState(
+            kind = EmptyStateKind.LIBRARY,
+            title = "We couldn't load your home screen.",
+            body = "Check your connection and try again. If the problem persists, your " +
+                "server may be temporarily unreachable.",
+        )
     }
 }

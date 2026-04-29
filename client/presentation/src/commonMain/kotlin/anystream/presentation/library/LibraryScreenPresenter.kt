@@ -51,6 +51,7 @@ class LibraryScreenPresenter(
                 val items = when (library.mediaKind) {
                     MediaKind.MOVIE -> client.library.getMovies(library.id).toMediaItems()
                     MediaKind.TV -> client.library.getTvShows(library.id).toMediaItems()
+                    MediaKind.MUSIC -> emptyList()
                     else -> null
                 }
                 if (items != null) {

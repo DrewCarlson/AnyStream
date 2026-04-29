@@ -22,6 +22,8 @@ import anystream.media.LibraryService
 import anystream.models.Permission
 import anystream.models.api.LibraryActivity
 import anystream.models.api.PlaybackSessions
+import anystream.models.api.ServerStats
+import anystream.service.stats.ServerStatsService
 import anystream.service.stream.StreamService
 import anystream.util.extractUserSession
 import ch.qos.logback.classic.Logger
@@ -34,6 +36,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.ktor.server.auth.authenticate
+import io.ktor.server.response.respond
 import io.ktor.server.routing.*
 import io.ktor.server.websocket.*
 import io.ktor.websocket.*
@@ -55,6 +58,7 @@ import kotlin.time.Duration.Companion.seconds
 class AdminRoutes(
     private val libraryService: LibraryService,
     private val streamService: StreamService,
+    private val serverStatsService: ServerStatsService,
     scope: CoroutineScope,
 ) : RoutingController {
     override fun init(parent: Route) {
@@ -62,6 +66,9 @@ class AdminRoutes(
             authenticate {
                 withPermission(Permission.ConfigureSystem) {
                     route("/admin") {
+                        get("/stats") {
+                            call.respond(serverStatsService.snapshot())
+                        }
                     }
                 }
             }
@@ -77,7 +84,24 @@ class AdminRoutes(
             webSocket("/ws/admin/logs") {
                 wsLogs()
             }
+
+            webSocket("/ws/admin/stats") {
+                wsStats()
+            }
         }
+    }
+
+    private val statsFlow = callbackFlow<ServerStats> {
+        while (true) {
+            trySend(serverStatsService.snapshot())
+            delay(2.seconds)
+        }
+    }.shareIn(scope, SharingStarted.WhileSubscribed(5.seconds.inWholeMilliseconds), 1)
+
+    private suspend fun DefaultWebSocketServerSession.wsStats() {
+        val session = checkNotNull(extractUserSession())
+        check(Permission.check(Permission.ConfigureSystem, session.permissions))
+        statsFlow.collect { sendSerialized(it) }
     }
 
     private val sessionsFlow = callbackFlow<PlaybackSessions> {

@@ -15,26 +15,19 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-@file:Suppress("ktlint:standard:no-consecutive-comments")
-
 package anystream.screens.settings.library
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
-import anystream.components.Modal
-import anystream.components.ModalSize
 import anystream.models.Directory
 import anystream.models.Library
+import anystream.models.api.AddLibraryFolderResponse
 import anystream.models.api.LibraryFolderList
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.web.attributes.Scope
-import org.jetbrains.compose.web.attributes.scope
+import org.jetbrains.compose.web.attributes.InputType
+import org.jetbrains.compose.web.attributes.disabled
+import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
-
-private enum class LibraryModalScreen {
-    DIRECTORY_LIST,
-    ADD_FOLDER,
-}
 
 @Composable
 fun EditLibraryModal(
@@ -42,214 +35,263 @@ fun EditLibraryModal(
     onClosed: () -> Unit,
 ) {
     val client = LocalAnyStreamClient.current
-    var folderListUpdate by remember { mutableStateOf(0) }
-    val folderList by produceState<List<Directory>>(emptyList(), folderListUpdate) {
-        value = client.library.getDirectories(library.id)
-    }
-    var screen by remember { mutableStateOf(LibraryModalScreen.DIRECTORY_LIST) }
     val scope = rememberCoroutineScope()
-
-    var isLoading by remember { mutableStateOf(false) }
-
-    Modal(
-        id = "edit-library-modal",
-        title = "Edit ${library.name}",
-        size = ModalSize.Large,
-        scrollable = true,
-        onHidden = onClosed,
-        onHide = {}.takeIf { isLoading },
+    val libraryActivity by client.admin.libraryActivity.collectAsState()
+    var refreshToken by remember { mutableStateOf(0) }
+    val directories by produceState<List<Directory>>(emptyList(), library.id, refreshToken) {
+        value = try {
+            client.library.getDirectories(library.id)
+        } catch (t: Throwable) {
+            emptyList()
+        }
+    }
+    // Stats are keyed by path. A folder path can only belong to one library,
+    // so no secondary libraryId filter is needed.
+    val folderStats by produceState(
+        initialValue = emptyMap<String, FolderStats>(),
+        key1 = refreshToken,
+        key2 = libraryActivity.scannerState,
     ) {
-        when (screen) {
-            LibraryModalScreen.DIRECTORY_LIST -> {
-                LibraryDirectories(
-                    directories = folderList,
-                    onAddDirectoryClicked = {
-                        screen = LibraryModalScreen.ADD_FOLDER
-                    },
-                    onRemoveClicked = { directory ->
-                        scope.launch {
-                            isLoading = true
-                            client.library.removeDirectory(directory.id)
-                            isLoading = false
-                        }
-                    },
-                    onScanClicked = { directory ->
-                        scope.launch {
-                            isLoading = true
-                            client.library.scanDirectory(directory.id, refreshMetadata = true)
-                            isLoading = false
-                        }
-                    },
-                    onAnalyzeClicked = {},
-                )
-            }
-
-            LibraryModalScreen.ADD_FOLDER -> {
-                AddLibraryFolderScreen(
-                    library = library,
-                    onFolderAdded = { folderListUpdate += 1 },
-                    onLoadingStatChanged = {},
-                    closeScreen = {
-                        screen = LibraryModalScreen.DIRECTORY_LIST
-                    },
-                )
-            }
-        }
+        value = runCatching {
+            client.library
+                .getLibraryFolderList()
+                .folders
+                .associateBy(LibraryFolderList.RootFolder::path) {
+                    FolderStats(it.mediaMatchCount, it.unmatchedCount)
+                }
+        }.getOrDefault(emptyMap())
     }
-}
+    var pickerOpen by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val typeInfo = libraryTypeOf(library.mediaKind)
 
-@Composable
-private fun LibraryDirectories(
-    directories: List<Directory>,
-    onAddDirectoryClicked: () -> Unit,
-    onRemoveClicked: (Directory) -> Unit,
-    onScanClicked: (Directory) -> Unit,
-    onAnalyzeClicked: (Directory) -> Unit,
-) {
-    Div {
-        Button({
-            classes("btn", "btn-primary")
-            onClick { onAddDirectoryClicked() }
+    LibraryModal(
+        title = "Edit library",
+        subtitle = "${typeInfo.label} · ${directories.size} folder${if (directories.size == 1) "" else "s"}",
+        onClose = onClosed,
+        icon = { LibraryTypeBadge(library.mediaKind, size = 40) },
+        footer = {
+            SecondaryButton("Close") { onClosed() }
+        },
+    ) {
+        SectionLabel("Library name")
+        Input(InputType.Text) {
+            value(library.name)
+            classes("as-text-input")
+            disabled()
+            title("Renaming libraries is not supported yet")
+        }
+        Div({
+            style {
+                fontSize(11.px)
+                opacity(0.55)
+                marginTop(6.px)
+            }
+        }) { Text("Renaming is not available yet.") }
+
+        Div({
+            classes("d-flex", "align-items-center", "justify-content-between")
+            style {
+                marginTop(22.px)
+                marginBottom(10.px)
+            }
         }) {
-            I({ classes("bi", "bi-folder-plus", "pe-1") })
-            Text("Add Folder")
+            SectionLabelInline("Folders")
+            AddFolderButton { pickerOpen = true }
         }
-    }
-    Div({ classes("table-responsive") }) {
-        Table({ classes("table", "table-hover") }) {
-            Thead {
-                Tr {
-                    Th({ scope(Scope.Col) }) { /* actions */ }
-                    Th({ scope(Scope.Col) }) { Text("Folder") }
+
+        if (errorMessage != null) {
+            Div({
+                classes("rounded-3", "border")
+                style {
+                    padding(10.px, 14.px)
+                    marginBottom(10.px)
+                    fontSize(12.px)
+                    background("color-mix(in oklab, #ff6b6b 14%, transparent)")
+                    color(Color("#ff9c9c"))
                 }
-            }
-            Tbody {
-                directories.forEach { directory ->
-                    Tr {
-                        Td {
-                            Div({ classes("hstack", "gap-3") }) {
-                                FolderAction("Remove", "trash") { onRemoveClicked(directory) }
-                                FolderAction("Scan", "arrow-clockwise") { onScanClicked(directory) }
-                                // FolderAction("Edit", "gear-wide") { onEditClicked(folder) }
-                                FolderAction("Analyze", "file-earmark-play") { onAnalyzeClicked(directory) }
-                            }
+            }) { Text(errorMessage!!) }
+        }
+
+        DirectoriesPanel(
+            directories = directories,
+            stats = folderStats,
+            emptyMessage = "No folders yet. Click \"Add folder\" to browse the server.",
+            onRemove = { dir ->
+                scope.launch {
+                    runCatching { client.library.removeDirectory(dir.id) }
+                    refreshToken += 1
+                }
+            },
+            onScan = { dir ->
+                scope.launch {
+                    runCatching { client.library.scanDirectory(dir.id, refreshMetadata = true) }
+                }
+            },
+        )
+    }
+
+    if (pickerOpen) {
+        LibraryFolderPicker(
+            title = "Add folder to ${library.name}",
+            excluded = directories.map { it.filePath },
+            onCancel = { pickerOpen = false },
+            onSelect = { path ->
+                scope.launch {
+                    val response = runCatching {
+                        client.library.addLibraryFolder(library.id, path)
+                    }.getOrNull()
+                    errorMessage = when (response) {
+                        is AddLibraryFolderResponse.Success -> {
+                            null
                         }
-                        Td({ scope(Scope.Row) }) { Text(directory.filePath) }
+
+                        is AddLibraryFolderResponse.LibraryFolderExists -> {
+                            "Folder is already in a library."
+                        }
+
+                        is AddLibraryFolderResponse.LibraryDoesNotExists -> {
+                            "Library no longer exists."
+                        }
+
+                        is AddLibraryFolderResponse.FileError -> {
+                            "File error — exists=${response.exists} isDirectory=${response.isDirectory}"
+                        }
+
+                        is AddLibraryFolderResponse.DatabaseError -> {
+                            "Database error while adding folder."
+                        }
+
+                        is AddLibraryFolderResponse.RequestError -> {
+                            "Invalid request."
+                        }
+
+                        null -> {
+                            "Failed to add folder."
+                        }
                     }
+                    refreshToken += 1
+                    pickerOpen = false
                 }
-            }
-        }
+            },
+        )
     }
 }
 
-/*Modal(
-    addFolderModalId,
-    title = "Add Folder",
-    size = "lg",
-    contentAttrs = {
-        classes("bg-dark")
-        style { height(70.vh) }
-    },
-    bodyAttrs = { classes("overflow-hidden") },
-) { modalRef ->
-    DisposableEffect(modalRef) {
-        modal = modalRef
-        onDispose { modal = null }
-    }
-    AddLibraryFolderScreen(
-        onFolderAdded = { },
-        onLoadingStatChanged = {
-            modalRef._config.backdrop = if (it) "static" else "true"
-            modalRef._config.keyboard = !it
-        },
-        closeScreen = { modalRef.hide() },
-    )
-}*/
-
-/*Modal(
-    "deleteFolder",
-    title = "Delete Folder",
-    contentAttrs = { classes("bg-dark") },
-) { modalRef ->
-    DisposableEffect(deleteTarget) {
-        if (deleteTarget == null) modalRef.hide() else modalRef.show()
-        onDispose { }
-    }
-    DeleteFolderDialog(
-        onDeleteClicked = {
-            scope.launch {
-                client.removeMediaLink(checkNotNull(deleteTarget))
-                folderListUpdate++
-                deleteTarget = null
-                modalRef.hide()
-            }
-        },
-        onCancelClicked = {
-            modalRef.hide()
-            deleteTarget = null
-        },
-    )
-}*/
+private data class FolderStats(
+    val added: Int,
+    val unknown: Int,
+)
 
 @Composable
-private fun DeleteFolderDialog(
-    onDeleteClicked: () -> Unit,
-    onCancelClicked: () -> Unit,
+private fun DirectoriesPanel(
+    directories: List<Directory>,
+    stats: Map<String, FolderStats>,
+    emptyMessage: String,
+    onRemove: (Directory) -> Unit,
+    onScan: (Directory) -> Unit,
 ) {
-    Div({ classes("vstack", "gap-1") }) {
-        Div { Text("Are you sure you want to delete this folder?") }
-        Div({ classes("hstack", "justify-content-end", "py-1", "gap-2") }) {
-            Button({
-                classes("btn", "btn-primary")
-                onClick { onDeleteClicked() }
-            }) {
-                Text("Delete")
-            }
-            Button({
-                classes("btn", "btn-secondary")
-                onClick { onCancelClicked() }
-            }) {
-                Text("Cancel")
+    Div({
+        classes("border", "rounded-3", "overflow-hidden")
+        style { minHeight(60.px) }
+    }) {
+        if (directories.isEmpty()) {
+            Div({
+                classes("text-center")
+                style {
+                    padding(28.px)
+                    fontSize(13.px)
+                    opacity(0.55)
+                }
+            }) { Text(emptyMessage) }
+        } else {
+            directories.forEachIndexed { index, directory ->
+                DirectoryRow(
+                    directory = directory,
+                    stats = stats[directory.filePath],
+                    showDivider = index < directories.size - 1,
+                    onRemove = { onRemove(directory) },
+                    onScan = { onScan(directory) },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun FolderHeaderRow() {
-    Tr {
-        Th { }
-        Th({ scope(Scope.Col) }) { Text("Path") }
-        Th({ scope(Scope.Col) }) { Text("Type") }
-        Th({ scope(Scope.Col) }) { Text("Size") }
-        Th({ scope(Scope.Col) }) { Text("Free Space") }
-        Th({ scope(Scope.Col) }) { Text("Matched") }
-        Th({ scope(Scope.Col) }) { Text("Unmatched") }
-    }
-}
-
-@Composable
-private fun FolderRow(
-    folder: LibraryFolderList.RootFolder,
-    onDeleteClicked: (LibraryFolderList.RootFolder) -> Unit,
-    onScanClicked: (LibraryFolderList.RootFolder) -> Unit,
-    onEditClicked: (LibraryFolderList.RootFolder) -> Unit,
-    onAnalyzeClicked: (LibraryFolderList.RootFolder) -> Unit,
+private fun DirectoryRow(
+    directory: Directory,
+    stats: FolderStats?,
+    showDivider: Boolean,
+    onRemove: () -> Unit,
+    onScan: () -> Unit,
 ) {
-    Tr {
-        Td {
-            Div({ classes("hstack", "gap-3") }) {
-                FolderAction("Delete Library", "trash") { onDeleteClicked(folder) }
-                FolderAction("Scan Files", "arrow-clockwise") { onScanClicked(folder) }
-                FolderAction("Edit Library", "gear-wide") { onEditClicked(folder) }
-                FolderAction("Analyze Files", "file-earmark-play") { onAnalyzeClicked(folder) }
-            }
+    Div({
+        classes("d-flex", "align-items-center", "flex-wrap")
+        if (showDivider) classes("border-bottom")
+        style {
+            padding(13.px, 16.px)
+            gap(14.px)
+            fontSize(13.px)
         }
-        Th({ scope(Scope.Row) }) { Text(folder.path) }
-        Td { Text(folder.mediaKind.name) }
-        Td { Text(folder.sizeOnDisk.orEmpty()) }
-        Td { Text(folder.freeSpace.orEmpty()) }
-        Td { Text(folder.mediaMatchCount.toString()) }
-        Td { Text(folder.unmatchedCount.toString()) }
+    }) {
+        I({
+            classes("bi", "bi-folder")
+            style { opacity(0.55) }
+        })
+        Div({
+            classes("flex-grow-1")
+            style {
+                fontSize(12.px)
+                fontFamily("var(--bs-font-monospace)")
+                property("word-break", "break-all")
+            }
+        }) { Text(directory.filePath) }
+        if (stats != null) {
+            StatChip(
+                icon = "bi-check-lg",
+                label = "${formatCount(stats.added)} added",
+                toneClass = "good",
+            )
+            StatChip(
+                icon = "bi-question-diamond",
+                label = "${stats.unknown} unknown",
+                toneClass = if (stats.unknown > 0) "warn" else "muted",
+            )
+        }
+        A(attrs = {
+            classes("as-iconbtn")
+            attr("title", "Rescan")
+            onClick { onScan() }
+        }) { I({ classes("bi", "bi-arrow-clockwise") }) }
+        A(attrs = {
+            classes("as-iconbtn")
+            attr("title", "Remove folder")
+            onClick { onRemove() }
+        }) { I({ classes("bi", "bi-trash") }) }
     }
+}
+
+@Composable
+private fun StatChip(
+    icon: String,
+    label: String,
+    toneClass: String,
+) {
+    Span({
+        classes("as-stat-chip", toneClass)
+    }) {
+        I({ classes("bi", icon) })
+        Text(label)
+    }
+}
+
+private fun formatCount(count: Int): String {
+    if (count < 1000) return count.toString()
+    return count
+        .toString()
+        .reversed()
+        .chunked(3)
+        .joinToString(",")
+        .reversed()
 }
