@@ -21,22 +21,32 @@ sealed interface PolicyOutcome {
     data object ProceedAsNew : PolicyOutcome
 
     /** An equivalent or broader live job already exists; reuse it. */
-    data class Coalesce(val existingJobId: JobId) : PolicyOutcome
+    data class Coalesce(
+        val existingJobId: JobId,
+    ) : PolicyOutcome
 
     /** A narrower live job exists; cancel it and enqueue the new (broader) one. */
-    data class Replace(val existingJobId: JobId) : PolicyOutcome
+    data class Replace(
+        val existingJobId: JobId,
+    ) : PolicyOutcome
 
     /** Reject the command outright with [reason]. */
-    data class Reject(val reason: RejectionReason) : PolicyOutcome
+    data class Reject(
+        val reason: RejectionReason,
+    ) : PolicyOutcome
 
     /**
      * Enqueue the new command but link it to [parentJobId] so the worker
      * pool waits until the parent completes before claiming it.
      */
-    data class Hold(val parentJobId: JobId) : PolicyOutcome
+    data class Hold(
+        val parentJobId: JobId,
+    ) : PolicyOutcome
 
     /** Cancel each [descendantJobIds] then enqueue the new command. */
-    data class CancelDescendantsThenRun(val descendantJobIds: List<JobId>) : PolicyOutcome
+    data class CancelDescendantsThenRun(
+        val descendantJobIds: List<JobId>,
+    ) : PolicyOutcome
 }
 
 /**
@@ -58,10 +68,9 @@ open class PolicyResolver(
     private val jobDao: JobDao,
     private val policyDao: CommandPolicyDao,
 ) {
-
     open suspend fun resolve(
         command: LibraryCommand,
-        @Suppress("UNUSED_PARAMETER") target: CommandTarget,
+        target: CommandTarget,
         targetPath: String,
         plannedStage: Stage,
     ): PolicyOutcome {
@@ -73,7 +82,10 @@ open class PolicyResolver(
         // Walk relation tiers in declared evaluation order. For each relation
         // tier we look for the highest-priority rule across the matching live
         // jobs. The first relation that produces a rule wins.
-        data class Hit(val rule: PolicyRow, val job: JobRow)
+        data class Hit(
+            val rule: PolicyRow,
+            val job: JobRow,
+        )
 
         val hits = mutableListOf<Hit>()
         for ((job, relation) in candidates) {
@@ -87,18 +99,29 @@ open class PolicyResolver(
         val winner = hits.maxByOrNull { it.rule.priority }!!
 
         return when (winner.rule.policy) {
-            Policy.COALESCE -> PolicyOutcome.Coalesce(winner.job.id)
-            Policy.REPLACE -> PolicyOutcome.Replace(winner.job.id)
-            Policy.REJECT -> PolicyOutcome.Reject(
-                RejectionReason.ConflictsWithRunningJob(winner.job.id),
-            )
-            Policy.HOLD -> PolicyOutcome.Hold(winner.job.id)
+            Policy.COALESCE -> {
+                PolicyOutcome.Coalesce(winner.job.id)
+            }
+
+            Policy.REPLACE -> {
+                PolicyOutcome.Replace(winner.job.id)
+            }
+
+            Policy.REJECT -> {
+                PolicyOutcome.Reject(
+                    RejectionReason.ConflictsWithRunningJob(winner.job.id),
+                )
+            }
+
+            Policy.HOLD -> {
+                PolicyOutcome.Hold(winner.job.id)
+            }
+
             Policy.CANCEL_DESCENDANTS_THEN_RUN -> {
                 val descendants = candidates
                     .filter { (_, rel) ->
                         rel == Relation.DESCENDANT_TARGET || rel == Relation.SAME_TARGET
-                    }
-                    .map { it.first.id }
+                    }.map { it.first.id }
                     .ifEmpty { listOf(winner.job.id) }
                 PolicyOutcome.CancelDescendantsThenRun(descendants)
             }
@@ -110,9 +133,7 @@ open class PolicyResolver(
      * overlaps [targetPath], paired with the relation between the new
      * command's target and the existing job's target.
      */
-    private suspend fun findLiveOverlappingJobs(
-        targetPath: String,
-    ): List<Pair<JobRow, Relation>> {
+    private suspend fun findLiveOverlappingJobs(targetPath: String): List<Pair<JobRow, Relation>> {
         val live = setOf(JobState.PENDING, JobState.RUNNING)
         val out = mutableListOf<Pair<JobRow, Relation>>()
 
@@ -130,7 +151,8 @@ open class PolicyResolver(
         // ANCESTOR_TARGET (existing.target_path is a prefix of targetPath).
         // Walk each ancestor segment and look for live jobs at exactly that path.
         for (ancestorPath in ancestorsOf(targetPath)) {
-            val ancestors = jobDao.listByPathPrefix(ancestorPath, stage = null, states = live)
+            val ancestors = jobDao
+                .listByPathPrefix(ancestorPath, stage = null, states = live)
                 .filter { it.targetPath == ancestorPath }
             for (row in ancestors) {
                 out += row to Relation.ANCESTOR_TARGET

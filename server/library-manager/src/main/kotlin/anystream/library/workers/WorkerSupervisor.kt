@@ -3,11 +3,13 @@ package anystream.library.workers
 import anystream.db.tables.references.SETTING
 import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
+import anystream.library.jobs.JobDao
 import anystream.library.jobs.JobQueue
 import anystream.models.Stage
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
@@ -29,8 +31,10 @@ import org.slf4j.LoggerFactory
 @Inject
 class WorkerSupervisor(
     private val queue: JobQueue,
+    private val jobDao: JobDao,
     private val workers: Set<Worker>,
     private val db: DSLContext,
+    private val scope: CoroutineScope,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val lock = Mutex()
@@ -40,31 +44,45 @@ class WorkerSupervisor(
      * Launch one [WorkerLoop] per stage per pool size on [scope]. Idempotent;
      * a second call without [stop] in between is a no-op.
      */
-    suspend fun start(scope: CoroutineScope) = lock.withLock {
-        if (launched.isNotEmpty()) return@withLock
-        val poolSizes = readPoolSizes()
-        Stage.entries.forEach { stage ->
-            val pool = poolSizes[stage] ?: 0
-            if (pool <= 0) return@forEach
-            val template = workers.firstOrNull { it.stage == stage }
-            if (template == null) {
-                // No worker registered for this stage yet; skip silently.
-                return@forEach
+    suspend fun start() =
+        lock.withLock {
+            if (launched.isNotEmpty()) return@withLock
+            // Sweep RUNNING rows from a prior process before launching loops.
+            // claim() only picks PENDING, so without this any job that was
+            // claimed-but-not-completed before shutdown would be stranded
+            // (and any FETCH_IMAGE / REFRESH_METADATA work it owned would
+            // never complete).
+            val recovered = jobDao.recoverStaleClaims(System.currentTimeMillis())
+            if (recovered > 0) {
+                logger.info("WorkerSupervisor recovered $recovered stale RUNNING jobs")
             }
-            repeat(pool) { index ->
-                val worker = AdaptedWorker(template, "${stage.name.lowercase()}-${index + 1}")
-                val loop = WorkerLoop(worker, queue)
-                launched += scope.launch { loop.run() }
+            val poolSizes = readPoolSizes()
+            Stage.entries.forEach { stage ->
+                val pool = poolSizes[stage] ?: 0
+                if (pool <= 0) return@forEach
+                val template = workers.firstOrNull { it.stage == stage }
+                if (template == null) {
+                    // No worker registered for this stage yet; skip silently.
+                    return@forEach
+                }
+                repeat(pool) { index ->
+                    val worker = AdaptedWorker(template, "${stage.name.lowercase()}-${index + 1}")
+                    val loop = WorkerLoop(worker, queue)
+                    // jOOQ's transactionCoroutine blocks the calling thread waiting on a
+                    // reactive subscription. Running on Dispatchers.IO keeps that block
+                    // off the CPU pool where Default-thread starvation would deadlock.
+                    launched += scope.launch(Dispatchers.IO) { loop.run() }
+                }
             }
+            logger.info("WorkerSupervisor started ${launched.size} loops")
         }
-        logger.info("WorkerSupervisor started ${launched.size} loops")
-    }
 
     /** Cancel all launched loops. Safe to call repeatedly. */
-    suspend fun stop() = lock.withLock {
-        launched.forEach { it.cancel() }
-        launched.clear()
-    }
+    suspend fun stop() =
+        lock.withLock {
+            launched.forEach { it.cancel() }
+            launched.clear()
+        }
 
     private suspend fun readPoolSizes(): Map<Stage, Int> {
         val defaults = mapOf(
@@ -72,25 +90,32 @@ class WorkerSupervisor(
             Stage.IDENTIFY to 4,
             Stage.ANALYZE to 2,
             Stage.ENRICH to 2,
+            Stage.REFRESH_METADATA to 2,
+            Stage.FETCH_IMAGE to 4,
         )
         return defaults.mapValues { (stage, default) ->
             readSettingInt("workers.${stage.name.lowercase()}", default)
         }
     }
 
-    private suspend fun readSettingInt(key: String, default: Int): Int = try {
-        val raw = db.select(SETTING.VALUE)
-            .from(SETTING)
-            .where(SETTING.KEY.eq(key))
-            .fetchAsync()
-            .await()
-            .firstOrNull()
-            ?.value1()
-        raw?.trim()?.trim('"')?.toIntOrNull() ?: default
-    } catch (_: Throwable) {
-        logger.debug("Could not read setting {}, using default {}", key, default)
-        default
-    }
+    private suspend fun readSettingInt(
+        key: String,
+        default: Int,
+    ): Int =
+        try {
+            val raw = db
+                .select(SETTING.VALUE)
+                .from(SETTING)
+                .where(SETTING.KEY.eq(key))
+                .fetchAsync()
+                .await()
+                .firstOrNull()
+                ?.value1()
+            raw?.trim()?.trim('"')?.toIntOrNull() ?: default
+        } catch (_: Throwable) {
+            logger.debug("Could not read setting {}, using default {}", key, default)
+            default
+        }
 }
 
 /**
@@ -102,5 +127,6 @@ private class AdaptedWorker(
     override val workerId: String,
 ) : Worker by delegate {
     override val stage: Stage get() = delegate.stage
+
     override suspend fun run(job: ClaimedJob) = delegate.run(job)
 }

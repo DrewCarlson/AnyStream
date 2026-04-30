@@ -7,9 +7,12 @@ import anystream.db.MetadataDao
 import anystream.db.tables.references.METADATA
 import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
+import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobQueue
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
+import anystream.library.jobs.decodeJobPayload
+import anystream.library.jobs.encode
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.MetadataMutation
 import anystream.metadata.core.PendingImageDownload
@@ -20,6 +23,7 @@ import anystream.models.MetadataId
 import anystream.models.RefreshDepth
 import anystream.models.RemoteId
 import anystream.models.Stage
+import anystream.util.isRemoteId
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -62,22 +66,25 @@ class MetadataRefresher(
         if (job.row.targetKind != TargetKind.METADATA) {
             return WorkerOutcome.Failure.UnsupportedMediaKind
         }
-        val metadataId = MetadataId(job.row.targetId)
-        val record = metadataDao.find(metadataId)
-            ?: return WorkerOutcome.Failure.NoLibraryForTarget
+        val targetIdInput = MetadataId(job.row.targetId)
 
-        val providerId = record.providerId
+        // Target id may be either the row's opaque id (existing rows) or a
+        // RemoteId form (first-time imports queued by the IDENTIFY worker
+        // before any row exists locally).
+        val record = if (targetIdInput.isRemoteId) {
+            metadataDao.findByRemoteId(targetIdInput.value)
+        } else {
+            metadataDao.find(targetIdInput)
+        }
+        // Existing row uses its stored `remote_id`; first-time import parses
+        // it from the target id directly.
+        val remoteId = (record?.remoteId ?: targetIdInput.value.takeIf { targetIdInput.isRemoteId })
+            ?.let { RemoteId.parse(it) }
             ?: return WorkerOutcome.Failure.ProviderFailure(
-                providerId = "",
-                cause = IllegalStateException("metadata $metadataId has no provider_id"),
+                providerId = record?.providerId ?: "",
+                cause = IllegalStateException("could not derive RemoteId for $targetIdInput"),
             )
-
-        val remoteId = RemoteId.parse(metadataId.value)
-            ?: RemoteId.parse("$providerId:${record.mediaKind}:${metadataId.value}")
-            ?: return WorkerOutcome.Failure.ProviderFailure(
-                providerId = providerId,
-                cause = IllegalStateException("could not derive RemoteId for $metadataId"),
-            )
+        val metadataId = record?.id ?: targetIdInput
 
         // Drop any READY MediaLinks bound to this metadata to MATCHED while
         // we rewrite the canonical row.
@@ -91,33 +98,41 @@ class MetadataRefresher(
             coreMetadataService.import(remoteId)
         } catch (t: Throwable) {
             logger.error("Refresh failed importing $remoteId", t)
-            return WorkerOutcome.Failure.ProviderFailure(providerId = providerId, cause = t)
+            return WorkerOutcome.Failure.ProviderFailure(providerId = remoteId.provider, cause = t)
         }
 
         return when (outcome) {
             is WorkerOutcome.Success -> {
                 val mutation = outcome.value
                 enqueueImageJobs(mutation.pendingImages)
-                applyDepthFanOut(mutation, parseDepth(job.row.payload))
-                // Persist next_refresh_at on the row (writer also sets it, but
-                // belt-and-suspenders for callers that pass a writer-less stub).
-                runCatching {
-                    val now = Clock.System.now()
-                    val nextAt = refreshCadence.computeNextRefreshAt(
-                        kind = record.mediaKind,
-                        mediaType = record.mediaType,
-                        status = null,
-                        firstAirDate = if (record.mediaType == MediaType.TV_SHOW) record.firstAvailableAt else null,
-                        lastAirDate = null,
-                        nextAirDate = null,
-                        releaseDate = if (record.mediaType == MediaType.MOVIE) record.firstAvailableAt else null,
-                        now = now,
-                    )
-                    db.update(METADATA)
-                        .set(METADATA.NEXT_REFRESH_AT, nextAt.toEpochMilliseconds())
-                        .where(METADATA.ID.eq(metadataId))
-                        .executeAsync()
-                        .await()
+                val depth = job.row.payload.decodeJobPayload<JobPayload.RefreshMetadata>()
+                    ?.depth ?: RefreshDepth.SELF_ONLY
+                applyDepthFanOut(mutation, depth)
+                // Refresh cadence is recomputed below only when we already have
+                // a row at this id. For initial imports, MetadataWriter set
+                // next_refresh_at as part of the upsert. Use the writer's
+                // returned mutation id (the row's opaque id) — `metadataId`
+                // before import may have been the RemoteId form for a
+                // first-time import.
+                if (record != null) {
+                    runCatching {
+                        val now = Clock.System.now()
+                        val nextAt = refreshCadence.computeNextRefreshAt(
+                            kind = record.mediaKind,
+                            mediaType = record.mediaType,
+                            status = null,
+                            firstAirDate = if (record.mediaType == MediaType.TV_SHOW) record.firstAvailableAt else null,
+                            lastAirDate = null,
+                            nextAirDate = null,
+                            releaseDate = if (record.mediaType == MediaType.MOVIE) record.firstAvailableAt else null,
+                            now = now,
+                        )
+                        db.update(METADATA)
+                            .set(METADATA.NEXT_REFRESH_AT, nextAt.toEpochMilliseconds())
+                            .where(METADATA.ID.eq(mutation.metadataId))
+                            .executeAsync()
+                            .await()
+                    }
                 }
                 priorReadyLinkIds.forEach { id ->
                     mediaLinkDao.setLifecycleState(id, LifecycleState.READY)
@@ -137,14 +152,13 @@ class MetadataRefresher(
     private suspend fun enqueueImageJobs(pending: List<PendingImageDownload>) {
         val now = System.currentTimeMillis()
         for (image in pending) {
-            val payload = encodePending(image)
             queue.submit(
                 NewJobRow(
                     stage = Stage.FETCH_IMAGE,
                     targetKind = TargetKind.METADATA,
                     targetId = image.metadataId.value,
                     targetPath = "/metadata/${image.metadataId.value}",
-                    payload = payload,
+                    payload = JobPayload.FetchImage(image).encode(),
                     nextAttemptAt = now,
                 ),
             )
@@ -160,6 +174,7 @@ class MetadataRefresher(
             RefreshDepth.SELF_AND_DESCENDANTS -> mutation.seasonIds + mutation.episodeIds
             RefreshDepth.SELF_ONLY -> return
         }
+        val childPayload = JobPayload.RefreshMetadata(RefreshDepth.SELF_ONLY).encode()
         for (id in targets) {
             queue.submit(
                 NewJobRow(
@@ -167,37 +182,10 @@ class MetadataRefresher(
                     targetKind = TargetKind.METADATA,
                     targetId = id.value,
                     targetPath = "/metadata/${id.value}",
-                    payload = "{\"depth\":\"SELF_ONLY\"}",
+                    payload = childPayload,
                     nextAttemptAt = now,
                 ),
             )
-        }
-    }
-
-    companion object {
-        internal fun parseDepth(payload: String?): RefreshDepth {
-            if (payload.isNullOrBlank()) return RefreshDepth.SELF_ONLY
-            // Tiny hand-roll JSON read to avoid serialization noise.
-            val depthIdx = payload.indexOf("\"depth\"")
-            if (depthIdx < 0) return RefreshDepth.SELF_ONLY
-            val colon = payload.indexOf(':', depthIdx)
-            if (colon < 0) return RefreshDepth.SELF_ONLY
-            val openQuote = payload.indexOf('"', colon)
-            if (openQuote < 0) return RefreshDepth.SELF_ONLY
-            val closeQuote = payload.indexOf('"', openQuote + 1)
-            if (closeQuote < 0) return RefreshDepth.SELF_ONLY
-            val raw = payload.substring(openQuote + 1, closeQuote)
-            return runCatching { RefreshDepth.valueOf(raw) }.getOrDefault(RefreshDepth.SELF_ONLY)
-        }
-
-        internal fun encodePending(image: PendingImageDownload): String {
-            val src = image.source
-            val type = src.imageType.name
-            val url = src.remoteUrl.replace("\\", "\\\\").replace("\"", "\\\"")
-            return "{\"metadataId\":\"${image.metadataId.value}\"," +
-                "\"rootMetadataId\":\"${image.rootMetadataId.value}\"," +
-                "\"imageType\":\"$type\"," +
-                "\"remoteUrl\":\"$url\"}"
         }
     }
 }

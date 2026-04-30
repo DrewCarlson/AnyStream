@@ -1,20 +1,3 @@
-/*
- * AnyStream
- * Copyright (C) 2023 AnyStream Maintainers
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Affero General Public License for more details.
- *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
- */
 package anystream.routes
 
 import anystream.data.MetadataDbQueries
@@ -22,12 +5,13 @@ import anystream.data.UserSession
 import anystream.db.MediaLinkDao
 import anystream.di.ServerScope
 import anystream.jobs.GenerateVideoPreviewJob
-import anystream.media.LibraryService
-import anystream.models.Descriptor
+import anystream.library.LibraryCoordinator
+import anystream.library.LibraryReader
 import anystream.models.DirectoryId
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.Permission
+import anystream.models.RemoteId
 import anystream.models.api.*
 import anystream.models.filename
 import dev.zacsweers.metro.ContributesIntoSet
@@ -56,7 +40,8 @@ import org.drewcarlson.ktor.permissions.withAnyPermission
 )
 @Inject
 class MediaLinkRoutes(
-    private val libraryService: LibraryService,
+    private val libraryReader: LibraryReader,
+    private val coordinator: LibraryCoordinator,
     private val mediaLinkDao: MediaLinkDao,
     private val queries: MetadataDbQueries,
     private val generateVideoPreviewJob: GenerateVideoPreviewJob,
@@ -85,14 +70,10 @@ class MediaLinkRoutes(
                         get("/generate-preview") { getGeneratePreview() }
 
                         route("/matches") {
-                            get { getMatches() }
-
                             put { putMediaLinkMatch() }
                         }
 
                         delete { deleteMediaLink() }
-
-                        get("/analyze") { getAnalyzeMediaLink() }
                     }
                 }
             }
@@ -111,20 +92,20 @@ class MediaLinkRoutes(
     }
 
     suspend fun RoutingContext.getLibraryFolders() {
-        call.respond(LibraryFolderList(libraryService.getLibraryFolders()))
+        call.respond(LibraryFolderList(libraryReader.getLibraryFolders()))
     }
 
     suspend fun RoutingContext.getUnmappedFiles() {
         val import = runCatching { call.receiveNullable<MediaScanRequest>() }
             .getOrNull() ?: return call.respond(UnprocessableEntity)
-        call.respond(libraryService.findUnmappedFiles(import))
+        call.respond(libraryReader.findUnmappedFiles(import))
     }
 
     suspend fun RoutingContext.getListFiles() {
         val root = call.parameters["root"]
         val showFiles = call.parameters["showFiles"]?.toBoolean() == true
 
-        call.respond(libraryService.listFiles(root, showFiles))
+        call.respond(libraryReader.listFiles(root, showFiles))
     }
 
     suspend fun RoutingContext.getGeneratePreview() {
@@ -133,50 +114,20 @@ class MediaLinkRoutes(
         call.respond(OK)
     }
 
-    suspend fun RoutingContext.getMatches() {
-        val mediaLink = mediaLink() ?: return call.respond(NotFound)
-        val matches = libraryService.refreshMetadata(mediaLink, import = false)
-        call.respond(matches)
-    }
-
     suspend fun RoutingContext.putMediaLinkMatch() {
         val mediaLink = mediaLink() ?: return call.respond(NotFound)
         val body = call.receive<JsonObject>()
         val remoteId = body["remoteId"]
             ?.jsonPrimitive
             ?.contentOrNull
+            ?.let(RemoteId::parse)
             ?: return call.respond(UnprocessableEntity)
-        libraryService.matchMediaLink(mediaLink, remoteId)
-        call.respond(OK)
+        call.respond(coordinator.rematch(mediaLink.id, remoteId))
     }
 
     suspend fun RoutingContext.deleteMediaLink() {
         val mediaLink = mediaLink() ?: return call.respond(NotFound)
-        if (libraryService.removeMediaLink(mediaLink)) {
-            call.respond(OK)
-        } else {
-            call.respond(NotFound)
-        }
-    }
-
-    suspend fun RoutingContext.getAnalyzeMediaLink() {
-        val waitForResult = call.parameters["waitForResult"]?.toBoolean() == true
-        val mediaLink = mediaLink() ?: return call.respond(UnprocessableEntity)
-
-        val descriptors = listOf(Descriptor.VIDEO, Descriptor.AUDIO)
-        val mediaLinkIds = mediaLinkDao
-            .findIdsByMediaLinkIdAndDescriptors(mediaLink.id, descriptors)
-            .takeIf { it.isNotEmpty() }
-            ?: return call.respond(NotFound)
-
-        if (waitForResult) {
-            call.respond(libraryService.analyzeMediaFiles(mediaLinkIds, overwrite = true))
-        } else {
-            scope.launch {
-                libraryService.analyzeMediaFiles(mediaLinkIds, overwrite = true)
-            }
-            call.respond(OK)
-        }
+        call.respond(coordinator.removeMediaLink(mediaLink.id))
     }
 
     suspend fun RoutingContext.getMediaLink() {

@@ -78,7 +78,8 @@ CREATE TABLE job_log
     job_id INTEGER NOT NULL REFERENCES job (id) ON DELETE CASCADE,
     at     BIGINT  NOT NULL,
     event  TEXT    NOT NULL CHECK (event IN
-                                    ('CLAIMED', 'HEARTBEAT', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'RETRY')),
+                                    ('CLAIMED', 'HEARTBEAT', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'RETRY',
+                                     'RECOVERED', 'RECOVERED_FAILED')),
     detail TEXT
 );
 
@@ -451,8 +452,9 @@ INSERT INTO command_policy (incoming_command, running_stage, running_relation, p
     ('RescanDirectory', 'DISCOVER', 'ANCESTOR_TARGET',   'REJECT',   100),
     -- (queued not started case is also covered by SAME_TARGET coalesce above)
 
-    -- Refresh(Show, descendants) vs Refresh(Show, self_only) -> replace narrower
-    ('RefreshMetadata', 'REFRESH_METADATA', 'SAME_TARGET',       'REPLACE', 100),
+    -- Refresh on the same target while another Refresh is live -> coalesce
+    -- (multiple workers asking for the same show import share one job).
+    ('RefreshMetadata', 'REFRESH_METADATA', 'SAME_TARGET',       'COALESCE', 100),
     -- Refresh(Episode) under Refresh(Show, descendants) -> coalesce into broader
     ('RefreshMetadata', 'REFRESH_METADATA', 'ANCESTOR_TARGET',   'COALESCE', 100),
 

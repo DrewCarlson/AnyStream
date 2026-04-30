@@ -64,7 +64,7 @@ class LibraryCoordinatorTest :
 
         test("rematch enqueues IDENTIFY job") {
             coordinator
-                .rematch(MediaLinkId("m"), RemoteId.parseOrThrow("wire:MOVIE:1"))
+                .rematch(MediaLinkId("m"), RemoteId.parseOrThrow("wire:movie:1"))
                 .shouldBeInstanceOf<CommandAcceptance.Accepted>()
         }
 

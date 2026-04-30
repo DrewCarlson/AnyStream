@@ -1,46 +1,26 @@
-/*
- * AnyStream
- * Copyright (C) 2024 AnyStream Maintainers
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Affero General Public License for more details.
- *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
- */
 package anystream.routes
 
 import anystream.data.MetadataDbQueries
 import anystream.di.ServerScope
-import anystream.media.LibraryService
+import anystream.library.LibraryCoordinator
+import anystream.library.LibraryReader
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.Permission
 import anystream.models.api.AddLibraryFolderRequest
 import anystream.models.api.AddLibraryFolderResponse
-import anystream.models.api.MediaScanResult
 import anystream.util.logger
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.ktor.http.HttpStatusCode.Companion.NotFound
-import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.server.auth.authenticate
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import org.drewcarlson.ktor.permissions.withAnyPermission
 import org.drewcarlson.ktor.permissions.withPermission
 
@@ -51,9 +31,9 @@ import org.drewcarlson.ktor.permissions.withPermission
 )
 @Inject
 class LibraryRoutes(
-    private val libraryService: LibraryService,
+    private val libraryReader: LibraryReader,
+    private val coordinator: LibraryCoordinator,
     private val queries: MetadataDbQueries,
-    private val scope: CoroutineScope,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/library") {
@@ -88,14 +68,14 @@ class LibraryRoutes(
     }
 
     suspend fun RoutingContext.getLibraries() {
-        call.respond(libraryService.getLibraries())
+        call.respond(libraryReader.getLibraries())
     }
 
     suspend fun RoutingContext.getLibrary() {
         val libraryId = LibraryId(call.parameters["libraryId"] ?: return call.respond(NotFound))
         val includeLinks = call.parameters["includeLinks"]?.toBoolean() ?: false
         val library =
-            libraryService.getLibrary(libraryId) ?: return call.respond(NotFound)
+            libraryReader.getLibrary(libraryId) ?: return call.respond(NotFound)
 
         when (library.mediaKind) {
             MediaKind.MOVIE -> {
@@ -128,7 +108,7 @@ class LibraryRoutes(
             call.parameters["libraryId"]
                 ?.let(::LibraryId)
                 ?: return call.respond(NotFound)
-        call.respond(libraryService.getLibraryRootDirectories(libraryId))
+        call.respond(libraryReader.getLibraryRootDirectories(libraryId))
     }
 
     suspend fun RoutingContext.getScanLibraryDirectory() {
@@ -137,25 +117,11 @@ class LibraryRoutes(
                 ?.let(::DirectoryId)
                 ?: return call.respond(UnprocessableEntity)
 
-        val directory = libraryService.getDirectory(directoryId)
-            ?: return call.respond(NotFound)
-
-        scope.launch {
-            when (val result = libraryService.scan(directory)) {
-                is MediaScanResult.Success -> {
-                    // todo: New media links under existing directories will not get a metadata refresh
-                    result.directories.addedIds.forEach { id ->
-                        libraryService.refreshMetadata(DirectoryId(id))
-                    }
-                }
-
-                else -> {
-                    // TODO: Handle errors
-                }
-            }
+        if (libraryReader.getDirectory(directoryId) == null) {
+            return call.respond(NotFound)
         }
 
-        call.respond(OK)
+        call.respond(coordinator.rescanDirectory(directoryId))
     }
 
     suspend fun RoutingContext.deleteLibraryDirectory() {
@@ -164,8 +130,11 @@ class LibraryRoutes(
                 ?.let(::DirectoryId)
                 ?: return call.respond(UnprocessableEntity)
 
-        val result = if (libraryService.removeDirectory(directoryId)) OK else NotFound
-        call.respond(result)
+        if (libraryReader.getDirectory(directoryId) == null) {
+            return call.respond(NotFound)
+        }
+
+        call.respond(coordinator.removeLibraryRoot(directoryId))
     }
 
     suspend fun RoutingContext.addLibraryFolder() {
@@ -181,7 +150,7 @@ class LibraryRoutes(
             return call.respond(AddLibraryFolderResponse.RequestError(e.stackTraceToString()))
         }
 
-        call.respond(libraryService.addLibraryFolderAndScan(libraryId, request.path))
+        call.respond(coordinator.addLibraryRoot(libraryId, request.path))
     }
 
     suspend fun RoutingContext.getScanLibrary() {
@@ -189,14 +158,8 @@ class LibraryRoutes(
             call.parameters["libraryId"]
                 ?.let(::LibraryId)
                 ?: return call.respond(UnprocessableEntity)
-        val directories = libraryService.getLibraryDirectories(libraryId)
-
-        scope.launch {
-            directories.forEach { directory ->
-                libraryService.scan(directory)
-            }
-        }
-
-        call.respond(OK)
+        val directories = libraryReader.getLibraryDirectories(libraryId)
+        val acceptances = directories.map { coordinator.rescanDirectory(it.id) }
+        call.respond(acceptances)
     }
 }

@@ -17,11 +17,14 @@
  */
 package anystream.routes
 
+import anystream.commands.WorkerOutcome
 import anystream.data.*
 import anystream.di.ServerScope
-import anystream.metadata.MetadataService
+import anystream.db.MetadataDao
+import anystream.metadata.core.CoreMetadataService
 import anystream.models.MetadataId
 import anystream.models.Permission
+import anystream.models.RemoteId
 import anystream.models.api.*
 import anystream.util.isRemoteId
 import dev.zacsweers.metro.ContributesIntoSet
@@ -41,8 +44,9 @@ import org.drewcarlson.ktor.permissions.withAnyPermission
 )
 @Inject
 class MediaRoutes(
-    private val metadataService: MetadataService,
+    private val core: CoreMetadataService,
     private val queries: MetadataDbQueries,
+    private val metadataDao: MetadataDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/media") {
@@ -71,55 +75,34 @@ class MediaRoutes(
             call.parameters["includePlaybackStates"]?.toBoolean() ?: true
         val playbackStateUserId = if (includePlaybackState) session.userId else null
 
-        if (!metadataId.isRemoteId) {
-            val response = queries.findMediaById(
-                metadataId = metadataId,
-                includeLinks = includeLinks,
-                includePlaybackStateForUser = playbackStateUserId,
-            )
-            return if (response == null) {
-                call.respond(NotFound)
-            } else {
-                call.respond(response)
+        // Path id may be either the opaque public ObjectId (the typical
+        // front-end key) or a provider-scoped RemoteId form (`wire:movie:N`).
+        // RemoteId-shaped input triggers an on-demand import — the row may
+        // not yet exist — and is then resolved to its opaque id via
+        // `metadata.remote_id`.
+        val effectiveId = if (metadataId.isRemoteId) {
+            val remoteId = RemoteId.parse(metadataId.value)
+                ?: return call.respond(NotFound)
+            when (core.import(remoteId)) {
+                is WorkerOutcome.Success -> {
+                    metadataDao.findByRemoteId(remoteId.canonical)?.id
+                        ?: return call.respond(NotFound)
+                }
+                is WorkerOutcome.Failure -> return call.respond(NotFound)
             }
+        } else {
+            metadataId
         }
-        when (val queryResult = metadataService.findByRemoteId(metadataId.value)) {
-            is QueryMetadataResult.Success -> {
-                if (queryResult.results.isEmpty()) {
-                    return call.respond(NotFound)
-                }
-                val response = when (val match = queryResult.results.first()) {
-                    is MetadataMatch.MovieMatch -> {
-                        MovieResponse(match.movie)
-                    }
 
-                    is MetadataMatch.TvShowMatch -> {
-                        val tvExtras = queryResult.extras?.asTvShowExtras()
-                        when {
-                            tvExtras?.episodeNumber != null -> {
-                                EpisodeResponse(match.episodes.first(), match.tvShow)
-                            }
-
-                            tvExtras?.seasonNumber != null -> {
-                                SeasonResponse(
-                                    match.tvShow,
-                                    match.seasons.first(),
-                                    match.episodes,
-                                )
-                            }
-
-                            else -> {
-                                TvShowResponse(match.tvShow, match.seasons)
-                            }
-                        }
-                    }
-                }
-                call.respond(response)
-            }
-
-            else -> {
-                call.respond(NotFound)
-            }
+        val response = queries.findMediaById(
+            metadataId = effectiveId,
+            includeLinks = includeLinks,
+            includePlaybackStateForUser = playbackStateUserId,
+        )
+        if (response == null) {
+            call.respond(NotFound)
+        } else {
+            call.respond(response)
         }
     }
 }

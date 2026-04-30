@@ -260,7 +260,7 @@ private fun Popular.PopularTvShows(sizeMultiplier: Float) {
                     Text(it)
                 }
             },
-            isAdded = tvShow.isAdded,
+            isAdded = true,
         )
     }
 }

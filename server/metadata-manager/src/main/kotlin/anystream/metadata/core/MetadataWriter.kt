@@ -10,9 +10,11 @@ import anystream.metadata.core.api.ProviderRecord
 import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.MetadataId
+import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
+import kotlinx.serialization.Serializable
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
@@ -48,6 +50,7 @@ sealed interface MetadataMutation {
 /**
  * A queued image fetch the metadata-manager core could not perform inline.
  */
+@Serializable
 data class PendingImageDownload(
     val metadataId: MetadataId,
     val rootMetadataId: MetadataId,
@@ -98,15 +101,17 @@ class MetadataWriter(
         record: ProviderRecord.Movie,
         providerId: ProviderId,
     ): MetadataMutation.Movie {
-        val metadataId = MetadataId(record.remoteId.canonical)
+        val remoteIdString = record.remoteId.canonical
+        val provisionalId = resolveOrAllocateId(remoteIdString)
         val now = Clock.System.now()
-        val existingRevision = currentRevision(metadataId)
+        val existingRevision = currentRevisionByRemoteId(remoteIdString)
         val nextRevision = (existingRevision ?: 0) + 1
         val inserted = existingRevision == null
         val nextRefreshAt = nextRefreshFor(record, now)
 
-        upsertMetadataRow(
-            id = metadataId,
+        val metadataId = upsertMetadataRow(
+            id = provisionalId,
+            remoteId = remoteIdString,
             parentId = null,
             rootId = null,
             title = record.title,
@@ -155,15 +160,17 @@ class MetadataWriter(
         record: ProviderRecord.TvShow,
         providerId: ProviderId,
     ): MetadataMutation.TvShow {
-        val showId = MetadataId(record.remoteId.canonical)
+        val showRemote = record.remoteId.canonical
+        val provisionalShowId = resolveOrAllocateId(showRemote)
         val now = Clock.System.now()
-        val existingRevision = currentRevision(showId)
+        val existingRevision = currentRevisionByRemoteId(showRemote)
         val nextRevision = (existingRevision ?: 0) + 1
         val inserted = existingRevision == null
         val nextRefreshAt = nextRefreshFor(record, now)
 
-        upsertMetadataRow(
-            id = showId,
+        val showId = upsertMetadataRow(
+            id = provisionalShowId,
+            remoteId = showRemote,
             parentId = null,
             rootId = null,
             title = record.title,
@@ -200,12 +207,13 @@ class MetadataWriter(
         record.images.forEach { src -> pending += PendingImageDownload(showId, showId, src) }
 
         for (season in record.seasons) {
-            val seasonId = MetadataId(season.remoteId.canonical)
-            seasonIds += seasonId
-            val seasonExisting = currentRevision(seasonId)
+            val seasonRemote = season.remoteId.canonical
+            val provisionalSeasonId = resolveOrAllocateId(seasonRemote)
+            val seasonExisting = currentRevisionByRemoteId(seasonRemote)
             val seasonRevision = (seasonExisting ?: 0) + 1
-            upsertMetadataRow(
-                id = seasonId,
+            val seasonId = upsertMetadataRow(
+                id = provisionalSeasonId,
+                remoteId = seasonRemote,
                 parentId = showId,
                 rootId = showId,
                 title = season.title ?: "Season ${season.seasonNumber}",
@@ -221,16 +229,18 @@ class MetadataWriter(
                 insert = seasonExisting == null,
                 nextRefreshAt = nextRefreshFor(season, now),
             )
+            seasonIds += seasonId
             season.images.forEach { src ->
                 pending += PendingImageDownload(seasonId, showId, src)
             }
             for (episode in season.episodes) {
-                val episodeId = MetadataId(episode.remoteId.canonical)
-                episodeIds += episodeId
-                val episodeExisting = currentRevision(episodeId)
+                val episodeRemote = episode.remoteId.canonical
+                val provisionalEpisodeId = resolveOrAllocateId(episodeRemote)
+                val episodeExisting = currentRevisionByRemoteId(episodeRemote)
                 val episodeRevision = (episodeExisting ?: 0) + 1
-                upsertMetadataRow(
-                    id = episodeId,
+                val episodeId = upsertMetadataRow(
+                    id = provisionalEpisodeId,
+                    remoteId = episodeRemote,
                     parentId = seasonId,
                     rootId = showId,
                     title = episode.title,
@@ -249,6 +259,7 @@ class MetadataWriter(
                     insert = episodeExisting == null,
                     nextRefreshAt = nextRefreshFor(episode, now),
                 )
+                episodeIds += episodeId
                 episode.images.forEach { src ->
                     pending += PendingImageDownload(episodeId, showId, src)
                 }
@@ -270,6 +281,7 @@ class MetadataWriter(
     @Suppress("LongParameterList")
     private suspend fun upsertMetadataRow(
         id: MetadataId,
+        remoteId: String,
         parentId: MetadataId?,
         rootId: MetadataId?,
         title: String,
@@ -287,62 +299,175 @@ class MetadataWriter(
         providerId: ProviderId,
         revision: Int,
         now: Instant,
-        insert: Boolean,
+        @Suppress("UNUSED_PARAMETER") insert: Boolean,
         nextRefreshAt: Long? = null,
-    ) {
-        if (insert) {
-            db.insertInto(METADATA)
-                .set(METADATA.ID, id)
-                .set(METADATA.PARENT_ID, parentId)
-                .set(METADATA.ROOT_ID, rootId)
-                .set(METADATA.TITLE, title)
-                .set(METADATA.OVERVIEW, overview)
-                .set(METADATA.TMDB_ID, tmdbId)
-                .set(METADATA.IMDB_ID, imdbId)
-                .set(METADATA.FIRST_AVAILABLE_AT, firstAvailableAt)
-                .set(METADATA.INDEX, index)
-                .set(METADATA.PARENT_INDEX, parentIndex)
-                .set(METADATA.RUNTIME, runtime)
-                .set(METADATA.TMDB_RATING, tmdbRating)
-                .set(METADATA.CONTENT_RATING, contentRating)
-                .set(METADATA.CREATED_AT, now)
-                .set(METADATA.UPDATED_AT, now)
-                .set(METADATA.MEDIA_KIND, mediaKind)
-                .set(METADATA.MEDIA_TYPE, mediaType)
-                .set(METADATA.METADATA_REVISION, revision)
-                .set(METADATA.PROVIDER_ID, providerId.value)
-                .set(METADATA.LAST_REFRESHED_AT, epochSeconds(now))
-                .set(METADATA.NEXT_REFRESH_AT, nextRefreshAt)
-                .executeAsync()
+    ): MetadataId {
+        // Find-then-update / insert-new, keyed on `remote_id`. Two callers
+        // racing the same record may both reach the INSERT branch; the
+        // catch falls back to UPDATE so concurrent writers converge.
+        val existing = db
+            .select(METADATA.ID)
+            .from(METADATA)
+            .where(METADATA.REMOTE_ID.eq(remoteId))
+            .fetchAsync()
+            .await()
+            .firstOrNull()
+            ?.value1()
+        if (existing != null) {
+            updateRow(
+                existing,
+                parentId, rootId, title, overview, tmdbId, imdbId,
+                firstAvailableAt, index, parentIndex, runtime, tmdbRating,
+                contentRating, mediaType, mediaKind, providerId, revision,
+                now, nextRefreshAt,
+            )
+            return existing
+        }
+        return try {
+            insertRow(
+                id, remoteId, parentId, rootId, title, overview, tmdbId,
+                imdbId, firstAvailableAt, index, parentIndex, runtime,
+                tmdbRating, contentRating, mediaType, mediaKind, providerId,
+                revision, now, nextRefreshAt,
+            )
+            id
+        } catch (e: org.jooq.exception.IntegrityConstraintViolationException) {
+            // Lost a race on UNIQUE(remote_id). The winner's row is now in
+            // the DB; pick up its id and apply our update.
+            val winner = db
+                .select(METADATA.ID)
+                .from(METADATA)
+                .where(METADATA.REMOTE_ID.eq(remoteId))
+                .fetchAsync()
                 .await()
-        } else {
-            db.update(METADATA)
-                .set(METADATA.TITLE, title)
-                .set(METADATA.OVERVIEW, overview)
-                .set(METADATA.TMDB_ID, tmdbId)
-                .set(METADATA.IMDB_ID, imdbId)
-                .set(METADATA.FIRST_AVAILABLE_AT, firstAvailableAt)
-                .set(METADATA.INDEX, index)
-                .set(METADATA.PARENT_INDEX, parentIndex)
-                .set(METADATA.RUNTIME, runtime)
-                .set(METADATA.TMDB_RATING, tmdbRating)
-                .set(METADATA.CONTENT_RATING, contentRating)
-                .set(METADATA.UPDATED_AT, now)
-                .set(METADATA.METADATA_REVISION, revision)
-                .set(METADATA.PROVIDER_ID, providerId.value)
-                .set(METADATA.LAST_REFRESHED_AT, epochSeconds(now))
-                .set(METADATA.NEXT_REFRESH_AT, nextRefreshAt)
-                .where(METADATA.ID.eq(id))
-                .executeAsync()
-                .await()
+                .firstOrNull()
+                ?.value1()
+                ?: throw e
+            updateRow(
+                winner,
+                parentId, rootId, title, overview, tmdbId, imdbId,
+                firstAvailableAt, index, parentIndex, runtime, tmdbRating,
+                contentRating, mediaType, mediaKind, providerId, revision,
+                now, nextRefreshAt,
+            )
+            winner
         }
     }
 
-    private suspend fun currentRevision(metadataId: MetadataId): Int? {
+    @Suppress("LongParameterList")
+    private suspend fun insertRow(
+        id: MetadataId,
+        remoteId: String,
+        parentId: MetadataId?,
+        rootId: MetadataId?,
+        title: String,
+        overview: String,
+        tmdbId: Int?,
+        imdbId: String?,
+        firstAvailableAt: Instant?,
+        index: Int?,
+        parentIndex: Int?,
+        runtime: Duration?,
+        tmdbRating: Int?,
+        contentRating: String?,
+        mediaType: MediaType,
+        mediaKind: MediaKind,
+        providerId: ProviderId,
+        revision: Int,
+        now: Instant,
+        nextRefreshAt: Long?,
+    ) {
+        db.insertInto(METADATA)
+            .set(METADATA.ID, id)
+            .set(METADATA.REMOTE_ID, remoteId)
+            .set(METADATA.PARENT_ID, parentId)
+            .set(METADATA.ROOT_ID, rootId)
+            .set(METADATA.TITLE, title)
+            .set(METADATA.OVERVIEW, overview)
+            .set(METADATA.TMDB_ID, tmdbId)
+            .set(METADATA.IMDB_ID, imdbId)
+            .set(METADATA.FIRST_AVAILABLE_AT, firstAvailableAt)
+            .set(METADATA.INDEX, index)
+            .set(METADATA.PARENT_INDEX, parentIndex)
+            .set(METADATA.RUNTIME, runtime)
+            .set(METADATA.TMDB_RATING, tmdbRating)
+            .set(METADATA.CONTENT_RATING, contentRating)
+            .set(METADATA.CREATED_AT, now)
+            .set(METADATA.UPDATED_AT, now)
+            .set(METADATA.MEDIA_KIND, mediaKind)
+            .set(METADATA.MEDIA_TYPE, mediaType)
+            .set(METADATA.METADATA_REVISION, revision)
+            .set(METADATA.PROVIDER_ID, providerId.value)
+            .set(METADATA.LAST_REFRESHED_AT, epochSeconds(now))
+            .set(METADATA.NEXT_REFRESH_AT, nextRefreshAt)
+            .executeAsync()
+            .await()
+    }
+
+    @Suppress("LongParameterList")
+    private suspend fun updateRow(
+        id: MetadataId,
+        parentId: MetadataId?,
+        rootId: MetadataId?,
+        title: String,
+        overview: String,
+        tmdbId: Int?,
+        imdbId: String?,
+        firstAvailableAt: Instant?,
+        index: Int?,
+        parentIndex: Int?,
+        runtime: Duration?,
+        tmdbRating: Int?,
+        contentRating: String?,
+        mediaType: MediaType,
+        mediaKind: MediaKind,
+        providerId: ProviderId,
+        revision: Int,
+        now: Instant,
+        nextRefreshAt: Long?,
+    ) {
+        db.update(METADATA)
+            .set(METADATA.PARENT_ID, parentId)
+            .set(METADATA.ROOT_ID, rootId)
+            .set(METADATA.TITLE, title)
+            .set(METADATA.OVERVIEW, overview)
+            .set(METADATA.TMDB_ID, tmdbId)
+            .set(METADATA.IMDB_ID, imdbId)
+            .set(METADATA.FIRST_AVAILABLE_AT, firstAvailableAt)
+            .set(METADATA.INDEX, index)
+            .set(METADATA.PARENT_INDEX, parentIndex)
+            .set(METADATA.RUNTIME, runtime)
+            .set(METADATA.TMDB_RATING, tmdbRating)
+            .set(METADATA.CONTENT_RATING, contentRating)
+            .set(METADATA.UPDATED_AT, now)
+            .set(METADATA.MEDIA_KIND, mediaKind)
+            .set(METADATA.MEDIA_TYPE, mediaType)
+            .set(METADATA.METADATA_REVISION, revision)
+            .set(METADATA.PROVIDER_ID, providerId.value)
+            .set(METADATA.LAST_REFRESHED_AT, epochSeconds(now))
+            .set(METADATA.NEXT_REFRESH_AT, nextRefreshAt)
+            .where(METADATA.ID.eq(id))
+            .executeAsync()
+            .await()
+    }
+
+    private suspend fun resolveOrAllocateId(remoteId: String): MetadataId {
+        val existing = db
+            .select(METADATA.ID)
+            .from(METADATA)
+            .where(METADATA.REMOTE_ID.eq(remoteId))
+            .fetchAsync()
+            .await()
+            .firstOrNull()
+            ?.value1()
+        return existing ?: MetadataId(ObjectId.next())
+    }
+
+    private suspend fun currentRevisionByRemoteId(remoteId: String): Int? {
         val row = db
             .select(METADATA.METADATA_REVISION)
             .from(METADATA)
-            .where(METADATA.ID.eq(metadataId))
+            .where(METADATA.REMOTE_ID.eq(remoteId))
             .fetchAsync()
             .await()
             .firstOrNull() ?: return null

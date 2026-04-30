@@ -17,9 +17,9 @@
  */
 package anystream.client.api
 
-import anystream.client.AnyStreamClientException
 import anystream.client.SessionDataStore
 import anystream.client.json
+import anystream.commands.CommandAcceptance
 import anystream.models.Directory
 import anystream.models.DirectoryId
 import anystream.models.Library
@@ -27,13 +27,13 @@ import anystream.models.LibraryId
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.RefreshDepth
 import anystream.models.api.AddLibraryFolderRequest
-import anystream.models.api.AddLibraryFolderResponse
+import anystream.models.api.RefreshMetadataRequest
 import anystream.models.api.CurrentlyWatching
 import anystream.models.api.HomeResponse
 import anystream.models.api.LibraryFolderList
 import anystream.models.api.ListFilesResponse
-import anystream.models.api.MediaAnalyzerResult
 import anystream.models.api.MediaLinkMatchResult
 import anystream.models.api.MediaLinkResponse
 import anystream.models.api.MediaLookupResponse
@@ -136,26 +136,16 @@ class LibraryApiClient(
     suspend fun addLibraryFolder(
         libraryId: LibraryId,
         path: String,
-    ): AddLibraryFolderResponse {
-        return try {
-            core.http
-                .put("/api/library/${libraryId.value}") {
-                    contentType(ContentType.Application.Json)
-                    setBody(AddLibraryFolderRequest(path))
-                }.bodyOrThrow()
-        } catch (e: AnyStreamClientException) {
-            e.printStackTrace()
-            AddLibraryFolderResponse.RequestError(e.stackTraceToString())
-        }
+    ): CommandAcceptance {
+        return core.http
+            .put("/api/library/${libraryId.value}") {
+                contentType(ContentType.Application.Json)
+                setBody(AddLibraryFolderRequest(path))
+            }.bodyOrThrow()
     }
 
-    suspend fun removeMediaLink(mediaLinkId: MediaLinkId): Boolean {
-        return try {
-            core.http.delete("/api/medialink/${mediaLinkId.value}").orThrow()
-            true
-        } catch (e: AnyStreamClientException) {
-            if (e.response?.status == NotFound) false else throw e
-        }
+    suspend fun removeMediaLink(mediaLinkId: MediaLinkId): CommandAcceptance {
+        return core.http.delete("/api/medialink/${mediaLinkId.value}").bodyOrThrow()
     }
 
     suspend fun getDirectories(libraryId: LibraryId): List<Directory> {
@@ -167,35 +157,18 @@ class LibraryApiClient(
         }
     }
 
-    suspend fun removeDirectory(directoryId: DirectoryId): Boolean {
-        return try {
-            core.http.delete("/api/library/directory/${directoryId.value}").bodyOrThrow()
-        } catch (e: Exception) {
-            e.printStackTrace()
-            false
-        }
+    suspend fun removeDirectory(directoryId: DirectoryId): CommandAcceptance {
+        return core.http.delete("/api/library/directory/${directoryId.value}").bodyOrThrow()
     }
 
-    suspend fun scanDirectory(
-        directoryId: DirectoryId,
-        refreshMetadata: Boolean = false,
-    ) {
-        try {
-            core.http
-                .get("/api/library/directory/${directoryId.value}/scan") {
-                    parameter("refreshMetadata", refreshMetadata)
-                }.bodyOrThrow()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+    suspend fun scanDirectory(directoryId: DirectoryId): CommandAcceptance {
+        return core.http
+            .get("/api/library/directory/${directoryId.value}/scan")
+            .bodyOrThrow()
     }
 
-    suspend fun scanLibrary(libraryId: LibraryId) {
-        try {
-            core.http.get("/api/library/${libraryId.value}/scan").orThrow()
-        } catch (e: Throwable) {
-            e.printStackTrace()
-        }
+    suspend fun scanLibrary(libraryId: LibraryId): List<CommandAcceptance> {
+        return core.http.get("/api/library/${libraryId.value}/scan").bodyOrThrow()
     }
 
     suspend fun getLibraryFolderList(): LibraryFolderList {
@@ -215,22 +188,27 @@ class LibraryApiClient(
             }.bodyOrThrow()
     }
 
-    suspend fun analyzeMediaLink(mediaLinkId: MediaLinkId): List<MediaAnalyzerResult> {
-        return core.http
-            .get("/api/medialink/${mediaLinkId.value}/analyze") {
-                parameter("waitForResult", true)
-            }.bodyOrThrow()
-    }
-
-    suspend fun analyzeMediaLinksAsync(mediaLinkId: MediaLinkId) {
-        core.http
-            .get("/api/medialink/${mediaLinkId.value}/analyze") {
-                parameter("waitForResult", false)
-            }.bodyOrThrow<String>()
-    }
-
     suspend fun lookupMedia(mediaId: MetadataId): MediaLookupResponse {
         return core.http.get("/api/media/${mediaId.value}").bodyOrThrow()
+    }
+
+    /**
+     * Submit a metadata refresh for [mediaId]. [mediaType] is one of
+     * `movie`, `show`, `season`, `episode`. The server queues a
+     * `REFRESH_METADATA` job under [depth]; concurrent refreshes for the
+     * same target are coalesced by the policy resolver.
+     */
+    suspend fun refreshMetadata(
+        mediaId: MetadataId,
+        mediaType: String,
+        depth: RefreshDepth,
+    ): CommandAcceptance {
+        return core.http
+            .post("/api/metadata/${mediaId.value}/refresh") {
+                parameter("mediaType", mediaType)
+                contentType(ContentType.Application.Json)
+                setBody(RefreshMetadataRequest(depth))
+            }.bodyOrThrow()
     }
 
     suspend fun search(

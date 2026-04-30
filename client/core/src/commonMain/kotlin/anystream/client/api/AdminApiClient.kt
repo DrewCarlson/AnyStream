@@ -17,7 +17,6 @@
  */
 package anystream.client.api
 
-import anystream.models.api.LibraryActivity
 import anystream.models.api.PlaybackSessions
 import anystream.models.api.ServerStats
 import io.ktor.client.call.body
@@ -46,17 +45,12 @@ class AdminApiClient(
     private val playbackSessionsFlow by lazy {
         createWsStateFlow("/api/ws/admin/sessions", PlaybackSessions())
     }
-    private val libraryActivityFlow by lazy {
-        createWsStateFlow("/api/ws/admin/activity", LibraryActivity())
-    }
     private val serverStatsFlow by lazy {
         createWsStateFlow("/api/ws/admin/stats", ServerStats())
     }
 
     val playbackSessions: StateFlow<PlaybackSessions>
         get() = playbackSessionsFlow
-    val libraryActivity: StateFlow<LibraryActivity>
-        get() = libraryActivityFlow
     val serverStats: StateFlow<ServerStats>
         get() = serverStatsFlow
 

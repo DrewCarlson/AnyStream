@@ -70,7 +70,7 @@ class CommandCoordinatorPolicyTest : FunSpec({
     val rescanCommand = LibraryCommand.RescanDirectory(DirectoryId("dir-1"))
     val rematchCommand = LibraryCommand.RematchMediaLink(
         MediaLinkId("ml-1"),
-        anystream.models.RemoteId.parseOrThrow("wire:MOVIE:1"),
+        anystream.models.RemoteId.parseOrThrow("wire:movie:1"),
     )
 
     test("ProceedAsNew → Accepted, row enqueued")

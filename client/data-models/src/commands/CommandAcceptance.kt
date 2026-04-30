@@ -5,8 +5,6 @@ import kotlinx.serialization.Serializable
 
 /**
  * Reason a command was rejected by the command coordinator.
- *
- * See plan §2.3.
  */
 @Serializable
 sealed interface RejectionReason {
@@ -24,7 +22,7 @@ sealed interface RejectionReason {
 }
 
 /**
- * Result of submitting a [LibraryCommand] to the coordinator. See plan §2.4.
+ * Result of submitting a `LibraryCommand` to the coordinator.
  */
 @Serializable
 sealed interface CommandAcceptance {

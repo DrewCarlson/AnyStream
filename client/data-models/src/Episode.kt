@@ -34,6 +34,7 @@ class Episode(
     val number: Int,
     val seasonNumber: Int,
     val tmdbRating: Int?,
+    val remoteId: String? = null,
 )
 
 fun Metadata.toTvEpisodeModel(): Episode {
@@ -42,6 +43,7 @@ fun Metadata.toTvEpisodeModel(): Episode {
     }
     return Episode(
         id = id,
+        remoteId = remoteId,
         showId = checkNotNull(rootId),
         seasonId = checkNotNull(parentId),
         name = checkNotNull(title),

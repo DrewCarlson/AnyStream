@@ -12,24 +12,29 @@ import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
+import anystream.commands.WorkerOutcome
+import anystream.library.CommandCoordinator
+import anystream.library.policy.PolicyResolver
+import anystream.library.policy.SqliteCommandPolicyDao
 import anystream.media.analyzer.MediaFileAnalyzer
-import anystream.media.file.FileNameParser
-import anystream.media.file.ParsedFileNameResult
-import anystream.media.processor.MediaFileProcessor
 import anystream.media.scanner.MediaFileScanner
-import anystream.models.Descriptor
-import anystream.models.Directory
+import anystream.metadata.core.CoreMetadataService
+import anystream.metadata.core.MetadataWriter
+import anystream.metadata.core.ProviderChain
+import anystream.metadata.core.api.MetadataProvider
+import anystream.metadata.core.api.ProviderId
+import anystream.metadata.core.api.ProviderImageBytes
+import anystream.metadata.core.api.ProviderImageSource
+import anystream.metadata.core.api.ProviderMatch
+import anystream.metadata.core.api.ProviderQuery
+import anystream.metadata.core.api.ProviderRecord
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
-import anystream.models.MediaLink
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
-import anystream.models.Movie
+import anystream.models.RemoteId
 import anystream.models.Stage
-import anystream.models.api.MediaLinkMatchResult
-import anystream.models.api.MetadataMatch
-import anystream.util.ObjectId
 import kotlin.time.Duration
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -85,13 +90,18 @@ class WorkerSupervisorTest : FunSpec({
             val queue = SqliteJobQueue(jobDao)
             val publisher = LifecyclePublisher()
 
-            // Real metadata row satisfies media_link.metadata_id FK.
+            // Pre-seed metadata so the identifier finds the row by remote_id
+            // and skips the REFRESH_METADATA path. `id` is opaque (ObjectId);
+            // `remote_id` carries the provider-scoped form the search will
+            // use to locate the row.
             val metadataDao = MetadataDao(db)
-            val metadataId = MetadataId(ObjectId.next())
+            val remoteId = RemoteId.parseOrThrow("wire:movie:1")
+            val metadataId = MetadataId(anystream.util.ObjectId.next())
             val now = Clock.System.now()
             metadataDao.insertMetadata(
                 Metadata(
                     id = metadataId,
+                    remoteId = remoteId.canonical,
                     title = "T",
                     mediaKind = MediaKind.MOVIE,
                     mediaType = MediaType.MOVIE,
@@ -100,62 +110,45 @@ class WorkerSupervisorTest : FunSpec({
                 ),
             )
 
-            val processor: MediaFileProcessor = object : MediaFileProcessor {
-                override val mediaKinds: List<MediaKind> = listOf(MediaKind.MOVIE)
-                override val fileNameParser: FileNameParser = object : FileNameParser {
-                    override fun parseFileName(path: Path) = ParsedFileNameResult.Unknown
-                }
-
-                override suspend fun findMetadataMatches(directory: Directory, import: Boolean) =
-                    emptyList<MediaLinkMatchResult>()
-
-                override suspend fun findMetadataMatches(mediaLink: MediaLink, import: Boolean): MediaLinkMatchResult {
-                    if (mediaLink.descriptor != Descriptor.VIDEO) {
-                        return MediaLinkMatchResult.NoSupportedFiles(mediaLink, null)
-                    }
-                    mediaLinkDao.updateMetadataIds(
-                        MediaLinkMetadataUpdate(
-                            mediaLinkId = mediaLink.id,
-                            metadataId = metadataId,
-                            rootMetadataId = metadataId,
-                        ),
-                    )
-                    return MediaLinkMatchResult.Success(
-                        mediaLink = mediaLink,
-                        directory = null,
-                        matches = listOf(
-                            MetadataMatch.MovieMatch(
-                                movie = Movie(
-                                    id = metadataId,
-                                    title = "T",
-                                    overview = "",
-                                    tmdbId = 1,
-                                    imdbId = null,
-                                    runtime = 1.minutes,
-                                    releaseDate = now,
-                                    createdAt = now,
-                                    contentRating = null,
-                                ),
-                                remoteMetadataId = "tmdb:1",
-                                remoteId = "wire:MOVIE:1",
-                                exists = true,
-                                providerId = "wire",
+            val provider = object : MetadataProvider {
+                override val id: ProviderId = ProviderId("wire")
+                override val mediaKinds: Set<MediaKind> = setOf(MediaKind.MOVIE)
+                override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> =
+                    WorkerOutcome.Success(
+                        listOf(
+                            ProviderMatch(
+                                providerId = id,
+                                remoteId = remoteId,
+                                mediaKind = MediaKind.MOVIE,
+                                title = "T",
+                                year = 2020,
                             ),
                         ),
-                        subResults = emptyList(),
                     )
-                }
-
-                override suspend fun importMetadataMatch(mediaLink: MediaLink, metadataMatch: MetadataMatch) = metadataMatch
-                override suspend fun findMetadata(mediaLink: MediaLink, remoteId: String): MetadataMatch? = null
+                override suspend fun fetch(remoteId: RemoteId): WorkerOutcome<ProviderRecord> =
+                    WorkerOutcome.Failure.ProviderFailure(providerId = "wire")
+                override suspend fun fetchImageBytes(source: ProviderImageSource): WorkerOutcome<ProviderImageBytes> =
+                    WorkerOutcome.Failure.IoFailure()
             }
+            val core = CoreMetadataService(ProviderChain(setOf(provider)), MetadataWriter(db))
+            val resolver = PolicyResolver(jobDao, SqliteCommandPolicyDao(db))
+            val coordinator = CommandCoordinator(jobDao, resolver)
 
             // Mark VIDEO so scanner discovers it. The scanner only recognises
             // canonical extensions, so we lay a real .mp4 alongside.
             val realVideo = movieDir.resolve("Test (2020).mp4").createFile()
 
-            val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher)
-            val identifier = Identifier(mediaLinkDao, libraryDao, setOf(processor), queue, publisher)
+            val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs)
+            val identifier = Identifier(
+                mediaLinkDao = mediaLinkDao,
+                libraryDao = libraryDao,
+                metadataDao = metadataDao,
+                queue = queue,
+                coordinator = coordinator,
+                core = core,
+                fs = fs,
+                lifecycle = publisher,
+            )
             val analyzer = Analyzer(analyzerImpl, mediaLinkDao, queue, publisher)
             val enricher = Enricher(mediaLinkDao, queue, publisher)
             val loops = mapOf(

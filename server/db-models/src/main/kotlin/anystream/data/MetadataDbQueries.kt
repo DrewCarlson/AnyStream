@@ -46,16 +46,17 @@ class MetadataDbQueries(
         offset: Int = 0,
     ): MoviesResponse {
         val recordCount = metadataDao.countByType(MediaType.MOVIE)
-        val mediaRecords = if (limit == 0) {
+        val records = if (limit == 0) {
             metadataDao.findAllByTypeSortedByTitle(MediaType.MOVIE)
         } else {
             metadataDao.findByTypeSortedByTitle(MediaType.MOVIE, limit, offset)
-        }.map(Metadata::toMovieModel)
-        val mediaLinkRecords = if (includeLinks && mediaRecords.isNotEmpty()) {
+        }
+        val movies = records.map(Metadata::toMovieModel)
+        val mediaLinkRecords = if (includeLinks && records.isNotEmpty()) {
             db
                 .select(MEDIA_LINK)
                 .from(MEDIA_LINK)
-                .where(MEDIA_LINK.METADATA_ID.`in`(mediaRecords.map(Movie::id)))
+                .where(MEDIA_LINK.METADATA_ID.`in`(records.map(Metadata::id)))
                 .fetchAsync()
                 .thenApplyAsync {
                     it.map { row -> row.intoType<MediaLink>() }
@@ -66,7 +67,7 @@ class MetadataDbQueries(
         }
 
         return MoviesResponse(
-            movies = mediaRecords,
+            movies = movies,
             mediaLinks = mediaLinkRecords,
             limit = limit,
             offset = offset,

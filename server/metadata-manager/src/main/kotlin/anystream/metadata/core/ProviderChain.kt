@@ -1,9 +1,12 @@
 package anystream.metadata.core
 
+import anystream.di.ServerScope
 import anystream.metadata.core.api.MetadataProvider
 import anystream.metadata.core.api.ProviderId
 import anystream.models.MediaKind
 import anystream.models.RemoteId
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 
 enum class MergePolicy {
     /** Walk providers in declared order; first non-empty result wins. */
@@ -23,10 +26,13 @@ enum class MergePolicy {
  * provider, MusicBrainz provider, etc. can be registered without touching
  * the metadata-manager core.
  */
+@SingleIn(ServerScope::class)
+@Inject
 class ProviderChain(
-    private val providers: List<MetadataProvider>,
-    val mergePolicy: MergePolicy = MergePolicy.LocalOverridesRemote,
+    providerSet: Set<MetadataProvider>,
 ) {
+    val mergePolicy: MergePolicy = MergePolicy.LocalOverridesRemote
+    private val providers: List<MetadataProvider> = providerSet.toList()
 
     val ids: List<ProviderId> get() = providers.map { it.id }
 

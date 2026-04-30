@@ -107,17 +107,20 @@ internal object WireMappers {
 
     // ---- Remote id helpers --------------------------------------------------
 
+    private val MOVIE_KIND = MediaKind.MOVIE.name.lowercase()
+    private val TV_KIND = MediaKind.TV.name.lowercase()
+
     fun movieRemoteId(tmdbId: Int): RemoteId =
-        RemoteId.parseOrThrow("$PROVIDER:${MediaKind.MOVIE.name}:$tmdbId")
+        RemoteId.parseOrThrow("$PROVIDER:$MOVIE_KIND:$tmdbId")
 
     fun showRemoteId(tmdbId: Int): RemoteId =
-        RemoteId.parseOrThrow("$PROVIDER:${MediaKind.TV.name}:$tmdbId")
+        RemoteId.parseOrThrow("$PROVIDER:$TV_KIND:$tmdbId")
 
     fun seasonRemoteId(showTmdbId: Int, seasonNumber: Int): RemoteId =
-        RemoteId.parseOrThrow("$PROVIDER:${MediaKind.TV.name}:$showTmdbId-$seasonNumber")
+        RemoteId.parseOrThrow("$PROVIDER:$TV_KIND:$showTmdbId-$seasonNumber")
 
     fun episodeRemoteId(showTmdbId: Int, seasonNumber: Int, episodeNumber: Int): RemoteId =
-        RemoteId.parseOrThrow("$PROVIDER:${MediaKind.TV.name}:$showTmdbId-$seasonNumber-$episodeNumber")
+        RemoteId.parseOrThrow("$PROVIDER:$TV_KIND:$showTmdbId-$seasonNumber-$episodeNumber")
 
     // ---- Internal helpers ---------------------------------------------------
 

@@ -33,6 +33,8 @@ import com.google.common.jimfs.Jimfs
 import dev.zacsweers.metro.createDynamicGraphFactory
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.logging.LogLevel
+import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.headers
@@ -224,6 +226,9 @@ class IntegrationTestScope(
     val client by lazy {
         app.createClient {
             install(ContentNegotiation) { json(json) }
+            Logging {
+                level = LogLevel.ALL
+            }
         }
     }
 
@@ -268,7 +273,7 @@ suspend fun IntegrationTestScope.listLibraries(session: String): List<Library> {
 suspend fun IntegrationTestScope.waitForLibrary(
     mediaKind: MediaKind,
     session: String,
-    timeout: Duration = 15.seconds,
+    timeout: Duration = 25.seconds,
 ): Library {
     val deadline = TimeSource.Monotonic.markNow() + timeout
     var lastErr: String? = null

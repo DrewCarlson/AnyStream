@@ -8,7 +8,7 @@ class LibraryTargetTest : FunSpec({
     val json = Json
 
     test("Library variant round-trips through JSON") {
-        val target: LibraryTarget = LibraryTarget.Library(LibraryId("lib-1"))
+        val target: LibraryTarget = LibraryTarget.Library(LibraryId("lib-1"), null)
         val encoded = json.encodeToString(LibraryTarget.serializer(), target)
         json.decodeFromString(LibraryTarget.serializer(), encoded) shouldBe target
     }

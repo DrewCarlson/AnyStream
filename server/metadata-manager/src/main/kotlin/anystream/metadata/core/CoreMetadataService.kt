@@ -2,10 +2,13 @@ package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
 import anystream.commands.flatMap
+import anystream.di.ServerScope
 import anystream.metadata.core.api.MetadataProvider
 import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.models.RemoteId
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import org.slf4j.LoggerFactory
 
 /**
@@ -17,6 +20,8 @@ import org.slf4j.LoggerFactory
  *
  * See plan §2.6.
  */
+@SingleIn(ServerScope::class)
+@Inject
 class CoreMetadataService(
     private val chain: ProviderChain,
     private val writer: MetadataWriter,

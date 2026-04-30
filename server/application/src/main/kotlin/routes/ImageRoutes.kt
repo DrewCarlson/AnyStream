@@ -17,10 +17,13 @@
  */
 package anystream.routes
 
+import anystream.db.MetadataDao
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
-import anystream.metadata.MetadataService
+import anystream.metadata.core.MetadataImageStore
+import anystream.models.ImageType
 import anystream.models.MetadataId
+import anystream.util.isRemoteId
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
@@ -45,7 +48,8 @@ import kotlin.io.path.exists
 class ImageRoutes(
     @param:Named(DATA_PATH)
     val dataPath: Path,
-    val metadataService: MetadataService,
+    val imageStore: MetadataImageStore,
+    val metadataDao: MetadataDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/image") {
@@ -73,14 +77,29 @@ class ImageRoutes(
 
     suspend fun RoutingContext.getImage() {
         val imageKey = call.parameters["imageKey"] ?: return call.respond(NotFound)
-        val imageType = call.parameters["imageType"]
+        val imageTypeRaw = call.parameters["imageType"]
             ?: return call.respond(UnprocessableEntity, "url param 'imageType' is required")
+        @Suppress("UNUSED_VARIABLE")
         val width = call.parameters["width"]?.toIntOrNull() ?: 0
 
-        val imagePath = when (imageType) {
-            "people" -> metadataService.getImagePathForPerson(imageKey)
-            else -> metadataService.getImagePath(MetadataId(imageKey), imageType)
+        // Person image cache lived only in the legacy provider's on-disk layout.
+        // The new MetadataImageStore is content-hash addressed and metadata-only,
+        // so cast/crew avatars are no longer served from this endpoint.
+        if (imageTypeRaw == "people") {
+            return call.respond(NotFound)
         }
+        val imageType = ImageType.fromLegacyString(imageTypeRaw)
+            ?: return call.respond(UnprocessableEntity, "unknown imageType '$imageTypeRaw'")
+        val input = MetadataId(imageKey)
+        // Path component is either the public ObjectId or a RemoteId.
+        // RemoteId form looks up via `metadata.remote_id` to find the row's
+        // opaque id, which is what `metadata_image.metadata_id` references.
+        val resolved = if (input.isRemoteId) {
+            metadataDao.findByRemoteId(input.value)?.id ?: return call.respond(NotFound)
+        } else {
+            input
+        }
+        val imagePath = imageStore.get(resolved, imageType)
         if (imagePath?.exists() == true) {
             try {
                 call.response.header(

@@ -4,10 +4,10 @@ import anystream.commands.WorkerOutcome
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.JobQueue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.slf4j.LoggerFactory
-import kotlin.coroutines.coroutineContext
 
 /**
  * Coroutine driver that pulls jobs for a [Worker] off the [JobQueue],
@@ -28,7 +28,7 @@ class WorkerLoop(
      * Run until cancelled. Suitable for `launch { loop.run() }`.
      */
     suspend fun run() {
-        while (coroutineContext.isActive) {
+        while (currentCoroutineContext().isActive) {
             val claimed: ClaimedJob? = try {
                 queue.claimNext(worker.stage, worker.workerId)
             } catch (ce: CancellationException) {
@@ -95,13 +95,14 @@ class WorkerLoop(
     }
 }
 
-internal fun WorkerOutcome.Failure.describe(): String = when (this) {
-    WorkerOutcome.Failure.NoLibraryForTarget -> "NoLibraryForTarget"
-    WorkerOutcome.Failure.NoProcessorForMediaKind -> "NoProcessorForMediaKind"
-    WorkerOutcome.Failure.UnsupportedMediaKind -> "UnsupportedMediaKind"
-    is WorkerOutcome.Failure.ProviderFailure -> "ProviderFailure(provider=$providerId, cause=${cause?.message})"
-    is WorkerOutcome.Failure.ParserFailure -> "ParserFailure($reason)"
-    is WorkerOutcome.Failure.IoFailure -> "IoFailure(${message ?: cause?.message})"
-    is WorkerOutcome.Failure.DatabaseFailure -> "DatabaseFailure(${message ?: cause?.message})"
-    is WorkerOutcome.Failure.Cancelled -> "Cancelled(byJobId=$byJobId)"
-}
+internal fun WorkerOutcome.Failure.describe(): String =
+    when (this) {
+        WorkerOutcome.Failure.NoLibraryForTarget -> "NoLibraryForTarget"
+        WorkerOutcome.Failure.NoProcessorForMediaKind -> "NoProcessorForMediaKind"
+        WorkerOutcome.Failure.UnsupportedMediaKind -> "UnsupportedMediaKind"
+        is WorkerOutcome.Failure.ProviderFailure -> "ProviderFailure(provider=$providerId, cause=${cause?.message})"
+        is WorkerOutcome.Failure.ParserFailure -> "ParserFailure($reason)"
+        is WorkerOutcome.Failure.IoFailure -> "IoFailure(${message ?: cause?.message})"
+        is WorkerOutcome.Failure.DatabaseFailure -> "DatabaseFailure(${message ?: cause?.message})"
+        is WorkerOutcome.Failure.Cancelled -> "Cancelled(byJobId=$byJobId)"
+    }

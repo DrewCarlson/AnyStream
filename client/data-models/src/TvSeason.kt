@@ -30,6 +30,7 @@ class TvSeason(
     val seasonNumber: Int,
     val airDate: Instant?,
     val tmdbId: Int?,
+    val remoteId: String? = null,
 )
 
 fun Metadata.toTvSeasonModel(): TvSeason {
@@ -38,6 +39,7 @@ fun Metadata.toTvSeasonModel(): TvSeason {
     }
     return TvSeason(
         id = id,
+        remoteId = remoteId,
         name = checkNotNull(title),
         overview = overview.orEmpty(),
         seasonNumber = checkNotNull(index),

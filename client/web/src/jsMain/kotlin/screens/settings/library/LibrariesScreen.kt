@@ -19,34 +19,42 @@ package anystream.screens.settings.library
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
-import anystream.components.EmptyState
+import anystream.components.LocalToaster
+import anystream.components.ToastLevel
+import anystream.components.show
 import anystream.models.Library
 import anystream.models.api.LibraryFolderList
-import anystream.models.backend.MediaScannerState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
+import kotlin.time.Duration.Companion.seconds
 
 @Composable
 fun LibrariesScreen() {
     val client = LocalAnyStreamClient.current
+    val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
 
     val libraries by client.library.libraries.collectAsState()
-    val libraryActivity by client.admin.libraryActivity.collectAsState()
 
     var refreshToken by remember { mutableStateOf(0) }
 
-    // Refetch when user triggers a refresh, libraries change, or scanner
-    // transitions between active/idle (a scan finishing emits new stats).
+    // Periodic poll keeps folder counts current while jobs run.
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(5.seconds)
+            refreshToken += 1
+        }
+    }
+
     val folderList by produceState<LibraryFolderList?>(
         initialValue = null,
         key1 = refreshToken,
         key2 = libraries.size,
-        key3 = libraryActivity.scannerState,
     ) {
         value = runCatching { client.library.getLibraryFolderList() }.getOrNull()
-        println(value)
     }
 
     var editing by remember { mutableStateOf<Library?>(null) }
@@ -63,7 +71,15 @@ fun LibrariesScreen() {
             totalUnknown = stats.totalUnknown,
             onScanAll = {
                 scope.launch {
-                    libraries.forEach { runCatching { client.library.scanLibrary(it.id) } }
+                    libraries.forEach { library ->
+                        runCatching { client.library.scanLibrary(library.id) }
+                            .onSuccess { acceptances ->
+                                acceptances.forEach { toaster.show(it) }
+                            }
+                            .onFailure {
+                                toaster.show("Scan failed: ${it.message}", ToastLevel.Error)
+                            }
+                    }
                     refreshToken += 1
                 }
             },
@@ -87,10 +103,11 @@ fun LibrariesScreen() {
                     items = summary.items,
                     unknown = summary.unknown,
                     folderCount = summary.folderCount,
-                    scanning = isLibraryScanning(summary, libraryActivity.scannerState),
                     onRescan = {
                         scope.launch {
                             runCatching { client.library.scanLibrary(library.id) }
+                                .onSuccess { it.forEach { acc -> toaster.show(acc) } }
+                            refreshToken += 1
                         }
                     },
                     onEdit = { editing = library },
@@ -219,7 +236,6 @@ private fun LibraryCard(
     items: Int,
     unknown: Int,
     folderCount: Int,
-    scanning: Boolean,
     onRescan: () -> Unit,
     onEdit: () -> Unit,
 ) {
@@ -281,19 +297,6 @@ private fun LibraryCard(
                     )
                 }
                 MetricSpan(label = "$folderCount folder${if (folderCount == 1) "" else "s"}")
-                MetricSpan(label = "·", faint = true)
-                if (scanning) {
-                    Span(
-                        {
-                            style {
-                                color(Color("var(--bs-primary)"))
-                                fontWeight(500)
-                            }
-                        },
-                    ) { Text("Scanning…") }
-                } else {
-                    Span({ style { opacity(0.55) } }) { Text("Last scan —") }
-                }
             }
         }
 
@@ -306,16 +309,11 @@ private fun LibraryCard(
             A(
                 attrs = {
                     classes("as-iconbtn")
-                    title(if (scanning) "Scanning" else "Rescan library")
+                    title("Rescan library")
                     onClick { onRescan() }
                 },
             ) {
-                I(
-                    {
-                        classes("bi", "bi-arrow-clockwise")
-                        if (scanning) classes("as-spin")
-                    },
-                )
+                I({ classes("bi", "bi-arrow-clockwise") })
             }
             A(
                 attrs = {
@@ -393,15 +391,6 @@ private fun summarize(
         totalUnknown = perLibrary.values.sumOf { it.unknown },
         perLibrary = perLibrary,
     )
-}
-
-private fun isLibraryScanning(
-    summary: LibrarySummary,
-    scannerState: MediaScannerState,
-): Boolean {
-    val active = scannerState as? MediaScannerState.Active ?: return false
-    val scanning = active.directoryNames
-    return summary.paths.any { path -> scanning.any { it.startsWith(path) || path.startsWith(it) } }
 }
 
 private fun formatCount(count: Int): String {

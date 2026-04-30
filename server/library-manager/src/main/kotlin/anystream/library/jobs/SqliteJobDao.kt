@@ -290,6 +290,46 @@ class SqliteJobDao(
         }
     }
 
+    override suspend fun recoverStaleClaims(now: Long): Int {
+        return db.transactionCoroutine {
+            // Snapshot every RUNNING row so we can decide per-row whether
+            // it's exhausted retries (mark FAILED) or has budget left (reset
+            // to PENDING). Doing this row-by-row keeps the per-row job_log
+            // entries accurate.
+            val stale = db
+                .select(JOB.ID, JOB.ATTEMPT_COUNT, JOB.MAX_ATTEMPTS, JOB.CLAIMED_BY)
+                .from(JOB)
+                .where(JOB.STATE.eq(JobState.RUNNING.name))
+                .fetchAsync()
+                .await()
+            if (stale.isEmpty()) return@transactionCoroutine 0
+            for (row in stale) {
+                val id = row.value1()!!
+                val priorAttempts = row.value2() ?: 0
+                val maxAttempts = row.value3() ?: DEFAULT_MAX_ATTEMPTS
+                val claimedBy = row.value4()
+                val nextAttempts = priorAttempts + 1
+                val exhausted = nextAttempts >= maxAttempts
+                val targetState = if (exhausted) JobState.FAILED else JobState.PENDING
+                db
+                    .update(JOB)
+                    .set(JOB.STATE, targetState.name)
+                    .set(JOB.ATTEMPT_COUNT, nextAttempts)
+                    .set(JOB.NEXT_ATTEMPT_AT, now)
+                    .set(JOB.CLAIMED_AT, null as Long?)
+                    .set(JOB.CLAIMED_BY, null as String?)
+                    .set(JOB.UPDATED_AT, now)
+                    .where(JOB.ID.eq(id))
+                    .awaitFirstOrNull()
+                val logKind = if (exhausted) "RECOVERED_FAILED" else "RECOVERED"
+                val message = "stale RUNNING claim from ${claimedBy ?: "<unknown>"}; " +
+                    "attempt=$nextAttempts/$maxAttempts"
+                appendLog(JobId(id.toLong()), now, logKind, message)
+            }
+            stale.size
+        }
+    }
+
     override suspend fun listByTarget(
         targetKind: String,
         targetId: String,
@@ -406,7 +446,10 @@ class SqliteJobDao(
 
     override suspend fun lookupTargetPath(target: CommandTarget): String? {
         return when (target) {
-            is CommandTarget.Library -> "/${target.libraryId.value}"
+            is CommandTarget.Library -> {
+                val base = "/${target.libraryId.value}"
+                if (target.path.isNullOrBlank()) base else "$base${target.path.trimStart('/').let { "/$it" }}"
+            }
             is CommandTarget.Directory -> resolveDirectoryPath(target.directoryId)
             is CommandTarget.MediaLink -> resolveMediaLinkPath(target.mediaLinkId)
             is CommandTarget.Metadata -> "/metadata/${target.metadataId.value}"

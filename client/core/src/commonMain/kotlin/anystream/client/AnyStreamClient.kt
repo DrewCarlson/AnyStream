@@ -17,10 +17,14 @@
  */
 package anystream.client
 
+import anystream.client.api.ActivityApiClient
 import anystream.client.api.AdminApiClient
 import anystream.client.api.AnyStreamApiCore
 import anystream.client.api.ImagesApiClient
+import anystream.client.api.JobsApiClient
 import anystream.client.api.LibraryApiClient
+import anystream.client.api.MetadataRefreshApiClient
+import anystream.client.api.SettingsApiClient
 import anystream.client.api.StreamApiClient
 import anystream.client.api.TorrentsApiClient
 import anystream.client.api.UserApiClient
@@ -54,4 +58,8 @@ class AnyStreamClient(
     val torrents = TorrentsApiClient(core = core)
     val images = ImagesApiClient(core = core)
     val library = LibraryApiClient(core = core, dataStore = dataStore)
+    val jobs = JobsApiClient(core = core)
+    val metadataRefresh = MetadataRefreshApiClient(core = core)
+    val settings = SettingsApiClient(core = core)
+    val activity = ActivityApiClient(core = core)
 }

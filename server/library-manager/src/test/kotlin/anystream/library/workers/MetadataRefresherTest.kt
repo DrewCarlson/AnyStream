@@ -1,16 +1,19 @@
 package anystream.library.workers
 
 import anystream.commands.WorkerOutcome
+import anystream.util.ObjectId
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.tables.references.METADATA
+import anystream.library.jobs.JobPayload
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
+import anystream.library.jobs.encode
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.MetadataWriter
 import anystream.metadata.core.ProviderChain
@@ -33,6 +36,7 @@ import anystream.models.RemoteId
 import anystream.models.Stage
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.future.await
@@ -79,13 +83,14 @@ class MetadataRefresherTest : FunSpec({
 
     test("refresh on a movie metadata bumps revision and enqueues FETCH_IMAGE per image")
         .config(timeout = Duration.parse("10s")) {
-            val remoteId = RemoteId.parseOrThrow("wire:MOVIE:42")
-            val metadataId = MetadataId(remoteId.canonical)
+            val remoteId = RemoteId.parseOrThrow("wire:movie:42")
+            val metadataId = MetadataId(ObjectId.next())
 
             val now = Clock.System.now()
             metadataDao.insertMetadata(
                 Metadata(
                     id = metadataId,
+                    remoteId = remoteId.canonical,
                     title = "Stub",
                     mediaKind = MediaKind.MOVIE,
                     mediaType = MediaType.MOVIE,
@@ -110,7 +115,7 @@ class MetadataRefresherTest : FunSpec({
             val cadence = RefreshCadence(FakeSettings())
             val writer = MetadataWriter(db, cadence)
             val provider = StubProvider(record = record)
-            val core = CoreMetadataService(ProviderChain(listOf(provider)), writer)
+            val core = CoreMetadataService(ProviderChain(setOf(provider)), writer)
 
             val jobDao = SqliteJobDao(db)
             val queue = SqliteJobQueue(jobDao)
@@ -159,15 +164,16 @@ class MetadataRefresherTest : FunSpec({
 
     test("SELF_AND_DESCENDANTS on a show fans out per-season and per-episode REFRESH_METADATA jobs")
         .config(timeout = Duration.parse("10s")) {
-            val showRemote = RemoteId.parseOrThrow("wire:TV:99")
-            val seasonRemote = RemoteId.parseOrThrow("wire:TV:99-1")
-            val episodeRemote = RemoteId.parseOrThrow("wire:TV:99-1-1")
-            val showId = MetadataId(showRemote.canonical)
+            val showRemote = RemoteId.parseOrThrow("wire:tv:99")
+            val seasonRemote = RemoteId.parseOrThrow("wire:tv:99-1")
+            val episodeRemote = RemoteId.parseOrThrow("wire:tv:99-1-1")
+            val showId = MetadataId(ObjectId.next())
 
             val now = Clock.System.now()
             metadataDao.insertMetadata(
                 Metadata(
                     id = showId,
+                    remoteId = showRemote.canonical,
                     title = "Show",
                     mediaKind = MediaKind.TV,
                     mediaType = MediaType.TV_SHOW,
@@ -204,7 +210,7 @@ class MetadataRefresherTest : FunSpec({
             val cadence = RefreshCadence(FakeSettings())
             val writer = MetadataWriter(db, cadence)
             val provider = StubProvider(record = record)
-            val core = CoreMetadataService(ProviderChain(listOf(provider)), writer)
+            val core = CoreMetadataService(ProviderChain(setOf(provider)), writer)
             val jobDao = SqliteJobDao(db)
             val queue = SqliteJobQueue(jobDao)
             val refresher = MetadataRefresher(
@@ -223,7 +229,7 @@ class MetadataRefresherTest : FunSpec({
                     targetKind = TargetKind.METADATA,
                     targetId = showId.value,
                     targetPath = "/metadata/${showId.value}",
-                    payload = "{\"depth\":\"${RefreshDepth.SELF_AND_DESCENDANTS.name}\"}",
+                    payload = JobPayload.RefreshMetadata(RefreshDepth.SELF_AND_DESCENDANTS).encode(),
                     nextAttemptAt = 0,
                 ),
             )
@@ -235,9 +241,283 @@ class MetadataRefresherTest : FunSpec({
                 val next = queue.claimNext(Stage.REFRESH_METADATA, "test") ?: break
                 followups += next.row.targetId
             }
-            // One season + one episode = 2 follow-ups.
+            // One season + one episode = 2 follow-ups. Target ids are the
+            // writer-allocated opaque ids; resolve back through `remote_id`
+            // to confirm each follow-up points at the right child row.
             followups shouldHaveSize 2
-            followups.contains(seasonRemote.canonical) shouldBe true
-            followups.contains(episodeRemote.canonical) shouldBe true
+            val followupRemotes = followups
+                .mapNotNull { metadataDao.find(MetadataId(it))?.remoteId }
+                .toSet()
+            followupRemotes shouldBe setOf(seasonRemote.canonical, episodeRemote.canonical)
+        }
+
+    test("initial import: refresh job for a metadata id with no row creates the row")
+        .config(timeout = Duration.parse("10s")) {
+            val remoteId = RemoteId.parseOrThrow("wire:movie:555")
+
+            // Sanity: row does not exist yet.
+            metadataDao.findByRemoteId(remoteId.canonical) shouldBe null
+
+            val now = Clock.System.now()
+            val record = ProviderRecord.Movie(
+                remoteId = remoteId,
+                title = "First-Time Import",
+                releaseDate = now - 30.days,
+                tmdbId = 555,
+            )
+
+            val cadence = RefreshCadence(FakeSettings())
+            val writer = MetadataWriter(db, cadence)
+            val provider = StubProvider(record = record)
+            val core = CoreMetadataService(ProviderChain(setOf(provider)), writer)
+            val jobDao = SqliteJobDao(db)
+            val queue = SqliteJobQueue(jobDao)
+            val refresher = MetadataRefresher(
+                coreMetadataService = core,
+                metadataDao = metadataDao,
+                mediaLinkDao = mediaLinkDao,
+                refreshCadence = cadence,
+                queue = queue,
+                lifecycle = LifecyclePublisher(),
+                db = db,
+            )
+
+            // The IDENTIFY worker queues this job with the RemoteId form as
+            // the target id (the row has no opaque id yet).
+            queue.submit(
+                NewJobRow(
+                    stage = Stage.REFRESH_METADATA,
+                    targetKind = TargetKind.METADATA,
+                    targetId = remoteId.canonical,
+                    targetPath = "/metadata/${remoteId.canonical}",
+                    payload = JobPayload.RefreshMetadata(RefreshDepth.SELF_ONLY).encode(),
+                    nextAttemptAt = 0,
+                ),
+            )
+            val claimed = queue.claimNext(Stage.REFRESH_METADATA, "test")!!
+            refresher.run(claimed).shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+
+            val created = metadataDao.findByRemoteId(remoteId.canonical).shouldNotBeNull()
+            created.title shouldBe "First-Time Import"
+            created.metadataRevision shouldBe 1
+            // `id` is the writer-allocated opaque id, not the RemoteId form.
+            created.id.value.contains(':') shouldBe false
+        }
+
+    test("refresh job is idempotent: re-running the same job converges and bumps revision")
+        .config(timeout = Duration.parse("10s")) {
+            val remoteId = RemoteId.parseOrThrow("wire:movie:111")
+            val now = Clock.System.now()
+            val record = ProviderRecord.Movie(
+                remoteId = remoteId,
+                title = "Idempotent",
+                releaseDate = now - 30.days,
+                tmdbId = 111,
+            )
+
+            val cadence = RefreshCadence(FakeSettings())
+            val writer = MetadataWriter(db, cadence)
+            val provider = StubProvider(record = record)
+            val core = CoreMetadataService(ProviderChain(setOf(provider)), writer)
+            val jobDao = SqliteJobDao(db)
+            val queue = SqliteJobQueue(jobDao)
+            val refresher = MetadataRefresher(
+                coreMetadataService = core,
+                metadataDao = metadataDao,
+                mediaLinkDao = mediaLinkDao,
+                refreshCadence = cadence,
+                queue = queue,
+                lifecycle = LifecyclePublisher(),
+                db = db,
+            )
+
+            // First pass: initial import.
+            queue.submit(
+                NewJobRow(
+                    stage = Stage.REFRESH_METADATA,
+                    targetKind = TargetKind.METADATA,
+                    targetId = remoteId.canonical,
+                    targetPath = "/metadata/${remoteId.canonical}",
+                    payload = JobPayload.RefreshMetadata(RefreshDepth.SELF_ONLY).encode(),
+                    nextAttemptAt = 0,
+                ),
+            )
+            refresher.run(queue.claimNext(Stage.REFRESH_METADATA, "test")!!)
+                .shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+            val firstRow = metadataDao.findByRemoteId(remoteId.canonical).shouldNotBeNull()
+            firstRow.metadataRevision shouldBe 1
+
+            // Second pass: a fresh job for the same target. Mid-import-crash
+            // recovery looks like this — the first attempt already wrote the
+            // row; a retry must succeed via SQL upsert and bump the revision.
+            // The retry submits with the row's actual id (the writer
+            // allocated an opaque id on the first pass).
+            queue.submit(
+                NewJobRow(
+                    stage = Stage.REFRESH_METADATA,
+                    targetKind = TargetKind.METADATA,
+                    targetId = firstRow.id.value,
+                    targetPath = "/metadata/${firstRow.id.value}",
+                    payload = JobPayload.RefreshMetadata(RefreshDepth.SELF_ONLY).encode(),
+                    nextAttemptAt = 0,
+                ),
+            )
+            refresher.run(queue.claimNext(Stage.REFRESH_METADATA, "test")!!)
+                .shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+            metadataDao.find(firstRow.id)!!.metadataRevision shouldBe 2
+        }
+
+    test("crash during REFRESH_METADATA + recovery: every image still ends up enqueued for fetch")
+        .config(timeout = Duration.parse("10s")) {
+            // User's scenario: server killed mid-import. Refresh job that was
+            // RUNNING at shutdown stays stuck — no recovery would mean the
+            // images it was about to enqueue are lost. With recoverStaleClaims
+            // the job is reset to PENDING; on the next claim the refresher
+            // re-runs (idempotent thanks to MetadataWriter's SQL upsert) and
+            // re-enqueues every PendingImageDownload.
+            val showRemote = RemoteId.parseOrThrow("wire:tv:42")
+            val seasonRemote = RemoteId.parseOrThrow("wire:tv:42-1")
+            val episodeRemote = RemoteId.parseOrThrow("wire:tv:42-1-1")
+
+            val now = Clock.System.now()
+            val poster = ProviderImageSource(remoteUrl = "https://x/poster.jpg", imageType = ImageType.POSTER)
+            val backdrop = ProviderImageSource(remoteUrl = "https://x/backdrop.jpg", imageType = ImageType.BACKDROP)
+            val seasonPoster = ProviderImageSource(remoteUrl = "https://x/s1.jpg", imageType = ImageType.POSTER)
+            val episodeStill = ProviderImageSource(remoteUrl = "https://x/s1e1.jpg", imageType = ImageType.POSTER)
+
+            val record = ProviderRecord.TvShow(
+                remoteId = showRemote,
+                title = "Show",
+                firstAirDate = now - 365.days,
+                images = listOf(poster, backdrop),
+                seasons = listOf(
+                    ProviderRecord.TvSeason(
+                        remoteId = seasonRemote,
+                        showRemoteId = showRemote,
+                        seasonNumber = 1,
+                        images = listOf(seasonPoster),
+                        episodes = listOf(
+                            ProviderRecord.TvEpisode(
+                                remoteId = episodeRemote,
+                                showRemoteId = showRemote,
+                                seasonNumber = 1,
+                                episodeNumber = 1,
+                                title = "Pilot",
+                                images = listOf(episodeStill),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+
+            val cadence = RefreshCadence(FakeSettings())
+            val writer = MetadataWriter(db, cadence)
+            val provider = StubProvider(record = record)
+            val core = CoreMetadataService(ProviderChain(setOf(provider)), writer)
+            val jobDao = SqliteJobDao(db)
+            val queue = SqliteJobQueue(jobDao)
+            val refresher = MetadataRefresher(
+                coreMetadataService = core,
+                metadataDao = metadataDao,
+                mediaLinkDao = mediaLinkDao,
+                refreshCadence = cadence,
+                queue = queue,
+                lifecycle = LifecyclePublisher(),
+                db = db,
+            )
+
+            queue.submit(
+                NewJobRow(
+                    stage = Stage.REFRESH_METADATA,
+                    targetKind = TargetKind.METADATA,
+                    targetId = showRemote.canonical,
+                    targetPath = "/metadata/${showRemote.canonical}",
+                    payload = JobPayload.RefreshMetadata(RefreshDepth.SELF_AND_DESCENDANTS).encode(),
+                    nextAttemptAt = 0,
+                ),
+            )
+            // Simulate the worker getting through claim() but being killed
+            // before it could call run(): the row is RUNNING, no follow-up
+            // FETCH_IMAGE jobs were enqueued.
+            val abandoned = queue.claimNext(Stage.REFRESH_METADATA, "pre-crash")!!
+            jobDao.runningJobs().filter { it.stage == Stage.REFRESH_METADATA } shouldHaveSize 1
+            // Confirm no FETCH_IMAGE work has been enqueued yet.
+            queue.claimNext(Stage.FETCH_IMAGE, "post-restart") shouldBe null
+
+            // Restart sweep.
+            jobDao.recoverStaleClaims(now = System.currentTimeMillis()) shouldBe 1
+            jobDao.runningJobs().filter { it.stage == Stage.REFRESH_METADATA } shouldHaveSize 0
+
+            // Resume: claim the recovered row and run the refresher. Same
+            // record, same writer: SQL upsert keeps it idempotent. The
+            // recovered claim should match the original job id.
+            val resumed = queue.claimNext(Stage.REFRESH_METADATA, "post-restart")
+            resumed.shouldNotBeNull()
+            resumed.row.id shouldBe abandoned.row.id
+            refresher.run(resumed).shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+
+            // Every image source from the record now has a FETCH_IMAGE row.
+            // This is the bug the test pins: without recovery, these rows
+            // would never have been written.
+            val expectedUrls = setOf(
+                poster.remoteUrl,
+                backdrop.remoteUrl,
+                seasonPoster.remoteUrl,
+                episodeStill.remoteUrl,
+            )
+            val seenUrls = mutableSetOf<String>()
+            while (true) {
+                val img = queue.claimNext(Stage.FETCH_IMAGE, "drain") ?: break
+                val payload = img.row.payload.orEmpty()
+                expectedUrls.firstOrNull { payload.contains(it) }?.let { seenUrls += it }
+            }
+            seenUrls shouldBe expectedUrls
+
+            // And metadata for the show + season + episode is in place,
+            // looked up by RemoteId since the writer assigns opaque ids.
+            metadataDao.findByRemoteId(showRemote.canonical).shouldNotBeNull()
+            metadataDao.findByRemoteId(seasonRemote.canonical).shouldNotBeNull()
+            metadataDao.findByRemoteId(episodeRemote.canonical).shouldNotBeNull()
+        }
+
+    test("REFRESH_METADATA with a non-RemoteId target id fails with ProviderFailure")
+        .config(timeout = Duration.parse("10s")) {
+            // Garbage-in case: a job with a target_id that is neither a known
+            // metadata row nor a parseable RemoteId. The refresher cannot
+            // derive a provider and rejects the claim cleanly rather than
+            // crashing the worker loop.
+            val cadence = RefreshCadence(FakeSettings())
+            val writer = MetadataWriter(db, cadence)
+            val provider = StubProvider(
+                record = ProviderRecord.Movie(
+                    remoteId = RemoteId.parseOrThrow("wire:movie:1"),
+                    title = "_",
+                ),
+            )
+            val core = CoreMetadataService(ProviderChain(setOf(provider)), writer)
+            val jobDao = SqliteJobDao(db)
+            val queue = SqliteJobQueue(jobDao)
+            val refresher = MetadataRefresher(
+                coreMetadataService = core,
+                metadataDao = metadataDao,
+                mediaLinkDao = mediaLinkDao,
+                refreshCadence = cadence,
+                queue = queue,
+                lifecycle = LifecyclePublisher(),
+                db = db,
+            )
+
+            queue.submit(
+                NewJobRow(
+                    stage = Stage.REFRESH_METADATA,
+                    targetKind = TargetKind.METADATA,
+                    targetId = "not-a-remote-id",
+                    targetPath = "/metadata/not-a-remote-id",
+                    nextAttemptAt = 0,
+                ),
+            )
+            val claimed = queue.claimNext(Stage.REFRESH_METADATA, "test")!!
+            refresher.run(claimed)
+                .shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
         }
 })

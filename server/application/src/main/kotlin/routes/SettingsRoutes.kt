@@ -1,0 +1,187 @@
+package anystream.routes
+
+import anystream.db.tables.references.SETTING
+import anystream.di.ServerScope
+import anystream.models.Permission
+import anystream.models.api.SettingUpdateRequest
+import anystream.models.api.SettingView
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
+import io.ktor.http.HttpStatusCode.Companion.BadRequest
+import io.ktor.http.HttpStatusCode.Companion.NotFound
+import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
+import io.ktor.server.auth.authenticate
+import io.ktor.server.request.receive
+import io.ktor.server.response.respond
+import io.ktor.server.routing.*
+import kotlinx.coroutines.future.await
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.drewcarlson.ktor.permissions.withPermission
+import org.jooq.DSLContext
+import org.jooq.Record
+
+private val settingJson = Json { ignoreUnknownKeys = true }
+
+@SingleIn(ServerScope::class)
+@ContributesIntoSet(
+    scope = ServerScope::class,
+    binding = binding<RoutingController>(),
+)
+@Inject
+class SettingsRoutes(
+    private val db: DSLContext,
+) : RoutingController {
+    override fun init(parent: Route) {
+        parent.route("/settings") {
+            authenticate {
+                withPermission(Permission.ConfigureSystem) {
+                    get { listSettings() }
+                    route("/{key}") {
+                        get { getSetting() }
+                        put { updateSetting() }
+                        post("/reset") { resetSetting() }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun RoutingContext.listSettings() {
+        val tier = call.parameters["tier"]
+        val select = db.select(
+            SETTING.KEY,
+            SETTING.VALUE,
+            SETTING.TYPE,
+            SETTING.TIER,
+            SETTING.CATEGORY,
+            SETTING.TITLE,
+            SETTING.DESCRIPTION,
+            SETTING.DEFAULT_VALUE,
+            SETTING.CONSTRAINTS,
+            SETTING.UPDATED_AT,
+        ).from(SETTING)
+        val query = if (tier != null) select.where(SETTING.TIER.eq(tier)) else select
+        val rows = query
+            .orderBy(SETTING.TIER, SETTING.CATEGORY, SETTING.KEY)
+            .fetchAsync()
+            .await()
+        call.respond(rows.map(::recordToView))
+    }
+
+    private suspend fun RoutingContext.getSetting() {
+        val key = call.parameters["key"] ?: return call.respond(UnprocessableEntity)
+        val view = readSetting(key) ?: return call.respond(NotFound)
+        call.respond(view)
+    }
+
+    private suspend fun RoutingContext.updateSetting() {
+        val key = call.parameters["key"] ?: return call.respond(UnprocessableEntity)
+        val current = readSetting(key) ?: return call.respond(NotFound)
+        val request = call.receive<SettingUpdateRequest>()
+        val rejection = validate(current, request.value)
+        if (rejection != null) {
+            return call.respond(BadRequest, rejection)
+        }
+        val now = System.currentTimeMillis()
+        db.update(SETTING)
+            .set(SETTING.VALUE, request.value)
+            .set(SETTING.UPDATED_AT, now)
+            .where(SETTING.KEY.eq(key))
+            .executeAsync()
+            .await()
+        call.respond(current.copy(value = request.value, updatedAt = now))
+    }
+
+    private suspend fun RoutingContext.resetSetting() {
+        val key = call.parameters["key"] ?: return call.respond(UnprocessableEntity)
+        val current = readSetting(key) ?: return call.respond(NotFound)
+        val now = System.currentTimeMillis()
+        db.update(SETTING)
+            .set(SETTING.VALUE, current.defaultValue)
+            .set(SETTING.UPDATED_AT, now)
+            .where(SETTING.KEY.eq(key))
+            .executeAsync()
+            .await()
+        call.respond(current.copy(value = current.defaultValue, updatedAt = now))
+    }
+
+    private suspend fun readSetting(key: String): SettingView? {
+        return db.select(
+            SETTING.KEY,
+            SETTING.VALUE,
+            SETTING.TYPE,
+            SETTING.TIER,
+            SETTING.CATEGORY,
+            SETTING.TITLE,
+            SETTING.DESCRIPTION,
+            SETTING.DEFAULT_VALUE,
+            SETTING.CONSTRAINTS,
+            SETTING.UPDATED_AT,
+        ).from(SETTING)
+            .where(SETTING.KEY.eq(key))
+            .fetchAsync()
+            .await()
+            .firstOrNull()
+            ?.let(::recordToView)
+    }
+}
+
+private fun recordToView(record: Record): SettingView = SettingView(
+    key = record.get(SETTING.KEY) ?: "",
+    value = record.get(SETTING.VALUE) ?: "",
+    type = record.get(SETTING.TYPE) ?: "",
+    tier = record.get(SETTING.TIER) ?: "",
+    category = record.get(SETTING.CATEGORY) ?: "",
+    title = record.get(SETTING.TITLE) ?: "",
+    description = record.get(SETTING.DESCRIPTION) ?: "",
+    defaultValue = record.get(SETTING.DEFAULT_VALUE) ?: "",
+    constraints = record.get(SETTING.CONSTRAINTS),
+    updatedAt = record.get(SETTING.UPDATED_AT) ?: 0L,
+)
+
+/**
+ * Returns a human-readable rejection reason when [value] is invalid for
+ * [setting], or `null` when the value is acceptable. Validation is intentionally
+ * minimal: type checks plus enum membership.
+ */
+private fun validate(setting: SettingView, value: String): String? {
+    when (setting.type) {
+        "bool" -> if (value != "true" && value != "false") {
+            return "value must be 'true' or 'false'"
+        }
+        "int" -> {
+            val n = value.toIntOrNull() ?: return "value must be an integer"
+            val constraints = parseConstraints(setting.constraints)
+            val min = constraints?.get("min")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+            val max = constraints?.get("max")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+            if (min != null && n < min) return "value must be >= $min"
+            if (max != null && n > max) return "value must be <= $max"
+        }
+        "enum" -> {
+            val constraints = parseConstraints(setting.constraints)
+                ?: return "enum constraints missing"
+            val members: JsonArray = constraints["members"]?.jsonArray
+                ?: constraints["values"]?.jsonArray
+                ?: return "enum constraints missing 'members'"
+            val allowed = members.mapNotNull { it.jsonPrimitive.contentOrNull }
+            if (value !in allowed) {
+                return "value must be one of: ${allowed.joinToString()}"
+            }
+        }
+        // string, duration, json: accept as-is for now.
+    }
+    return null
+}
+
+private fun parseConstraints(raw: String?): JsonObject? {
+    if (raw.isNullOrBlank()) return null
+    return runCatching { settingJson.parseToJsonElement(raw).jsonObject }.getOrNull()
+}

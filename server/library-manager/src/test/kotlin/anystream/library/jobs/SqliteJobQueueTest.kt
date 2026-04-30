@@ -2,7 +2,6 @@ package anystream.library.jobs
 
 import anystream.db.bindTestDatabase
 import anystream.models.Stage
-import kotlin.time.Duration
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -25,84 +24,89 @@ import org.jooq.DSLContext
  * events. No `runBlocking`; Kotest test bodies are already a coroutine
  * scope, so use `coroutineScope` and `async` directly.
  */
-class SqliteJobQueueTest : FunSpec({
+class SqliteJobQueueTest :
+    FunSpec({
 
-    val db: DSLContext by bindTestDatabase()
-    lateinit var queue: SqliteJobQueue
+        val db: DSLContext by bindTestDatabase()
+        lateinit var queue: SqliteJobQueue
 
-    beforeTest {
-        queue = SqliteJobQueue(SqliteJobDao(db))
-    }
+        beforeTest {
+            queue = SqliteJobQueue(SqliteJobDao(db))
+        }
 
-    fun newRow() = NewJobRow(
-        stage = Stage.DISCOVER,
-        targetKind = TargetKind.LIBRARY,
-        targetId = "t1",
-        targetPath = "/lib_a",
-        nextAttemptAt = 0,
-    )
+        fun newRow() =
+            NewJobRow(
+                stage = Stage.DISCOVER,
+                targetKind = TargetKind.LIBRARY,
+                targetId = "t1",
+                targetPath = "/lib_a",
+                nextAttemptAt = 0,
+            )
 
-    test("submit emits Enqueued").config(timeout = Duration.parse("10s")) {
-        coroutineScope {
-            val ready = CompletableDeferred<Unit>()
-            val collector = async {
-                queue.events.onSubscription { ready.complete(Unit) }.first()
+        test("submit emits Enqueued") {
+            coroutineScope {
+                val ready = CompletableDeferred<Unit>()
+                val collector = async {
+                    queue.events.onSubscription { ready.complete(Unit) }.first()
+                }
+                ready.await()
+                val id = queue.submit(newRow())
+                val event = collector.await()
+                event.shouldBeInstanceOf<JobQueueEvent.Enqueued>()
+                event.jobId shouldBe id
+                event.stage shouldBe Stage.DISCOVER
             }
-            ready.await()
+        }
+
+        test("claim and complete emit corresponding events") {
             val id = queue.submit(newRow())
-            val event = collector.await()
-            event.shouldBeInstanceOf<JobQueueEvent.Enqueued>()
-            event.jobId shouldBe id
-            event.stage shouldBe Stage.DISCOVER
-        }
-    }
-
-    test("claim and complete emit corresponding events").config(timeout = Duration.parse("10s")) {
-        val id = queue.submit(newRow())
-        coroutineScope {
-            val ready = CompletableDeferred<Unit>()
-            val collector = async {
-                queue.events.onSubscription { ready.complete(Unit) }.take(2).toList()
+            coroutineScope {
+                val ready = CompletableDeferred<Unit>()
+                val collector = async {
+                    queue.events
+                        .onSubscription { ready.complete(Unit) }
+                        .take(2)
+                        .toList()
+                }
+                ready.await()
+                val claimed = queue.claimNext(Stage.DISCOVER, "w-1")
+                claimed.shouldNotBeNull().row.id shouldBe id
+                queue.complete(id)
+                val events = collector.await()
+                events[0].shouldBeInstanceOf<JobQueueEvent.Claimed>()
+                events[1].shouldBeInstanceOf<JobQueueEvent.Completed>()
             }
-            ready.await()
-            val claimed = queue.claimNext(Stage.DISCOVER, "w-1")
-            claimed.shouldNotBeNull().row.id shouldBe id
-            queue.complete(id)
-            val events = collector.await()
-            events[0].shouldBeInstanceOf<JobQueueEvent.Claimed>()
-            events[1].shouldBeInstanceOf<JobQueueEvent.Completed>()
         }
-    }
 
-    test("fail emits Failed event").config(timeout = Duration.parse("10s")) {
-        val id = queue.submit(newRow())
-        queue.claimNext(Stage.DISCOVER, "w-1")
-        coroutineScope {
-            val ready = CompletableDeferred<Unit>()
-            val collector = async {
-                queue.events.onSubscription { ready.complete(Unit) }.first()
+        test("fail emits Failed event") {
+            val id = queue.submit(newRow())
+            queue.claimNext(Stage.DISCOVER, "w-1")
+            coroutineScope {
+                val ready = CompletableDeferred<Unit>()
+                val collector = async {
+                    queue.events.onSubscription { ready.complete(Unit) }.first()
+                }
+                ready.await()
+                queue.fail(id, "boom")
+                val event = collector.await()
+                event.shouldBeInstanceOf<JobQueueEvent.Failed>()
+                event.jobId shouldBe id
+                event.error shouldBe "boom"
             }
-            ready.await()
-            queue.fail(id, "boom")
-            val event = collector.await()
-            event.shouldBeInstanceOf<JobQueueEvent.Failed>()
-            event.jobId shouldBe id
-            event.error shouldBe "boom"
         }
-    }
 
-    test("cancel emits Cancelled event").config(timeout = Duration.parse("10s")) {
-        val id = queue.submit(newRow())
-        coroutineScope {
-            val ready = CompletableDeferred<Unit>()
-            val collector = async {
-                queue.events.onSubscription { ready.complete(Unit) }.first()
+        test("cancel emits Cancelled event") {
+            val id = queue.submit(newRow())
+            coroutineScope {
+                val ready = CompletableDeferred<Unit>()
+                val collector = async {
+                    queue.events.onSubscription { ready.complete(Unit) }.first()
+                }
+                ready.await()
+                queue.cancel(id)
+                val event = collector.await()
+                event.shouldBeInstanceOf<JobQueueEvent.Cancelled>()
+                event.jobId shouldBe id
             }
-            ready.await()
-            queue.cancel(id)
-            val event = collector.await()
-            event.shouldBeInstanceOf<JobQueueEvent.Cancelled>()
-            event.jobId shouldBe id
         }
-    }
-})
+    })

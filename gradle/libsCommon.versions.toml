@@ -1,17 +1,17 @@
 [versions]
-kotlin = { strictly = "2.3.21-RC" }
+kotlin = { strictly = "2.3.21" }
 coroutines = "1.10.2"
 serialization = "1.11.0"
-ktorio = "3.4.2"
+ktorio = "3.4.3"
 kover = "0.9.8"
 datetime = "0.7.1"
 spotless = "8.4.0"
 agp = "9.1.0"
 kotest = "6.1.11"
 redacted = "1.16.0"
-poko = "0.22.0"
+poko = "0.22.1"
 ktlint = "1.8.0"
-metro = "0.13.2"
+metro = "1.0.0"
 
 [plugins]
 multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

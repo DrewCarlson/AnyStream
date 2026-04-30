@@ -45,7 +45,7 @@ class RefreshCadenceTest : FunSpec({
         .config(timeout = Duration.parse("10s")) {
             val nextAir = now + 3.days
             val record = ProviderRecord.TvShow(
-                remoteId = RemoteId.parseOrThrow("wire:TV:1"),
+                remoteId = RemoteId.parseOrThrow("wire:tv:1"),
                 title = "x",
                 status = "Returning Series",
                 nextAirDate = nextAir,
@@ -60,7 +60,7 @@ class RefreshCadenceTest : FunSpec({
         .config(timeout = Duration.parse("10s")) {
             val nextAir = now + 6.hours
             val record = ProviderRecord.TvShow(
-                remoteId = RemoteId.parseOrThrow("wire:TV:1"),
+                remoteId = RemoteId.parseOrThrow("wire:tv:1"),
                 title = "x",
                 status = "Returning Series",
                 nextAirDate = nextAir,
@@ -72,7 +72,7 @@ class RefreshCadenceTest : FunSpec({
         .config(timeout = Duration.parse("10s")) {
             val nextAir = now - 1.hours
             val record = ProviderRecord.TvShow(
-                remoteId = RemoteId.parseOrThrow("wire:TV:1"),
+                remoteId = RemoteId.parseOrThrow("wire:tv:1"),
                 title = "x",
                 status = "Returning Series",
                 nextAirDate = nextAir,
@@ -83,7 +83,7 @@ class RefreshCadenceTest : FunSpec({
     test("ended show uses ended cadence")
         .config(timeout = Duration.parse("10s")) {
             val record = ProviderRecord.TvShow(
-                remoteId = RemoteId.parseOrThrow("wire:TV:1"),
+                remoteId = RemoteId.parseOrThrow("wire:tv:1"),
                 title = "x",
                 status = "Ended",
                 lastAirDate = now - 365.days,
@@ -94,7 +94,7 @@ class RefreshCadenceTest : FunSpec({
     test("cancelled show uses ended cadence")
         .config(timeout = Duration.parse("10s")) {
             val record = ProviderRecord.TvShow(
-                remoteId = RemoteId.parseOrThrow("wire:TV:1"),
+                remoteId = RemoteId.parseOrThrow("wire:tv:1"),
                 title = "x",
                 status = "Canceled",
             )
@@ -104,7 +104,7 @@ class RefreshCadenceTest : FunSpec({
     test("unreleased far movie (>30 days out) uses far cadence")
         .config(timeout = Duration.parse("10s")) {
             val record = ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:MOVIE:1"),
+                remoteId = RemoteId.parseOrThrow("wire:movie:1"),
                 title = "x",
                 releaseDate = now + 60.days,
             )
@@ -114,7 +114,7 @@ class RefreshCadenceTest : FunSpec({
     test("unreleased near movie (within 30d) uses near cadence")
         .config(timeout = Duration.parse("10s")) {
             val record = ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:MOVIE:1"),
+                remoteId = RemoteId.parseOrThrow("wire:movie:1"),
                 title = "x",
                 releaseDate = now + 10.days,
             )
@@ -124,7 +124,7 @@ class RefreshCadenceTest : FunSpec({
     test("unreleased imminent movie (within 24h) uses imminent cadence")
         .config(timeout = Duration.parse("10s")) {
             val record = ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:MOVIE:1"),
+                remoteId = RemoteId.parseOrThrow("wire:movie:1"),
                 title = "x",
                 releaseDate = now + 6.hours,
             )
@@ -134,7 +134,7 @@ class RefreshCadenceTest : FunSpec({
     test("just-released movie (within 7d after release) uses imminent cadence")
         .config(timeout = Duration.parse("10s")) {
             val record = ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:MOVIE:1"),
+                remoteId = RemoteId.parseOrThrow("wire:movie:1"),
                 title = "x",
                 releaseDate = now - 3.days,
             )
@@ -144,7 +144,7 @@ class RefreshCadenceTest : FunSpec({
     test("recently-released movie (within 90d) uses recent cadence")
         .config(timeout = Duration.parse("10s")) {
             val record = ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:MOVIE:1"),
+                remoteId = RemoteId.parseOrThrow("wire:movie:1"),
                 title = "x",
                 releaseDate = now - 30.days,
             )
@@ -154,7 +154,7 @@ class RefreshCadenceTest : FunSpec({
     test("old movie (>90d) uses old cadence")
         .config(timeout = Duration.parse("10s")) {
             val record = ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:MOVIE:1"),
+                remoteId = RemoteId.parseOrThrow("wire:movie:1"),
                 title = "x",
                 releaseDate = now - 365.days,
             )
@@ -164,7 +164,7 @@ class RefreshCadenceTest : FunSpec({
     test("movie with no release date falls back to ~30d default")
         .config(timeout = Duration.parse("10s")) {
             val record = ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:MOVIE:1"),
+                remoteId = RemoteId.parseOrThrow("wire:movie:1"),
                 title = "x",
             )
             // Default fallback is 30 days; tolerate +-second drift.

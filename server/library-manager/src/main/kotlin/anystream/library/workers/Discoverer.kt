@@ -6,9 +6,11 @@ import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
+import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobQueue
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
+import anystream.library.jobs.decodeJobPayload
 import anystream.media.scanner.MediaFileScanner
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
@@ -21,6 +23,9 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import org.slf4j.LoggerFactory
+import java.nio.file.FileSystem
+import kotlin.io.path.exists
+import kotlin.io.path.isDirectory
 
 /**
  * `DISCOVER` stage worker. Walks a target (Library / Directory) using
@@ -41,6 +46,7 @@ class Discoverer(
     private val mediaLinkDao: MediaLinkDao,
     private val queue: JobQueue,
     private val lifecycle: LifecyclePublisher,
+    private val fs: FileSystem,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -54,7 +60,10 @@ class Discoverer(
 
         return try {
             when (job.row.targetKind) {
-                TargetKind.LIBRARY -> discoverLibrary(LibraryId(job.row.targetId))
+                TargetKind.LIBRARY -> discoverLibrary(
+                    libraryId = LibraryId(job.row.targetId),
+                    path = job.row.payload.decodeJobPayload<JobPayload.AddLibraryRoot>()?.path,
+                )
                 TargetKind.DIRECTORY -> discoverDirectory(DirectoryId(job.row.targetId))
                 else -> WorkerOutcome.Failure.UnsupportedMediaKind
             }
@@ -64,8 +73,30 @@ class Discoverer(
         }
     }
 
-    private suspend fun discoverLibrary(libraryId: LibraryId): WorkerOutcome<Unit> {
-        // Library targets discover all of their root directories.
+    /**
+     * `LIBRARY` targets carry an optional root path in the job payload. When
+     * present, the discoverer ensures a [Directory] row exists for that path
+     * under [libraryId] and scans only that subtree. When absent, it walks
+     * every existing root for [libraryId] (used for "rescan everything").
+     */
+    private suspend fun discoverLibrary(libraryId: LibraryId, path: String?): WorkerOutcome<Unit> {
+        if (path != null) {
+            val resolved = runCatching { fs.getPath(path) }.getOrNull()
+                ?: return WorkerOutcome.Failure.IoFailure(
+                    cause = null,
+                    message = "Invalid path '$path'",
+                )
+            if (!resolved.exists()) {
+                return WorkerOutcome.Failure.IoFailure(cause = null, message = "Path does not exist: $path")
+            }
+            if (!resolved.isDirectory()) {
+                return WorkerOutcome.Failure.IoFailure(cause = null, message = "Path is not a directory: $path")
+            }
+            val directoryId = ensureRootDirectory(libraryId, path)
+                ?: return WorkerOutcome.Failure.NoLibraryForTarget
+            return discoverDirectory(directoryId)
+        }
+
         val rootDirectories = libraryDao.fetchLibraryRootDirectories(libraryId)
         if (rootDirectories.isEmpty()) return WorkerOutcome.Failure.NoLibraryForTarget
         rootDirectories.forEach { directory ->
@@ -73,6 +104,18 @@ class Discoverer(
             if (outcome is WorkerOutcome.Failure) return outcome
         }
         return WorkerOutcome.Success(Unit)
+    }
+
+    /**
+     * Find or create a root [Directory] at [path] under [libraryId].
+     * Returns null when the path is already claimed by a different library.
+     */
+    private suspend fun ensureRootDirectory(libraryId: LibraryId, path: String): DirectoryId? {
+        val existing = libraryDao.fetchDirectoryByPath(path)
+        if (existing != null) {
+            return if (existing.libraryId == libraryId) existing.id else null
+        }
+        return libraryDao.insertDirectory(parentId = null, libraryId = libraryId, path = path).id
     }
 
     private suspend fun discoverDirectory(directoryId: DirectoryId): WorkerOutcome<Unit> {

@@ -38,10 +38,8 @@ class TvShow(
     val createdAt: Instant,
     val tmdbRating: Int? = null,
     val contentRating: String? = null,
+    val remoteId: String? = null,
 ) {
-    val isAdded: Boolean
-        get() = !id.value.contains(':')
-
     val releaseYear: String?
         get() = firstAirDate
             ?.toLocalDateTime(TimeZone.currentSystemDefault())
@@ -55,6 +53,7 @@ fun Metadata.toTvShowModel(): TvShow {
     }
     return TvShow(
         id = id,
+        remoteId = remoteId,
         name = checkNotNull(title),
         tmdbId = tmdbId ?: -1,
         overview = overview.orEmpty(),

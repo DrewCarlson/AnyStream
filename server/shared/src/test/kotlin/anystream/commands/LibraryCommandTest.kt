@@ -39,7 +39,7 @@ class LibraryCommandTest : FunSpec({
     }
 
     test("IdentifyTarget on Library round-trips") {
-        roundTrip(LibraryCommand.IdentifyTarget(LibraryTarget.Library(LibraryId("lib_tv"))))
+        roundTrip(LibraryCommand.IdentifyTarget(LibraryTarget.Library(LibraryId("lib_tv"), null)))
     }
 
     test("IdentifyTarget on Directory round-trips") {
@@ -54,7 +54,7 @@ class LibraryCommandTest : FunSpec({
         roundTrip(
             LibraryCommand.RematchMediaLink(
                 mediaLinkId = MediaLinkId("ml_z"),
-                remoteId = RemoteId.parseOrThrow("wire:MOVIE:1234"),
+                remoteId = RemoteId.parseOrThrow("wire:movie:1234"),
             ),
         )
     }
@@ -63,7 +63,7 @@ class LibraryCommandTest : FunSpec({
         roundTrip(
             LibraryCommand.RematchMediaLink(
                 mediaLinkId = MediaLinkId("ml_z"),
-                remoteId = RemoteId.parseOrThrow("wire:TV:1234-2-5"),
+                remoteId = RemoteId.parseOrThrow("wire:tv:1234-2-5"),
             ),
         )
     }

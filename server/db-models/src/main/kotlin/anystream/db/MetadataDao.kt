@@ -210,6 +210,14 @@ class MetadataDao(
             .await()
     }
 
+    /** Find the canonical row by its provider-scoped remote id (e.g. `wire:movie:77`). */
+    suspend fun findByRemoteId(remoteId: String): Metadata? {
+        return db
+            .selectFrom(METADATA)
+            .where(METADATA.REMOTE_ID.eq(remoteId))
+            .awaitFirstOrNullInto()
+    }
+
     suspend fun deleteById(metadataId: MetadataId) {
         db
             .delete(METADATA)

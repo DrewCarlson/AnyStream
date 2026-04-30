@@ -27,7 +27,12 @@ import anystream.client.AnyStreamClient
 import anystream.models.Descriptor
 import anystream.models.MetadataId
 import anystream.models.Permission
+import anystream.models.RefreshDepth
+import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MovieResponse
+import anystream.models.api.SeasonResponse
+import anystream.models.api.TvShowResponse
 import anystream.presentation.core.Presenter
 import anystream.presentation.model.MenuOptionModel
 import dev.zacsweers.metro.AppScope
@@ -106,20 +111,13 @@ class MediaScreenPresenter(
         scope: CoroutineScope,
     ): List<MenuOptionModel> {
         return listOfNotNull(
-            MenuOptionModel(
-                label = "Analyze Files",
-                onClick = {
-                    scope.launch {
-                        response.mediaLinks.forEach { link ->
-                            client.library.analyzeMediaLinksAsync(link.id)
-                        }
-                    }
-                },
-            ),
+            // TODO(step-E): re-wire "Analyze Files" once a coordinator command exists; the legacy
+            //  analyzeMediaLink path was removed in Step D.
             MenuOptionModel(
                 label = "Fix Match",
                 onClick = {},
             ),
+            refreshMenuOption(response, client, scope),
             MenuOptionModel(
                 label = "Generate Preview",
                 onClick = {
@@ -132,6 +130,45 @@ class MediaScreenPresenter(
                     }
                 },
             ),
+        )
+    }
+
+    /**
+     * "Refresh Metadata" menu entry. Maps the loaded response to the
+     * appropriate `(mediaId, mediaType, depth)` tuple for the server route:
+     *
+     * - Movie → `MetadataTarget.Movie`, `SELF_ONLY`.
+     * - TV show → `MetadataTarget.Show`, `SELF_AND_DESCENDANTS` (refreshes
+     *   the show, every season, and every episode in one pass).
+     * - Season → `MetadataTarget.Season`, `SELF_AND_DESCENDANTS` (season +
+     *   its episodes).
+     * - Episode → translated to a season refresh, since refreshing a single
+     *   episode in isolation is rarely useful and the wire provider returns
+     *   the whole show tree on every fetch anyway.
+     */
+    private fun refreshMenuOption(
+        response: MediaLookupResponse,
+        client: AnyStreamClient,
+        scope: CoroutineScope,
+    ): MenuOptionModel? {
+        val (mediaId, mediaType, depth) = when (response) {
+            is MovieResponse -> Triple(response.movie.id, "movie", RefreshDepth.SELF_ONLY)
+            is TvShowResponse -> Triple(response.tvShow.id, "show", RefreshDepth.SELF_AND_DESCENDANTS)
+            is SeasonResponse -> Triple(response.season.id, "season", RefreshDepth.SELF_AND_DESCENDANTS)
+            is EpisodeResponse ->
+                // Episode → refresh the parent season instead.
+                Triple(response.episode.seasonId, "season", RefreshDepth.SELF_AND_DESCENDANTS)
+            else -> return null
+        }
+        return MenuOptionModel(
+            label = "Refresh Metadata",
+            onClick = {
+                scope.launch {
+                    runCatching {
+                        client.library.refreshMetadata(mediaId, mediaType, depth)
+                    }
+                }
+            },
         )
     }
 }

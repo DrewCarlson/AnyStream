@@ -95,7 +95,7 @@ class SqliteJobQueue(
 
     override suspend fun submit(row: NewJobRow): JobId {
         val id = dao.enqueue(row)
-        _events.tryEmit(JobQueueEvent.Enqueued(id, row.stage))
+        _events.emit(JobQueueEvent.Enqueued(id, row.stage))
         return id
     }
 
@@ -104,13 +104,13 @@ class SqliteJobQueue(
         workerId: String,
     ): ClaimedJob? {
         val claimed = dao.claim(stage, workerId, System.currentTimeMillis()) ?: return null
-        _events.tryEmit(JobQueueEvent.Claimed(claimed.row.id, workerId))
+        _events.emit(JobQueueEvent.Claimed(claimed.row.id, workerId))
         return claimed
     }
 
     override suspend fun complete(jobId: JobId) {
         dao.complete(jobId, System.currentTimeMillis())
-        _events.tryEmit(JobQueueEvent.Completed(jobId))
+        _events.emit(JobQueueEvent.Completed(jobId))
     }
 
     override suspend fun fail(
@@ -118,12 +118,12 @@ class SqliteJobQueue(
         error: String,
     ) {
         dao.fail(jobId, error, System.currentTimeMillis())
-        _events.tryEmit(JobQueueEvent.Failed(jobId, error))
+        _events.emit(JobQueueEvent.Failed(jobId, error))
     }
 
     override suspend fun cancel(jobId: JobId) {
         dao.cancel(jobId, System.currentTimeMillis())
-        _events.tryEmit(JobQueueEvent.Cancelled(jobId))
+        _events.emit(JobQueueEvent.Cancelled(jobId))
     }
 
     override suspend fun shouldCancel(jobId: JobId): Boolean = dao.shouldCancel(jobId)

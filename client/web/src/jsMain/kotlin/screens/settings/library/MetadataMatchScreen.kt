@@ -20,8 +20,13 @@ package anystream.screens.settings.library
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.components.LoadingIndicator
+import anystream.components.LocalToaster
+import anystream.components.ToastLevel
+import anystream.components.show
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.MetadataTarget
+import anystream.models.RefreshDepth
 import anystream.models.api.MediaLinkMatchResult
 import anystream.models.api.MediaLinkResponse
 import anystream.models.api.MetadataMatch
@@ -36,6 +41,7 @@ fun MetadataMatchScreen(
     closeScreen: () -> Unit,
 ) {
     val client = LocalAnyStreamClient.current
+    val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
     val mediaLinkResponse by produceState<MediaLinkResponse?>(null, mediaLinkId) {
         value = if (mediaLinkId == null) {
@@ -77,6 +83,33 @@ fun MetadataMatchScreen(
                                 closeScreen()
                             }
                         },
+                        onRefreshMetadata = { match ->
+                            val target = match.toMetadataTarget() ?: return@MatchResultContainer
+                            scope.launch {
+                                runCatching {
+                                    client.metadataRefresh.refresh(target, RefreshDepth.SELF_ONLY)
+                                }.onSuccess { toaster.show(it) }
+                                    .onFailure {
+                                        toaster.show(
+                                            "Refresh failed: ${it.message}",
+                                            ToastLevel.Error,
+                                        )
+                                    }
+                            }
+                        },
+                        onRefetchImages = { match ->
+                            val target = match.toMetadataTarget() ?: return@MatchResultContainer
+                            scope.launch {
+                                runCatching { client.metadataRefresh.refetchImages(target) }
+                                    .onSuccess { toaster.show(it) }
+                                    .onFailure {
+                                        toaster.show(
+                                            "Image refetch failed: ${it.message}",
+                                            ToastLevel.Error,
+                                        )
+                                    }
+                            }
+                        },
                     )
                 }
             }
@@ -89,6 +122,8 @@ private fun MatchResultContainer(
     result: MediaLinkMatchResult,
     currentMetadataId: MetadataId?,
     onMatchSelected: (MetadataMatch) -> Unit,
+    onRefreshMetadata: (MetadataMatch) -> Unit,
+    onRefetchImages: (MetadataMatch) -> Unit,
 ) {
     when (result) {
         is MediaLinkMatchResult.Success -> {
@@ -98,6 +133,8 @@ private fun MatchResultContainer(
                     onMatchSelected.takeUnless {
                         match.exists && match.metadataId == currentMetadataId
                     },
+                    onRefreshMetadata = onRefreshMetadata,
+                    onRefetchImages = onRefetchImages,
                 )
             }
         }
@@ -131,6 +168,8 @@ private fun MatchListTable(
 private fun MatchListRow(
     match: MetadataMatch,
     onMatchSelected: ((MetadataMatch) -> Unit)? = null,
+    onRefreshMetadata: (MetadataMatch) -> Unit,
+    onRefetchImages: (MetadataMatch) -> Unit,
 ) {
     Tr({
         style {
@@ -149,7 +188,41 @@ private fun MatchListRow(
                     TvShowMatchResult(match, onMatchSelected)
                 }
             }
+            if (match.exists && match.metadataId != null) {
+                Div({
+                    classes("hstack", "gap-2", "mt-2")
+                }) {
+                    Button(attrs = {
+                        classes("btn", "btn-sm", "btn-outline-primary")
+                        onClick {
+                            it.stopPropagation()
+                            onRefreshMetadata(match)
+                        }
+                    }) {
+                        I({ classes("bi", "bi-arrow-clockwise", "me-1") })
+                        Text("Refresh metadata")
+                    }
+                    Button(attrs = {
+                        classes("btn", "btn-sm", "btn-outline-secondary")
+                        onClick {
+                            it.stopPropagation()
+                            onRefetchImages(match)
+                        }
+                    }) {
+                        I({ classes("bi", "bi-image", "me-1") })
+                        Text("Re-fetch images")
+                    }
+                }
+            }
         }
+    }
+}
+
+private fun MetadataMatch.toMetadataTarget(): MetadataTarget? {
+    val id = metadataId ?: return null
+    return when (this) {
+        is MetadataMatch.MovieMatch -> MetadataTarget.Movie(id)
+        is MetadataMatch.TvShowMatch -> MetadataTarget.Show(id)
     }
 }
 

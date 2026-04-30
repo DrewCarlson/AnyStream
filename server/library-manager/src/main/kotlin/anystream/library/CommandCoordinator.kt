@@ -7,8 +7,10 @@ import anystream.commands.RejectionReason
 import anystream.di.ServerScope
 import anystream.library.jobs.CommandTarget
 import anystream.library.jobs.JobDao
+import anystream.library.jobs.JobPayload
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
+import anystream.library.jobs.encode
 import anystream.library.policy.PolicyOutcome
 import anystream.library.policy.PolicyResolver
 import anystream.models.LibraryTarget
@@ -31,7 +33,6 @@ class CommandCoordinator(
     private val jobDao: JobDao,
     private val policyResolver: PolicyResolver,
 ) {
-
     /**
      * Resolve [command] against in-flight work and return the resulting
      * [CommandAcceptance].
@@ -51,20 +52,29 @@ class CommandCoordinator(
                 val jobId = jobDao.enqueue(buildRow(stage, target, path, now, parentJobId = null, payload = payload))
                 CommandAcceptance.Accepted(jobId)
             }
-            is PolicyOutcome.Coalesce -> CommandAcceptance.Coalesced(outcome.existingJobId)
+
+            is PolicyOutcome.Coalesce -> {
+                CommandAcceptance.Coalesced(outcome.existingJobId)
+            }
+
             is PolicyOutcome.Replace -> {
                 jobDao.cancel(outcome.existingJobId, now)
                 jobDao.markShouldCancel(outcome.existingJobId, now)
                 val jobId = jobDao.enqueue(buildRow(stage, target, path, now, parentJobId = null, payload = payload))
                 CommandAcceptance.Replaced(jobId = jobId, supersededJobId = outcome.existingJobId)
             }
-            is PolicyOutcome.Reject -> CommandAcceptance.Rejected(outcome.reason)
+
+            is PolicyOutcome.Reject -> {
+                CommandAcceptance.Rejected(outcome.reason)
+            }
+
             is PolicyOutcome.Hold -> {
                 val jobId = jobDao.enqueue(
                     buildRow(stage, target, path, now, parentJobId = outcome.parentJobId, payload = payload),
                 )
                 CommandAcceptance.Accepted(jobId)
             }
+
             is PolicyOutcome.CancelDescendantsThenRun -> {
                 outcome.descendantJobIds.forEach { id ->
                     jobDao.cancel(id, now)
@@ -83,64 +93,71 @@ class CommandCoordinator(
         now: Long,
         parentJobId: JobId?,
         payload: String? = null,
-    ): NewJobRow = NewJobRow(
-        stage = stage,
-        targetKind = target.kind,
-        targetId = target.id,
-        targetPath = path,
-        parentJobId = parentJobId,
-        nextAttemptAt = now,
-        payload = payload,
-    )
+    ): NewJobRow =
+        NewJobRow(
+            stage = stage,
+            targetKind = target.kind,
+            targetId = target.id,
+            targetPath = path,
+            parentJobId = parentJobId,
+            nextAttemptAt = now,
+            payload = payload,
+        )
 
-    private fun payloadFor(command: LibraryCommand): String? = when (command) {
-        is LibraryCommand.RefreshMetadata -> "{\"depth\":\"${command.depth.name}\"}"
-        else -> null
-    }
+    private fun payloadFor(command: LibraryCommand): String? =
+        when (command) {
+            is LibraryCommand.RefreshMetadata -> JobPayload.RefreshMetadata(command.depth).encode()
+            is LibraryCommand.AddLibraryRoot -> JobPayload.AddLibraryRoot(command.path).encode()
+            else -> null
+        }
 
     companion object {
         /**
          * Static stage selection per command variant. Externalised so tests
          * can assert the mapping without going through the queue.
          */
-        fun stageFor(command: LibraryCommand): Stage = when (command) {
-            is LibraryCommand.AddLibraryRoot -> Stage.DISCOVER
-            is LibraryCommand.RemoveLibraryRoot -> Stage.DISCOVER
-            is LibraryCommand.RescanDirectory -> Stage.DISCOVER
-            is LibraryCommand.CancelDirectory -> Stage.DISCOVER
-            is LibraryCommand.IdentifyTarget -> Stage.IDENTIFY
-            is LibraryCommand.RematchMediaLink -> Stage.IDENTIFY
-            is LibraryCommand.RemoveMediaLink -> Stage.IDENTIFY
-            is LibraryCommand.RefreshMetadata -> Stage.REFRESH_METADATA
-            is LibraryCommand.RefetchImages -> Stage.FETCH_IMAGE
-        }
+        fun stageFor(command: LibraryCommand): Stage =
+            when (command) {
+                is LibraryCommand.AddLibraryRoot -> Stage.DISCOVER
+                is LibraryCommand.RemoveLibraryRoot -> Stage.DISCOVER
+                is LibraryCommand.RescanDirectory -> Stage.DISCOVER
+                is LibraryCommand.CancelDirectory -> Stage.DISCOVER
+                is LibraryCommand.IdentifyTarget -> Stage.IDENTIFY
+                is LibraryCommand.RematchMediaLink -> Stage.IDENTIFY
+                is LibraryCommand.RemoveMediaLink -> Stage.IDENTIFY
+                is LibraryCommand.RefreshMetadata -> Stage.REFRESH_METADATA
+                is LibraryCommand.RefetchImages -> Stage.FETCH_IMAGE
+            }
 
         /**
          * Map a [LibraryCommand] to the [CommandTarget] the queue keys on.
          */
-        fun targetFor(command: LibraryCommand): CommandTarget = when (command) {
-            is LibraryCommand.AddLibraryRoot -> CommandTarget.Library(command.libraryId)
-            is LibraryCommand.RemoveLibraryRoot -> CommandTarget.Directory(command.directoryId)
-            is LibraryCommand.RescanDirectory -> CommandTarget.Directory(command.directoryId)
-            is LibraryCommand.CancelDirectory -> CommandTarget.Directory(command.directoryId)
-            is LibraryCommand.IdentifyTarget -> targetFor(command.target)
-            is LibraryCommand.RematchMediaLink -> CommandTarget.MediaLink(command.mediaLinkId)
-            is LibraryCommand.RemoveMediaLink -> CommandTarget.MediaLink(command.mediaLinkId)
-            is LibraryCommand.RefreshMetadata -> targetFor(command.target)
-            is LibraryCommand.RefetchImages -> targetFor(command.target)
-        }
+        fun targetFor(command: LibraryCommand): CommandTarget =
+            when (command) {
+                is LibraryCommand.AddLibraryRoot -> CommandTarget.Library(command.libraryId, command.path)
+                is LibraryCommand.RemoveLibraryRoot -> CommandTarget.Directory(command.directoryId)
+                is LibraryCommand.RescanDirectory -> CommandTarget.Directory(command.directoryId)
+                is LibraryCommand.CancelDirectory -> CommandTarget.Directory(command.directoryId)
+                is LibraryCommand.IdentifyTarget -> targetFor(command.target)
+                is LibraryCommand.RematchMediaLink -> CommandTarget.MediaLink(command.mediaLinkId)
+                is LibraryCommand.RemoveMediaLink -> CommandTarget.MediaLink(command.mediaLinkId)
+                is LibraryCommand.RefreshMetadata -> targetFor(command.target)
+                is LibraryCommand.RefetchImages -> targetFor(command.target)
+            }
 
-        private fun targetFor(target: LibraryTarget): CommandTarget = when (target) {
-            is LibraryTarget.Library -> CommandTarget.Library(target.id)
-            is LibraryTarget.Directory -> CommandTarget.Directory(target.id)
-            is LibraryTarget.MediaLink -> CommandTarget.MediaLink(target.id)
-        }
+        private fun targetFor(target: LibraryTarget): CommandTarget =
+            when (target) {
+                is LibraryTarget.Library -> CommandTarget.Library(target.id, target.path)
+                is LibraryTarget.Directory -> CommandTarget.Directory(target.id)
+                is LibraryTarget.MediaLink -> CommandTarget.MediaLink(target.id)
+            }
 
-        private fun targetFor(target: MetadataTarget): CommandTarget = when (target) {
-            is MetadataTarget.Movie -> CommandTarget.Metadata(target.id)
-            is MetadataTarget.Show -> CommandTarget.Metadata(target.id)
-            is MetadataTarget.Season -> CommandTarget.Metadata(target.id)
-            is MetadataTarget.Episode -> CommandTarget.Metadata(target.id)
-        }
+        private fun targetFor(target: MetadataTarget): CommandTarget =
+            when (target) {
+                is MetadataTarget.Movie -> CommandTarget.Metadata(target.id)
+                is MetadataTarget.Show -> CommandTarget.Metadata(target.id)
+                is MetadataTarget.Season -> CommandTarget.Metadata(target.id)
+                is MetadataTarget.Episode -> CommandTarget.Metadata(target.id)
+            }
     }
 }

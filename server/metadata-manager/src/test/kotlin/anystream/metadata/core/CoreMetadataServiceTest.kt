@@ -51,14 +51,15 @@ class CoreMetadataServiceTest :
                 runtime = 90.minutes,
             )
             val provider = StubProvider(record = movie)
-            val service = CoreMetadataService(ProviderChain(listOf(provider)), writer)
+            val service = CoreMetadataService(ProviderChain(setOf(provider)), writer)
 
             val outcome = service.import(remoteId)
             val mutation = outcome.shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
                 .value
                 .shouldBeInstanceOf<MetadataMutation.Movie>()
             mutation.revision shouldBe 1
-            mutation.metadataId.value shouldBe remoteId.canonical
+            // metadata.id is opaque; the RemoteId form is in metadata.remote_id.
+            mutation.metadataId.value.contains(':') shouldBe false
 
             val title = db
                 .select(METADATA.TITLE)
@@ -73,7 +74,7 @@ class CoreMetadataServiceTest :
 
         test("import rejects remoteIds for unknown providers") {
             val provider = StubProvider()
-            val service = CoreMetadataService(ProviderChain(listOf(provider)), writer)
+            val service = CoreMetadataService(ProviderChain(setOf(provider)), writer)
 
             val outcome = service.import(RemoteId.parseOrThrow("other:MOVIE:1"))
             outcome.shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
@@ -88,7 +89,7 @@ class CoreMetadataServiceTest :
             )
             val provider = StubProvider(matches = listOf(match))
             val service = CoreMetadataService(
-                ProviderChain(listOf(provider), MergePolicy.FirstResponderWins),
+                ProviderChain(setOf(provider)),
                 writer,
             )
             val outcome = service.search(ProviderQuery(MediaKind.MOVIE, text = "x"))

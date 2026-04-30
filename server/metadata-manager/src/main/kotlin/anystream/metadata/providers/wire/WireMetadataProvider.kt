@@ -1,6 +1,7 @@
 package anystream.metadata.providers.wire
 
 import anystream.commands.WorkerOutcome
+import anystream.di.ServerScope
 import anystream.metadata.core.api.MetadataProvider
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
@@ -11,6 +12,10 @@ import anystream.metadata.core.api.ProviderRecord
 import anystream.metadata.providers.wire.WireMappers.toRecord
 import anystream.models.MediaKind
 import anystream.models.RemoteId
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.ResponseException
 import io.ktor.client.request.get
@@ -31,6 +36,9 @@ import wire.models.api.WireTvShowSearchResult
  * No DB writes, no on-disk image caching; those concerns belong to the
  * metadata-manager core. See plan §2.6.
  */
+@SingleIn(ServerScope::class)
+@ContributesIntoSet(scope = ServerScope::class, binding = binding<MetadataProvider>())
+@Inject
 class WireMetadataProvider(
     private val wireApi: WireApiClient,
     private val httpClient: HttpClient,

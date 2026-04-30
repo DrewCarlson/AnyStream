@@ -30,12 +30,19 @@ interface JobDao {
      * `claimed_by`, increment `attempt_count`, append a `CLAIMED` job_log
      * entry, and return the row. Returns `null` if no row is eligible.
      */
-    suspend fun claim(stage: Stage, claimedBy: String, now: Long): ClaimedJob?
+    suspend fun claim(
+        stage: Stage,
+        claimedBy: String,
+        now: Long,
+    ): ClaimedJob?
 
     /**
      * Mark [jobId] as DONE and append a `SUCCEEDED` log entry.
      */
-    suspend fun complete(jobId: JobId, now: Long)
+    suspend fun complete(
+        jobId: JobId,
+        now: Long,
+    )
 
     /**
      * Record a failure on [jobId]. If `attempt_count < max_attempts`, the row
@@ -43,7 +50,12 @@ interface JobDao {
      * and a `RETRY` log entry is written. Otherwise the row is FAILED and a
      * `FAILED` log entry is written.
      */
-    suspend fun fail(jobId: JobId, error: String, now: Long, retryAt: Long? = null)
+    suspend fun fail(
+        jobId: JobId,
+        error: String,
+        now: Long,
+        retryAt: Long? = null,
+    )
 
     /**
      * Permanently mark a job CANCELLED. If the row is RUNNING, only the
@@ -51,19 +63,48 @@ interface JobDao {
      * [shouldCancel] at coarse boundaries. If the row is PENDING, it is
      * marked CANCELLED immediately.
      */
-    suspend fun cancel(jobId: JobId, now: Long)
+    suspend fun cancel(
+        jobId: JobId,
+        now: Long,
+    )
 
     /** Whether [cancel] has been requested for [jobId]. */
     suspend fun shouldCancel(jobId: JobId): Boolean
 
     /** Force the `should_cancel` flag without changing the state. */
-    suspend fun markShouldCancel(jobId: JobId, now: Long)
+    suspend fun markShouldCancel(
+        jobId: JobId,
+        now: Long,
+    )
 
     /** Touch a RUNNING row and append a `HEARTBEAT` log entry. */
-    suspend fun heartbeat(jobId: JobId, now: Long)
+    suspend fun heartbeat(
+        jobId: JobId,
+        now: Long,
+    )
+
+    /**
+     * Recover jobs left in [JobState.RUNNING] from a previous process. Used
+     * on supervisor startup: if the process died mid-claim, the row is stuck
+     * in RUNNING and `claim()` (which only picks PENDING rows) will never
+     * touch it again.
+     *
+     * For each recovered row:
+     *  - increments `attempt_count` (the partial run counts against retries)
+     *  - if `attempt_count >= max_attempts`, marks the row FAILED and writes
+     *    a `RECOVERED_FAILED` job_log entry
+     *  - otherwise resets state to PENDING with `next_attempt_at = now` and
+     *    writes a `RECOVERED` job_log entry
+     *
+     * Returns the number of rows touched.
+     */
+    suspend fun recoverStaleClaims(now: Long): Int
 
     /** Fetch all jobs for `(target_kind, target_id)`. */
-    suspend fun listByTarget(targetKind: String, targetId: String): List<JobRow>
+    suspend fun listByTarget(
+        targetKind: String,
+        targetId: String,
+    ): List<JobRow>
 
     /**
      * Fetch jobs whose `target_path` is, or descends from, [pathPrefix].
@@ -143,22 +184,31 @@ sealed interface CommandTarget {
     val kind: TargetKind
     val id: String
 
-    data class Library(val libraryId: LibraryId) : CommandTarget {
+    data class Library(
+        val libraryId: LibraryId,
+        val path: String?,
+    ) : CommandTarget {
         override val kind: TargetKind get() = TargetKind.LIBRARY
         override val id: String get() = libraryId.value
     }
 
-    data class Directory(val directoryId: DirectoryId) : CommandTarget {
+    data class Directory(
+        val directoryId: DirectoryId,
+    ) : CommandTarget {
         override val kind: TargetKind get() = TargetKind.DIRECTORY
         override val id: String get() = directoryId.value
     }
 
-    data class MediaLink(val mediaLinkId: MediaLinkId) : CommandTarget {
+    data class MediaLink(
+        val mediaLinkId: MediaLinkId,
+    ) : CommandTarget {
         override val kind: TargetKind get() = TargetKind.MEDIA_LINK
         override val id: String get() = mediaLinkId.value
     }
 
-    data class Metadata(val metadataId: MetadataId) : CommandTarget {
+    data class Metadata(
+        val metadataId: MetadataId,
+    ) : CommandTarget {
         override val kind: TargetKind get() = TargetKind.METADATA
         override val id: String get() = metadataId.value
     }
@@ -215,7 +265,9 @@ data class JobRow(
  * Result of a successful [JobDao.claim]; the row is already RUNNING in the
  * database when this is returned.
  */
-data class ClaimedJob(val row: JobRow)
+data class ClaimedJob(
+    val row: JobRow,
+)
 
 /**
  * A single row from `job_log`. Append-only history backing per-job

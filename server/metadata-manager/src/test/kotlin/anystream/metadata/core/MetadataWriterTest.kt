@@ -5,13 +5,19 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
+import anystream.db.util.fetchCountAsync
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderRecord
 import anystream.models.MetadataId
 import anystream.models.RemoteId
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.future.await
 import kotlin.time.Duration.Companion.minutes
 
@@ -25,7 +31,7 @@ class MetadataWriterTest :
 
         fun movieRecord(title: String = "Memento", overview: String = "A man with no memory.") =
             ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:MOVIE:77"),
+                remoteId = RemoteId.parseOrThrow("wire:movie:77"),
                 title = title,
                 overview = overview,
                 runtime = 113.minutes,
@@ -43,10 +49,13 @@ class MetadataWriterTest :
 
             mutation.inserted shouldBe true
             mutation.revision shouldBe 1
-            mutation.metadataId shouldBe MetadataId("wire:MOVIE:77")
+            // The writer assigns an opaque ObjectId for `metadata.id`; the
+            // RemoteId form lives in `metadata.remote_id` and the mutation
+            // exposes the freshly-allocated id.
+            mutation.metadataId.value.contains(':') shouldBe false
 
             val row = db
-                .select(METADATA.TITLE, METADATA.METADATA_REVISION, METADATA.PROVIDER_ID)
+                .select(METADATA.TITLE, METADATA.METADATA_REVISION, METADATA.PROVIDER_ID, METADATA.REMOTE_ID)
                 .from(METADATA)
                 .where(METADATA.ID.eq(mutation.metadataId))
                 .fetchAsync()
@@ -103,6 +112,118 @@ class MetadataWriterTest :
             titleProvenance.value2() shouldBe 2
         }
 
+        test("RemoteId case is normalised: uppercase input maps to the same row as lowercase") {
+            val first = writer.write(
+                ProviderRecord.Movie(
+                    remoteId = RemoteId.parseOrThrow("wire:MOVIE:77"),
+                    title = "Memento",
+                    tmdbId = 77,
+                ),
+                wireProvider,
+            ).shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>().value
+
+            // A subsequent write keyed off the lowercase canonical form must
+            // hit the same row (UPDATE) at the same opaque id, not insert a
+            // duplicate.
+            val second = writer.write(
+                ProviderRecord.Movie(
+                    remoteId = RemoteId.parseOrThrow("wire:movie:77"),
+                    title = "Memento (revised)",
+                    tmdbId = 77,
+                ),
+                wireProvider,
+            ).shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>().value
+            second.metadataId shouldBe first.metadataId
+
+            val rows = db
+                .select(METADATA.ID, METADATA.TITLE, METADATA.METADATA_REVISION)
+                .from(METADATA)
+                .where(METADATA.REMOTE_ID.eq("wire:movie:77"))
+                .fetchAsync()
+                .await()
+            rows shouldHaveSize 1
+            rows.first().value2() shouldBe "Memento (revised)"
+            rows.first().value3() shouldBe 2
+        }
+
+        test("concurrent writes to the same metadata id all succeed (race-safe)") {
+            // Many parallel coroutines write the same record. The find-then-
+            // update fallback handles the case where two writers both reach
+            // the INSERT branch and one loses a UNIQUE(remote_id) race.
+            val parallelism = 8
+            val outcomes = coroutineScope {
+                (1..parallelism).map { i ->
+                    async { writer.write(movieRecord(title = "Memento ($i)"), wireProvider) }
+                }.awaitAll()
+            }
+            outcomes shouldHaveSize parallelism
+            outcomes.forEach { it.shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>() }
+
+            val row = db
+                .select(METADATA.ID, METADATA.METADATA_REVISION)
+                .from(METADATA)
+                .where(METADATA.REMOTE_ID.eq("wire:movie:77"))
+                .fetchAsync()
+                .await()
+            row shouldHaveSize 1
+            // Each successful call computes nextRevision based on a prior read;
+            // the final revision lands somewhere between 1 and `parallelism`,
+            // depending on how the reads interleave. The contract under test
+            // is "no UNIQUE constraint failure" and "exactly one row".
+            (row.first().value2() ?: 0).shouldBeGreaterThanOrEqual(1)
+        }
+
+        test("retry after a partially-applied write is idempotent (mid-import resume)") {
+            // Simulate a writer crash mid-import: the first call fully writes
+            // the canonical row + provenance, then a notional crash. On
+            // resume, the same record is written again. The second call must
+            // succeed (no UNIQUE failure) and converge on the same end state.
+            val record = ProviderRecord.TvShow(
+                remoteId = RemoteId.parseOrThrow("wire:tv:9000"),
+                title = "Test Show",
+                tmdbId = 9000,
+                seasons = listOf(
+                    ProviderRecord.TvSeason(
+                        remoteId = RemoteId.parseOrThrow("wire:tv:9000-1"),
+                        showRemoteId = RemoteId.parseOrThrow("wire:tv:9000"),
+                        seasonNumber = 1,
+                        episodes = listOf(
+                            ProviderRecord.TvEpisode(
+                                remoteId = RemoteId.parseOrThrow("wire:tv:9000-1-1"),
+                                showRemoteId = RemoteId.parseOrThrow("wire:tv:9000"),
+                                seasonNumber = 1,
+                                episodeNumber = 1,
+                                title = "Pilot",
+                            ),
+                        ),
+                    ),
+                ),
+            )
+
+            writer.write(record, wireProvider)
+                .shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+            // Resume: same record applied again as if the worker re-ran from scratch.
+            val resumed = writer.write(record, wireProvider)
+                .shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>().value
+            resumed.shouldBeInstanceOf<MetadataMutation.TvShow>()
+
+            // Each tier is exactly one row; no duplicates from the second pass.
+            db.fetchCountAsync(METADATA, METADATA.REMOTE_ID.eq("wire:tv:9000")) shouldBe 1
+            db.fetchCountAsync(METADATA, METADATA.REMOTE_ID.eq("wire:tv:9000-1")) shouldBe 1
+            db.fetchCountAsync(METADATA, METADATA.REMOTE_ID.eq("wire:tv:9000-1-1")) shouldBe 1
+
+            // Provenance for `title` is unique on (metadata_id, field_name);
+            // the second pass updates it instead of inserting a duplicate.
+            val titleProvenance = db
+                .select(METADATA_FIELD_SOURCE.METADATA_ID)
+                .from(METADATA_FIELD_SOURCE)
+                .where(METADATA_FIELD_SOURCE.METADATA_ID.eq(resumed.metadataId))
+                .and(METADATA_FIELD_SOURCE.FIELD_NAME.eq("title"))
+                .fetchAsync()
+                .await()
+            titleProvenance shouldHaveSize 1
+        }
+
         test("write returns DatabaseFailure on invalid record") {
             // Inserting the same id twice with insert-mode would fail; we trigger that by
             // bypassing the writer's check via a manual update on a non-existent row. The
@@ -113,8 +234,8 @@ class MetadataWriterTest :
             // DatabaseFailure branch is exercised via the ProviderRecord.TvSeason path.
             val outcome = writer.write(
                 ProviderRecord.TvSeason(
-                    remoteId = RemoteId.parseOrThrow("wire:TV:1-1"),
-                    showRemoteId = RemoteId.parseOrThrow("wire:TV:1"),
+                    remoteId = RemoteId.parseOrThrow("wire:tv:1-1"),
+                    showRemoteId = RemoteId.parseOrThrow("wire:tv:1"),
                     seasonNumber = 1,
                 ),
                 wireProvider,

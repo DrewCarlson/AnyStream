@@ -20,6 +20,7 @@ package anystream.media.scanner
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.pojos.toMediaLink
+import anystream.di.ServerScope
 import anystream.media.AUDIO_EXTENSIONS
 import anystream.media.SUBTITLE_EXTENSIONS
 import anystream.media.VIDEO_EXTENSIONS
@@ -31,6 +32,8 @@ import anystream.models.api.MediaScanResult
 import anystream.models.backend.MediaScannerMessage
 import anystream.models.backend.MediaScannerState
 import anystream.util.ObjectId
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.*
 import org.slf4j.LoggerFactory
@@ -38,6 +41,8 @@ import java.nio.file.FileSystem
 import java.nio.file.Path
 import kotlin.io.path.*
 
+@SingleIn(ServerScope::class)
+@Inject
 class MediaFileScanner(
     private val mediaLinkDao: MediaLinkDao,
     private val libraryDao: LibraryDao,

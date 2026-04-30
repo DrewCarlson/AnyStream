@@ -43,7 +43,7 @@ class MetadataImageStoreTest :
         }
 
         test("save writes content-hash addressed file and inserts metadata_image row") {
-            val metadataId = MetadataId("wire:MOVIE:77")
+            val metadataId = MetadataId("wire:movie:77")
             seedMetadata(metadataId)
 
             val bytes = "hello".toByteArray()

@@ -22,7 +22,12 @@ import anystream.db.converter.JooqConverterProvider
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
 import anystream.di.TRANSCODE_PATH
-import anystream.media.LibraryService
+import anystream.library.LibraryBootstrap
+import anystream.library.LibraryCoordinator
+import anystream.library.watcher.FileSystemWatcher
+import anystream.library.workers.WorkerSupervisor
+import anystream.metadata.core.RefreshCommandSink
+import anystream.metadata.core.RefreshScheduler
 import anystream.routes.RoutingControllers
 import anystream.service.stats.ServerTrafficMeter
 import anystream.service.user.OidcProviderService
@@ -57,7 +62,11 @@ interface ServerGraph {
     val config: AnyStreamConfig
     val scope: CoroutineScope
     val http: HttpClient
-    val libraryService: LibraryService
+    val libraryBootstrap: LibraryBootstrap
+    val libraryCoordinator: LibraryCoordinator
+    val workerSupervisor: WorkerSupervisor
+    val fileSystemWatcher: FileSystemWatcher
+    val refreshScheduler: RefreshScheduler
     val sessionStorage: SqlSessionStorage
     val routingControllers: RoutingControllers
     val oidcProviderService: OidcProviderService
@@ -127,6 +136,11 @@ interface ServerGraph {
             }
         }
     }
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideRefreshCommandSink(coordinator: LibraryCoordinator): RefreshCommandSink =
+        RefreshCommandSink { command -> coordinator.submit(command) }
 
     @Provides
     fun provideQBittorrentClient(config: AnyStreamConfig): QBittorrentClient? {

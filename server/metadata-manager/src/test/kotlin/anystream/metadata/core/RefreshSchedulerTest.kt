@@ -51,11 +51,11 @@ class RefreshSchedulerTest : FunSpec({
     test("tick submits RefreshMetadata commands only for due rows")
         .config(timeout = Duration.parse("10s")) {
             val now = 10_000L
-            seedMetadata("wire:MOVIE:due-1", MediaType.MOVIE, nextRefreshAt = 5_000L)
-            seedMetadata("wire:MOVIE:due-equal", MediaType.MOVIE, nextRefreshAt = 10_000L)
-            seedMetadata("wire:MOVIE:future", MediaType.MOVIE, nextRefreshAt = 20_000L)
-            seedMetadata("wire:MOVIE:nullclock", MediaType.MOVIE, nextRefreshAt = null)
-            seedMetadata("wire:TV:show-due", MediaType.TV_SHOW, nextRefreshAt = 1L)
+            seedMetadata("wire:movie:due-1", MediaType.MOVIE, nextRefreshAt = 5_000L)
+            seedMetadata("wire:movie:due-equal", MediaType.MOVIE, nextRefreshAt = 10_000L)
+            seedMetadata("wire:movie:future", MediaType.MOVIE, nextRefreshAt = 20_000L)
+            seedMetadata("wire:movie:nullclock", MediaType.MOVIE, nextRefreshAt = null)
+            seedMetadata("wire:tv:show-due", MediaType.TV_SHOW, nextRefreshAt = 1L)
 
             val sink = RecordingSink()
             val scheduler = RefreshScheduler(db, sink)
@@ -67,15 +67,15 @@ class RefreshSchedulerTest : FunSpec({
                 it.shouldBeInstanceOf<LibraryCommand.RefreshMetadata>().target
             }
             targets shouldContainExactlyInAnyOrder listOf(
-                MetadataTarget.Movie(MetadataId("wire:MOVIE:due-1")),
-                MetadataTarget.Movie(MetadataId("wire:MOVIE:due-equal")),
-                MetadataTarget.Show(MetadataId("wire:TV:show-due")),
+                MetadataTarget.Movie(MetadataId("wire:movie:due-1")),
+                MetadataTarget.Movie(MetadataId("wire:movie:due-equal")),
+                MetadataTarget.Show(MetadataId("wire:tv:show-due")),
             )
         }
 
     test("tick is a no-op when nothing is due")
         .config(timeout = Duration.parse("10s")) {
-            seedMetadata("wire:MOVIE:future", MediaType.MOVIE, nextRefreshAt = 9_999_999L)
+            seedMetadata("wire:movie:future", MediaType.MOVIE, nextRefreshAt = 9_999_999L)
             val sink = RecordingSink()
             val scheduler = RefreshScheduler(db, sink)
             scheduler.tick(nowEpochMillis = 1L) shouldBe 0

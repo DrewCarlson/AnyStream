@@ -36,6 +36,7 @@ class InMemoryJobDao : JobDao {
     override suspend fun shouldCancel(jobId: JobId): Boolean = false
     override suspend fun markShouldCancel(jobId: JobId, now: Long) = Unit
     override suspend fun heartbeat(jobId: JobId, now: Long) = Unit
+    override suspend fun recoverStaleClaims(now: Long): Int = 0
     override suspend fun listByTarget(targetKind: String, targetId: String): List<JobRow> = emptyList()
     override suspend fun listByPathPrefix(
         pathPrefix: String,

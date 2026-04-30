@@ -23,7 +23,7 @@ class CommandCoordinatorTest : FunSpec({
     val dirId = DirectoryId("dir-1")
     val linkId = MediaLinkId("link-1")
     val movieMetadataId = MetadataId("mov-1")
-    val movieRemoteId = RemoteId.parseOrThrow("wire:MOVIE:42")
+    val movieRemoteId = RemoteId.parseOrThrow("wire:movie:42")
 
     val cases: List<Triple<String, LibraryCommand, Pair<Stage, TargetKind>>> = listOf(
         Triple(

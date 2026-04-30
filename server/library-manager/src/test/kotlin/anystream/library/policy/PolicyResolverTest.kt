@@ -116,7 +116,7 @@ class PolicyResolverTest : FunSpec({
             reason.shouldBeInstanceOf<RejectionReason.ConflictsWithRunningJob>()
         }
 
-    test("RefreshMetadata on same metadata target replaces existing")
+    test("RefreshMetadata on same metadata target coalesces into existing")
         .config(timeout = testTimeout) {
             seed(
                 stage = Stage.REFRESH_METADATA,
@@ -135,7 +135,7 @@ class PolicyResolverTest : FunSpec({
                 Stage.REFRESH_METADATA,
             )
 
-            outcome.shouldBeInstanceOf<PolicyOutcome.Replace>()
+            outcome.shouldBeInstanceOf<PolicyOutcome.Coalesce>()
         }
 
     test("RematchMediaLink replaces running IDENTIFY on same media link")
@@ -151,7 +151,7 @@ class PolicyResolverTest : FunSpec({
             val outcome = resolver.resolve(
                 LibraryCommand.RematchMediaLink(
                     MediaLinkId("ml_1"),
-                    RemoteId.parseOrThrow("wire:MOVIE:42"),
+                    RemoteId.parseOrThrow("wire:movie:42"),
                 ),
                 CommandTarget.MediaLink(MediaLinkId("ml_1")),
                 "/lib_a/dir_b/ml_1",

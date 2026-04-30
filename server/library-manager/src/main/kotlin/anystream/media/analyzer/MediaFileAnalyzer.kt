@@ -29,17 +29,17 @@ import com.github.kokorin.jaffree.JaffreeException
 import com.github.kokorin.jaffree.StreamType
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import dev.zacsweers.metro.Inject
-import dev.zacsweers.metro.Provider
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.*
 import org.slf4j.LoggerFactory
 import kotlin.io.path.Path
 import kotlin.io.path.exists
+import kotlin.jvm.java
 
 @SingleIn(ServerScope::class)
 @Inject
 class MediaFileAnalyzer(
-    private val ffprobe: Provider<FFprobe>,
+    private val ffprobe: () -> FFprobe,
     private val mediaLinkDao: MediaLinkDao,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)

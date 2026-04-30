@@ -19,11 +19,18 @@ package anystream.screens.settings.library
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.commands.CommandAcceptance
+import anystream.commands.RejectionReason
+import anystream.components.LocalToaster
+import anystream.components.ToastLevel
+import anystream.components.show
 import anystream.models.Directory
 import anystream.models.Library
-import anystream.models.api.AddLibraryFolderResponse
 import anystream.models.api.LibraryFolderList
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.css.*
@@ -35,9 +42,15 @@ fun EditLibraryModal(
     onClosed: () -> Unit,
 ) {
     val client = LocalAnyStreamClient.current
+    val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
-    val libraryActivity by client.admin.libraryActivity.collectAsState()
     var refreshToken by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(5.seconds)
+            refreshToken += 1
+        }
+    }
     val directories by produceState<List<Directory>>(emptyList(), library.id, refreshToken) {
         value = try {
             client.library.getDirectories(library.id)
@@ -50,7 +63,6 @@ fun EditLibraryModal(
     val folderStats by produceState(
         initialValue = emptyMap<String, FolderStats>(),
         key1 = refreshToken,
-        key2 = libraryActivity.scannerState,
     ) {
         value = runCatching {
             client.library
@@ -120,12 +132,17 @@ fun EditLibraryModal(
             onRemove = { dir ->
                 scope.launch {
                     runCatching { client.library.removeDirectory(dir.id) }
+                        .onSuccess { toaster.show(it) }
                     refreshToken += 1
                 }
             },
             onScan = { dir ->
                 scope.launch {
-                    runCatching { client.library.scanDirectory(dir.id, refreshMetadata = true) }
+                    runCatching { client.library.scanDirectory(dir.id) }
+                        .onSuccess { toaster.show(it) }
+                        .onFailure {
+                            toaster.show("Scan failed: ${it.message}", ToastLevel.Error)
+                        }
                 }
             },
         )
@@ -142,31 +159,30 @@ fun EditLibraryModal(
                         client.library.addLibraryFolder(library.id, path)
                     }.getOrNull()
                     errorMessage = when (response) {
-                        is AddLibraryFolderResponse.Success -> {
+                        is CommandAcceptance.Accepted,
+                        is CommandAcceptance.Coalesced,
+                        is CommandAcceptance.Replaced,
+                        -> {
+                            toaster.show(response)
                             null
                         }
 
-                        is AddLibraryFolderResponse.LibraryFolderExists -> {
-                            "Folder is already in a library."
-                        }
-
-                        is AddLibraryFolderResponse.LibraryDoesNotExists -> {
-                            "Library no longer exists."
-                        }
-
-                        is AddLibraryFolderResponse.FileError -> {
-                            "File error — exists=${response.exists} isDirectory=${response.isDirectory}"
-                        }
-
-                        is AddLibraryFolderResponse.DatabaseError -> {
-                            "Database error while adding folder."
-                        }
-
-                        is AddLibraryFolderResponse.RequestError -> {
-                            "Invalid request."
+                        is CommandAcceptance.Rejected -> {
+                            toaster.show(response)
+                            when (val reason = response.reason) {
+                                is RejectionReason.UnsupportedMediaKind ->
+                                    "Unsupported media kind."
+                                is RejectionReason.TargetNotFound ->
+                                    "Library no longer exists."
+                                is RejectionReason.ConflictsWithRunningJob ->
+                                    "Conflicts with job ${reason.runningJobId.value}."
+                                is RejectionReason.InvalidTransition ->
+                                    "Invalid transition (${reason.state.name})."
+                            }
                         }
 
                         null -> {
+                            toaster.show("Failed to add folder.", ToastLevel.Error)
                             "Failed to add folder."
                         }
                     }

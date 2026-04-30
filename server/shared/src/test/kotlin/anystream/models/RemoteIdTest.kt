@@ -10,7 +10,7 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 class RemoteIdTest : FunSpec({
 
     test("parses a movie remote id") {
-        val parsed = RemoteId.parse("wire:MOVIE:12345")
+        val parsed = RemoteId.parse("wire:movie:12345")
         parsed.shouldNotBeNull()
         parsed.provider shouldBe "wire"
         parsed.kind shouldBe MediaKind.MOVIE
@@ -19,7 +19,7 @@ class RemoteIdTest : FunSpec({
     }
 
     test("parses a tv-show-only remote id") {
-        val parsed = RemoteId.parse("wire:TV:1399")
+        val parsed = RemoteId.parse("wire:tv:1399")
         parsed.shouldNotBeNull()
         parsed.provider shouldBe "wire"
         parsed.kind shouldBe MediaKind.TV
@@ -28,7 +28,7 @@ class RemoteIdTest : FunSpec({
     }
 
     test("parses a tv remote id with season") {
-        val parsed = RemoteId.parse("wire:TV:1399-2")
+        val parsed = RemoteId.parse("wire:tv:1399-2")
         parsed.shouldNotBeNull()
         parsed.id shouldBe "1399"
         val extras = parsed.extras.shouldBeInstanceOf<RemoteIdExtras.TvShowExtras>()
@@ -37,7 +37,7 @@ class RemoteIdTest : FunSpec({
     }
 
     test("parses a tv remote id with season and episode") {
-        val parsed = RemoteId.parse("wire:TV:1399-1-3")
+        val parsed = RemoteId.parse("wire:tv:1399-1-3")
         parsed.shouldNotBeNull()
         parsed.id shouldBe "1399"
         val extras = parsed.extras.shouldBeInstanceOf<RemoteIdExtras.TvShowExtras>()
@@ -47,7 +47,7 @@ class RemoteIdTest : FunSpec({
 
     test("preserves dashes inside the provider id portion when peeling tv suffixes") {
         // The base id contains a non-numeric segment, so peeling should stop before it.
-        val parsed = RemoteId.parse("wire:TV:abc-99-2-3")
+        val parsed = RemoteId.parse("wire:tv:abc-99-2-3")
         parsed.shouldNotBeNull()
         parsed.id shouldBe "abc-99"
         val extras = parsed.extras.shouldBeInstanceOf<RemoteIdExtras.TvShowExtras>()
@@ -68,7 +68,7 @@ class RemoteIdTest : FunSpec({
     }
 
     test("returns null when the id segment is missing") {
-        RemoteId.parse("wire:MOVIE:").shouldBeNull()
+        RemoteId.parse("wire:movie:").shouldBeNull()
     }
 
     test("returns null for an unknown media kind") {
@@ -76,7 +76,7 @@ class RemoteIdTest : FunSpec({
     }
 
     test("returns null when the canonical form has too many top-level segments") {
-        RemoteId.parse("wire:MOVIE:1:2").shouldBeNull()
+        RemoteId.parse("wire:movie:1:2").shouldBeNull()
     }
 
     test("parseOrThrow throws on malformed input") {
@@ -85,11 +85,11 @@ class RemoteIdTest : FunSpec({
 
     test("format round-trips for every shape") {
         val cases = listOf(
-            "wire:MOVIE:42",
-            "wire:TV:1399",
-            "wire:TV:1399-2",
-            "wire:TV:1399-1-3",
-            "wire:TV:abc-99-2-3",
+            "wire:movie:42",
+            "wire:tv:1399",
+            "wire:tv:1399-2",
+            "wire:tv:1399-1-3",
+            "wire:tv:abc-99-2-3",
         )
         for (input in cases) {
             val parsed = RemoteId.parseOrThrow(input)
@@ -99,9 +99,19 @@ class RemoteIdTest : FunSpec({
         }
     }
 
+    test("kind segment is case-insensitive on input and normalises to lowercase") {
+        val upper = RemoteId.parseOrThrow("wire:MOVIE:42")
+        upper.canonical shouldBe "wire:movie:42"
+        upper.kind shouldBe MediaKind.MOVIE
+
+        val tvUpper = RemoteId.parseOrThrow("wire:TV:1399-1-3")
+        tvUpper.canonical shouldBe "wire:tv:1399-1-3"
+        tvUpper.kind shouldBe MediaKind.TV
+    }
+
     test("equality is structural over the canonical string") {
-        val a = RemoteId.parseOrThrow("wire:TV:1399-1-3")
-        val b = RemoteId.parseOrThrow("wire:TV:1399-1-3")
+        val a = RemoteId.parseOrThrow("wire:tv:1399-1-3")
+        val b = RemoteId.parseOrThrow("wire:tv:1399-1-3")
         a shouldBe b
     }
 })

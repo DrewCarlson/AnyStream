@@ -22,11 +22,13 @@ import anystream.models.api.HomeResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.MoviesResponse
 import anystream.models.api.TvShowResponse
+import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowsResponse
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldNotBe
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -108,6 +110,140 @@ class ContentIntegrationTest :
             test("GET /api/media/{id} requires authentication") {
                 integrationTest {
                     client.get("/api/media/anything").status shouldBe HttpStatusCode.Unauthorized
+                }
+            }
+
+            test("GET /api/media/{remoteId} performs an on-demand import via the new path") {
+                integrationTest {
+                    val session = signupAdmin()
+                    // No library scan — fetching by RemoteId should still work
+                    // through CoreMetadataService.import which writes via
+                    // MetadataWriter's SQL upsert. The mock wire engine routes
+                    // any /movie/* path to the Memento fixture.
+                    val response = client.get("/api/media/wire:movie:77") {
+                        withSession(session)
+                    }
+                    response.status shouldBe HttpStatusCode.OK
+                    val detail = response.body<MovieResponse>()
+                    detail.movie.title shouldBe "Memento"
+                    detail.movie.tmdbId shouldBe 77
+                }
+            }
+
+            test("GET /api/media/{remoteId} accepts uppercase kind segment via case-insensitive RemoteId") {
+                integrationTest {
+                    val session = signupAdmin()
+                    // Kind segment is case-insensitive on input; the canonical
+                    // form is lowercase. Fetching `wire:MOVIE:77` and
+                    // `wire:movie:77` must return the same row.
+                    val first = client.get("/api/media/wire:MOVIE:77") { withSession(session) }
+                    first.status shouldBe HttpStatusCode.OK
+
+                    val second = client.get("/api/media/wire:movie:77") { withSession(session) }
+                    second.status shouldBe HttpStatusCode.OK
+
+                    first.body<MovieResponse>().movie.id shouldBe second.body<MovieResponse>().movie.id
+                }
+            }
+
+            test("media responses expose an opaque public id, never the wire RemoteId") {
+                // The front-end uses the metadata id as a route key; we don't
+                // want `wire:movie:77` showing up in URLs. Verify the response
+                // body's id is the ObjectId-shaped public form.
+                integrationTest {
+                    val session = signupAdmin()
+                    val response = client.get("/api/media/wire:movie:77") { withSession(session) }
+                    response.status shouldBe HttpStatusCode.OK
+                    val movie = response.body<MovieResponse>().movie
+                    movie.id.value.contains(':') shouldBe false
+                    movie.id.value.length shouldBe 24 // ObjectId hex length
+                }
+            }
+
+            test("public id round-trips: an id returned by the API can be sent back to fetch the same row") {
+                integrationTest {
+                    val session = signupAdmin()
+                    // First call: trigger import via RemoteId, capture the public id
+                    // the API emits.
+                    val initial = client.get("/api/media/wire:movie:77") { withSession(session) }
+                        .body<MovieResponse>()
+                        .movie
+                    initial.id.value.contains(':') shouldBe false
+
+                    // Second call: use that public id as the path param.
+                    val followup = client.get("/api/media/${initial.id.value}") { withSession(session) }
+                    followup.status shouldBe HttpStatusCode.OK
+                    val followupMovie = followup.body<MovieResponse>().movie
+                    followupMovie.id shouldBe initial.id
+                    followupMovie.tmdbId shouldBe 77
+                }
+            }
+
+            test("MediaLink.metadataId / rootMetadataId in responses are the public form, matching the parent Movie.id") {
+                integrationTest(libraryFileTree = FULL_LAYOUT) {
+                    val session = signupAdmin()
+                    waitForLibrary(MediaKind.MOVIE, session)
+                    val library = listLibraries(session).first { it.mediaKind == MediaKind.MOVIE }
+
+                    // Pipeline runs IDENTIFY → ANALYZE → ENRICH after the
+                    // metadata row is written; the link's metadata_id is
+                    // populated on the IDENTIFY stage. Poll until the link
+                    // is associated rather than racing the worker pool.
+                    var moviesResponse: MoviesResponse? = null
+                    var attempts = 0
+                    while (attempts++ < 50) {
+                        val r = client.get("/api/library/${library.id.value}?includeLinks=true") {
+                            withSession(session)
+                        }
+                        r.status shouldBe HttpStatusCode.OK
+                        val body = r.body<MoviesResponse>()
+                        if (body.mediaLinks.isNotEmpty()) {
+                            moviesResponse = body
+                            break
+                        }
+                        kotlinx.coroutines.delay(100)
+                    }
+                    moviesResponse shouldNotBe null
+
+                    moviesResponse!!.movies.shouldNotBeEmpty()
+                    val movie = moviesResponse.movies.first { it.title == "Memento" }
+                    movie.id.value.contains(':') shouldBe false
+
+                    // The link map is keyed by the link's metadataId; that key
+                    // and the link's metadataId field should both be the public
+                    // form, identical to the parent Movie.id.
+                    val link = moviesResponse.mediaLinks[movie.id]
+                    link shouldNotBe null
+                    link!!.metadataId shouldBe movie.id
+                }
+            }
+
+            test("Episode.showId / Episode.seasonId in responses are the public form") {
+                integrationTest(libraryFileTree = FULL_LAYOUT) {
+                    val session = signupAdmin()
+                    waitForLibrary(MediaKind.TV, session)
+
+                    val tvLib = listLibraries(session).first { it.mediaKind == MediaKind.TV }
+                    val shows = client.get("/api/library/${tvLib.id.value}") { withSession(session) }
+                        .body<TvShowsResponse>()
+                        .tvShows
+                    val show = shows.first { it.name == "The Pitt" }
+                    show.id.value.contains(':') shouldBe false
+
+                    val showDetail = client.get("/api/media/${show.id.value}") { withSession(session) }
+                        .body<TvShowResponse>()
+                    showDetail.seasons.shouldNotBeEmpty()
+                    val season = showDetail.seasons.first()
+                    season.id.value.contains(':') shouldBe false
+
+                    val seasonDetail = client.get("/api/media/${season.id.value}") { withSession(session) }
+                        .body<SeasonResponse>()
+                    seasonDetail.episodes.shouldNotBeEmpty()
+                    val episode = seasonDetail.episodes.first()
+                    episode.id.value.contains(':') shouldBe false
+                    // FK-shaped fields point at the public ids of the parents.
+                    episode.showId shouldBe show.id
+                    episode.seasonId shouldBe season.id
                 }
             }
         },

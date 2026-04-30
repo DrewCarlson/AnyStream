@@ -10,11 +10,15 @@ import kotlin.jvm.JvmInline
  * `provider:kind:id-season` / `provider:kind:id-season-episode` when the id
  * refers to a TV season or episode.
  *
+ * The canonical form uses a lowercase kind segment. [parse] accepts either
+ * case and normalises to lowercase so legacy stored ids (`wire:tv:1399`) and
+ * upper-case input (`wire:tv:1399`) refer to the same record.
+ *
  * Examples:
- * - `wire:MOVIE:12345`
- * - `wire:TV:1399`
- * - `wire:TV:1399-1`
- * - `wire:TV:1399-1-3`
+ * - `wire:movie:12345`
+ * - `wire:tv:1399`
+ * - `wire:tv:1399-1`
+ * - `wire:tv:1399-1-3`
  *
  * The constructor does not validate. Use [parse] / [parseOrThrow] to construct
  * an instance from untrusted input.
@@ -30,7 +34,7 @@ value class RemoteId(val canonical: String) {
         get() {
             val first = canonical.indexOf(':')
             val second = canonical.indexOf(':', first + 1)
-            return MediaKind.valueOf(canonical.substring(first + 1, second))
+            return MediaKind.valueOf(canonical.substring(first + 1, second).uppercase())
         }
 
     val id: String
@@ -47,7 +51,7 @@ value class RemoteId(val canonical: String) {
         val first = canonical.indexOf(':')
         val second = canonical.indexOf(':', first + 1)
         val rest = canonical.substring(second + 1)
-        val kind = MediaKind.valueOf(canonical.substring(first + 1, second))
+        val kind = MediaKind.valueOf(canonical.substring(first + 1, second).uppercase())
         return parseRest(kind, rest)
     }
 
@@ -57,6 +61,8 @@ value class RemoteId(val canonical: String) {
 
         /**
          * Parse the canonical wire form. Returns `null` for malformed input.
+         * The kind segment is case-insensitive on input; the resulting
+         * [canonical] always uses the lowercase form.
          */
         fun parse(s: String): RemoteId? {
             val firstColon = s.indexOf(':')
@@ -71,13 +77,14 @@ value class RemoteId(val canonical: String) {
             val rest = s.substring(secondColon + 1)
             if (provider.isEmpty() || kindRaw.isEmpty() || rest.isEmpty()) return null
 
-            val kind = runCatching { MediaKind.valueOf(kindRaw) }.getOrNull() ?: return null
+            val kind = runCatching { MediaKind.valueOf(kindRaw.uppercase()) }.getOrNull() ?: return null
             // For TV, validate that any season/episode suffix is well-formed.
             if (kind == MediaKind.TV) {
                 val parsed = parseRest(kind, rest)
                 if (parsed.id.isEmpty()) return null
             }
-            return RemoteId(s)
+            val normalized = "$provider:${kind.name.lowercase()}:$rest"
+            return RemoteId(normalized)
         }
 
         /**

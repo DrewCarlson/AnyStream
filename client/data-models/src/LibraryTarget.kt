@@ -10,11 +10,18 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface LibraryTarget {
     @Serializable
-    data class Library(val id: LibraryId) : LibraryTarget
+    data class Library(
+        val id: LibraryId,
+        val path: String?,
+    ) : LibraryTarget
 
     @Serializable
-    data class Directory(val id: DirectoryId) : LibraryTarget
+    data class Directory(
+        val id: DirectoryId,
+    ) : LibraryTarget
 
     @Serializable
-    data class MediaLink(val id: MediaLinkId) : LibraryTarget
+    data class MediaLink(
+        val id: MediaLinkId,
+    ) : LibraryTarget
 }

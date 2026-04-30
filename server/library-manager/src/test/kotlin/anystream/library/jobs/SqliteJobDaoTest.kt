@@ -4,6 +4,7 @@ import anystream.db.bindTestDatabase
 import anystream.db.tables.references.JOB_LOG
 import anystream.models.Stage
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -181,6 +182,124 @@ class SqliteJobDaoTest : FunSpec({
         dao.markShouldCancel(id, 500)
         dao.shouldCancel(id) shouldBe true
         dao.get(id)!!.state shouldBe JobState.RUNNING
+    }
+
+    test("claim skips a row whose parent_job_id parent is not yet DONE (HOLD gating)") {
+        val parentId = dao.enqueue(newRow(targetId = "parent", path = "/lib_a"))
+        val childRow = NewJobRow(
+            stage = Stage.IDENTIFY,
+            targetKind = TargetKind.MEDIA_LINK,
+            targetId = "child",
+            targetPath = "/lib_a/child",
+            parentJobId = parentId,
+            nextAttemptAt = 0L,
+        )
+        val childId = dao.enqueue(childRow)
+
+        // Parent is PENDING — child is held.
+        dao.claim(Stage.IDENTIFY, "w", now = 1_000L).shouldBeNull()
+
+        // Promote parent to RUNNING — still not DONE, so the child stays held.
+        dao.claim(Stage.DISCOVER, "w-parent", now = 1_000L).shouldNotBeNull()
+        dao.claim(Stage.IDENTIFY, "w", now = 1_001L).shouldBeNull()
+
+        // Parent completes — the child unblocks and can be claimed.
+        dao.complete(parentId, now = 2_000L)
+        val resumed = dao.claim(Stage.IDENTIFY, "w", now = 2_001L)
+        resumed.shouldNotBeNull()
+        resumed.row.id shouldBe childId
+    }
+
+    test("claim still skips held child if parent FAILED instead of DONE") {
+        // The HOLD gate keys on `state = DONE`. A FAILED parent leaves the
+        // child stranded — that is the documented contract. This test pins
+        // it so any future change (e.g. unblock on FAILED) is intentional.
+        val parentId = dao.enqueue(
+            newRow(targetId = "p", path = "/lib_b", maxAttempts = 1),
+        )
+        dao.enqueue(
+            NewJobRow(
+                stage = Stage.IDENTIFY,
+                targetKind = TargetKind.MEDIA_LINK,
+                targetId = "c",
+                targetPath = "/lib_b/c",
+                parentJobId = parentId,
+                nextAttemptAt = 0L,
+            ),
+        )
+        // Claim the parent and fail it past its retry budget.
+        dao.claim(Stage.DISCOVER, "wp", now = 1_000L).shouldNotBeNull()
+        dao.fail(parentId, error = "boom", now = 1_001L)
+
+        // Parent is FAILED. The child should still NOT be claimable.
+        dao.claim(Stage.IDENTIFY, "wc", now = 2_000L).shouldBeNull()
+    }
+
+    test("recoverStaleClaims resets RUNNING rows back to PENDING and bumps attempt count") {
+        val a = dao.enqueue(newRow(targetId = "ta", path = "/a"))
+        val b = dao.enqueue(newRow(targetId = "tb", path = "/b"))
+
+        dao.claim(Stage.DISCOVER, "w1", now = 1_000L).shouldNotBeNull()
+        dao.claim(Stage.DISCOVER, "w2", now = 1_000L).shouldNotBeNull()
+        dao.runningJobs() shouldHaveSize 2
+
+        val recovered = dao.recoverStaleClaims(now = 5_000L)
+        recovered shouldBe 2
+        dao.runningJobs() shouldHaveSize 0
+
+        // Both back to PENDING with attempt_count incremented.
+        val rowA = dao.get(a).shouldNotBeNull()
+        val rowB = dao.get(b).shouldNotBeNull()
+        rowA.state shouldBe JobState.PENDING
+        rowB.state shouldBe JobState.PENDING
+        rowA.attemptCount shouldBe 2 // 1 from claim + 1 from recovery
+        rowB.attemptCount shouldBe 2
+        // claimed_at / claimed_by cleared.
+        rowA.claimedAt shouldBe null
+        rowA.claimedBy shouldBe null
+
+        // Each recovery writes a RECOVERED log entry.
+        val logsA = dao.jobLog(a).map { it.event }
+        logsA shouldContain "RECOVERED"
+
+        // Recovered rows are immediately claimable on the next pass.
+        val reclaimed = dao.claim(Stage.DISCOVER, "w3", now = 6_000L)
+        reclaimed.shouldNotBeNull()
+    }
+
+    test("recoverStaleClaims marks FAILED when attempt budget is exhausted") {
+        val id = dao.enqueue(newRow(targetId = "t", path = "/x", maxAttempts = 1))
+
+        dao.claim(Stage.DISCOVER, "w", now = 1_000L).shouldNotBeNull()
+        // The single attempt is already spent; recovery would push attempt_count
+        // to 1 which equals max_attempts, so the row must FAIL rather than be
+        // re-queued for a runaway loop.
+        val recovered = dao.recoverStaleClaims(now = 2_000L)
+        recovered shouldBe 1
+
+        val row = dao.get(id).shouldNotBeNull()
+        row.state shouldBe JobState.FAILED
+        dao.jobLog(id).map { it.event } shouldContain "RECOVERED_FAILED"
+    }
+
+    test("recoverStaleClaims is a no-op when no RUNNING rows exist") {
+        val id = dao.enqueue(newRow(targetId = "t", path = "/p"))
+        dao.recoverStaleClaims(now = 1_000L) shouldBe 0
+        dao.get(id).shouldNotBeNull().state shouldBe JobState.PENDING
+    }
+
+    test("recoverStaleClaims does not touch DONE/FAILED/CANCELLED rows") {
+        val done = dao.enqueue(newRow(targetId = "td", path = "/d"))
+        dao.claim(Stage.DISCOVER, "wd", now = 1_000L)
+        dao.complete(done, now = 1_500L)
+
+        val cancelled = dao.enqueue(newRow(targetId = "tc", path = "/c"))
+        dao.cancel(cancelled, now = 1_500L)
+
+        dao.recoverStaleClaims(now = 5_000L) shouldBe 0
+
+        dao.get(done).shouldNotBeNull().state shouldBe JobState.DONE
+        dao.get(cancelled).shouldNotBeNull().state shouldBe JobState.CANCELLED
     }
 
     test("concurrency: many workers calling claimNext each get a distinct row") {

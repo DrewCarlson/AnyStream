@@ -53,7 +53,10 @@ import io.ktor.server.sessions.*
 import io.ktor.server.websocket.*
 import io.ktor.util.collections.ConcurrentMap
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import net.mamoe.yamlkt.Yaml
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
 import org.slf4j.event.Level
@@ -82,7 +85,12 @@ suspend fun main() {
     if (configFile != null && !configFile.exists()) {
         println("AnyStream config file does not exist, creating at '${configFile.absolutePathString()}'")
         try {
-            configFile.writeText(yaml.encodeToString(AnyStreamConfig.serializer(), AnyStreamConfig()))
+            configFile.writeText(
+                yaml.encodeToString(
+                    AnyStreamConfig.serializer(),
+                    AnyStreamConfig(),
+                ),
+            )
         } catch (e: Throwable) {
             println("Failed to write config file:")
             e.printStackTrace()
@@ -109,20 +117,28 @@ suspend fun main() {
 fun Application.module(serverGraph: ServerGraph) {
     val config = serverGraph.config
     val applicationScope = this as CoroutineScope
-    monitor.subscribe(ApplicationStopped) {
-        // get<KJob>().shutdown()
-    }
 
     check(runMigrations(config.databaseUrl, log))
     logConfiguration(config)
-    applicationScope.launch {
-        serverGraph.libraryService.initializeLibraries(
+    runBlocking {
+        serverGraph.libraryBootstrap.initializeLibraries(
             buildMap {
                 put(MediaKind.TV, config.libraries.tv.directories)
                 put(MediaKind.MOVIE, config.libraries.movies.directories)
                 put(MediaKind.MUSIC, config.libraries.music.directories)
             },
         )
+    }
+    applicationScope.launch {
+        serverGraph.workerSupervisor.start()
+        serverGraph.fileSystemWatcher.start()
+        launch(Dispatchers.IO) { serverGraph.refreshScheduler.run() }
+    }
+    monitor.subscribe(ApplicationStopping) {
+        runBlocking {
+            runCatching { serverGraph.workerSupervisor.stop() }
+            runCatching { serverGraph.fileSystemWatcher.stop() }
+        }
     }
     registerJobs()
 

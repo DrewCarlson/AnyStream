@@ -12,12 +12,12 @@ import anystream.models.DirectoryId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.future.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jooq.DSLContext
@@ -71,24 +71,21 @@ class FileSystemWatcher(
     private val coordinator: LibraryCoordinator,
     private val libraryDao: LibraryDao,
     private val db: DSLContext,
+    private val scope: CoroutineScope,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val rootJobs = ConcurrentHashMap<DirectoryId, Job>()
-
-    @Volatile
-    private var topScope: CoroutineScope? = null
 
     /**
      * Read the watch master switch and, if enabled, spawn a watcher job per
      * library root directory. Repeated calls without [stop] in between are
      * additive: already-watched roots are not re-spawned.
      */
-    suspend fun start(scope: CoroutineScope) {
+    suspend fun start() {
         if (!readWatchEnabled()) {
             logger.info("FileSystemWatcher disabled via libraries.watch_filesystem=false")
             return
         }
-        topScope = scope
         val debounceMs = readDebounceMs()
         val roots = libraryDao.fetchLibraryRootDirectories()
         roots.forEach { directory ->
@@ -107,7 +104,6 @@ class FileSystemWatcher(
     suspend fun stop() {
         rootJobs.values.toList().forEach { it.cancelAndJoin() }
         rootJobs.clear()
-        topScope = null
     }
 
     /**
@@ -117,8 +113,11 @@ class FileSystemWatcher(
      * The returned [Job] runs the watch loop until cancelled or the root
      * disappears.
      */
-    internal fun watchTree(root: Path, scope: CoroutineScope, debounceMs: Long): Job =
-        watchTreeInternal(directory = null, root = root, scope = scope, debounceMs = debounceMs)
+    internal fun watchTree(
+        root: Path,
+        scope: CoroutineScope,
+        debounceMs: Long,
+    ): Job = watchTreeInternal(directory = null, root = root, scope = scope, debounceMs = debounceMs)
 
     private fun watchTreeInternal(
         directory: Directory?,
@@ -147,7 +146,10 @@ class FileSystemWatcher(
         }
     }
 
-    private suspend fun runWatcher(root: Path, events: Channel<Path>) {
+    private suspend fun runWatcher(
+        root: Path,
+        events: Channel<Path>,
+    ) {
         val watchService: WatchService = try {
             withContext(Dispatchers.IO) { root.fileSystem.newWatchService() }
         } catch (t: Throwable) {
@@ -168,7 +170,10 @@ class FileSystemWatcher(
                         null
                     }
                 } ?: continue
-                val dir = keyToDir[key] ?: run { key.reset(); continue }
+                val dir = keyToDir[key] ?: run {
+                    key.reset()
+                    continue
+                }
                 val pollEvents = key.pollEvents()
                 for (event in pollEvents) {
                     val kind = event.kind()
@@ -294,12 +299,18 @@ class FileSystemWatcher(
      * track every directory under the root, so this is the parent directory
      * of the changed entry (or the root itself if the entry is the root).
      */
-    private fun affectedDirectory(path: Path, root: Path): Path {
+    private fun affectedDirectory(
+        path: Path,
+        root: Path,
+    ): Path {
         val candidate = if (Files.isDirectory(path)) path else (path.parent ?: root)
         return if (candidate.startsWith(root)) candidate else root
     }
 
-    private suspend fun emitRescans(paths: Collection<Path>, directory: Directory?) {
+    private suspend fun emitRescans(
+        paths: Collection<Path>,
+        directory: Directory?,
+    ) {
         // Per affected directory, resolve the DirectoryId and submit one command.
         paths.distinct().forEach { affected ->
             val directoryId = resolveDirectoryId(affected, directory)
@@ -315,7 +326,10 @@ class FileSystemWatcher(
         }
     }
 
-    private suspend fun resolveDirectoryId(affected: Path, root: Directory?): DirectoryId? {
+    private suspend fun resolveDirectoryId(
+        affected: Path,
+        root: Directory?,
+    ): DirectoryId? {
         val absolute = runCatching { affected.toAbsolutePath().toString() }.getOrNull()
         if (absolute != null) {
             val match = runCatching { libraryDao.fetchDirectoryByPath(absolute) }.getOrNull()
@@ -325,26 +339,30 @@ class FileSystemWatcher(
         return root?.id
     }
 
-    private suspend fun readWatchEnabled(): Boolean = readSetting("libraries.watch_filesystem")
-        ?.equals("true", ignoreCase = true)
-        ?: true
+    private suspend fun readWatchEnabled(): Boolean =
+        readSetting("libraries.watch_filesystem")
+            ?.equals("true", ignoreCase = true)
+            ?: true
 
-    private suspend fun readDebounceMs(): Long = readSetting("watcher.debounce_ms")
-        ?.toLongOrNull()
-        ?: 2_000L
+    private suspend fun readDebounceMs(): Long =
+        readSetting("watcher.debounce_ms")
+            ?.toLongOrNull()
+            ?: 2_000L
 
-    private suspend fun readSetting(key: String): String? = try {
-        db.select(SETTING.VALUE)
-            .from(SETTING)
-            .where(SETTING.KEY.eq(key))
-            .fetchAsync()
-            .await()
-            .firstOrNull()
-            ?.value1()
-            ?.trim()
-            ?.trim('"')
-    } catch (t: Throwable) {
-        logger.debug("Could not read setting {}: {}", key, t.toString())
-        null
-    }
+    private suspend fun readSetting(key: String): String? =
+        try {
+            db
+                .select(SETTING.VALUE)
+                .from(SETTING)
+                .where(SETTING.KEY.eq(key))
+                .fetchAsync()
+                .await()
+                .firstOrNull()
+                ?.value1()
+                ?.trim()
+                ?.trim('"')
+        } catch (t: Throwable) {
+            logger.debug("Could not read setting {}: {}", key, t.toString())
+            null
+        }
 }

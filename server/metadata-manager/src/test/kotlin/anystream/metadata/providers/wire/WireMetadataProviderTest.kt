@@ -38,14 +38,14 @@ class WireMetadataProviderTest :
             val result = provider.search(
                 ProviderQuery(
                     mediaKind = MediaKind.MOVIE,
-                    remoteId = RemoteId.parseOrThrow("wire:MOVIE:77"),
+                    remoteId = RemoteId.parseOrThrow("wire:movie:77"),
                 ),
             ).shouldBeInstanceOf<WorkerOutcome.Success<List<*>>>()
             result.value.shouldHaveSize(1)
         }
 
         test("fetch returns ProviderRecord.Movie with no DB side effects") {
-            val outcome = provider.fetch(RemoteId.parseOrThrow("wire:MOVIE:77"))
+            val outcome = provider.fetch(RemoteId.parseOrThrow("wire:movie:77"))
             val movie = outcome
                 .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
                 .value
@@ -56,7 +56,7 @@ class WireMetadataProviderTest :
         }
 
         test("fetch tv show returns full ProviderRecord.TvShow tree") {
-            val outcome = provider.fetch(RemoteId.parseOrThrow("wire:TV:250307"))
+            val outcome = provider.fetch(RemoteId.parseOrThrow("wire:tv:250307"))
             val show = outcome
                 .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
                 .value
@@ -69,7 +69,7 @@ class WireMetadataProviderTest :
         test("fetch returns ProviderFailure when wire client throws") {
             val throwing = WireMetadataProvider(WireFixtures.wireApiThrowing(IOException("boom")), imageHttp)
             throwing
-                .fetch(RemoteId.parseOrThrow("wire:MOVIE:77"))
+                .fetch(RemoteId.parseOrThrow("wire:movie:77"))
                 .shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
         }
 

@@ -56,7 +56,7 @@ class DiscovererTest : FunSpec({
             val jobDao = SqliteJobDao(db)
             val queue = SqliteJobQueue(jobDao)
             val publisher = LifecyclePublisher()
-            val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher)
+            val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs)
 
             val rootJobId = queue.submit(
                 NewJobRow(
@@ -105,7 +105,7 @@ class DiscovererTest : FunSpec({
             val jobDao = SqliteJobDao(db)
             val queue = SqliteJobQueue(jobDao)
             val publisher = LifecyclePublisher()
-            val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher)
+            val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs)
 
             val jobId = queue.submit(
                 NewJobRow(

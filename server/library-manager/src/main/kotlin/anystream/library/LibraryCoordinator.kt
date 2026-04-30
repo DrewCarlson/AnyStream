@@ -2,6 +2,7 @@ package anystream.library
 
 import anystream.commands.CommandAcceptance
 import anystream.commands.LibraryCommand
+import anystream.db.LibraryDao
 import anystream.di.ServerScope
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
@@ -22,33 +23,32 @@ import dev.zacsweers.metro.SingleIn
 class LibraryCoordinator(
     private val commandCoordinator: CommandCoordinator,
 ) {
-    suspend fun submit(command: LibraryCommand): CommandAcceptance =
-        commandCoordinator.submit(command)
+    suspend fun submit(command: LibraryCommand): CommandAcceptance = commandCoordinator.submit(command)
 
-    suspend fun addLibraryRoot(libraryId: LibraryId, path: String): CommandAcceptance =
-        submit(LibraryCommand.AddLibraryRoot(libraryId, path))
+    suspend fun addLibraryRoot(
+        libraryId: LibraryId,
+        path: String,
+    ): CommandAcceptance = submit(LibraryCommand.AddLibraryRoot(libraryId, path))
 
-    suspend fun removeLibraryRoot(directoryId: DirectoryId): CommandAcceptance =
-        submit(LibraryCommand.RemoveLibraryRoot(directoryId))
+    suspend fun removeLibraryRoot(directoryId: DirectoryId): CommandAcceptance = submit(LibraryCommand.RemoveLibraryRoot(directoryId))
 
-    suspend fun rescanDirectory(directoryId: DirectoryId): CommandAcceptance =
-        submit(LibraryCommand.RescanDirectory(directoryId))
+    suspend fun rescanDirectory(directoryId: DirectoryId): CommandAcceptance = submit(LibraryCommand.RescanDirectory(directoryId))
 
-    suspend fun cancelDirectory(directoryId: DirectoryId): CommandAcceptance =
-        submit(LibraryCommand.CancelDirectory(directoryId))
+    suspend fun cancelDirectory(directoryId: DirectoryId): CommandAcceptance = submit(LibraryCommand.CancelDirectory(directoryId))
 
-    suspend fun identify(target: LibraryTarget): CommandAcceptance =
-        submit(LibraryCommand.IdentifyTarget(target))
+    suspend fun identify(target: LibraryTarget): CommandAcceptance = submit(LibraryCommand.IdentifyTarget(target))
 
-    suspend fun rematch(mediaLinkId: MediaLinkId, remoteId: RemoteId): CommandAcceptance =
-        submit(LibraryCommand.RematchMediaLink(mediaLinkId, remoteId))
+    suspend fun rematch(
+        mediaLinkId: MediaLinkId,
+        remoteId: RemoteId,
+    ): CommandAcceptance = submit(LibraryCommand.RematchMediaLink(mediaLinkId, remoteId))
 
-    suspend fun removeMediaLink(mediaLinkId: MediaLinkId): CommandAcceptance =
-        submit(LibraryCommand.RemoveMediaLink(mediaLinkId))
+    suspend fun removeMediaLink(mediaLinkId: MediaLinkId): CommandAcceptance = submit(LibraryCommand.RemoveMediaLink(mediaLinkId))
 
-    suspend fun refreshMetadata(target: MetadataTarget, depth: RefreshDepth): CommandAcceptance =
-        submit(LibraryCommand.RefreshMetadata(target, depth))
+    suspend fun refreshMetadata(
+        target: MetadataTarget,
+        depth: RefreshDepth,
+    ): CommandAcceptance = submit(LibraryCommand.RefreshMetadata(target, depth))
 
-    suspend fun refetchImages(target: MetadataTarget): CommandAcceptance =
-        submit(LibraryCommand.RefetchImages(target))
+    suspend fun refetchImages(target: MetadataTarget): CommandAcceptance = submit(LibraryCommand.RefetchImages(target))
 }

@@ -38,10 +38,13 @@ class Movie(
     val createdAt: Instant,
     val tmdbRating: Int? = null,
     val contentRating: String?,
+    /**
+     * Canonical provider-scoped id (e.g. `wire:movie:77`). Null for rows
+     * created without a provider association. Used by API surfaces that
+     * accept either the public [id] or the [remoteId] form for lookup.
+     */
+    val remoteId: String? = null,
 ) {
-    val isAdded: Boolean
-        get() = !id.value.contains(':')
-
     val releaseYear: String?
         get() = releaseDate
             ?.toLocalDateTime(TimeZone.currentSystemDefault())
@@ -62,6 +65,7 @@ fun Metadata.toMovieModel(): Movie {
     }
     return Movie(
         id = id,
+        remoteId = remoteId,
         title = checkNotNull(title),
         overview = overview.orEmpty(),
         tmdbId = tmdbId ?: -1,
