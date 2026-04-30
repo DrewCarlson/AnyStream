@@ -52,7 +52,7 @@ class MetadataRefreshIntegrationTest :
                 check(movies.movies.isNotEmpty()) { "no imported movies" }
                 val metadataId = movies.movies.first().id
 
-                val response = client.post("/api/metadata/${metadataId.value}/refresh?mediaType=movie") {
+                val response = client.post("/api/metadata/${metadataId.value}/refresh") {
                     withSession(session)
                     contentType(ContentType.Application.Json)
                     setBody(RefreshMetadataRequest(RefreshDepth.SELF_ONLY))
@@ -68,7 +68,9 @@ class MetadataRefreshIntegrationTest :
             }
         }
 
-        test("POST refresh without mediaType returns 422") {
+        test("POST refresh for unknown id returns 422") {
+            // The route now resolves the row by id and reads its mediaType,
+            // so a missing row must be rejected rather than passed through.
             integrationTest {
                 val session = signupAdmin()
                 val response = client.post("/api/metadata/abc/refresh") {
@@ -80,46 +82,10 @@ class MetadataRefreshIntegrationTest :
             }
         }
 
-        test("POST refresh accepts every supported mediaType (movie, show, season, episode)") {
-            // Pin the contract the menu wiring depends on. Each variant must
-            // reach the route as a valid CommandAcceptance instead of 422.
-            integrationTest(libraryFileTree = MEMENTO_LAYOUT) {
-                val session = signupAdmin()
-                waitForLibrary(MediaKind.MOVIE, session)
-                val library = listLibraries(session).first { it.mediaKind == MediaKind.MOVIE }
-                val movies = client
-                    .get("/api/library/${library.id.value}") { withSession(session) }
-                    .body<anystream.models.api.MoviesResponse>()
-                val metadataId = movies.movies.first().id
-
-                listOf("movie", "show", "season", "episode").forEach { kind ->
-                    val response = client.post("/api/metadata/${metadataId.value}/refresh?mediaType=$kind") {
-                        withSession(session)
-                        contentType(ContentType.Application.Json)
-                        setBody(RefreshMetadataRequest(RefreshDepth.SELF_AND_DESCENDANTS))
-                    }
-                    response.status shouldBe HttpStatusCode.OK
-                    response.body<CommandAcceptance>() // deserialises cleanly
-                }
-            }
-        }
-
-        test("POST refresh rejects unknown mediaType with 422") {
-            integrationTest {
-                val session = signupAdmin()
-                val response = client.post("/api/metadata/abc/refresh?mediaType=collection") {
-                    withSession(session)
-                    contentType(ContentType.Application.Json)
-                    setBody(RefreshMetadataRequest(RefreshDepth.SELF_ONLY))
-                }
-                response.status shouldBe HttpStatusCode.UnprocessableEntity
-            }
-        }
-
         test("POST refresh accepts both opaque public id and RemoteId form") {
             // Path id may be either the public ObjectId form (typical front-end
-            // call) or the internal RemoteId form (server-internal callers,
-            // and on-demand imports of rows that may not exist yet).
+            // call) or the internal RemoteId form. Either way, the row must
+            // already exist; the route looks it up to derive mediaType.
             integrationTest(libraryFileTree = MEMENTO_LAYOUT) {
                 val session = signupAdmin()
                 waitForLibrary(MediaKind.MOVIE, session)
@@ -130,15 +96,15 @@ class MetadataRefreshIntegrationTest :
                 val publicId = movies.movies.first().id
 
                 // Public id form (what the front-end will send).
-                val viaPublic = client.post("/api/metadata/${publicId.value}/refresh?mediaType=movie") {
+                val viaPublic = client.post("/api/metadata/${publicId.value}/refresh") {
                     withSession(session)
                     contentType(ContentType.Application.Json)
                     setBody(RefreshMetadataRequest(RefreshDepth.SELF_ONLY))
                 }
                 viaPublic.status shouldBe HttpStatusCode.OK
 
-                // RemoteId form (still valid for internal callers and on-demand imports).
-                val viaRemote = client.post("/api/metadata/wire:movie:77/refresh?mediaType=movie") {
+                // RemoteId form, resolved through metadata.remote_id.
+                val viaRemote = client.post("/api/metadata/wire:movie:77/refresh") {
                     withSession(session)
                     contentType(ContentType.Application.Json)
                     setBody(RefreshMetadataRequest(RefreshDepth.SELF_ONLY))

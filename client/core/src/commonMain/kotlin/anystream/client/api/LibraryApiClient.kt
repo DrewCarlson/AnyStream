@@ -193,19 +193,18 @@ class LibraryApiClient(
     }
 
     /**
-     * Submit a metadata refresh for [mediaId]. [mediaType] is one of
-     * `movie`, `show`, `season`, `episode`. The server queues a
+     * Submit a metadata refresh for [mediaId]. The server resolves the
+     * record's media type from the row itself, so callers only need the
+     * id (opaque ObjectId or RemoteId form). The server queues a
      * `REFRESH_METADATA` job under [depth]; concurrent refreshes for the
      * same target are coalesced by the policy resolver.
      */
     suspend fun refreshMetadata(
         mediaId: MetadataId,
-        mediaType: String,
         depth: RefreshDepth,
     ): CommandAcceptance {
         return core.http
             .post("/api/metadata/${mediaId.value}/refresh") {
-                parameter("mediaType", mediaType)
                 contentType(ContentType.Application.Json)
                 setBody(RefreshMetadataRequest(depth))
             }.bodyOrThrow()

@@ -20,6 +20,8 @@ package anystream.routes
 import anystream.db.MetadataDao
 import anystream.di.ServerScope
 import anystream.library.LibraryCoordinator
+import anystream.models.MediaType
+import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.MetadataTarget
 import anystream.models.Permission
@@ -75,39 +77,25 @@ class MetadataRefreshRoutes(
                 call.respond(UnprocessableEntity)
                 return null
             }
-        val mediaType = call.parameters["mediaType"]?.lowercase()
         // Accept either an opaque public ObjectId or a provider-scoped
-        // RemoteId form (`wire:movie:N`). RemoteId form is looked up via
-        // `metadata.remote_id`; if the row exists, its opaque id wins.
-        // RemoteId form for a not-yet-imported target passes through so the
-        // refresher can create the row in its first run.
+        // RemoteId form (`wire:movie:N`). The row must exist; we read its
+        // mediaType to pick the correct MetadataTarget variant so callers
+        // don't have to repeat the type they already know server-side.
         val input = MetadataId(rawId)
-        val id = if (input.isRemoteId) {
-            metadataDao.findByRemoteId(input.value)?.id ?: input
+        val record: Metadata? = if (input.isRemoteId) {
+            metadataDao.findByRemoteId(input.value)
         } else {
-            input
+            metadataDao.find(input)
         }
-        return when (mediaType) {
-            "movie" -> {
-                MetadataTarget.Movie(id)
-            }
-
-            "show" -> {
-                MetadataTarget.Show(id)
-            }
-
-            "season" -> {
-                MetadataTarget.Season(id)
-            }
-
-            "episode" -> {
-                MetadataTarget.Episode(id)
-            }
-
-            else -> {
-                call.respond(UnprocessableEntity)
-                null
-            }
+        if (record == null) {
+            call.respond(UnprocessableEntity)
+            return null
+        }
+        return when (record.mediaType) {
+            MediaType.MOVIE -> MetadataTarget.Movie(record.id)
+            MediaType.TV_SHOW -> MetadataTarget.Show(record.id)
+            MediaType.TV_SEASON -> MetadataTarget.Season(record.id)
+            MediaType.TV_EPISODE -> MetadataTarget.Episode(record.id)
         }
     }
 }

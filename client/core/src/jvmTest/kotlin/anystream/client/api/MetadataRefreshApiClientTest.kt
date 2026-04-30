@@ -33,7 +33,7 @@ private const val ACCEPTED_JSON =
 
 class MetadataRefreshApiClientTest :
     FunSpec({
-        test("refresh posts to /api/metadata/{id}/refresh with mediaType and depth body") {
+        test("refresh posts to /api/metadata/{id}/refresh with depth body and no mediaType") {
             val (core, engine) = fakeCore { _ -> respondJson(ACCEPTED_JSON) }
             val client = MetadataRefreshApiClient(core)
 
@@ -47,12 +47,12 @@ class MetadataRefreshApiClientTest :
             val request = engine.requestHistory[0]
             request.method shouldBe HttpMethod.Post
             request.url.encodedPath shouldBe "/api/metadata/m-1/refresh"
-            request.url.parameters["mediaType"] shouldBe "movie"
+            request.url.parameters["mediaType"] shouldBe null
             val body = (request.body as TextContent).text
             body shouldBe """{"depth":"SELF_ONLY"}"""
         }
 
-        test("refetchImages posts with mediaType for show targets") {
+        test("refetchImages posts without mediaType") {
             val (core, engine) = fakeCore { _ -> respondJson(ACCEPTED_JSON) }
             val client = MetadataRefreshApiClient(core)
 
@@ -61,6 +61,6 @@ class MetadataRefreshApiClientTest :
             val request = engine.requestHistory[0]
             request.method shouldBe HttpMethod.Post
             request.url.encodedPath shouldBe "/api/metadata/s-9/refetch-images"
-            request.url.parameters["mediaType"] shouldBe "show"
+            request.url.parameters["mediaType"] shouldBe null
         }
     })

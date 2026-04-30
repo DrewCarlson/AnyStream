@@ -18,10 +18,10 @@
 package anystream.client.api
 
 import anystream.commands.CommandAcceptance
+import anystream.models.MetadataId
 import anystream.models.MetadataTarget
 import anystream.models.RefreshDepth
 import anystream.models.api.RefreshMetadataRequest
-import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -33,29 +33,22 @@ class MetadataRefreshApiClient(
     suspend fun refresh(
         target: MetadataTarget,
         depth: RefreshDepth,
-    ): CommandAcceptance {
-        val (id, mediaType) = target.idAndMediaType()
-        return core.http
-            .post("/api/metadata/$id/refresh") {
-                parameter("mediaType", mediaType)
+    ): CommandAcceptance = refresh(target.id, depth)
+
+    suspend fun refresh(
+        id: MetadataId,
+        depth: RefreshDepth,
+    ): CommandAcceptance =
+        core.http
+            .post("/api/metadata/${id.value}/refresh") {
                 contentType(ContentType.Application.Json)
                 setBody(RefreshMetadataRequest(depth))
             }.bodyOrThrow()
-    }
 
-    suspend fun refetchImages(target: MetadataTarget): CommandAcceptance {
-        val (id, mediaType) = target.idAndMediaType()
-        return core.http
-            .post("/api/metadata/$id/refetch-images") {
-                parameter("mediaType", mediaType)
-            }.bodyOrThrow()
-    }
+    suspend fun refetchImages(target: MetadataTarget): CommandAcceptance = refetchImages(target.id)
 
-    private fun MetadataTarget.idAndMediaType(): Pair<String, String> =
-        when (this) {
-            is MetadataTarget.Movie -> id.value to "movie"
-            is MetadataTarget.Show -> id.value to "show"
-            is MetadataTarget.Season -> id.value to "season"
-            is MetadataTarget.Episode -> id.value to "episode"
-        }
+    suspend fun refetchImages(id: MetadataId): CommandAcceptance =
+        core.http
+            .post("/api/metadata/${id.value}/refetch-images")
+            .bodyOrThrow()
 }

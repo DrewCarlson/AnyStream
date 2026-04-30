@@ -151,34 +151,22 @@ class MediaScreenPresenter(
         client: AnyStreamClient,
         scope: CoroutineScope,
     ): MenuOptionModel? {
-        val (mediaId, mediaType, depth) = when (response) {
-            is MovieResponse -> {
-                Triple(response.movie.id, "movie", RefreshDepth.SELF_ONLY)
-            }
+        val (mediaId, depth) = when (response) {
+            is MovieResponse -> response.movie.id to RefreshDepth.SELF_ONLY
 
-            is TvShowResponse -> {
-                Triple(response.tvShow.id, "show", RefreshDepth.SELF_AND_DESCENDANTS)
-            }
+            is TvShowResponse -> response.tvShow.id to RefreshDepth.SELF_AND_DESCENDANTS
 
-            is SeasonResponse -> {
-                Triple(response.season.id, "season", RefreshDepth.SELF_AND_DESCENDANTS)
-            }
+            is SeasonResponse -> response.season.id to RefreshDepth.SELF_AND_DESCENDANTS
 
-            is EpisodeResponse -> {
-                // Episode → refresh the parent season instead.
-                Triple(response.episode.seasonId, "season", RefreshDepth.SELF_AND_DESCENDANTS)
-            }
-
-            else -> {
-                return null
-            }
+            // Episode → refresh the parent season instead.
+            is EpisodeResponse -> response.episode.seasonId to RefreshDepth.SELF_AND_DESCENDANTS
         }
         return MenuOptionModel(
             label = "Refresh Metadata",
             onClick = {
                 scope.launch {
                     runCatching {
-                        client.library.refreshMetadata(mediaId, mediaType, depth)
+                        client.library.refreshMetadata(mediaId, depth)
                     }
                 }
             },

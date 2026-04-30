@@ -25,23 +25,25 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 sealed interface MetadataTarget {
+    val id: MetadataId
+
     @Serializable
     data class Show(
-        val id: MetadataId,
+        override val id: MetadataId,
     ) : MetadataTarget
 
     @Serializable
     data class Season(
-        val id: MetadataId,
+        override val id: MetadataId,
     ) : MetadataTarget
 
     @Serializable
     data class Episode(
-        val id: MetadataId,
+        override val id: MetadataId,
     ) : MetadataTarget
 
     @Serializable
     data class Movie(
-        val id: MetadataId,
+        override val id: MetadataId,
     ) : MetadataTarget
 }
