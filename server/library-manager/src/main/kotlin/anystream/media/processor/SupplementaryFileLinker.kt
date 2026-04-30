@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.media.processor
 
 import anystream.db.MediaLinkDao
@@ -87,7 +104,11 @@ object SupplementaryFileLinker {
         }
     }
 
-    private fun matchesSubtitle(videoStem: String, siblingStem: String, ext: String): Boolean {
+    private fun matchesSubtitle(
+        videoStem: String,
+        siblingStem: String,
+        ext: String,
+    ): Boolean {
         if (ext !in subtitleExt) return false
         // Exact stem match: `movie.srt` ↔ `movie.mkv`
         if (siblingStem.equals(videoStem, ignoreCase = true)) return true
@@ -101,13 +122,19 @@ object SupplementaryFileLinker {
         return when (parts.size) {
             // `.lang`
             1 -> parts[0].isNotEmpty()
+
             // `.lang.qualifier`
             2 -> parts[1].lowercase() in subtitleQualifiers
+
             else -> false
         }
     }
 
-    private fun matchesImage(videoStem: String, siblingStem: String, ext: String): Boolean {
+    private fun matchesImage(
+        videoStem: String,
+        siblingStem: String,
+        ext: String,
+    ): Boolean {
         // `movie-poster.jpg` / `movie.poster.jpg`
         if (!siblingStem.regionMatches(0, videoStem, 0, videoStem.length, ignoreCase = true)) {
             return false

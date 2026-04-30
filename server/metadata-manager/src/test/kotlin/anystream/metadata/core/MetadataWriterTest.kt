@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
@@ -29,21 +46,24 @@ class MetadataWriterTest :
         val wireProvider = ProviderId("wire")
         val nfoProvider = ProviderId("nfo")
 
-        fun movieRecord(title: String = "Memento", overview: String = "A man with no memory.") =
-            ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:movie:77"),
-                title = title,
-                overview = overview,
-                runtime = 113.minutes,
-                tmdbId = 77,
-                imdbId = "tt0209144",
-                tmdbRating = 81,
-                certification = "R",
-            )
+        fun movieRecord(
+            title: String = "Memento",
+            overview: String = "A man with no memory.",
+        ) = ProviderRecord.Movie(
+            remoteId = RemoteId.parseOrThrow("wire:movie:77"),
+            title = title,
+            overview = overview,
+            runtime = 113.minutes,
+            tmdbId = 77,
+            imdbId = "tt0209144",
+            tmdbRating = 81,
+            certification = "R",
+        )
 
         test("write movie inserts row, sets revision=1, writes field provenance") {
             val outcome = writer.write(movieRecord(), wireProvider)
-            val mutation = outcome.shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+            val mutation = outcome
+                .shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
                 .value
                 .shouldBeInstanceOf<MetadataMutation.Movie>()
 
@@ -78,11 +98,13 @@ class MetadataWriterTest :
         }
 
         test("write movie a second time bumps revision and updates provenance to latest provider") {
-            writer.write(movieRecord(title = "Memento"), wireProvider)
+            writer
+                .write(movieRecord(title = "Memento"), wireProvider)
                 .shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
 
             val secondOutcome = writer.write(movieRecord(title = "Memento (Director's Cut)"), nfoProvider)
-            val mutation = secondOutcome.shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+            val mutation = secondOutcome
+                .shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
                 .value
                 .shouldBeInstanceOf<MetadataMutation.Movie>()
 
@@ -113,26 +135,30 @@ class MetadataWriterTest :
         }
 
         test("RemoteId case is normalised: uppercase input maps to the same row as lowercase") {
-            val first = writer.write(
-                ProviderRecord.Movie(
-                    remoteId = RemoteId.parseOrThrow("wire:MOVIE:77"),
-                    title = "Memento",
-                    tmdbId = 77,
-                ),
-                wireProvider,
-            ).shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>().value
+            val first = writer
+                .write(
+                    ProviderRecord.Movie(
+                        remoteId = RemoteId.parseOrThrow("wire:MOVIE:77"),
+                        title = "Memento",
+                        tmdbId = 77,
+                    ),
+                    wireProvider,
+                ).shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+                .value
 
             // A subsequent write keyed off the lowercase canonical form must
             // hit the same row (UPDATE) at the same opaque id, not insert a
             // duplicate.
-            val second = writer.write(
-                ProviderRecord.Movie(
-                    remoteId = RemoteId.parseOrThrow("wire:movie:77"),
-                    title = "Memento (revised)",
-                    tmdbId = 77,
-                ),
-                wireProvider,
-            ).shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>().value
+            val second = writer
+                .write(
+                    ProviderRecord.Movie(
+                        remoteId = RemoteId.parseOrThrow("wire:movie:77"),
+                        title = "Memento (revised)",
+                        tmdbId = 77,
+                    ),
+                    wireProvider,
+                ).shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+                .value
             second.metadataId shouldBe first.metadataId
 
             val rows = db
@@ -152,9 +178,10 @@ class MetadataWriterTest :
             // the INSERT branch and one loses a UNIQUE(remote_id) race.
             val parallelism = 8
             val outcomes = coroutineScope {
-                (1..parallelism).map { i ->
-                    async { writer.write(movieRecord(title = "Memento ($i)"), wireProvider) }
-                }.awaitAll()
+                (1..parallelism)
+                    .map { i ->
+                        async { writer.write(movieRecord(title = "Memento ($i)"), wireProvider) }
+                    }.awaitAll()
             }
             outcomes shouldHaveSize parallelism
             outcomes.forEach { it.shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>() }
@@ -200,11 +227,14 @@ class MetadataWriterTest :
                 ),
             )
 
-            writer.write(record, wireProvider)
+            writer
+                .write(record, wireProvider)
                 .shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
             // Resume: same record applied again as if the worker re-ran from scratch.
-            val resumed = writer.write(record, wireProvider)
-                .shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>().value
+            val resumed = writer
+                .write(record, wireProvider)
+                .shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+                .value
             resumed.shouldBeInstanceOf<MetadataMutation.TvShow>()
 
             // Each tier is exactly one row; no duplicates from the second pass.

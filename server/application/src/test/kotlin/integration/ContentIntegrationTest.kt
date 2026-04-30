@@ -21,14 +21,14 @@ import anystream.models.MediaKind
 import anystream.models.api.HomeResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.MoviesResponse
-import anystream.models.api.TvShowResponse
 import anystream.models.api.SeasonResponse
+import anystream.models.api.TvShowResponse
 import anystream.models.api.TvShowsResponse
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldNotBe
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -165,7 +165,8 @@ class ContentIntegrationTest :
                     val session = signupAdmin()
                     // First call: trigger import via RemoteId, capture the public id
                     // the API emits.
-                    val initial = client.get("/api/media/wire:movie:77") { withSession(session) }
+                    val initial = client
+                        .get("/api/media/wire:movie:77") { withSession(session) }
                         .body<MovieResponse>()
                         .movie
                     initial.id.value.contains(':') shouldBe false
@@ -224,19 +225,22 @@ class ContentIntegrationTest :
                     waitForLibrary(MediaKind.TV, session)
 
                     val tvLib = listLibraries(session).first { it.mediaKind == MediaKind.TV }
-                    val shows = client.get("/api/library/${tvLib.id.value}") { withSession(session) }
+                    val shows = client
+                        .get("/api/library/${tvLib.id.value}") { withSession(session) }
                         .body<TvShowsResponse>()
                         .tvShows
                     val show = shows.first { it.name == "The Pitt" }
                     show.id.value.contains(':') shouldBe false
 
-                    val showDetail = client.get("/api/media/${show.id.value}") { withSession(session) }
+                    val showDetail = client
+                        .get("/api/media/${show.id.value}") { withSession(session) }
                         .body<TvShowResponse>()
                     showDetail.seasons.shouldNotBeEmpty()
                     val season = showDetail.seasons.first()
                     season.id.value.contains(':') shouldBe false
 
-                    val seasonDetail = client.get("/api/media/${season.id.value}") { withSession(session) }
+                    val seasonDetail = client
+                        .get("/api/media/${season.id.value}") { withSession(session) }
                         .body<SeasonResponse>()
                     seasonDetail.episodes.shouldNotBeEmpty()
                     val episode = seasonDetail.episodes.first()

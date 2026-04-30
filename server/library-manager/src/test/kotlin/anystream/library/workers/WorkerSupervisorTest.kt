@@ -1,6 +1,24 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.library.workers
 
 import anystream.commands.LifecycleEvent
+import anystream.commands.WorkerOutcome
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
@@ -8,12 +26,11 @@ import anystream.db.MetadataDao
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.library.CommandCoordinator
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
-import anystream.commands.WorkerOutcome
-import anystream.library.CommandCoordinator
 import anystream.library.policy.PolicyResolver
 import anystream.library.policy.SqliteCommandPolicyDao
 import anystream.media.analyzer.MediaFileAnalyzer
@@ -35,7 +52,6 @@ import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.RemoteId
 import anystream.models.Stage
-import kotlin.time.Duration
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
@@ -51,6 +67,7 @@ import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectory
 import kotlin.io.path.createFile
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
 /**
@@ -66,139 +83,143 @@ import kotlin.time.Duration.Companion.minutes
  * (which stage enqueues which next stage, and which lifecycle event lands)
  * is unaffected by that test simplification.
  */
-class WorkerSupervisorTest : FunSpec({
+class WorkerSupervisorTest :
+    FunSpec({
 
-    val db: DSLContext by bindTestDatabase()
-    val libraryDao by bindForTest({ LibraryDao(db) })
-    val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
-    val fs by bindFileSystem()
+        val db: DSLContext by bindTestDatabase()
+        val libraryDao by bindForTest({ LibraryDao(db) })
+        val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
+        val fs by bindFileSystem()
 
-    test("DISCOVER fans out through identify/analyze/enrich and emits Enriched")
-        .config(timeout = Duration.parse("10s")) {
-            libraryDao.insertDefaultLibraries().shouldBeTrue()
-            val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
-            val moviesRoot = fs.getPath("/movies").createDirectory()
-            val movieDir = moviesRoot.resolve("Test (2020)").createDirectory()
-            // Non-video extension keeps MediaFileAnalyzer's FFprobe path off.
-            movieDir.resolve("Test (2020).placeholder").createFile()
-            libraryDao.insertDirectory(null, library.id, moviesRoot.absolutePathString())
-            val rootDir = libraryDao.fetchDirectoryByPath(moviesRoot.absolutePathString())!!
+        test("DISCOVER fans out through identify/analyze/enrich and emits Enriched")
+            .config(timeout = Duration.parse("10s")) {
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+                val moviesRoot = fs.getPath("/movies").createDirectory()
+                val movieDir = moviesRoot.resolve("Test (2020)").createDirectory()
+                // Non-video extension keeps MediaFileAnalyzer's FFprobe path off.
+                movieDir.resolve("Test (2020).placeholder").createFile()
+                libraryDao.insertDirectory(null, library.id, moviesRoot.absolutePathString())
+                val rootDir = libraryDao.fetchDirectoryByPath(moviesRoot.absolutePathString())!!
 
-            val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs)
-            val analyzerImpl = MediaFileAnalyzer({ error("ffprobe not used") }, mediaLinkDao)
-            val jobDao = SqliteJobDao(db)
-            val queue = SqliteJobQueue(jobDao)
-            val publisher = LifecyclePublisher()
+                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs)
+                val analyzerImpl = MediaFileAnalyzer({ error("ffprobe not used") }, mediaLinkDao)
+                val jobDao = SqliteJobDao(db)
+                val queue = SqliteJobQueue(jobDao)
+                val publisher = LifecyclePublisher()
 
-            // Pre-seed metadata so the identifier finds the row by remote_id
-            // and skips the REFRESH_METADATA path. `id` is opaque (ObjectId);
-            // `remote_id` carries the provider-scoped form the search will
-            // use to locate the row.
-            val metadataDao = MetadataDao(db)
-            val remoteId = RemoteId.parseOrThrow("wire:movie:1")
-            val metadataId = MetadataId(anystream.util.ObjectId.next())
-            val now = Clock.System.now()
-            metadataDao.insertMetadata(
-                Metadata(
-                    id = metadataId,
-                    remoteId = remoteId.canonical,
-                    title = "T",
-                    mediaKind = MediaKind.MOVIE,
-                    mediaType = MediaType.MOVIE,
-                    createdAt = now,
-                    updatedAt = now,
-                ),
-            )
+                // Pre-seed metadata so the identifier finds the row by remote_id
+                // and skips the REFRESH_METADATA path. `id` is opaque (ObjectId);
+                // `remote_id` carries the provider-scoped form the search will
+                // use to locate the row.
+                val metadataDao = MetadataDao(db)
+                val remoteId = RemoteId.parseOrThrow("wire:movie:1")
+                val metadataId = MetadataId(anystream.util.ObjectId.next())
+                val now = Clock.System.now()
+                metadataDao.insertMetadata(
+                    Metadata(
+                        id = metadataId,
+                        remoteId = remoteId.canonical,
+                        title = "T",
+                        mediaKind = MediaKind.MOVIE,
+                        mediaType = MediaType.MOVIE,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
 
-            val provider = object : MetadataProvider {
-                override val id: ProviderId = ProviderId("wire")
-                override val mediaKinds: Set<MediaKind> = setOf(MediaKind.MOVIE)
-                override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> =
-                    WorkerOutcome.Success(
-                        listOf(
-                            ProviderMatch(
-                                providerId = id,
-                                remoteId = remoteId,
-                                mediaKind = MediaKind.MOVIE,
-                                title = "T",
-                                year = 2020,
+                val provider = object : MetadataProvider {
+                    override val id: ProviderId = ProviderId("wire")
+                    override val mediaKinds: Set<MediaKind> = setOf(MediaKind.MOVIE)
+
+                    override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> =
+                        WorkerOutcome.Success(
+                            listOf(
+                                ProviderMatch(
+                                    providerId = id,
+                                    remoteId = remoteId,
+                                    mediaKind = MediaKind.MOVIE,
+                                    title = "T",
+                                    year = 2020,
+                                ),
                             ),
-                        ),
-                    )
-                override suspend fun fetch(remoteId: RemoteId): WorkerOutcome<ProviderRecord> =
-                    WorkerOutcome.Failure.ProviderFailure(providerId = "wire")
-                override suspend fun fetchImageBytes(source: ProviderImageSource): WorkerOutcome<ProviderImageBytes> =
-                    WorkerOutcome.Failure.IoFailure()
-            }
-            val core = CoreMetadataService(ProviderChain(setOf(provider)), MetadataWriter(db))
-            val resolver = PolicyResolver(jobDao, SqliteCommandPolicyDao(db))
-            val coordinator = CommandCoordinator(jobDao, resolver)
+                        )
 
-            // Mark VIDEO so scanner discovers it. The scanner only recognises
-            // canonical extensions, so we lay a real .mp4 alongside.
-            val realVideo = movieDir.resolve("Test (2020).mp4").createFile()
+                    override suspend fun fetch(remoteId: RemoteId): WorkerOutcome<ProviderRecord> =
+                        WorkerOutcome.Failure.ProviderFailure(providerId = "wire")
 
-            val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs)
-            val identifier = Identifier(
-                mediaLinkDao = mediaLinkDao,
-                libraryDao = libraryDao,
-                metadataDao = metadataDao,
-                queue = queue,
-                coordinator = coordinator,
-                core = core,
-                fs = fs,
-                lifecycle = publisher,
-            )
-            val analyzer = Analyzer(analyzerImpl, mediaLinkDao, queue, publisher)
-            val enricher = Enricher(mediaLinkDao, queue, publisher)
-            val loops = mapOf(
-                Stage.DISCOVER to WorkerLoop(discoverer, queue),
-                Stage.IDENTIFY to WorkerLoop(identifier, queue),
-                Stage.ANALYZE to WorkerLoop(analyzer, queue),
-                Stage.ENRICH to WorkerLoop(enricher, queue),
-            )
-
-            // Drain one job at a time across the four stages. The queue
-            // hands us jobs in submission order per stage so the pipeline
-            // unfolds naturally: DISCOVER → IDENTIFY → ANALYZE → ENRICH.
-            queue.submit(
-                NewJobRow(
-                    stage = Stage.DISCOVER,
-                    targetKind = TargetKind.DIRECTORY,
-                    targetId = rootDir.id.value,
-                    targetPath = "/${library.id.value}/${rootDir.id.value}",
-                    nextAttemptAt = 0,
-                ),
-            )
-
-            coroutineScope {
-                val ready = CompletableDeferred<Unit>()
-                val collector = async {
-                    publisher.events
-                        .onSubscription { ready.complete(Unit) }
-                        .first { it is LifecycleEvent.Enriched }
+                    override suspend fun fetchImageBytes(source: ProviderImageSource): WorkerOutcome<ProviderImageBytes> =
+                        WorkerOutcome.Failure.IoFailure()
                 }
-                ready.await()
+                val core = CoreMetadataService(ProviderChain(setOf(provider)), MetadataWriter(db))
+                val resolver = PolicyResolver(jobDao, SqliteCommandPolicyDao(db))
+                val coordinator = CommandCoordinator(jobDao, resolver)
 
-                // Pump stages in pipeline order until everything is drained.
-                val stageOrder = listOf(Stage.DISCOVER, Stage.IDENTIFY, Stage.ANALYZE, Stage.ENRICH)
-                var emptyPasses = 0
-                while (emptyPasses < 2) {
-                    var didWork = false
-                    for (stage in stageOrder) {
-                        val claimed = queue.claimNext(stage, "test-$stage") ?: continue
-                        loops[stage]!!.executeOne(claimed)
-                        didWork = true
+                // Mark VIDEO so scanner discovers it. The scanner only recognises
+                // canonical extensions, so we lay a real .mp4 alongside.
+                val realVideo = movieDir.resolve("Test (2020).mp4").createFile()
+
+                val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs)
+                val identifier = Identifier(
+                    mediaLinkDao = mediaLinkDao,
+                    libraryDao = libraryDao,
+                    metadataDao = metadataDao,
+                    queue = queue,
+                    coordinator = coordinator,
+                    core = core,
+                    fs = fs,
+                    lifecycle = publisher,
+                )
+                val analyzer = Analyzer(analyzerImpl, mediaLinkDao, queue, publisher)
+                val enricher = Enricher(mediaLinkDao, queue, publisher)
+                val loops = mapOf(
+                    Stage.DISCOVER to WorkerLoop(discoverer, queue),
+                    Stage.IDENTIFY to WorkerLoop(identifier, queue),
+                    Stage.ANALYZE to WorkerLoop(analyzer, queue),
+                    Stage.ENRICH to WorkerLoop(enricher, queue),
+                )
+
+                // Drain one job at a time across the four stages. The queue
+                // hands us jobs in submission order per stage so the pipeline
+                // unfolds naturally: DISCOVER → IDENTIFY → ANALYZE → ENRICH.
+                queue.submit(
+                    NewJobRow(
+                        stage = Stage.DISCOVER,
+                        targetKind = TargetKind.DIRECTORY,
+                        targetId = rootDir.id.value,
+                        targetPath = "/${library.id.value}/${rootDir.id.value}",
+                        nextAttemptAt = 0,
+                    ),
+                )
+
+                coroutineScope {
+                    val ready = CompletableDeferred<Unit>()
+                    val collector = async {
+                        publisher.events
+                            .onSubscription { ready.complete(Unit) }
+                            .first { it is LifecycleEvent.Enriched }
                     }
-                    if (didWork) emptyPasses = 0 else emptyPasses++
+                    ready.await()
+
+                    // Pump stages in pipeline order until everything is drained.
+                    val stageOrder = listOf(Stage.DISCOVER, Stage.IDENTIFY, Stage.ANALYZE, Stage.ENRICH)
+                    var emptyPasses = 0
+                    while (emptyPasses < 2) {
+                        var didWork = false
+                        for (stage in stageOrder) {
+                            val claimed = queue.claimNext(stage, "test-$stage") ?: continue
+                            loops[stage]!!.executeOne(claimed)
+                            didWork = true
+                        }
+                        if (didWork) emptyPasses = 0 else emptyPasses++
+                    }
+
+                    val event = collector.await()
+                    event.shouldBeInstanceOf<LifecycleEvent.Enriched>()
                 }
 
-                val event = collector.await()
-                event.shouldBeInstanceOf<LifecycleEvent.Enriched>()
+                // Final sanity check: the video link reached READY.
+                val finalLink = mediaLinkDao.findByFilePath(realVideo.absolutePathString())!!
+                mediaLinkDao.getLifecycleState(finalLink.id) shouldBe LifecycleState.READY
             }
-
-            // Final sanity check: the video link reached READY.
-            val finalLink = mediaLinkDao.findByFilePath(realVideo.absolutePathString())!!
-            mediaLinkDao.getLifecycleState(finalLink.id) shouldBe LifecycleState.READY
-        }
-})
+    })

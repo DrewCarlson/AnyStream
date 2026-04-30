@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.library.workers
 
 import anystream.commands.WorkerOutcome
@@ -43,7 +60,9 @@ class ImageFetcher(
         if (queue.shouldCancel(job.row.id)) {
             return WorkerOutcome.Failure.Cancelled(byJobId = job.row.id)
         }
-        val image = job.row.payload.decodeJobPayload<JobPayload.FetchImage>()?.image
+        val image = job.row.payload
+            .decodeJobPayload<JobPayload.FetchImage>()
+            ?.image
             ?: return WorkerOutcome.Failure.ParserFailure(
                 "FETCH_IMAGE payload malformed: ${job.row.payload}",
             )
@@ -55,25 +74,28 @@ class ImageFetcher(
                 cause = NoSuchElementException("no provider available for image fetch"),
             )
 
-        return provider.fetchImageBytes(image.source).flatMap { bytes ->
-            imageStore.save(
-                metadataId = image.metadataId,
-                rootMetadataId = image.rootMetadataId,
-                imageType = image.source.imageType,
-                bytes = bytes,
-                source = provider.id,
-                sourceUrl = image.source.remoteUrl,
-            ).flatMap { _ -> WorkerOutcome.Success(Unit) }
-        }.also {
-            if (it is WorkerOutcome.Failure) {
-                logger.warn(
-                    "ImageFetcher failed for metadata {} type {} url={}: {}",
-                    image.metadataId,
-                    image.source.imageType,
-                    image.source.remoteUrl,
-                    it,
-                )
+        return provider
+            .fetchImageBytes(image.source)
+            .flatMap { bytes ->
+                imageStore
+                    .save(
+                        metadataId = image.metadataId,
+                        rootMetadataId = image.rootMetadataId,
+                        imageType = image.source.imageType,
+                        bytes = bytes,
+                        source = provider.id,
+                        sourceUrl = image.source.remoteUrl,
+                    ).flatMap { _ -> WorkerOutcome.Success(Unit) }
+            }.also {
+                if (it is WorkerOutcome.Failure) {
+                    logger.warn(
+                        "ImageFetcher failed for metadata {} type {} url={}: {}",
+                        image.metadataId,
+                        image.source.imageType,
+                        image.source.remoteUrl,
+                        it,
+                    )
+                }
             }
-        }
     }
 }

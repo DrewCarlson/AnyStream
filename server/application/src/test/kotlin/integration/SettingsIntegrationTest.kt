@@ -1,11 +1,28 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.integration
 
 import anystream.models.api.SettingUpdateRequest
 import anystream.models.api.SettingView
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.collections.shouldContain
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.post
@@ -41,9 +58,10 @@ class SettingsIntegrationTest :
                 val updated = response.body<SettingView>()
                 updated.value shouldBe "false"
 
-                val refetched = client.get("/api/settings/libraries.scan_on_add") {
-                    withSession(session)
-                }.body<SettingView>()
+                val refetched = client
+                    .get("/api/settings/libraries.scan_on_add") {
+                        withSession(session)
+                    }.body<SettingView>()
                 refetched.value shouldBe "false"
             }
         }

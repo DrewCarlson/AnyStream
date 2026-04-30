@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.screens.admin
 
 import androidx.compose.runtime.Composable
@@ -39,7 +56,10 @@ import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.TextArea
 import org.w3c.dom.HTMLSelectElement
 
-private enum class SettingsTab(val id: String, val label: String) {
+private enum class SettingsTab(
+    val id: String,
+    val label: String,
+) {
     Basic("basic", "Basic"),
     Advanced("advanced", "Advanced"),
 }
@@ -107,8 +127,7 @@ fun SystemSettingsScreen() {
                                                 ToastLevel.Success,
                                             )
                                             refreshTick += 1
-                                        }
-                                        .onFailure {
+                                        }.onFailure {
                                             toaster.show(
                                                 "Save failed: ${it.message}",
                                                 ToastLevel.Error,
@@ -125,8 +144,7 @@ fun SystemSettingsScreen() {
                                                 ToastLevel.Info,
                                             )
                                             refreshTick += 1
-                                        }
-                                        .onFailure {
+                                        }.onFailure {
                                             toaster.show(
                                                 "Reset failed: ${it.message}",
                                                 ToastLevel.Error,
@@ -179,11 +197,16 @@ private fun SettingRow(
         style { padding(14.px, 16.px) }
     }) {
         H4({
-            style { property("margin", "0 0 4px 0"); property("font-size", "15px") }
+            style {
+                property("margin", "0 0 4px 0")
+                property("font-size", "15px")
+            }
         }) { Text(setting.title.ifBlank { setting.key }) }
         Div({
             style {
-                property("font-size", "12px"); property("opacity", "0.6"); property("margin-bottom", "8px")
+                property("font-size", "12px")
+                property("opacity", "0.6")
+                property("margin-bottom", "8px")
             }
         }) { Text(setting.description) }
         Div({
@@ -234,6 +257,7 @@ private fun SettingInput(
                 onChange { onValueChange(it.value.toString()) }
             }
         }
+
         "int" -> {
             Input(type = InputType.Text) {
                 classes("form-control", "form-control-sm")
@@ -242,6 +266,7 @@ private fun SettingInput(
                 onInput { onValueChange(it.value) }
             }
         }
+
         "enum" -> {
             val options = parseEnumChoices(setting.constraints)
             if (options.isEmpty()) {
@@ -255,7 +280,8 @@ private fun SettingInput(
                     classes("form-select", "form-select-sm")
                     onChange { event ->
                         (event.nativeEvent.target as? HTMLSelectElement)
-                            ?.value?.let { onValueChange(it) }
+                            ?.value
+                            ?.let { onValueChange(it) }
                     }
                 }) {
                     options.forEach { choice ->
@@ -266,6 +292,7 @@ private fun SettingInput(
                 }
             }
         }
+
         "json" -> {
             TextArea(value = value, attrs = {
                 classes("form-control", "form-control-sm")
@@ -273,6 +300,7 @@ private fun SettingInput(
                 onInput { onValueChange(it.value) }
             })
         }
+
         else -> {
             Input(type = InputType.Text) {
                 classes("form-control", "form-control-sm")

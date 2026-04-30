@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.models
 
 import kotlinx.serialization.Serializable
@@ -25,8 +42,9 @@ import kotlin.jvm.JvmInline
  */
 @JvmInline
 @Serializable
-value class RemoteId(val canonical: String) {
-
+value class RemoteId(
+    val canonical: String,
+) {
     val provider: String
         get() = canonical.substring(0, canonical.indexOf(':'))
 
@@ -55,10 +73,12 @@ value class RemoteId(val canonical: String) {
         return parseRest(kind, rest)
     }
 
-    private data class Parsed(val id: String, val extras: RemoteIdExtras?)
+    private data class Parsed(
+        val id: String,
+        val extras: RemoteIdExtras?,
+    )
 
     companion object {
-
         /**
          * Parse the canonical wire form. Returns `null` for malformed input.
          * The kind segment is case-insensitive on input; the resulting
@@ -91,10 +111,12 @@ value class RemoteId(val canonical: String) {
          * Parse the canonical wire form. Throws [IllegalArgumentException] for
          * malformed input.
          */
-        fun parseOrThrow(s: String): RemoteId =
-            parse(s) ?: throw IllegalArgumentException("Malformed RemoteId: '$s'")
+        fun parseOrThrow(s: String): RemoteId = parse(s) ?: throw IllegalArgumentException("Malformed RemoteId: '$s'")
 
-        private fun parseRest(kind: MediaKind, rest: String): Parsed {
+        private fun parseRest(
+            kind: MediaKind,
+            rest: String,
+        ): Parsed {
             if (kind != MediaKind.TV) {
                 return Parsed(rest, null)
             }

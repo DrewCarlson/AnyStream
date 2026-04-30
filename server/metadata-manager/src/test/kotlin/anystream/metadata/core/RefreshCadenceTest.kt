@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.metadata.core
 
 import anystream.metadata.core.api.ProviderRecord
@@ -25,168 +42,179 @@ private class FakeSettings(
     private val imagesIdle: Duration = 90.days,
 ) : SettingsLookup {
     override suspend fun refreshAiringLeadWindow() = airingLead
+
     override suspend fun refreshAiringTrailWindow() = airingTrail
+
     override suspend fun refreshUnreleasedFarCadence() = unreleasedFar
+
     override suspend fun refreshUnreleasedNearCadence() = unreleasedNear
+
     override suspend fun refreshUnreleasedImminentCadence() = unreleasedImminent
+
     override suspend fun refreshReleasedRecentCadence() = releasedRecent
+
     override suspend fun refreshReleasedOldCadence() = releasedOld
+
     override suspend fun refreshEndedCadence() = ended
+
     override suspend fun imagesRefetchActiveCadence() = imagesActive
+
     override suspend fun imagesRefetchIdleCadence() = imagesIdle
 }
 
-class RefreshCadenceTest : FunSpec({
+class RefreshCadenceTest :
+    FunSpec({
 
-    val now: Instant = Instant.parse("2026-04-30T00:00:00Z")
-    val cadence = RefreshCadence(FakeSettings())
+        val now: Instant = Instant.parse("2026-04-30T00:00:00Z")
+        val cadence = RefreshCadence(FakeSettings())
 
-    test("airing show with future next_air_date schedules ~lead before that date")
-        .config(timeout = Duration.parse("10s")) {
-            val nextAir = now + 3.days
-            val record = ProviderRecord.TvShow(
-                remoteId = RemoteId.parseOrThrow("wire:tv:1"),
-                title = "x",
-                status = "Returning Series",
-                nextAirDate = nextAir,
-                firstAirDate = now - 30.days,
-            )
-            val nextRefresh = cadence.computeNextRefreshAt(record, now)
-            // Expect nextAir - 24h
-            nextRefresh shouldBe (nextAir - 24.hours)
-        }
+        test("airing show with future next_air_date schedules ~lead before that date")
+            .config(timeout = Duration.parse("10s")) {
+                val nextAir = now + 3.days
+                val record = ProviderRecord.TvShow(
+                    remoteId = RemoteId.parseOrThrow("wire:tv:1"),
+                    title = "x",
+                    status = "Returning Series",
+                    nextAirDate = nextAir,
+                    firstAirDate = now - 30.days,
+                )
+                val nextRefresh = cadence.computeNextRefreshAt(record, now)
+                // Expect nextAir - 24h
+                nextRefresh shouldBe (nextAir - 24.hours)
+            }
 
-    test("airing show within lead window but before nextAir snaps to nextAir")
-        .config(timeout = Duration.parse("10s")) {
-            val nextAir = now + 6.hours
-            val record = ProviderRecord.TvShow(
-                remoteId = RemoteId.parseOrThrow("wire:tv:1"),
-                title = "x",
-                status = "Returning Series",
-                nextAirDate = nextAir,
-            )
-            cadence.computeNextRefreshAt(record, now) shouldBe nextAir
-        }
+        test("airing show within lead window but before nextAir snaps to nextAir")
+            .config(timeout = Duration.parse("10s")) {
+                val nextAir = now + 6.hours
+                val record = ProviderRecord.TvShow(
+                    remoteId = RemoteId.parseOrThrow("wire:tv:1"),
+                    title = "x",
+                    status = "Returning Series",
+                    nextAirDate = nextAir,
+                )
+                cadence.computeNextRefreshAt(record, now) shouldBe nextAir
+            }
 
-    test("airing show after next_air_date refreshes again at trail window")
-        .config(timeout = Duration.parse("10s")) {
-            val nextAir = now - 1.hours
-            val record = ProviderRecord.TvShow(
-                remoteId = RemoteId.parseOrThrow("wire:tv:1"),
-                title = "x",
-                status = "Returning Series",
-                nextAirDate = nextAir,
-            )
-            cadence.computeNextRefreshAt(record, now) shouldBe (nextAir + 6.hours)
-        }
+        test("airing show after next_air_date refreshes again at trail window")
+            .config(timeout = Duration.parse("10s")) {
+                val nextAir = now - 1.hours
+                val record = ProviderRecord.TvShow(
+                    remoteId = RemoteId.parseOrThrow("wire:tv:1"),
+                    title = "x",
+                    status = "Returning Series",
+                    nextAirDate = nextAir,
+                )
+                cadence.computeNextRefreshAt(record, now) shouldBe (nextAir + 6.hours)
+            }
 
-    test("ended show uses ended cadence")
-        .config(timeout = Duration.parse("10s")) {
-            val record = ProviderRecord.TvShow(
-                remoteId = RemoteId.parseOrThrow("wire:tv:1"),
-                title = "x",
-                status = "Ended",
-                lastAirDate = now - 365.days,
-            )
-            cadence.computeNextRefreshAt(record, now) shouldBe (now + 90.days)
-        }
+        test("ended show uses ended cadence")
+            .config(timeout = Duration.parse("10s")) {
+                val record = ProviderRecord.TvShow(
+                    remoteId = RemoteId.parseOrThrow("wire:tv:1"),
+                    title = "x",
+                    status = "Ended",
+                    lastAirDate = now - 365.days,
+                )
+                cadence.computeNextRefreshAt(record, now) shouldBe (now + 90.days)
+            }
 
-    test("cancelled show uses ended cadence")
-        .config(timeout = Duration.parse("10s")) {
-            val record = ProviderRecord.TvShow(
-                remoteId = RemoteId.parseOrThrow("wire:tv:1"),
-                title = "x",
-                status = "Canceled",
-            )
-            cadence.computeNextRefreshAt(record, now) shouldBe (now + 90.days)
-        }
+        test("cancelled show uses ended cadence")
+            .config(timeout = Duration.parse("10s")) {
+                val record = ProviderRecord.TvShow(
+                    remoteId = RemoteId.parseOrThrow("wire:tv:1"),
+                    title = "x",
+                    status = "Canceled",
+                )
+                cadence.computeNextRefreshAt(record, now) shouldBe (now + 90.days)
+            }
 
-    test("unreleased far movie (>30 days out) uses far cadence")
-        .config(timeout = Duration.parse("10s")) {
-            val record = ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:movie:1"),
-                title = "x",
-                releaseDate = now + 60.days,
-            )
-            cadence.computeNextRefreshAt(record, now) shouldBe (now + 7.days)
-        }
+        test("unreleased far movie (>30 days out) uses far cadence")
+            .config(timeout = Duration.parse("10s")) {
+                val record = ProviderRecord.Movie(
+                    remoteId = RemoteId.parseOrThrow("wire:movie:1"),
+                    title = "x",
+                    releaseDate = now + 60.days,
+                )
+                cadence.computeNextRefreshAt(record, now) shouldBe (now + 7.days)
+            }
 
-    test("unreleased near movie (within 30d) uses near cadence")
-        .config(timeout = Duration.parse("10s")) {
-            val record = ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:movie:1"),
-                title = "x",
-                releaseDate = now + 10.days,
-            )
-            cadence.computeNextRefreshAt(record, now) shouldBe (now + 1.days)
-        }
+        test("unreleased near movie (within 30d) uses near cadence")
+            .config(timeout = Duration.parse("10s")) {
+                val record = ProviderRecord.Movie(
+                    remoteId = RemoteId.parseOrThrow("wire:movie:1"),
+                    title = "x",
+                    releaseDate = now + 10.days,
+                )
+                cadence.computeNextRefreshAt(record, now) shouldBe (now + 1.days)
+            }
 
-    test("unreleased imminent movie (within 24h) uses imminent cadence")
-        .config(timeout = Duration.parse("10s")) {
-            val record = ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:movie:1"),
-                title = "x",
-                releaseDate = now + 6.hours,
-            )
-            cadence.computeNextRefreshAt(record, now) shouldBe (now + 1.hours)
-        }
+        test("unreleased imminent movie (within 24h) uses imminent cadence")
+            .config(timeout = Duration.parse("10s")) {
+                val record = ProviderRecord.Movie(
+                    remoteId = RemoteId.parseOrThrow("wire:movie:1"),
+                    title = "x",
+                    releaseDate = now + 6.hours,
+                )
+                cadence.computeNextRefreshAt(record, now) shouldBe (now + 1.hours)
+            }
 
-    test("just-released movie (within 7d after release) uses imminent cadence")
-        .config(timeout = Duration.parse("10s")) {
-            val record = ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:movie:1"),
-                title = "x",
-                releaseDate = now - 3.days,
-            )
-            cadence.computeNextRefreshAt(record, now) shouldBe (now + 1.hours)
-        }
+        test("just-released movie (within 7d after release) uses imminent cadence")
+            .config(timeout = Duration.parse("10s")) {
+                val record = ProviderRecord.Movie(
+                    remoteId = RemoteId.parseOrThrow("wire:movie:1"),
+                    title = "x",
+                    releaseDate = now - 3.days,
+                )
+                cadence.computeNextRefreshAt(record, now) shouldBe (now + 1.hours)
+            }
 
-    test("recently-released movie (within 90d) uses recent cadence")
-        .config(timeout = Duration.parse("10s")) {
-            val record = ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:movie:1"),
-                title = "x",
-                releaseDate = now - 30.days,
-            )
-            cadence.computeNextRefreshAt(record, now) shouldBe (now + 7.days)
-        }
+        test("recently-released movie (within 90d) uses recent cadence")
+            .config(timeout = Duration.parse("10s")) {
+                val record = ProviderRecord.Movie(
+                    remoteId = RemoteId.parseOrThrow("wire:movie:1"),
+                    title = "x",
+                    releaseDate = now - 30.days,
+                )
+                cadence.computeNextRefreshAt(record, now) shouldBe (now + 7.days)
+            }
 
-    test("old movie (>90d) uses old cadence")
-        .config(timeout = Duration.parse("10s")) {
-            val record = ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:movie:1"),
-                title = "x",
-                releaseDate = now - 365.days,
-            )
-            cadence.computeNextRefreshAt(record, now) shouldBe (now + 90.days)
-        }
+        test("old movie (>90d) uses old cadence")
+            .config(timeout = Duration.parse("10s")) {
+                val record = ProviderRecord.Movie(
+                    remoteId = RemoteId.parseOrThrow("wire:movie:1"),
+                    title = "x",
+                    releaseDate = now - 365.days,
+                )
+                cadence.computeNextRefreshAt(record, now) shouldBe (now + 90.days)
+            }
 
-    test("movie with no release date falls back to ~30d default")
-        .config(timeout = Duration.parse("10s")) {
-            val record = ProviderRecord.Movie(
-                remoteId = RemoteId.parseOrThrow("wire:movie:1"),
-                title = "x",
-            )
-            // Default fallback is 30 days; tolerate +-second drift.
-            val expected = (now + 30.days).toEpochMilliseconds()
-            cadence.computeNextRefreshAt(record, now)
-                .toEpochMilliseconds()
-                .shouldBeBetween(expected - 1000, expected + 1000)
-        }
+        test("movie with no release date falls back to ~30d default")
+            .config(timeout = Duration.parse("10s")) {
+                val record = ProviderRecord.Movie(
+                    remoteId = RemoteId.parseOrThrow("wire:movie:1"),
+                    title = "x",
+                )
+                // Default fallback is 30 days; tolerate +-second drift.
+                val expected = (now + 30.days).toEpochMilliseconds()
+                cadence
+                    .computeNextRefreshAt(record, now)
+                    .toEpochMilliseconds()
+                    .shouldBeBetween(expected - 1000, expected + 1000)
+            }
 
-    test("field-level entrypoint matches show-with-nextAir behaviour")
-        .config(timeout = Duration.parse("10s")) {
-            val nextAir = now + 5.days
-            val result = cadence.computeNextRefreshAt(
-                kind = MediaKind.TV,
-                mediaType = MediaType.TV_SHOW,
-                status = "Returning Series",
-                firstAirDate = null,
-                lastAirDate = null,
-                nextAirDate = nextAir,
-                releaseDate = null,
-                now = now,
-            )
-            result shouldBe (nextAir - 24.hours)
-        }
-})
+        test("field-level entrypoint matches show-with-nextAir behaviour")
+            .config(timeout = Duration.parse("10s")) {
+                val nextAir = now + 5.days
+                val result = cadence.computeNextRefreshAt(
+                    kind = MediaKind.TV,
+                    mediaType = MediaType.TV_SHOW,
+                    status = "Returning Series",
+                    firstAirDate = null,
+                    lastAirDate = null,
+                    nextAirDate = nextAir,
+                    releaseDate = null,
+                    now = now,
+                )
+                result shouldBe (nextAir - 24.hours)
+            }
+    })

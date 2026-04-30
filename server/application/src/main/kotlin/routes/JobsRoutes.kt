@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.routes
 
 import anystream.commands.JobId
@@ -6,7 +23,6 @@ import anystream.library.jobs.JobDao
 import anystream.library.jobs.JobLogEntry
 import anystream.library.jobs.JobQueue
 import anystream.library.jobs.JobRow
-import anystream.library.jobs.JobState as DaoJobState
 import anystream.library.observability.ActivityQueries
 import anystream.library.observability.ProgressSnapshot
 import anystream.models.Permission
@@ -26,6 +42,7 @@ import io.ktor.server.auth.authenticate
 import io.ktor.server.response.respond
 import io.ktor.server.routing.*
 import org.drewcarlson.ktor.permissions.withPermission
+import anystream.library.jobs.JobState as DaoJobState
 
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -106,39 +123,43 @@ class JobsRoutes(
     }
 }
 
-internal fun JobRow.toView(): JobView = JobView(
-    id = id.value,
-    stage = stage,
-    targetKind = targetKind.name,
-    targetId = targetId,
-    targetPath = targetPath,
-    state = state.toView(),
-    attemptCount = attemptCount,
-    maxAttempts = maxAttempts,
-    lastError = lastError,
-    createdAt = createdAt,
-    updatedAt = updatedAt,
-    completedAt = completedAt,
-)
+internal fun JobRow.toView(): JobView =
+    JobView(
+        id = id.value,
+        stage = stage,
+        targetKind = targetKind.name,
+        targetId = targetId,
+        targetPath = targetPath,
+        state = state.toView(),
+        attemptCount = attemptCount,
+        maxAttempts = maxAttempts,
+        lastError = lastError,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        completedAt = completedAt,
+    )
 
-internal fun JobLogEntry.toView(): JobLogEntryView = JobLogEntryView(
-    at = at,
-    event = event,
-    detail = detail,
-)
+internal fun JobLogEntry.toView(): JobLogEntryView =
+    JobLogEntryView(
+        at = at,
+        event = event,
+        detail = detail,
+    )
 
-internal fun ProgressSnapshot.toView(): ProgressSnapshotView = ProgressSnapshotView(
-    activeJobCount = activeJobCount,
-    pendingJobCount = pendingJobCount,
-    recentlyCompletedJobs = recentlyCompletedJobs.map(JobRow::toView),
-    mediaLinkLifecycleCounts = mediaLinkLifecycleCounts,
-    perStageActiveCounts = perStageActiveCounts,
-)
+internal fun ProgressSnapshot.toView(): ProgressSnapshotView =
+    ProgressSnapshotView(
+        activeJobCount = activeJobCount,
+        pendingJobCount = pendingJobCount,
+        recentlyCompletedJobs = recentlyCompletedJobs.map(JobRow::toView),
+        mediaLinkLifecycleCounts = mediaLinkLifecycleCounts,
+        perStageActiveCounts = perStageActiveCounts,
+    )
 
-internal fun DaoJobState.toView(): JobState = when (this) {
-    DaoJobState.PENDING -> JobState.PENDING
-    DaoJobState.RUNNING -> JobState.RUNNING
-    DaoJobState.FAILED -> JobState.FAILED
-    DaoJobState.DONE -> JobState.DONE
-    DaoJobState.CANCELLED -> JobState.CANCELLED
-}
+internal fun DaoJobState.toView(): JobState =
+    when (this) {
+        DaoJobState.PENDING -> JobState.PENDING
+        DaoJobState.RUNNING -> JobState.RUNNING
+        DaoJobState.FAILED -> JobState.FAILED
+        DaoJobState.DONE -> JobState.DONE
+        DaoJobState.CANCELLED -> JobState.CANCELLED
+    }

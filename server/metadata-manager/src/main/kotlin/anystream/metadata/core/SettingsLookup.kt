@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.metadata.core
 
 import anystream.db.tables.references.SETTING
@@ -18,14 +35,23 @@ import kotlin.time.Duration
  */
 interface SettingsLookup {
     suspend fun refreshAiringLeadWindow(): Duration
+
     suspend fun refreshAiringTrailWindow(): Duration
+
     suspend fun refreshUnreleasedFarCadence(): Duration
+
     suspend fun refreshUnreleasedNearCadence(): Duration
+
     suspend fun refreshUnreleasedImminentCadence(): Duration
+
     suspend fun refreshReleasedRecentCadence(): Duration
+
     suspend fun refreshReleasedOldCadence(): Duration
+
     suspend fun refreshEndedCadence(): Duration
+
     suspend fun imagesRefetchActiveCadence(): Duration
+
     suspend fun imagesRefetchIdleCadence(): Duration
 }
 
@@ -41,12 +67,9 @@ interface SettingsLookup {
 class DatabaseSettingsLookup(
     private val db: DSLContext,
 ) : SettingsLookup {
+    override suspend fun refreshAiringLeadWindow(): Duration = durationOrDefault("refresh.airing_lead_window", DEFAULT_AIRING_LEAD)
 
-    override suspend fun refreshAiringLeadWindow(): Duration =
-        durationOrDefault("refresh.airing_lead_window", DEFAULT_AIRING_LEAD)
-
-    override suspend fun refreshAiringTrailWindow(): Duration =
-        durationOrDefault("refresh.airing_trail_window", DEFAULT_AIRING_TRAIL)
+    override suspend fun refreshAiringTrailWindow(): Duration = durationOrDefault("refresh.airing_trail_window", DEFAULT_AIRING_TRAIL)
 
     override suspend fun refreshUnreleasedFarCadence(): Duration =
         durationOrDefault("refresh.unreleased_far_cadence", DEFAULT_UNRELEASED_FAR)
@@ -60,19 +83,18 @@ class DatabaseSettingsLookup(
     override suspend fun refreshReleasedRecentCadence(): Duration =
         durationOrDefault("refresh.released_recent_cadence", DEFAULT_RELEASED_RECENT)
 
-    override suspend fun refreshReleasedOldCadence(): Duration =
-        durationOrDefault("refresh.released_old_cadence", DEFAULT_RELEASED_OLD)
+    override suspend fun refreshReleasedOldCadence(): Duration = durationOrDefault("refresh.released_old_cadence", DEFAULT_RELEASED_OLD)
 
-    override suspend fun refreshEndedCadence(): Duration =
-        durationOrDefault("refresh.ended_cadence", DEFAULT_ENDED)
+    override suspend fun refreshEndedCadence(): Duration = durationOrDefault("refresh.ended_cadence", DEFAULT_ENDED)
 
-    override suspend fun imagesRefetchActiveCadence(): Duration =
-        durationOrDefault("images.refetch_active_cadence", DEFAULT_IMAGES_ACTIVE)
+    override suspend fun imagesRefetchActiveCadence(): Duration = durationOrDefault("images.refetch_active_cadence", DEFAULT_IMAGES_ACTIVE)
 
-    override suspend fun imagesRefetchIdleCadence(): Duration =
-        durationOrDefault("images.refetch_idle_cadence", DEFAULT_IMAGES_IDLE)
+    override suspend fun imagesRefetchIdleCadence(): Duration = durationOrDefault("images.refetch_idle_cadence", DEFAULT_IMAGES_IDLE)
 
-    private suspend fun durationOrDefault(key: String, default: Duration): Duration {
+    private suspend fun durationOrDefault(
+        key: String,
+        default: Duration,
+    ): Duration {
         val raw = db
             .select(SETTING.VALUE)
             .from(SETTING)

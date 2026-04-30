@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.metadata.core
 
 import anystream.commands.LibraryCommand
@@ -49,7 +66,10 @@ class RefreshScheduler(
      * Single tick of the scheduler. Public to allow targeted testing without
      * spinning a coroutine loop.
      */
-    suspend fun tick(nowEpochMillis: Long = System.currentTimeMillis(), batchSize: Int = 200): Int {
+    suspend fun tick(
+        nowEpochMillis: Long = System.currentTimeMillis(),
+        batchSize: Int = 200,
+    ): Int {
         val due = db
             .select(METADATA.ID, METADATA.MEDIA_TYPE)
             .from(METADATA)
@@ -88,12 +108,16 @@ class RefreshScheduler(
         }
     }
 
-    private fun targetFor(id: MetadataId, type: MediaType): MetadataTarget = when (type) {
-        MediaType.MOVIE -> MetadataTarget.Movie(id)
-        MediaType.TV_SHOW -> MetadataTarget.Show(id)
-        MediaType.TV_SEASON -> MetadataTarget.Season(id)
-        MediaType.TV_EPISODE -> MetadataTarget.Episode(id)
-    }
+    private fun targetFor(
+        id: MetadataId,
+        type: MediaType,
+    ): MetadataTarget =
+        when (type) {
+            MediaType.MOVIE -> MetadataTarget.Movie(id)
+            MediaType.TV_SHOW -> MetadataTarget.Show(id)
+            MediaType.TV_SEASON -> MetadataTarget.Season(id)
+            MediaType.TV_EPISODE -> MetadataTarget.Episode(id)
+        }
 
     companion object {
         val DEFAULT_INTERVAL: Duration = 1.minutes

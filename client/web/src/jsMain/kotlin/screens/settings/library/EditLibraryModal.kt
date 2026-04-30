@@ -30,11 +30,11 @@ import anystream.models.api.LibraryFolderList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.time.Duration.Companion.seconds
 import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
+import kotlin.time.Duration.Companion.seconds
 
 @Composable
 fun EditLibraryModal(
@@ -170,14 +170,21 @@ fun EditLibraryModal(
                         is CommandAcceptance.Rejected -> {
                             toaster.show(response)
                             when (val reason = response.reason) {
-                                is RejectionReason.UnsupportedMediaKind ->
+                                is RejectionReason.UnsupportedMediaKind -> {
                                     "Unsupported media kind."
-                                is RejectionReason.TargetNotFound ->
+                                }
+
+                                is RejectionReason.TargetNotFound -> {
                                     "Library no longer exists."
-                                is RejectionReason.ConflictsWithRunningJob ->
+                                }
+
+                                is RejectionReason.ConflictsWithRunningJob -> {
                                     "Conflicts with job ${reason.runningJobId.value}."
-                                is RejectionReason.InvalidTransition ->
+                                }
+
+                                is RejectionReason.InvalidTransition -> {
                                     "Invalid transition (${reason.state.name})."
+                                }
                             }
                         }
 

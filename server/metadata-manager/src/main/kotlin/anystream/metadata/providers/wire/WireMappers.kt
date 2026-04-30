@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.metadata.providers.wire
 
 import anystream.metadata.core.api.ProviderCredit
@@ -22,7 +39,6 @@ import kotlin.time.Duration.Companion.minutes
  * Pure Wire model -> [ProviderRecord] conversions. No DB access, no I/O.
  */
 internal object WireMappers {
-
     const val PROVIDER = "wire"
 
     fun WireMovie.toRecord(): ProviderRecord.Movie =
@@ -85,7 +101,10 @@ internal object WireMappers {
         )
     }
 
-    fun WireTvEpisode.toRecord(showRemoteId: RemoteId, seasonNumber: Int): ProviderRecord.TvEpisode {
+    fun WireTvEpisode.toRecord(
+        showRemoteId: RemoteId,
+        seasonNumber: Int,
+    ): ProviderRecord.TvEpisode {
         val showTmdbId = showRemoteId.id.toIntOrNull() ?: -1
         val episodeId = episodeRemoteId(showTmdbId, seasonNumber, episodeNumber)
         return ProviderRecord.TvEpisode(
@@ -110,17 +129,20 @@ internal object WireMappers {
     private val MOVIE_KIND = MediaKind.MOVIE.name.lowercase()
     private val TV_KIND = MediaKind.TV.name.lowercase()
 
-    fun movieRemoteId(tmdbId: Int): RemoteId =
-        RemoteId.parseOrThrow("$PROVIDER:$MOVIE_KIND:$tmdbId")
+    fun movieRemoteId(tmdbId: Int): RemoteId = RemoteId.parseOrThrow("$PROVIDER:$MOVIE_KIND:$tmdbId")
 
-    fun showRemoteId(tmdbId: Int): RemoteId =
-        RemoteId.parseOrThrow("$PROVIDER:$TV_KIND:$tmdbId")
+    fun showRemoteId(tmdbId: Int): RemoteId = RemoteId.parseOrThrow("$PROVIDER:$TV_KIND:$tmdbId")
 
-    fun seasonRemoteId(showTmdbId: Int, seasonNumber: Int): RemoteId =
-        RemoteId.parseOrThrow("$PROVIDER:$TV_KIND:$showTmdbId-$seasonNumber")
+    fun seasonRemoteId(
+        showTmdbId: Int,
+        seasonNumber: Int,
+    ): RemoteId = RemoteId.parseOrThrow("$PROVIDER:$TV_KIND:$showTmdbId-$seasonNumber")
 
-    fun episodeRemoteId(showTmdbId: Int, seasonNumber: Int, episodeNumber: Int): RemoteId =
-        RemoteId.parseOrThrow("$PROVIDER:$TV_KIND:$showTmdbId-$seasonNumber-$episodeNumber")
+    fun episodeRemoteId(
+        showTmdbId: Int,
+        seasonNumber: Int,
+        episodeNumber: Int,
+    ): RemoteId = RemoteId.parseOrThrow("$PROVIDER:$TV_KIND:$showTmdbId-$seasonNumber-$episodeNumber")
 
     // ---- Internal helpers ---------------------------------------------------
 
@@ -154,11 +176,9 @@ internal object WireMappers {
         return out
     }
 
-    private fun List<WireImage>.toMovieOrShowImages(): List<ProviderImageSource> =
-        mapNotNull { it.toMovieOrShowImage() }
+    private fun List<WireImage>.toMovieOrShowImages(): List<ProviderImageSource> = mapNotNull { it.toMovieOrShowImage() }
 
-    private fun List<WireImage>.toEpisodeImages(): List<ProviderImageSource> =
-        mapNotNull { it.toEpisodeImage() }
+    private fun List<WireImage>.toEpisodeImages(): List<ProviderImageSource> = mapNotNull { it.toEpisodeImage() }
 
     private fun WireImage.toMovieOrShowImage(): ProviderImageSource? {
         val type = when (coverType) {

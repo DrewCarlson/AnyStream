@@ -29,7 +29,6 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.RefreshDepth
 import anystream.models.api.AddLibraryFolderRequest
-import anystream.models.api.RefreshMetadataRequest
 import anystream.models.api.CurrentlyWatching
 import anystream.models.api.HomeResponse
 import anystream.models.api.LibraryFolderList
@@ -40,6 +39,7 @@ import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MediaScanRequest
 import anystream.models.api.MoviesResponse
 import anystream.models.api.Popular
+import anystream.models.api.RefreshMetadataRequest
 import anystream.models.api.SearchResponse
 import anystream.models.api.TvShowsResponse
 import io.ktor.client.request.delete

@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.commands
 
 import anystream.models.DirectoryId
@@ -16,21 +33,31 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 sealed interface LibraryCommand {
+    @Serializable
+    data class AddLibraryRoot(
+        val libraryId: LibraryId,
+        val path: String,
+    ) : LibraryCommand
 
     @Serializable
-    data class AddLibraryRoot(val libraryId: LibraryId, val path: String) : LibraryCommand
+    data class RemoveLibraryRoot(
+        val directoryId: DirectoryId,
+    ) : LibraryCommand
 
     @Serializable
-    data class RemoveLibraryRoot(val directoryId: DirectoryId) : LibraryCommand
+    data class RescanDirectory(
+        val directoryId: DirectoryId,
+    ) : LibraryCommand
 
     @Serializable
-    data class RescanDirectory(val directoryId: DirectoryId) : LibraryCommand
+    data class CancelDirectory(
+        val directoryId: DirectoryId,
+    ) : LibraryCommand
 
     @Serializable
-    data class CancelDirectory(val directoryId: DirectoryId) : LibraryCommand
-
-    @Serializable
-    data class IdentifyTarget(val target: LibraryTarget) : LibraryCommand
+    data class IdentifyTarget(
+        val target: LibraryTarget,
+    ) : LibraryCommand
 
     @Serializable
     data class RematchMediaLink(
@@ -39,7 +66,9 @@ sealed interface LibraryCommand {
     ) : LibraryCommand
 
     @Serializable
-    data class RemoveMediaLink(val mediaLinkId: MediaLinkId) : LibraryCommand
+    data class RemoveMediaLink(
+        val mediaLinkId: MediaLinkId,
+    ) : LibraryCommand
 
     @Serializable
     data class RefreshMetadata(
@@ -48,5 +77,7 @@ sealed interface LibraryCommand {
     ) : LibraryCommand
 
     @Serializable
-    data class RefetchImages(val target: MetadataTarget) : LibraryCommand
+    data class RefetchImages(
+        val target: MetadataTarget,
+    ) : LibraryCommand
 }

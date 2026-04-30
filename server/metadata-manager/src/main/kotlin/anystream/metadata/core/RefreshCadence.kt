@@ -1,10 +1,27 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.metadata.core
 
 import anystream.di.ServerScope
 import anystream.metadata.core.api.ProviderRecord
 import anystream.models.MediaKind
-import anystream.models.Metadata
 import anystream.models.MediaType
+import anystream.models.Metadata
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlin.time.Duration
@@ -23,22 +40,29 @@ import kotlin.time.Instant
 class RefreshCadence(
     private val settings: SettingsLookup,
 ) {
-
     /**
      * Compute the next refresh instant for a freshly-written [ProviderRecord].
      */
-    suspend fun computeNextRefreshAt(record: ProviderRecord, now: Instant): Instant = when (record) {
-        is ProviderRecord.Movie -> computeMovie(record.releaseDate, now)
-        is ProviderRecord.TvShow -> computeShow(
-            status = record.status,
-            firstAirDate = record.firstAirDate,
-            lastAirDate = record.lastAirDate,
-            nextAirDate = record.nextAirDate,
-            now = now,
-        )
-        is ProviderRecord.TvSeason -> computeMovie(record.airDate, now) // treat seasons like dated content
-        is ProviderRecord.TvEpisode -> computeMovie(record.airDate, now)
-    }
+    suspend fun computeNextRefreshAt(
+        record: ProviderRecord,
+        now: Instant,
+    ): Instant =
+        when (record) {
+            is ProviderRecord.Movie -> computeMovie(record.releaseDate, now)
+
+            is ProviderRecord.TvShow -> computeShow(
+                status = record.status,
+                firstAirDate = record.firstAirDate,
+                lastAirDate = record.lastAirDate,
+                nextAirDate = record.nextAirDate,
+                now = now,
+            )
+
+            is ProviderRecord.TvSeason -> computeMovie(record.airDate, now)
+
+            // treat seasons like dated content
+            is ProviderRecord.TvEpisode -> computeMovie(record.airDate, now)
+        }
 
     /**
      * Field-level entry point used by tests and for re-computing cadence from
@@ -57,9 +81,13 @@ class RefreshCadence(
         now: Instant,
     ): Instant {
         return when {
-            kind == MediaKind.TV && mediaType == MediaType.TV_SHOW ->
+            kind == MediaKind.TV && mediaType == MediaType.TV_SHOW -> {
                 computeShow(status, firstAirDate, lastAirDate, nextAirDate, now)
-            else -> computeMovie(releaseDate ?: firstAirDate, now)
+            }
+
+            else -> {
+                computeMovie(releaseDate ?: firstAirDate, now)
+            }
         }
     }
 
@@ -96,18 +124,26 @@ class RefreshCadence(
         return now + DEFAULT_FALLBACK
     }
 
-    private suspend fun computeMovie(releaseDate: Instant?, now: Instant): Instant {
+    private suspend fun computeMovie(
+        releaseDate: Instant?,
+        now: Instant,
+    ): Instant {
         if (releaseDate == null) return now + DEFAULT_FALLBACK
         val delta = releaseDate - now
         return when {
             // Future release buckets:
             delta > THIRTY_DAYS -> now + settings.refreshUnreleasedFarCadence()
+
             delta > ONE_DAY -> now + settings.refreshUnreleasedNearCadence()
+
             delta > Duration.ZERO -> now + settings.refreshUnreleasedImminentCadence()
+
             // Just-released (within 7d after): aggressive.
             -delta < SEVEN_DAYS -> now + settings.refreshUnreleasedImminentCadence()
+
             // Released within 90d.
             -delta < NINETY_DAYS -> now + settings.refreshReleasedRecentCadence()
+
             // Older.
             else -> now + settings.refreshReleasedOldCadence()
         }

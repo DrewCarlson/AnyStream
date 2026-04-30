@@ -79,6 +79,7 @@ class ImageRoutes(
         val imageKey = call.parameters["imageKey"] ?: return call.respond(NotFound)
         val imageTypeRaw = call.parameters["imageType"]
             ?: return call.respond(UnprocessableEntity, "url param 'imageType' is required")
+
         @Suppress("UNUSED_VARIABLE")
         val width = call.parameters["width"]?.toIntOrNull() ?: 0
 

@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.library.workers
 
 import anystream.commands.CommandAcceptance
@@ -85,7 +102,10 @@ class Identifier(
         }
     }
 
-    private suspend fun identifyMediaLink(linkId: MediaLinkId, jobRow: JobRow): WorkerOutcome<Unit> {
+    private suspend fun identifyMediaLink(
+        linkId: MediaLinkId,
+        jobRow: JobRow,
+    ): WorkerOutcome<Unit> {
         val link = mediaLinkDao.findById(linkId)
             ?: return WorkerOutcome.Failure.NoLibraryForTarget
         if (link.descriptor != Descriptor.VIDEO && link.descriptor != Descriptor.AUDIO) {
@@ -99,8 +119,14 @@ class Identifier(
         }
 
         return when (link.mediaKind) {
-            MediaKind.MOVIE -> identifyMovie(link)
-            MediaKind.TV -> identifyEpisode(link)
+            MediaKind.MOVIE -> {
+                identifyMovie(link)
+            }
+
+            MediaKind.TV -> {
+                identifyEpisode(link)
+            }
+
             else -> {
                 markFailed(link.id, "no processor for ${link.mediaKind}")
                 lifecycle.emit(
@@ -242,7 +268,10 @@ class Identifier(
 
     private suspend fun firstSearchMatch(query: ProviderQuery) =
         when (val result = core.search(query)) {
-            is WorkerOutcome.Success -> result.value.firstOrNull()
+            is WorkerOutcome.Success -> {
+                result.value.firstOrNull()
+            }
+
             is WorkerOutcome.Failure -> {
                 logger.debug("Provider search failed for ${query.text}: $result")
                 null
@@ -251,9 +280,18 @@ class Identifier(
 
     private suspend fun enqueueRefresh(command: LibraryCommand.RefreshMetadata): JobId? =
         when (val acceptance = coordinator.submit(command)) {
-            is CommandAcceptance.Accepted -> acceptance.jobId
-            is CommandAcceptance.Coalesced -> acceptance.jobId
-            is CommandAcceptance.Replaced -> acceptance.jobId
+            is CommandAcceptance.Accepted -> {
+                acceptance.jobId
+            }
+
+            is CommandAcceptance.Coalesced -> {
+                acceptance.jobId
+            }
+
+            is CommandAcceptance.Replaced -> {
+                acceptance.jobId
+            }
+
             is CommandAcceptance.Rejected -> {
                 logger.warn("Refresh rejected: ${acceptance.reason}")
                 null
@@ -304,21 +342,30 @@ class Identifier(
         return WorkerOutcome.Success(Unit)
     }
 
-    private suspend fun parseFailed(linkId: MediaLinkId, reason: String): WorkerOutcome.Failure {
+    private suspend fun parseFailed(
+        linkId: MediaLinkId,
+        reason: String,
+    ): WorkerOutcome.Failure {
         markFailed(linkId, reason)
         val failure = WorkerOutcome.Failure.ParserFailure(reason)
         lifecycle.emit(LifecycleEvent.IdentifyFailed(linkId, failure))
         return failure
     }
 
-    private suspend fun matchFailed(linkId: MediaLinkId, reason: String): WorkerOutcome.Failure {
+    private suspend fun matchFailed(
+        linkId: MediaLinkId,
+        reason: String,
+    ): WorkerOutcome.Failure {
         markFailed(linkId, reason)
         val failure = WorkerOutcome.Failure.ParserFailure(reason)
         lifecycle.emit(LifecycleEvent.IdentifyFailed(linkId, failure))
         return failure
     }
 
-    private suspend fun markFailed(linkId: MediaLinkId, reason: String) {
+    private suspend fun markFailed(
+        linkId: MediaLinkId,
+        reason: String,
+    ) {
         mediaLinkDao.setLifecycleState(
             mediaLinkId = linkId,
             state = LifecycleState.FAILED,
@@ -329,7 +376,8 @@ class Identifier(
     private suspend fun fanOutDirectory(directoryId: DirectoryId): WorkerOutcome<Unit> {
         val directory = libraryDao.fetchDirectory(directoryId)
             ?: return WorkerOutcome.Failure.NoLibraryForTarget
-        val children = mediaLinkDao.findByBasePath(directory.filePath)
+        val children = mediaLinkDao
+            .findByBasePath(directory.filePath)
             .filter { it.metadataId == null }
         children.forEach { link ->
             queue.submit(

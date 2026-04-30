@@ -269,12 +269,13 @@ private fun BaseDetailsView(
                 val overflowMenu = rememberContextMenuState()
                 var overflowMenuButtonElement by remember { mutableStateOf<HTMLElement?>(null) }
 
-                fun overflowItems(): List<ContextMenuItem> = buildList {
-                    add(ContextMenuItem.header(mediaItem.contentTitle))
-                    menuOptions.forEach { option ->
-                        add(ContextMenuItem.action(option.label, onClick = option.onClick))
+                fun overflowItems(): List<ContextMenuItem> =
+                    buildList {
+                        add(ContextMenuItem.header(mediaItem.contentTitle))
+                        menuOptions.forEach { option ->
+                            add(ContextMenuItem.action(option.label, onClick = option.onClick))
+                        }
                     }
-                }
 
                 Button({
                     classes("btn", "btn-sm", "btn-dark")
@@ -667,4 +668,3 @@ private fun BaseRow(
         buildItems()
     }
 }
-

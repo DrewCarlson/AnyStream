@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
@@ -25,7 +42,6 @@ import kotlin.time.Instant
  * Result of a single [ProviderRecord] persistence call.
  */
 sealed interface MetadataMutation {
-
     val metadataId: MetadataId
     val revision: Int
     val pendingImages: List<PendingImageDownload>
@@ -68,27 +84,30 @@ class MetadataWriter(
     private val db: DSLContext,
     private val refreshCadence: RefreshCadence? = null,
 ) {
-
     private val logger = LoggerFactory.getLogger(this::class.java)
 
     suspend fun write(
         record: ProviderRecord,
         providerId: ProviderId,
-    ): WorkerOutcome<MetadataMutation> = try {
-        WorkerOutcome.Success(
-            when (record) {
-                is ProviderRecord.Movie -> writeMovie(record, providerId)
-                is ProviderRecord.TvShow -> writeTvShow(record, providerId)
-                is ProviderRecord.TvSeason -> error("Season-only writes are not supported in Step 6")
-                is ProviderRecord.TvEpisode -> error("Episode-only writes are not supported in Step 6")
-            },
-        )
-    } catch (e: Throwable) {
-        logger.warn("MetadataWriter failure on ${record.remoteId}", e)
-        WorkerOutcome.Failure.DatabaseFailure(cause = e)
-    }
+    ): WorkerOutcome<MetadataMutation> =
+        try {
+            WorkerOutcome.Success(
+                when (record) {
+                    is ProviderRecord.Movie -> writeMovie(record, providerId)
+                    is ProviderRecord.TvShow -> writeTvShow(record, providerId)
+                    is ProviderRecord.TvSeason -> error("Season-only writes are not supported in Step 6")
+                    is ProviderRecord.TvEpisode -> error("Episode-only writes are not supported in Step 6")
+                },
+            )
+        } catch (e: Throwable) {
+            logger.warn("MetadataWriter failure on ${record.remoteId}", e)
+            WorkerOutcome.Failure.DatabaseFailure(cause = e)
+        }
 
-    private suspend fun nextRefreshFor(record: ProviderRecord, now: Instant): Long? {
+    private suspend fun nextRefreshFor(
+        record: ProviderRecord,
+        now: Instant,
+    ): Long? {
         val cadence = refreshCadence ?: return null
         return runCatching { cadence.computeNextRefreshAt(record, now) }
             .getOrNull()
@@ -316,19 +335,49 @@ class MetadataWriter(
         if (existing != null) {
             updateRow(
                 existing,
-                parentId, rootId, title, overview, tmdbId, imdbId,
-                firstAvailableAt, index, parentIndex, runtime, tmdbRating,
-                contentRating, mediaType, mediaKind, providerId, revision,
-                now, nextRefreshAt,
+                parentId,
+                rootId,
+                title,
+                overview,
+                tmdbId,
+                imdbId,
+                firstAvailableAt,
+                index,
+                parentIndex,
+                runtime,
+                tmdbRating,
+                contentRating,
+                mediaType,
+                mediaKind,
+                providerId,
+                revision,
+                now,
+                nextRefreshAt,
             )
             return existing
         }
         return try {
             insertRow(
-                id, remoteId, parentId, rootId, title, overview, tmdbId,
-                imdbId, firstAvailableAt, index, parentIndex, runtime,
-                tmdbRating, contentRating, mediaType, mediaKind, providerId,
-                revision, now, nextRefreshAt,
+                id,
+                remoteId,
+                parentId,
+                rootId,
+                title,
+                overview,
+                tmdbId,
+                imdbId,
+                firstAvailableAt,
+                index,
+                parentIndex,
+                runtime,
+                tmdbRating,
+                contentRating,
+                mediaType,
+                mediaKind,
+                providerId,
+                revision,
+                now,
+                nextRefreshAt,
             )
             id
         } catch (e: org.jooq.exception.IntegrityConstraintViolationException) {
@@ -345,10 +394,24 @@ class MetadataWriter(
                 ?: throw e
             updateRow(
                 winner,
-                parentId, rootId, title, overview, tmdbId, imdbId,
-                firstAvailableAt, index, parentIndex, runtime, tmdbRating,
-                contentRating, mediaType, mediaKind, providerId, revision,
-                now, nextRefreshAt,
+                parentId,
+                rootId,
+                title,
+                overview,
+                tmdbId,
+                imdbId,
+                firstAvailableAt,
+                index,
+                parentIndex,
+                runtime,
+                tmdbRating,
+                contentRating,
+                mediaType,
+                mediaKind,
+                providerId,
+                revision,
+                now,
+                nextRefreshAt,
             )
             winner
         }
@@ -377,7 +440,8 @@ class MetadataWriter(
         now: Instant,
         nextRefreshAt: Long?,
     ) {
-        db.insertInto(METADATA)
+        db
+            .insertInto(METADATA)
             .set(METADATA.ID, id)
             .set(METADATA.REMOTE_ID, remoteId)
             .set(METADATA.PARENT_ID, parentId)
@@ -426,7 +490,8 @@ class MetadataWriter(
         now: Instant,
         nextRefreshAt: Long?,
     ) {
-        db.update(METADATA)
+        db
+            .update(METADATA)
             .set(METADATA.PARENT_ID, parentId)
             .set(METADATA.ROOT_ID, rootId)
             .set(METADATA.TITLE, title)
@@ -485,7 +550,8 @@ class MetadataWriter(
         if (nonNull.isEmpty()) return
         val ts = epochSeconds(updatedAt)
         for (fieldName in nonNull) {
-            db.insertInto(METADATA_FIELD_SOURCE)
+            db
+                .insertInto(METADATA_FIELD_SOURCE)
                 .set(METADATA_FIELD_SOURCE.METADATA_ID, metadataId)
                 .set(METADATA_FIELD_SOURCE.FIELD_NAME, fieldName)
                 .set(METADATA_FIELD_SOURCE.PROVIDER_ID, providerId.value)
@@ -501,20 +567,20 @@ class MetadataWriter(
         }
     }
 
-    private fun movieScalarFields(record: ProviderRecord.Movie): Map<String, String?> = mapOf(
-        "title" to record.title,
-        "overview" to record.overview,
-        "tagline" to record.tagline,
-        "runtime" to record.runtime?.toString(),
-        "release_date" to record.releaseDate?.toString(),
-        "certification" to record.certification,
-        "tmdb_id" to record.tmdbId?.toString(),
-        "imdb_id" to record.imdbId,
-        "tmdb_rating" to record.tmdbRating?.toString(),
-    )
+    private fun movieScalarFields(record: ProviderRecord.Movie): Map<String, String?> =
+        mapOf(
+            "title" to record.title,
+            "overview" to record.overview,
+            "tagline" to record.tagline,
+            "runtime" to record.runtime?.toString(),
+            "release_date" to record.releaseDate?.toString(),
+            "certification" to record.certification,
+            "tmdb_id" to record.tmdbId?.toString(),
+            "imdb_id" to record.imdbId,
+            "tmdb_rating" to record.tmdbRating?.toString(),
+        )
 
     companion object {
-        private fun epochSeconds(instant: Instant): Long =
-            instant.toEpochMilliseconds()
+        private fun epochSeconds(instant: Instant): Long = instant.toEpochMilliseconds()
     }
 }

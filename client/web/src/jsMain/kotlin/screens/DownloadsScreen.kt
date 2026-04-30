@@ -80,7 +80,9 @@ fun DownloadsScreen() {
 
         when {
             torrents == null -> FullSizeCenteredLoader()
+
             torrents!!.isEmpty() -> RequestsEmpty()
+
             else -> RequestsContent(
                 torrents = torrents!!,
                 serverStats = serverStats,
@@ -94,7 +96,10 @@ fun DownloadsScreen() {
 private fun RequestsHeader() {
     Div({
         classes("d-flex", "align-items-baseline", "justify-content-between", "flex-wrap")
-        style { marginBottom(28.px); property("gap", "16px") }
+        style {
+            marginBottom(28.px)
+            property("gap", "16px")
+        }
     }) {
         Div {
             H1({
@@ -219,11 +224,15 @@ private fun AggregateStatGrid(
         )
         StatCard(
             label = "Free space",
-            value = serverStats?.storage?.availableBytes
+            value = serverStats
+                ?.storage
+                ?.availableBytes
                 ?.takeIf { it > 0 }
                 ?.let(::formatBytes)
                 ?: "—",
-            sub = serverStats?.storage?.totalBytes
+            sub = serverStats
+                ?.storage
+                ?.totalBytes
                 ?.takeIf { it > 0 }
                 ?.let { "of ${formatBytes(it)} total" }
                 ?: "stats unavailable",
@@ -232,7 +241,11 @@ private fun AggregateStatGrid(
 }
 
 @Composable
-private fun StatCard(label: String, value: String, sub: String) {
+private fun StatCard(
+    label: String,
+    value: String,
+    sub: String,
+) {
     Div({ classes("as-requests-stat-card") }) {
         Div({ classes("as-requests-stat-label") }) { Text(label) }
         Div({ classes("as-requests-stat-value") }) { Text(value) }
@@ -241,7 +254,10 @@ private fun StatCard(label: String, value: String, sub: String) {
 }
 
 @Composable
-private fun RequestRow(torrent: Torrent, scope: CoroutineScope) {
+private fun RequestRow(
+    torrent: Torrent,
+    scope: CoroutineScope,
+) {
     val client = LocalAnyStreamClient.current
     val status = remember(torrent.state) { torrent.requestStatus() }
     val progressPercent = (torrent.progress.toDouble() * 100.0).coerceIn(0.0, 100.0)
@@ -249,53 +265,54 @@ private fun RequestRow(torrent: Torrent, scope: CoroutineScope) {
     val menu = rememberContextMenuState()
     var moreButtonRef by remember { mutableStateOf<HTMLElement?>(null) }
 
-    fun buildItems(): List<ContextMenuItem> = buildList {
-        add(ContextMenuItem.header(torrent.name))
-        if (status.group == RequestGroup.COMPLETE) {
-            add(ContextMenuItem.action("Play now", icon = "bi-play", shortcut = "↵"))
-            add(ContextMenuItem.action("Open in library", icon = "bi-arrow-right"))
-        }
-        if (isDownloading) {
-            add(
-                ContextMenuItem.action("Pause download", icon = "bi-pause", shortcut = "Space") {
-                    scope.launch { client.torrents.pauseTorrent(torrent.hash) }
-                },
-            )
-            add(ContextMenuItem.action("Boost priority", icon = "bi-stars"))
-        }
-        if (status.group == RequestGroup.ACTIVE || status.group == RequestGroup.QUEUED) {
-            if (status.group == RequestGroup.QUEUED || torrent.state == Torrent.State.STOPPED_DL) {
+    fun buildItems(): List<ContextMenuItem> =
+        buildList {
+            add(ContextMenuItem.header(torrent.name))
+            if (status.group == RequestGroup.COMPLETE) {
+                add(ContextMenuItem.action("Play now", icon = "bi-play", shortcut = "↵"))
+                add(ContextMenuItem.action("Open in library", icon = "bi-arrow-right"))
+            }
+            if (isDownloading) {
                 add(
-                    ContextMenuItem.action("Resume", icon = "bi-play-fill") {
-                        scope.launch { client.torrents.resumeTorrent(torrent.hash) }
+                    ContextMenuItem.action("Pause download", icon = "bi-pause", shortcut = "Space") {
+                        scope.launch { client.torrents.pauseTorrent(torrent.hash) }
                     },
                 )
+                add(ContextMenuItem.action("Boost priority", icon = "bi-stars"))
             }
-            add(ContextMenuItem.action("Move to top of queue", icon = "bi-arrow-up-short"))
+            if (status.group == RequestGroup.ACTIVE || status.group == RequestGroup.QUEUED) {
+                if (status.group == RequestGroup.QUEUED || torrent.state == Torrent.State.STOPPED_DL) {
+                    add(
+                        ContextMenuItem.action("Resume", icon = "bi-play-fill") {
+                            scope.launch { client.torrents.resumeTorrent(torrent.hash) }
+                        },
+                    )
+                }
+                add(ContextMenuItem.action("Move to top of queue", icon = "bi-arrow-up-short"))
+            }
+            if (status.label == "Searching") {
+                add(ContextMenuItem.action("Force re-search", icon = "bi-arrow-clockwise"))
+            }
+            add(ContextMenuItem.divider)
+            add(ContextMenuItem.action("Change quality profile…", icon = "bi-sliders"))
+            add(ContextMenuItem.action("Copy magnet link", icon = "bi-link-45deg", shortcut = "⌘C"))
+            add(ContextMenuItem.divider)
+            val cancelLabel = if (status.group == RequestGroup.COMPLETE) {
+                "Remove from history"
+            } else {
+                "Cancel request"
+            }
+            add(
+                ContextMenuItem.action(
+                    label = cancelLabel,
+                    icon = "bi-x-lg",
+                    shortcut = "⌫",
+                    danger = true,
+                ) {
+                    scope.launch { client.torrents.deleteTorrent(torrent.hash) }
+                },
+            )
         }
-        if (status.label == "Searching") {
-            add(ContextMenuItem.action("Force re-search", icon = "bi-arrow-clockwise"))
-        }
-        add(ContextMenuItem.divider)
-        add(ContextMenuItem.action("Change quality profile…", icon = "bi-sliders"))
-        add(ContextMenuItem.action("Copy magnet link", icon = "bi-link-45deg", shortcut = "⌘C"))
-        add(ContextMenuItem.divider)
-        val cancelLabel = if (status.group == RequestGroup.COMPLETE) {
-            "Remove from history"
-        } else {
-            "Cancel request"
-        }
-        add(
-            ContextMenuItem.action(
-                label = cancelLabel,
-                icon = "bi-x-lg",
-                shortcut = "⌫",
-                danger = true,
-            ) {
-                scope.launch { client.torrents.deleteTorrent(torrent.hash) }
-            },
-        )
-    }
 
     Div({
         classes("as-requests-row")
@@ -413,10 +430,18 @@ private fun RequestsEmpty() {
 }
 
 @Composable
-private fun HowToStep(icon: String, text: String) {
+private fun HowToStep(
+    icon: String,
+    text: String,
+) {
     Div({ classes("as-empty-howto-step") }) {
         Div({ classes("as-empty-howto-icon") }) { I({ classes("bi", icon) }) }
-        Div({ style { fontSize(13.px); opacity(0.85) } }) { Text(text) }
+        Div({
+            style {
+                fontSize(13.px)
+                opacity(0.85)
+            }
+        }) { Text(text) }
     }
 }
 
@@ -429,42 +454,49 @@ private data class RequestStatus(
     val toneColor: String,
 )
 
-private fun Torrent.requestStatus(): RequestStatus = when (state) {
-    Torrent.State.DOWNLOADING,
-    Torrent.State.FORCED_DL,
-    Torrent.State.CHECKING_DL,
-    Torrent.State.CHECKING_RESUME_DATA,
-    -> RequestStatus(RequestGroup.ACTIVE, "Downloading", "bi-cloud-arrow-down", "var(--bs-primary)")
+private fun Torrent.requestStatus(): RequestStatus =
+    when (state) {
+        Torrent.State.DOWNLOADING,
+        Torrent.State.FORCED_DL,
+        Torrent.State.CHECKING_DL,
+        Torrent.State.CHECKING_RESUME_DATA,
+        -> RequestStatus(RequestGroup.ACTIVE, "Downloading", "bi-cloud-arrow-down", "var(--bs-primary)")
 
-    Torrent.State.META_DL,
-    Torrent.State.FORCED_META_DL,
-    Torrent.State.STALLED_DL,
-    -> RequestStatus(RequestGroup.ACTIVE, "Searching", "bi-search", "#ffb347")
+        Torrent.State.META_DL,
+        Torrent.State.FORCED_META_DL,
+        Torrent.State.STALLED_DL,
+        -> RequestStatus(RequestGroup.ACTIVE, "Searching", "bi-search", "#ffb347")
 
-    Torrent.State.QUEUED_DL,
-    Torrent.State.QUEUED_UP,
-    Torrent.State.STOPPED_DL,
-    -> RequestStatus(RequestGroup.QUEUED, "Queued", "bi-clock", "rgba(255,255,255,0.55)")
+        Torrent.State.QUEUED_DL,
+        Torrent.State.QUEUED_UP,
+        Torrent.State.STOPPED_DL,
+        -> RequestStatus(RequestGroup.QUEUED, "Queued", "bi-clock", "rgba(255,255,255,0.55)")
 
-    Torrent.State.UPLOADING,
-    Torrent.State.STOPPED_UP,
-    Torrent.State.STALLED_UP,
-    Torrent.State.FORCED_UP,
-    Torrent.State.CHECKING_UP,
-    -> RequestStatus(RequestGroup.COMPLETE, "Added", "bi-check-lg", "#7cf2a0")
+        Torrent.State.UPLOADING,
+        Torrent.State.STOPPED_UP,
+        Torrent.State.STALLED_UP,
+        Torrent.State.FORCED_UP,
+        Torrent.State.CHECKING_UP,
+        -> RequestStatus(RequestGroup.COMPLETE, "Added", "bi-check-lg", "#7cf2a0")
 
-    Torrent.State.MOVING -> RequestStatus(
-        RequestGroup.ACTIVE, "Importing", "bi-box-arrow-in-down", "var(--bs-primary)",
-    )
+        Torrent.State.MOVING -> RequestStatus(
+            RequestGroup.ACTIVE,
+            "Importing",
+            "bi-box-arrow-in-down",
+            "var(--bs-primary)",
+        )
 
-    Torrent.State.ERROR,
-    Torrent.State.MISSING_FILES,
-    -> RequestStatus(RequestGroup.OTHER, "Error", "bi-exclamation-triangle", "#ff6b6b")
+        Torrent.State.ERROR,
+        Torrent.State.MISSING_FILES,
+        -> RequestStatus(RequestGroup.OTHER, "Error", "bi-exclamation-triangle", "#ff6b6b")
 
-    Torrent.State.UNKNOWN -> RequestStatus(
-        RequestGroup.OTHER, "Unknown", "bi-question-circle", "rgba(255,255,255,0.55)",
-    )
-}
+        Torrent.State.UNKNOWN -> RequestStatus(
+            RequestGroup.OTHER,
+            "Unknown",
+            "bi-question-circle",
+            "rgba(255,255,255,0.55)",
+        )
+    }
 
 private fun formatBytes(bytes: Long): String {
     if (bytes <= 0L) return "0 B"

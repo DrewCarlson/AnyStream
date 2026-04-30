@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.routes
 
 import anystream.db.tables.references.SETTING
@@ -56,18 +73,19 @@ class SettingsRoutes(
 
     private suspend fun RoutingContext.listSettings() {
         val tier = call.parameters["tier"]
-        val select = db.select(
-            SETTING.KEY,
-            SETTING.VALUE,
-            SETTING.TYPE,
-            SETTING.TIER,
-            SETTING.CATEGORY,
-            SETTING.TITLE,
-            SETTING.DESCRIPTION,
-            SETTING.DEFAULT_VALUE,
-            SETTING.CONSTRAINTS,
-            SETTING.UPDATED_AT,
-        ).from(SETTING)
+        val select = db
+            .select(
+                SETTING.KEY,
+                SETTING.VALUE,
+                SETTING.TYPE,
+                SETTING.TIER,
+                SETTING.CATEGORY,
+                SETTING.TITLE,
+                SETTING.DESCRIPTION,
+                SETTING.DEFAULT_VALUE,
+                SETTING.CONSTRAINTS,
+                SETTING.UPDATED_AT,
+            ).from(SETTING)
         val query = if (tier != null) select.where(SETTING.TIER.eq(tier)) else select
         val rows = query
             .orderBy(SETTING.TIER, SETTING.CATEGORY, SETTING.KEY)
@@ -91,7 +109,8 @@ class SettingsRoutes(
             return call.respond(BadRequest, rejection)
         }
         val now = System.currentTimeMillis()
-        db.update(SETTING)
+        db
+            .update(SETTING)
             .set(SETTING.VALUE, request.value)
             .set(SETTING.UPDATED_AT, now)
             .where(SETTING.KEY.eq(key))
@@ -104,7 +123,8 @@ class SettingsRoutes(
         val key = call.parameters["key"] ?: return call.respond(UnprocessableEntity)
         val current = readSetting(key) ?: return call.respond(NotFound)
         val now = System.currentTimeMillis()
-        db.update(SETTING)
+        db
+            .update(SETTING)
             .set(SETTING.VALUE, current.defaultValue)
             .set(SETTING.UPDATED_AT, now)
             .where(SETTING.KEY.eq(key))
@@ -114,18 +134,19 @@ class SettingsRoutes(
     }
 
     private suspend fun readSetting(key: String): SettingView? {
-        return db.select(
-            SETTING.KEY,
-            SETTING.VALUE,
-            SETTING.TYPE,
-            SETTING.TIER,
-            SETTING.CATEGORY,
-            SETTING.TITLE,
-            SETTING.DESCRIPTION,
-            SETTING.DEFAULT_VALUE,
-            SETTING.CONSTRAINTS,
-            SETTING.UPDATED_AT,
-        ).from(SETTING)
+        return db
+            .select(
+                SETTING.KEY,
+                SETTING.VALUE,
+                SETTING.TYPE,
+                SETTING.TIER,
+                SETTING.CATEGORY,
+                SETTING.TITLE,
+                SETTING.DESCRIPTION,
+                SETTING.DEFAULT_VALUE,
+                SETTING.CONSTRAINTS,
+                SETTING.UPDATED_AT,
+            ).from(SETTING)
             .where(SETTING.KEY.eq(key))
             .fetchAsync()
             .await()
@@ -134,37 +155,53 @@ class SettingsRoutes(
     }
 }
 
-private fun recordToView(record: Record): SettingView = SettingView(
-    key = record.get(SETTING.KEY) ?: "",
-    value = record.get(SETTING.VALUE) ?: "",
-    type = record.get(SETTING.TYPE) ?: "",
-    tier = record.get(SETTING.TIER) ?: "",
-    category = record.get(SETTING.CATEGORY) ?: "",
-    title = record.get(SETTING.TITLE) ?: "",
-    description = record.get(SETTING.DESCRIPTION) ?: "",
-    defaultValue = record.get(SETTING.DEFAULT_VALUE) ?: "",
-    constraints = record.get(SETTING.CONSTRAINTS),
-    updatedAt = record.get(SETTING.UPDATED_AT) ?: 0L,
-)
+private fun recordToView(record: Record): SettingView =
+    SettingView(
+        key = record.get(SETTING.KEY) ?: "",
+        value = record.get(SETTING.VALUE) ?: "",
+        type = record.get(SETTING.TYPE) ?: "",
+        tier = record.get(SETTING.TIER) ?: "",
+        category = record.get(SETTING.CATEGORY) ?: "",
+        title = record.get(SETTING.TITLE) ?: "",
+        description = record.get(SETTING.DESCRIPTION) ?: "",
+        defaultValue = record.get(SETTING.DEFAULT_VALUE) ?: "",
+        constraints = record.get(SETTING.CONSTRAINTS),
+        updatedAt = record.get(SETTING.UPDATED_AT) ?: 0L,
+    )
 
 /**
  * Returns a human-readable rejection reason when [value] is invalid for
  * [setting], or `null` when the value is acceptable. Validation is intentionally
  * minimal: type checks plus enum membership.
  */
-private fun validate(setting: SettingView, value: String): String? {
+private fun validate(
+    setting: SettingView,
+    value: String,
+): String? {
     when (setting.type) {
-        "bool" -> if (value != "true" && value != "false") {
-            return "value must be 'true' or 'false'"
+        "bool" -> {
+            if (value != "true" && value != "false") {
+                return "value must be 'true' or 'false'"
+            }
         }
+
         "int" -> {
             val n = value.toIntOrNull() ?: return "value must be an integer"
             val constraints = parseConstraints(setting.constraints)
-            val min = constraints?.get("min")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
-            val max = constraints?.get("max")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+            val min = constraints
+                ?.get("min")
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.toIntOrNull()
+            val max = constraints
+                ?.get("max")
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.toIntOrNull()
             if (min != null && n < min) return "value must be >= $min"
             if (max != null && n > max) return "value must be <= $max"
         }
+
         "enum" -> {
             val constraints = parseConstraints(setting.constraints)
                 ?: return "enum constraints missing"

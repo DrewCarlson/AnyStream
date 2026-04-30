@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
@@ -25,16 +42,13 @@ private class StubProvider(
     private val record: ProviderRecord? = null,
     private val matches: List<ProviderMatch> = emptyList(),
 ) : MetadataProvider {
-
-    override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> =
-        WorkerOutcome.Success(matches)
+    override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> = WorkerOutcome.Success(matches)
 
     override suspend fun fetch(remoteId: RemoteId): WorkerOutcome<ProviderRecord> =
         record?.let { WorkerOutcome.Success(it) }
             ?: WorkerOutcome.Failure.ProviderFailure(providerId = id.value)
 
-    override suspend fun fetchImageBytes(source: ProviderImageSource): WorkerOutcome<ProviderImageBytes> =
-        WorkerOutcome.Failure.IoFailure()
+    override suspend fun fetchImageBytes(source: ProviderImageSource): WorkerOutcome<ProviderImageBytes> = WorkerOutcome.Failure.IoFailure()
 }
 
 class CoreMetadataServiceTest :
@@ -54,7 +68,8 @@ class CoreMetadataServiceTest :
             val service = CoreMetadataService(ProviderChain(setOf(provider)), writer)
 
             val outcome = service.import(remoteId)
-            val mutation = outcome.shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+            val mutation = outcome
+                .shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
                 .value
                 .shouldBeInstanceOf<MetadataMutation.Movie>()
             mutation.revision shouldBe 1

@@ -18,10 +18,10 @@
 package anystream.components
 
 import androidx.compose.runtime.Composable
+import org.jetbrains.compose.web.dom.*
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-import org.jetbrains.compose.web.dom.*
 
 enum class EmptyStateKind(
     val icon: String,
@@ -76,7 +76,10 @@ fun EmptyState(
 }
 
 @Composable
-private fun EmptyActionButton(action: EmptyAction, primary: Boolean) {
+private fun EmptyActionButton(
+    action: EmptyAction,
+    primary: Boolean,
+) {
     Button(attrs = {
         classes(if (primary) "as-empty-primary" else "as-empty-secondary")
         action.onClick?.let { handler -> onClick { handler() } }
@@ -130,7 +133,12 @@ private fun EmptyArt(kind: EmptyStateKind) {
 }
 
 @Composable
-fun EmptyStepCard(number: Int, icon: String, title: String, description: String) {
+fun EmptyStepCard(
+    number: Int,
+    icon: String,
+    title: String,
+    description: String,
+) {
     Div({ classes("as-empty-step-card") }) {
         Div({ classes("as-empty-step-head") }) {
             Div({ classes("as-empty-step-num") }) { Text(number.toString()) }

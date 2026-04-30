@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.metadata.providers.wire
 
 import anystream.commands.WorkerOutcome
@@ -43,7 +60,6 @@ class WireMetadataProvider(
     private val wireApi: WireApiClient,
     private val httpClient: HttpClient,
 ) : MetadataProvider {
-
     private val logger = LoggerFactory.getLogger(this::class.java)
 
     override val id: ProviderId = ProviderId(WireMappers.PROVIDER)
@@ -93,83 +109,92 @@ class WireMetadataProvider(
 
     // ---- Search helpers -----------------------------------------------------
 
-    private suspend fun searchMovie(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> = wireCall {
-        val movies: List<WireMovie> = when {
-            query.remoteId != null -> {
-                val tmdbId = query.remoteId.id.toIntOrNull() ?: return@wireCall emptyList()
-                listOfNotNull(safeGetMovie(tmdbId))
+    private suspend fun searchMovie(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> =
+        wireCall {
+            val movies: List<WireMovie> = when {
+                query.remoteId != null -> {
+                    val tmdbId = query.remoteId.id.toIntOrNull() ?: return@wireCall emptyList()
+                    listOfNotNull(safeGetMovie(tmdbId))
+                }
+
+                query.text != null -> {
+                    val response = wireApi.searchMovies(query.text)
+                    response.movies
+                        .run { if (query.firstResultOnly) take(1) else this }
+                        .map(WireMovieSearchResult::tmdbId)
+                        .mapNotNull { safeGetMovie(it) }
+                }
+
+                else -> {
+                    emptyList()
+                }
             }
-
-            query.text != null -> {
-                val response = wireApi.searchMovies(query.text)
-                response.movies
-                    .run { if (query.firstResultOnly) take(1) else this }
-                    .map(WireMovieSearchResult::tmdbId)
-                    .mapNotNull { safeGetMovie(it) }
+            movies.map { wireMovie ->
+                val record = wireMovie.toRecord()
+                ProviderMatch(
+                    providerId = id,
+                    remoteId = record.remoteId,
+                    mediaKind = MediaKind.MOVIE,
+                    title = record.title,
+                    year = record.year,
+                    overview = record.overview,
+                    images = record.images,
+                )
             }
-
-            else -> emptyList()
         }
-        movies.map { wireMovie ->
-            val record = wireMovie.toRecord()
-            ProviderMatch(
-                providerId = id,
-                remoteId = record.remoteId,
-                mediaKind = MediaKind.MOVIE,
-                title = record.title,
-                year = record.year,
-                overview = record.overview,
-                images = record.images,
-            )
-        }
-    }
 
-    private suspend fun searchTv(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> = wireCall {
-        val shows: List<WireTvShow> = when {
-            query.remoteId != null -> {
-                val tmdbId = query.remoteId.id.toIntOrNull() ?: return@wireCall emptyList()
-                listOfNotNull(safeGetTvShow(tmdbId))
+    private suspend fun searchTv(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> =
+        wireCall {
+            val shows: List<WireTvShow> = when {
+                query.remoteId != null -> {
+                    val tmdbId = query.remoteId.id.toIntOrNull() ?: return@wireCall emptyList()
+                    listOfNotNull(safeGetTvShow(tmdbId))
+                }
+
+                query.text != null -> {
+                    val response = wireApi.searchTv(query.text)
+                    response.tvShows
+                        .run { if (query.firstResultOnly) take(1) else this }
+                        .map(WireTvShowSearchResult::tmdbId)
+                        .mapNotNull { safeGetTvShow(it) }
+                }
+
+                else -> {
+                    emptyList()
+                }
             }
-
-            query.text != null -> {
-                val response = wireApi.searchTv(query.text)
-                response.tvShows
-                    .run { if (query.firstResultOnly) take(1) else this }
-                    .map(WireTvShowSearchResult::tmdbId)
-                    .mapNotNull { safeGetTvShow(it) }
+            shows.map { wireShow ->
+                val record = wireShow.toRecord()
+                ProviderMatch(
+                    providerId = id,
+                    remoteId = record.remoteId,
+                    mediaKind = MediaKind.TV,
+                    title = record.title,
+                    overview = record.overview,
+                    images = record.images,
+                )
             }
-
-            else -> emptyList()
         }
-        shows.map { wireShow ->
-            val record = wireShow.toRecord()
-            ProviderMatch(
-                providerId = id,
-                remoteId = record.remoteId,
-                mediaKind = MediaKind.TV,
-                title = record.title,
-                overview = record.overview,
-                images = record.images,
-            )
+
+    private suspend fun safeGetMovie(tmdbId: Int): WireMovie? =
+        try {
+            wireApi.getMovie(tmdbId)
+        } catch (e: ResponseException) {
+            if (e.response.status == HttpStatusCode.NotFound) null else throw e
         }
-    }
 
-    private suspend fun safeGetMovie(tmdbId: Int): WireMovie? = try {
-        wireApi.getMovie(tmdbId)
-    } catch (e: ResponseException) {
-        if (e.response.status == HttpStatusCode.NotFound) null else throw e
-    }
+    private suspend fun safeGetTvShow(tmdbId: Int): WireTvShow? =
+        try {
+            wireApi.getTvShow(tmdbId)
+        } catch (e: ResponseException) {
+            if (e.response.status == HttpStatusCode.NotFound) null else throw e
+        }
 
-    private suspend fun safeGetTvShow(tmdbId: Int): WireTvShow? = try {
-        wireApi.getTvShow(tmdbId)
-    } catch (e: ResponseException) {
-        if (e.response.status == HttpStatusCode.NotFound) null else throw e
-    }
-
-    private inline fun <T> wireCall(block: () -> T): WorkerOutcome<T> = try {
-        WorkerOutcome.Success(block())
-    } catch (e: Throwable) {
-        logger.debug("Wire provider call failed", e)
-        WorkerOutcome.Failure.ProviderFailure(providerId = id.value, cause = e)
-    }
+    private inline fun <T> wireCall(block: () -> T): WorkerOutcome<T> =
+        try {
+            WorkerOutcome.Success(block())
+        } catch (e: Throwable) {
+            logger.debug("Wire provider call failed", e)
+            WorkerOutcome.Failure.ProviderFailure(providerId = id.value, cause = e)
+        }
 }

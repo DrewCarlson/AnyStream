@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.components
 
 import androidx.compose.runtime.Composable
@@ -36,7 +53,10 @@ class Toaster {
     val messages: List<ToastMessage> get() = _messages
     private var nextId: Long = 0L
 
-    fun show(text: String, level: ToastLevel = ToastLevel.Info) {
+    fun show(
+        text: String,
+        level: ToastLevel = ToastLevel.Info,
+    ) {
         _messages.add(ToastMessage(id = ++nextId, text = text, level = level))
     }
 
@@ -47,20 +67,24 @@ class Toaster {
 
 fun Toaster.show(acceptance: CommandAcceptance) {
     when (acceptance) {
-        is CommandAcceptance.Accepted ->
+        is CommandAcceptance.Accepted -> {
             show("Job ${acceptance.jobId.value} accepted", ToastLevel.Success)
+        }
 
-        is CommandAcceptance.Coalesced ->
+        is CommandAcceptance.Coalesced -> {
             show("Coalesced into existing job ${acceptance.jobId.value}", ToastLevel.Info)
+        }
 
-        is CommandAcceptance.Replaced ->
+        is CommandAcceptance.Replaced -> {
             show(
                 "Replaced job ${acceptance.supersededJobId.value} with ${acceptance.jobId.value}",
                 ToastLevel.Warning,
             )
+        }
 
-        is CommandAcceptance.Rejected ->
+        is CommandAcceptance.Rejected -> {
             show("Rejected: ${acceptance.reason::class.simpleName}", ToastLevel.Error)
+        }
     }
 }
 
@@ -94,7 +118,10 @@ fun ToasterContainer(
 }
 
 @Composable
-private fun ToastView(message: ToastMessage, onDismiss: () -> Unit) {
+private fun ToastView(
+    message: ToastMessage,
+    onDismiss: () -> Unit,
+) {
     LaunchedEffect(message.id) {
         delay(5.seconds)
         onDismiss()

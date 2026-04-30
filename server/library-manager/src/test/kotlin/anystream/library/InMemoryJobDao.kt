@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.library
 
 import anystream.commands.JobId
@@ -29,25 +46,65 @@ class InMemoryJobDao : JobDao {
         return id
     }
 
-    override suspend fun claim(stage: Stage, claimedBy: String, now: Long): ClaimedJob? = null
-    override suspend fun complete(jobId: JobId, now: Long) = Unit
-    override suspend fun fail(jobId: JobId, error: String, now: Long, retryAt: Long?) = Unit
-    override suspend fun cancel(jobId: JobId, now: Long) = Unit
+    override suspend fun claim(
+        stage: Stage,
+        claimedBy: String,
+        now: Long,
+    ): ClaimedJob? = null
+
+    override suspend fun complete(
+        jobId: JobId,
+        now: Long,
+    ) = Unit
+
+    override suspend fun fail(
+        jobId: JobId,
+        error: String,
+        now: Long,
+        retryAt: Long?,
+    ) = Unit
+
+    override suspend fun cancel(
+        jobId: JobId,
+        now: Long,
+    ) = Unit
+
     override suspend fun shouldCancel(jobId: JobId): Boolean = false
-    override suspend fun markShouldCancel(jobId: JobId, now: Long) = Unit
-    override suspend fun heartbeat(jobId: JobId, now: Long) = Unit
+
+    override suspend fun markShouldCancel(
+        jobId: JobId,
+        now: Long,
+    ) = Unit
+
+    override suspend fun heartbeat(
+        jobId: JobId,
+        now: Long,
+    ) = Unit
+
     override suspend fun recoverStaleClaims(now: Long): Int = 0
-    override suspend fun listByTarget(targetKind: String, targetId: String): List<JobRow> = emptyList()
+
+    override suspend fun listByTarget(
+        targetKind: String,
+        targetId: String,
+    ): List<JobRow> = emptyList()
+
     override suspend fun listByPathPrefix(
         pathPrefix: String,
         stage: Stage?,
         states: Set<JobState>?,
     ): List<JobRow> = emptyList()
+
     override suspend fun get(jobId: JobId): JobRow? = null
+
     override suspend fun recentJobs(limit: Int): List<JobRow> = emptyList()
+
     override suspend fun countByStateAndStage(): Map<Pair<JobState, Stage>, Int> = emptyMap()
+
     override suspend fun runningJobs(): List<JobRow> = emptyList()
+
     override suspend fun jobLog(jobId: JobId): List<JobLogEntry> = emptyList()
+
     override suspend fun lifecycleStateCounts(): Map<LifecycleState, Int> = emptyMap()
+
     override suspend fun lookupTargetPath(target: CommandTarget): String? = resolveTargetPath(target)
 }

@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.library.workers
 
 import anystream.commands.LifecycleEvent
@@ -62,9 +79,13 @@ class Discoverer(
             when (job.row.targetKind) {
                 TargetKind.LIBRARY -> discoverLibrary(
                     libraryId = LibraryId(job.row.targetId),
-                    path = job.row.payload.decodeJobPayload<JobPayload.AddLibraryRoot>()?.path,
+                    path = job.row.payload
+                        .decodeJobPayload<JobPayload.AddLibraryRoot>()
+                        ?.path,
                 )
+
                 TargetKind.DIRECTORY -> discoverDirectory(DirectoryId(job.row.targetId))
+
                 else -> WorkerOutcome.Failure.UnsupportedMediaKind
             }
         } catch (t: Throwable) {
@@ -79,7 +100,10 @@ class Discoverer(
      * under [libraryId] and scans only that subtree. When absent, it walks
      * every existing root for [libraryId] (used for "rescan everything").
      */
-    private suspend fun discoverLibrary(libraryId: LibraryId, path: String?): WorkerOutcome<Unit> {
+    private suspend fun discoverLibrary(
+        libraryId: LibraryId,
+        path: String?,
+    ): WorkerOutcome<Unit> {
         if (path != null) {
             val resolved = runCatching { fs.getPath(path) }.getOrNull()
                 ?: return WorkerOutcome.Failure.IoFailure(
@@ -110,7 +134,10 @@ class Discoverer(
      * Find or create a root [Directory] at [path] under [libraryId].
      * Returns null when the path is already claimed by a different library.
      */
-    private suspend fun ensureRootDirectory(libraryId: LibraryId, path: String): DirectoryId? {
+    private suspend fun ensureRootDirectory(
+        libraryId: LibraryId,
+        path: String,
+    ): DirectoryId? {
         val existing = libraryDao.fetchDirectoryByPath(path)
         if (existing != null) {
             return if (existing.libraryId == libraryId) existing.id else null

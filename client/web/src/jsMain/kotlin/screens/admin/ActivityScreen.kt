@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.screens.admin
 
 import androidx.compose.runtime.Composable
@@ -96,8 +113,7 @@ fun ActivityScreen() {
                     runCatching { client.jobs.cancel(id) }
                         .onSuccess {
                             toaster.show("Cancelled job ${id.value}", ToastLevel.Info)
-                        }
-                        .onFailure {
+                        }.onFailure {
                             toaster.show("Cancel failed: ${it.message}", ToastLevel.Error)
                         }
                     refreshTick += 1
@@ -154,7 +170,10 @@ private fun RunningJobsTable(
                 Tr {
                     Td {
                         Span(attrs = {
-                            style { property("cursor", "pointer"); property("text-decoration", "underline") }
+                            style {
+                                property("cursor", "pointer")
+                                property("text-decoration", "underline")
+                            }
                             onClick { onSelect(JobId(job.id)) }
                         }) { Text(job.id.toString()) }
                     }
@@ -190,7 +209,10 @@ private fun LifecycleBreakdown(counts: Map<LifecycleState, Int>) {
         counts.entries.sortedBy { it.key.name }.forEach { (state, count) ->
             Div({
                 classes("d-flex")
-                style { property("justify-content", "space-between"); property("max-width", "320px") }
+                style {
+                    property("justify-content", "space-between")
+                    property("max-width", "320px")
+                }
             }) {
                 Span { Text(state.name) }
                 Span { Text(count.toString()) }
@@ -215,7 +237,10 @@ private fun StageBreakdown(counts: Map<Stage, Int>) {
         counts.entries.sortedBy { it.key.name }.forEach { (stage, count) ->
             Div({
                 classes("d-flex")
-                style { property("justify-content", "space-between"); property("max-width", "320px") }
+                style {
+                    property("justify-content", "space-between")
+                    property("max-width", "320px")
+                }
             }) {
                 Span { Text(stage.name) }
                 Span { Text(count.toString()) }
@@ -253,19 +278,53 @@ private fun EventList(events: List<ActivityEventView>) {
     }
 }
 
-private fun ActivityEventView.summary(): String = when (this) {
-    is ActivityEventView.Lifecycle.Discovered -> "Lifecycle.Discovered link=${mediaLinkId.value}"
-    is ActivityEventView.Lifecycle.Identified -> "Lifecycle.Identified link=${mediaLinkId.value} metadata=${metadataId.value}"
-    is ActivityEventView.Lifecycle.Analyzed -> "Lifecycle.Analyzed link=${mediaLinkId.value}"
-    is ActivityEventView.Lifecycle.Enriched -> "Lifecycle.Enriched link=${mediaLinkId.value}"
-    is ActivityEventView.Lifecycle.Refreshed -> "Lifecycle.Refreshed link=${mediaLinkId.value}"
-    is ActivityEventView.Lifecycle.IdentifyFailed ->
-        "Lifecycle.IdentifyFailed link=${mediaLinkId.value} kind=$failureKind"
-    is ActivityEventView.Lifecycle.FailedAtStage ->
-        "Lifecycle.FailedAtStage link=${mediaLinkId.value} stage=${stage.name} kind=$failureKind"
-    is ActivityEventView.JobQueue.Enqueued -> "JobQueue.Enqueued job=$jobId stage=${stage.name}"
-    is ActivityEventView.JobQueue.Claimed -> "JobQueue.Claimed job=$jobId worker=$workerId"
-    is ActivityEventView.JobQueue.Completed -> "JobQueue.Completed job=$jobId"
-    is ActivityEventView.JobQueue.Failed -> "JobQueue.Failed job=$jobId error=$error"
-    is ActivityEventView.JobQueue.Cancelled -> "JobQueue.Cancelled job=$jobId"
-}
+private fun ActivityEventView.summary(): String =
+    when (this) {
+        is ActivityEventView.Lifecycle.Discovered -> {
+            "Lifecycle.Discovered link=${mediaLinkId.value}"
+        }
+
+        is ActivityEventView.Lifecycle.Identified -> {
+            "Lifecycle.Identified link=${mediaLinkId.value} metadata=${metadataId.value}"
+        }
+
+        is ActivityEventView.Lifecycle.Analyzed -> {
+            "Lifecycle.Analyzed link=${mediaLinkId.value}"
+        }
+
+        is ActivityEventView.Lifecycle.Enriched -> {
+            "Lifecycle.Enriched link=${mediaLinkId.value}"
+        }
+
+        is ActivityEventView.Lifecycle.Refreshed -> {
+            "Lifecycle.Refreshed link=${mediaLinkId.value}"
+        }
+
+        is ActivityEventView.Lifecycle.IdentifyFailed -> {
+            "Lifecycle.IdentifyFailed link=${mediaLinkId.value} kind=$failureKind"
+        }
+
+        is ActivityEventView.Lifecycle.FailedAtStage -> {
+            "Lifecycle.FailedAtStage link=${mediaLinkId.value} stage=${stage.name} kind=$failureKind"
+        }
+
+        is ActivityEventView.JobQueue.Enqueued -> {
+            "JobQueue.Enqueued job=$jobId stage=${stage.name}"
+        }
+
+        is ActivityEventView.JobQueue.Claimed -> {
+            "JobQueue.Claimed job=$jobId worker=$workerId"
+        }
+
+        is ActivityEventView.JobQueue.Completed -> {
+            "JobQueue.Completed job=$jobId"
+        }
+
+        is ActivityEventView.JobQueue.Failed -> {
+            "JobQueue.Failed job=$jobId error=$error"
+        }
+
+        is ActivityEventView.JobQueue.Cancelled -> {
+            "JobQueue.Cancelled job=$jobId"
+        }
+    }

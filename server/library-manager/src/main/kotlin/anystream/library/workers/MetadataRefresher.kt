@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.library.workers
 
 import anystream.commands.LifecycleEvent
@@ -105,7 +122,8 @@ class MetadataRefresher(
             is WorkerOutcome.Success -> {
                 val mutation = outcome.value
                 enqueueImageJobs(mutation.pendingImages)
-                val depth = job.row.payload.decodeJobPayload<JobPayload.RefreshMetadata>()
+                val depth = job.row.payload
+                    .decodeJobPayload<JobPayload.RefreshMetadata>()
                     ?.depth ?: RefreshDepth.SELF_ONLY
                 applyDepthFanOut(mutation, depth)
                 // Refresh cadence is recomputed below only when we already have
@@ -127,7 +145,8 @@ class MetadataRefresher(
                             releaseDate = if (record.mediaType == MediaType.MOVIE) record.firstAvailableAt else null,
                             now = now,
                         )
-                        db.update(METADATA)
+                        db
+                            .update(METADATA)
                             .set(METADATA.NEXT_REFRESH_AT, nextAt.toEpochMilliseconds())
                             .where(METADATA.ID.eq(mutation.metadataId))
                             .executeAsync()
@@ -140,6 +159,7 @@ class MetadataRefresher(
                 }
                 WorkerOutcome.Success(Unit)
             }
+
             is WorkerOutcome.Failure -> {
                 priorReadyLinkIds.forEach { id ->
                     mediaLinkDao.setLifecycleState(id, LifecycleState.READY)
@@ -165,7 +185,10 @@ class MetadataRefresher(
         }
     }
 
-    private suspend fun applyDepthFanOut(mutation: MetadataMutation, depth: RefreshDepth) {
+    private suspend fun applyDepthFanOut(
+        mutation: MetadataMutation,
+        depth: RefreshDepth,
+    ) {
         if (depth == RefreshDepth.SELF_ONLY) return
         if (mutation !is MetadataMutation.TvShow) return
         val now = System.currentTimeMillis()

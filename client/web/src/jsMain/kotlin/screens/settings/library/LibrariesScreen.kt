@@ -75,8 +75,7 @@ fun LibrariesScreen() {
                         runCatching { client.library.scanLibrary(library.id) }
                             .onSuccess { acceptances ->
                                 acceptances.forEach { toaster.show(it) }
-                            }
-                            .onFailure {
+                            }.onFailure {
                                 toaster.show("Scan failed: ${it.message}", ToastLevel.Error)
                             }
                     }

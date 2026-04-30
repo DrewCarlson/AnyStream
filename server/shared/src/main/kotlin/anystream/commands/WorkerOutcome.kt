@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.commands
 
 import kotlinx.serialization.Serializable
@@ -16,12 +33,12 @@ import kotlinx.serialization.Transient
  * provided for emitting failure events over the wire.
  */
 sealed interface WorkerOutcome<out T> {
-
     @Serializable
-    data class Success<T>(val value: T) : WorkerOutcome<T>
+    data class Success<T>(
+        val value: T,
+    ) : WorkerOutcome<T>
 
     sealed interface Failure : WorkerOutcome<Nothing> {
-
         @Serializable
         data object NoLibraryForTarget : Failure
 
@@ -38,7 +55,9 @@ sealed interface WorkerOutcome<out T> {
         ) : Failure
 
         @Serializable
-        data class ParserFailure(val reason: String) : Failure
+        data class ParserFailure(
+            val reason: String,
+        ) : Failure
 
         @Serializable
         data class IoFailure(
@@ -53,7 +72,9 @@ sealed interface WorkerOutcome<out T> {
         ) : Failure
 
         @Serializable
-        data class Cancelled(val byJobId: JobId? = null) : Failure
+        data class Cancelled(
+            val byJobId: JobId? = null,
+        ) : Failure
     }
 }
 
@@ -63,18 +84,20 @@ sealed interface WorkerOutcome<out T> {
 inline fun <T, R> WorkerOutcome<T>.fold(
     onSuccess: (T) -> R,
     onFailure: (WorkerOutcome.Failure) -> R,
-): R = when (this) {
-    is WorkerOutcome.Success -> onSuccess(value)
-    is WorkerOutcome.Failure -> onFailure(this)
-}
+): R =
+    when (this) {
+        is WorkerOutcome.Success -> onSuccess(value)
+        is WorkerOutcome.Failure -> onFailure(this)
+    }
 
 /**
  * Map the success value, leaving failures untouched.
  */
-inline fun <T, R> WorkerOutcome<T>.map(transform: (T) -> R): WorkerOutcome<R> = when (this) {
-    is WorkerOutcome.Success -> WorkerOutcome.Success(transform(value))
-    is WorkerOutcome.Failure -> this
-}
+inline fun <T, R> WorkerOutcome<T>.map(transform: (T) -> R): WorkerOutcome<R> =
+    when (this) {
+        is WorkerOutcome.Success -> WorkerOutcome.Success(transform(value))
+        is WorkerOutcome.Failure -> this
+    }
 
 /**
  * Chain a follow-up worker call. Failures short-circuit.

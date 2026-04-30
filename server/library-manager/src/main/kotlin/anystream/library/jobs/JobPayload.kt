@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.library.jobs
 
 import anystream.metadata.core.PendingImageDownload
@@ -16,18 +33,23 @@ import kotlinx.serialization.json.Json
  */
 @Serializable
 sealed interface JobPayload {
-
     /** DISCOVER: the initial root path for an `AddLibraryRoot` command. */
     @Serializable
-    data class AddLibraryRoot(val path: String) : JobPayload
+    data class AddLibraryRoot(
+        val path: String,
+    ) : JobPayload
 
     /** REFRESH_METADATA: how deep to fan out child refreshes. */
     @Serializable
-    data class RefreshMetadata(val depth: RefreshDepth) : JobPayload
+    data class RefreshMetadata(
+        val depth: RefreshDepth,
+    ) : JobPayload
 
     /** FETCH_IMAGE: the queued image descriptor. */
     @Serializable
-    data class FetchImage(val image: PendingImageDownload) : JobPayload
+    data class FetchImage(
+        val image: PendingImageDownload,
+    ) : JobPayload
 
     /**
      * IDENTIFY (resume after a held parent REFRESH_METADATA completed).
@@ -60,5 +82,4 @@ inline fun <reified T : JobPayload> String?.decodeJobPayload(): T? {
 }
 
 @PublishedApi
-internal fun String.decodeJobPayloadOrThrow(): JobPayload =
-    payloadJson.decodeFromString(JobPayload.serializer(), this)
+internal fun String.decodeJobPayloadOrThrow(): JobPayload = payloadJson.decodeFromString(JobPayload.serializer(), this)

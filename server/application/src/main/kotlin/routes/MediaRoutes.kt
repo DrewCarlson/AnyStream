@@ -19,8 +19,8 @@ package anystream.routes
 
 import anystream.commands.WorkerOutcome
 import anystream.data.*
-import anystream.di.ServerScope
 import anystream.db.MetadataDao
+import anystream.di.ServerScope
 import anystream.metadata.core.CoreMetadataService
 import anystream.models.MetadataId
 import anystream.models.Permission
@@ -88,7 +88,10 @@ class MediaRoutes(
                     metadataDao.findByRemoteId(remoteId.canonical)?.id
                         ?: return call.respond(NotFound)
                 }
-                is WorkerOutcome.Failure -> return call.respond(NotFound)
+
+                is WorkerOutcome.Failure -> {
+                    return call.respond(NotFound)
+                }
             }
         } else {
             metadataId

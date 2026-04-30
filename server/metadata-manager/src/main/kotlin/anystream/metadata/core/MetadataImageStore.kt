@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
@@ -29,7 +46,6 @@ class MetadataImageStore(
     private val dataPath: Path,
     private val db: DSLContext,
 ) {
-
     private val logger = LoggerFactory.getLogger(this::class.java)
 
     suspend fun save(
@@ -50,7 +66,8 @@ class MetadataImageStore(
                 }
             }
             val now = epochSeconds()
-            db.insertInto(METADATA_IMAGE)
+            db
+                .insertInto(METADATA_IMAGE)
                 .set(METADATA_IMAGE.METADATA_ID, metadataId)
                 .set(METADATA_IMAGE.IMAGE_TYPE, imageType.name)
                 .set(METADATA_IMAGE.CONTENT_HASH, hash)
@@ -71,7 +88,10 @@ class MetadataImageStore(
         }
     }
 
-    suspend fun get(metadataId: MetadataId, imageType: ImageType): Path? {
+    suspend fun get(
+        metadataId: MetadataId,
+        imageType: ImageType,
+    ): Path? {
         val record = db
             .select(METADATA_IMAGE.CONTENT_HASH, METADATA_IMAGE.MIME_TYPE)
             .from(METADATA_IMAGE)
@@ -88,7 +108,11 @@ class MetadataImageStore(
         return candidate.takeIf { it.exists() }
     }
 
-    suspend fun getByContentHash(metadataId: MetadataId, imageType: ImageType, hash: String): Path? {
+    suspend fun getByContentHash(
+        metadataId: MetadataId,
+        imageType: ImageType,
+        hash: String,
+    ): Path? {
         val mime = db
             .select(METADATA_IMAGE.MIME_TYPE)
             .from(METADATA_IMAGE)
@@ -109,11 +133,12 @@ class MetadataImageStore(
         imageType: ImageType,
         contentHash: String,
         extension: String,
-    ): Path = dataPath
-        .resolve("metadata")
-        .resolve(metadataId.value)
-        .resolve(imageType.name.lowercase())
-        .resolve("$contentHash.$extension")
+    ): Path =
+        dataPath
+            .resolve("metadata")
+            .resolve(metadataId.value)
+            .resolve(imageType.name.lowercase())
+            .resolve("$contentHash.$extension")
 
     companion object {
         fun sha256Hex(bytes: ByteArray): String {
@@ -127,14 +152,15 @@ class MetadataImageStore(
             return sb.toString()
         }
 
-        fun extensionFor(mimeType: String): String = when (mimeType.substringBefore(';').trim().lowercase()) {
-            "image/jpeg", "image/jpg" -> "jpg"
-            "image/png" -> "png"
-            "image/webp" -> "webp"
-            "image/gif" -> "gif"
-            "image/avif" -> "avif"
-            else -> "bin"
-        }
+        fun extensionFor(mimeType: String): String =
+            when (mimeType.substringBefore(';').trim().lowercase()) {
+                "image/jpeg", "image/jpg" -> "jpg"
+                "image/png" -> "png"
+                "image/webp" -> "webp"
+                "image/gif" -> "gif"
+                "image/avif" -> "avif"
+                else -> "bin"
+            }
 
         private val HEX = "0123456789abcdef".toCharArray()
 
