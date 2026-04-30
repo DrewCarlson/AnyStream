@@ -1,0 +1,143 @@
+package anystream.metadata.core
+
+import anystream.commands.WorkerOutcome
+import anystream.db.tables.references.METADATA_IMAGE
+import anystream.di.DATA_PATH
+import anystream.di.ServerScope
+import anystream.metadata.core.api.ProviderId
+import anystream.metadata.core.api.ProviderImageBytes
+import anystream.models.ImageType
+import anystream.models.MetadataId
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.Named
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.future.await
+import kotlinx.coroutines.withContext
+import org.jooq.DSLContext
+import org.slf4j.LoggerFactory
+import java.nio.file.Path
+import java.security.MessageDigest
+import kotlin.io.path.createParentDirectories
+import kotlin.io.path.exists
+import kotlin.io.path.writeBytes
+
+@SingleIn(ServerScope::class)
+@Inject
+class MetadataImageStore(
+    @param:Named(DATA_PATH)
+    private val dataPath: Path,
+    private val db: DSLContext,
+) {
+
+    private val logger = LoggerFactory.getLogger(this::class.java)
+
+    suspend fun save(
+        metadataId: MetadataId,
+        rootMetadataId: MetadataId = metadataId,
+        imageType: ImageType,
+        bytes: ProviderImageBytes,
+        source: ProviderId,
+        sourceUrl: String?,
+    ): WorkerOutcome<Path> {
+        return try {
+            val hash = sha256Hex(bytes.bytes)
+            val ext = extensionFor(bytes.mimeType)
+            val path = withContext(Dispatchers.IO) {
+                pathFor(rootMetadataId, imageType, hash, ext).also { p ->
+                    p.createParentDirectories()
+                    if (!p.exists()) p.writeBytes(bytes.bytes)
+                }
+            }
+            val now = epochSeconds()
+            db.insertInto(METADATA_IMAGE)
+                .set(METADATA_IMAGE.METADATA_ID, metadataId)
+                .set(METADATA_IMAGE.IMAGE_TYPE, imageType.name)
+                .set(METADATA_IMAGE.CONTENT_HASH, hash)
+                .set(METADATA_IMAGE.SOURCE, source.value)
+                .set(METADATA_IMAGE.SOURCE_URL, sourceUrl)
+                .set(METADATA_IMAGE.WIDTH, bytes.width)
+                .set(METADATA_IMAGE.HEIGHT, bytes.height)
+                .set(METADATA_IMAGE.BYTES, bytes.bytes.size.toLong())
+                .set(METADATA_IMAGE.MIME_TYPE, bytes.mimeType)
+                .set(METADATA_IMAGE.FETCHED_AT, now)
+                .onConflictDoNothing()
+                .executeAsync()
+                .await()
+            WorkerOutcome.Success(path)
+        } catch (e: Throwable) {
+            logger.warn("Failed to persist image for {} type={}", metadataId, imageType, e)
+            WorkerOutcome.Failure.IoFailure(cause = e)
+        }
+    }
+
+    suspend fun get(metadataId: MetadataId, imageType: ImageType): Path? {
+        val record = db
+            .select(METADATA_IMAGE.CONTENT_HASH, METADATA_IMAGE.MIME_TYPE)
+            .from(METADATA_IMAGE)
+            .where(METADATA_IMAGE.METADATA_ID.eq(metadataId))
+            .and(METADATA_IMAGE.IMAGE_TYPE.eq(imageType.name))
+            .orderBy(METADATA_IMAGE.FETCHED_AT.desc())
+            .limit(1)
+            .fetchAsync()
+            .await()
+            .firstOrNull() ?: return null
+        val hash = record.value1() ?: return null
+        val mime = record.value2() ?: "application/octet-stream"
+        val candidate = pathFor(metadataId, imageType, hash, extensionFor(mime))
+        return candidate.takeIf { it.exists() }
+    }
+
+    suspend fun getByContentHash(metadataId: MetadataId, imageType: ImageType, hash: String): Path? {
+        val mime = db
+            .select(METADATA_IMAGE.MIME_TYPE)
+            .from(METADATA_IMAGE)
+            .where(METADATA_IMAGE.METADATA_ID.eq(metadataId))
+            .and(METADATA_IMAGE.IMAGE_TYPE.eq(imageType.name))
+            .and(METADATA_IMAGE.CONTENT_HASH.eq(hash))
+            .fetchAsync()
+            .await()
+            .firstOrNull()
+            ?.value1()
+            ?: return null
+        val candidate = pathFor(metadataId, imageType, hash, extensionFor(mime))
+        return candidate.takeIf { it.exists() }
+    }
+
+    private fun pathFor(
+        metadataId: MetadataId,
+        imageType: ImageType,
+        contentHash: String,
+        extension: String,
+    ): Path = dataPath
+        .resolve("metadata")
+        .resolve(metadataId.value)
+        .resolve(imageType.name.lowercase())
+        .resolve("$contentHash.$extension")
+
+    companion object {
+        fun sha256Hex(bytes: ByteArray): String {
+            val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+            val sb = StringBuilder(digest.size * 2)
+            for (b in digest) {
+                val v = b.toInt() and 0xff
+                sb.append(HEX[v ushr 4])
+                sb.append(HEX[v and 0x0f])
+            }
+            return sb.toString()
+        }
+
+        fun extensionFor(mimeType: String): String = when (mimeType.substringBefore(';').trim().lowercase()) {
+            "image/jpeg", "image/jpg" -> "jpg"
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            "image/gif" -> "gif"
+            "image/avif" -> "avif"
+            else -> "bin"
+        }
+
+        private val HEX = "0123456789abcdef".toCharArray()
+
+        private fun epochSeconds(): Long = System.currentTimeMillis()
+    }
+}

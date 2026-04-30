@@ -1,20 +1,3 @@
-/*
- * AnyStream
- * Copyright (C) 2025 AnyStream Maintainers
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Affero General Public License for more details.
- *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
- */
 package anystream.media.processor
 
 import anystream.data.MetadataDbQueries
@@ -87,6 +70,7 @@ class TvFileProcessorTest :
                 metadataService = metadataService,
                 mediaLinkDao = mediaLinkDao,
                 libraryDao = libraryDao,
+                metadataDao = metadataDao,
                 fs = fs,
             )
         })
@@ -104,6 +88,7 @@ class TvFileProcessorTest :
                     "The Pitt" to mapOf(
                         "Season 01" to listOf(
                             "S01E01 - 7AM.mp4",
+                            "S01E01 - 7AM.en.srt",
                             "S01E02 - 8AM.mp4",
                         ),
                     ),
@@ -133,11 +118,12 @@ class TvFileProcessorTest :
                 match.tvShow.name shouldBeEqual "The Pitt"
 
                 val episodeIds = match.episodes.map(Episode::id)
-                libraryDao
+                val allChildLinks = libraryDao
                     .fetchChildDirectories(directory.id)
                     .shouldNotBeEmpty()
                     .flatMap { mediaLinkDao.findByDirectoryId(it.id) }
-                    // TODO: Support other files like subtitles and posters
+
+                allChildLinks
                     .filter { it.descriptor == Descriptor.VIDEO }
                     .shouldForAll {
                         it.rootMetadataId
@@ -148,6 +134,13 @@ class TvFileProcessorTest :
 
                         episodeIds.shouldContain(it.metadataId)
                     }
+
+                // Subtitles should be linked to their episode by the
+                // SupplementaryFileLinker sweep at import time.
+                val subtitle = allChildLinks
+                    .first { it.descriptor == Descriptor.SUBTITLE }
+                subtitle.rootMetadataId.shouldNotBeNull().shouldBeEqual(match.tvShow.id)
+                episodeIds.shouldContain(subtitle.metadataId.shouldNotBeNull())
             }
         }
     })

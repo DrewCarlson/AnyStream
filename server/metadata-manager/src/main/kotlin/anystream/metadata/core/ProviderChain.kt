@@ -1,0 +1,50 @@
+package anystream.metadata.core
+
+import anystream.metadata.core.api.MetadataProvider
+import anystream.metadata.core.api.ProviderId
+import anystream.models.MediaKind
+import anystream.models.RemoteId
+
+enum class MergePolicy {
+    /** Walk providers in declared order; first non-empty result wins. */
+    FirstResponderWins,
+
+    /**
+     * Local sources (`.nfo`, sidecar JSON) override remote sources at the
+     * field level. Today there is only one provider so this behaves
+     * identically to [FirstResponderWins].
+     */
+    LocalOverridesRemote,
+}
+
+/**
+ * Configured ordered list of providers. Today every chain has a single
+ * entry: `wire`. The shape exists so a future `.nfo` provider, TMDB-direct
+ * provider, MusicBrainz provider, etc. can be registered without touching
+ * the metadata-manager core.
+ */
+class ProviderChain(
+    private val providers: List<MetadataProvider>,
+    val mergePolicy: MergePolicy = MergePolicy.LocalOverridesRemote,
+) {
+
+    val ids: List<ProviderId> get() = providers.map { it.id }
+
+    fun walk(mediaKind: MediaKind, providerId: ProviderId? = null): List<MetadataProvider> {
+        val matching = providers.filter { it.mediaKinds.contains(mediaKind) }
+        return when (providerId) {
+            null -> matching
+            else -> matching.filter { it.id == providerId }
+        }
+    }
+
+    fun resolve(remoteId: RemoteId): MetadataProvider? =
+        providers.firstOrNull { it.id.value == remoteId.provider }
+
+    /** Lookup a provider by its [ProviderId.value]. */
+    fun byId(providerIdValue: String): MetadataProvider? =
+        providers.firstOrNull { it.id.value == providerIdValue }
+
+    /** First provider in declared order, or null when the chain is empty. */
+    fun firstOrNull(): MetadataProvider? = providers.firstOrNull()
+}

@@ -1,20 +1,3 @@
-/*
- * AnyStream
- * Copyright (C) 2021 AnyStream Maintainers
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Affero General Public License for more details.
- *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
- */
 package anystream.db
 
 import anystream.db.tables.records.MediaLinkRecord
@@ -25,6 +8,7 @@ import anystream.db.util.*
 import anystream.di.ServerScope
 import anystream.models.Descriptor
 import anystream.models.DirectoryId
+import anystream.models.LifecycleState
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -301,6 +285,61 @@ class MediaLinkDao(
             .deleteFrom(MEDIA_LINK)
             .where(MEDIA_LINK.ID.eq(id))
             .awaitFirstOrNull() == 1
+    }
+
+    /**
+     * Set the lifecycle state for [mediaLinkId]. Optionally clears or sets the
+     * `lifecycle_error` column. Stamps `lifecycle_updated_at` with the current
+     * epoch millis.
+     */
+    suspend fun setLifecycleState(
+        mediaLinkId: MediaLinkId,
+        state: LifecycleState,
+        error: String? = null,
+    ): Boolean {
+        val now = System.currentTimeMillis()
+        val rows = db
+            .update(MEDIA_LINK)
+            .set(MEDIA_LINK.LIFECYCLE_STATE, state.name)
+            .set(MEDIA_LINK.LIFECYCLE_ERROR, error)
+            .set(MEDIA_LINK.LIFECYCLE_UPDATED_AT, now)
+            .set(MEDIA_LINK.UPDATED_AT, Clock.System.now())
+            .where(MEDIA_LINK.ID.eq(mediaLinkId))
+            .awaitFirstOrNull()
+        return rows == 1
+    }
+
+    /**
+     * Read the current [LifecycleState] for [mediaLinkId], if known.
+     */
+    suspend fun getLifecycleState(mediaLinkId: MediaLinkId): LifecycleState? {
+        val raw: String? = db
+            .select(MEDIA_LINK.LIFECYCLE_STATE)
+            .from(MEDIA_LINK)
+            .where(MEDIA_LINK.ID.eq(mediaLinkId))
+            .awaitFirstOrNullInto()
+        return raw?.let { runCatching { LifecycleState.valueOf(it) }.getOrNull() }
+    }
+
+    /**
+     * Histogram of `media_link.lifecycle_state` values. Only states with
+     * non-zero counts are returned. Backs the observability "Activity" panel.
+     */
+    suspend fun lifecycleStateCounts(): Map<LifecycleState, Int> {
+        val result = db
+            .select(MEDIA_LINK.LIFECYCLE_STATE, DSL.count())
+            .from(MEDIA_LINK)
+            .groupBy(MEDIA_LINK.LIFECYCLE_STATE)
+            .fetchAsync()
+            .await()
+        val out = LinkedHashMap<LifecycleState, Int>()
+        for (row in result) {
+            val raw = row.value1() ?: continue
+            val state = runCatching { LifecycleState.valueOf(raw) }.getOrNull() ?: continue
+            val count = row.value2() ?: 0
+            if (count > 0) out[state] = count
+        }
+        return out
     }
 
     suspend fun findLinksToAnalyze(limit: Int = -1): List<MediaLinkId> {

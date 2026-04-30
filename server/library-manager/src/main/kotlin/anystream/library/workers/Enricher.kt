@@ -1,0 +1,104 @@
+package anystream.library.workers
+
+import anystream.commands.LifecycleEvent
+import anystream.commands.WorkerOutcome
+import anystream.db.MediaLinkDao
+import anystream.db.MediaLinkMetadataUpdate
+import anystream.di.ServerScope
+import anystream.library.jobs.ClaimedJob
+import anystream.library.jobs.JobQueue
+import anystream.library.jobs.TargetKind
+import anystream.models.Descriptor
+import anystream.models.LifecycleState
+import anystream.models.MediaLinkId
+import anystream.models.Stage
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
+import org.slf4j.LoggerFactory
+
+/**
+ * `ENRICH` stage worker. Initial scope (Step 4b): pair sibling subtitle and
+ * image files in the same directory as the video link by setting their
+ * `metadata_id` / `root_metadata_id` / `directory_id` to match the video.
+ *
+ * The terminal lifecycle transition for the pipeline lives here:
+ * `ANALYZED → ENRICHED → READY`.
+ *
+ * Plan §2.1. Episode-level pairing and richer enrichment is Step 8.
+ */
+@SingleIn(ServerScope::class)
+@ContributesIntoSet(scope = ServerScope::class, binding = binding<Worker>())
+@Inject
+class Enricher(
+    private val mediaLinkDao: MediaLinkDao,
+    private val queue: JobQueue,
+    private val lifecycle: LifecyclePublisher,
+) : Worker {
+    private val logger = LoggerFactory.getLogger(this::class.java)
+
+    override val stage: Stage = Stage.ENRICH
+    override val workerId: String = "enricher-1"
+
+    override suspend fun run(job: ClaimedJob): WorkerOutcome<Unit> {
+        if (queue.shouldCancel(job.row.id)) {
+            return WorkerOutcome.Failure.Cancelled(byJobId = job.row.id)
+        }
+        if (job.row.targetKind != TargetKind.MEDIA_LINK) {
+            return WorkerOutcome.Failure.UnsupportedMediaKind
+        }
+        val videoId = MediaLinkId(job.row.targetId)
+        val video = mediaLinkDao.findById(videoId)
+            ?: return WorkerOutcome.Failure.NoLibraryForTarget
+
+        if (video.descriptor != Descriptor.VIDEO && video.descriptor != Descriptor.AUDIO) {
+            // Non-primary descriptors are paired by the video's enrichment
+            // run; nothing to do here.
+            return WorkerOutcome.Success(Unit)
+        }
+
+        val metadataId = video.metadataId
+        val rootMetadataId = video.rootMetadataId ?: video.metadataId
+
+        return try {
+            if (metadataId != null) {
+                val siblings = mediaLinkDao
+                    .findByDirectoryId(video.directoryId)
+                    .filter {
+                        it.id != videoId &&
+                            (it.descriptor == Descriptor.SUBTITLE || it.descriptor == Descriptor.IMAGE)
+                    }
+                if (siblings.isNotEmpty()) {
+                    mediaLinkDao.updateMetadataIds(
+                        siblings.map { sib ->
+                            MediaLinkMetadataUpdate(
+                                mediaLinkId = sib.id,
+                                metadataId = metadataId,
+                                rootMetadataId = rootMetadataId,
+                            )
+                        },
+                    )
+                    siblings.forEach { sib ->
+                        mediaLinkDao.setLifecycleState(sib.id, LifecycleState.READY)
+                    }
+                }
+            }
+
+            mediaLinkDao.setLifecycleState(videoId, LifecycleState.ENRICHED)
+            lifecycle.emit(LifecycleEvent.Enriched(videoId))
+            mediaLinkDao.setLifecycleState(videoId, LifecycleState.READY)
+            WorkerOutcome.Success(Unit)
+        } catch (t: Throwable) {
+            logger.error("Enricher failed on $videoId", t)
+            mediaLinkDao.setLifecycleState(
+                videoId,
+                LifecycleState.FAILED,
+                error = t.message ?: t::class.simpleName,
+            )
+            val failure = WorkerOutcome.Failure.DatabaseFailure(cause = t, message = t.message)
+            lifecycle.emit(LifecycleEvent.FailedAtStage(videoId, Stage.ENRICH, failure))
+            failure
+        }
+    }
+}

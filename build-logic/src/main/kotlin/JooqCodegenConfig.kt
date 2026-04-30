@@ -34,6 +34,9 @@ fun Configuration.anystreamConfig(dbUrl: String) {
                 "flyway_.*",
                 // Exclude search meta tables
                 "searchable_content_.*",
+                // Exclude FTS5 virtual tables (and their shadow tables) added in V2
+                "metadata_fts(_.*)?",
+                "media_link_fts(_.*)?",
             ).joinToString("|")
         }
     }

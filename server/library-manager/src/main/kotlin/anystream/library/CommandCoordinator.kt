@@ -1,0 +1,146 @@
+package anystream.library
+
+import anystream.commands.CommandAcceptance
+import anystream.commands.JobId
+import anystream.commands.LibraryCommand
+import anystream.commands.RejectionReason
+import anystream.di.ServerScope
+import anystream.library.jobs.CommandTarget
+import anystream.library.jobs.JobDao
+import anystream.library.jobs.NewJobRow
+import anystream.library.jobs.TargetKind
+import anystream.library.policy.PolicyOutcome
+import anystream.library.policy.PolicyResolver
+import anystream.models.LibraryTarget
+import anystream.models.MetadataTarget
+import anystream.models.Stage
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+
+/**
+ * Thin layer between routes/coordinators and the persistent job queue.
+ *
+ * Plan §2.4. Step 5 wires the data-driven [PolicyResolver] in front of the
+ * enqueue: incoming commands are resolved against live jobs and either
+ * accepted, coalesced into an existing job, replace a narrower one, are
+ * rejected, held under a parent, or trigger descendant cancellation.
+ */
+@SingleIn(ServerScope::class)
+@Inject
+class CommandCoordinator(
+    private val jobDao: JobDao,
+    private val policyResolver: PolicyResolver,
+) {
+
+    /**
+     * Resolve [command] against in-flight work and return the resulting
+     * [CommandAcceptance].
+     */
+    suspend fun submit(command: LibraryCommand): CommandAcceptance {
+        val stage = stageFor(command)
+        val target = targetFor(command)
+        val path = jobDao.lookupTargetPath(target)
+            ?: return CommandAcceptance.Rejected(RejectionReason.TargetNotFound)
+
+        val outcome = policyResolver.resolve(command, target, path, stage)
+        val now = System.currentTimeMillis()
+        val payload = payloadFor(command)
+
+        return when (outcome) {
+            is PolicyOutcome.ProceedAsNew -> {
+                val jobId = jobDao.enqueue(buildRow(stage, target, path, now, parentJobId = null, payload = payload))
+                CommandAcceptance.Accepted(jobId)
+            }
+            is PolicyOutcome.Coalesce -> CommandAcceptance.Coalesced(outcome.existingJobId)
+            is PolicyOutcome.Replace -> {
+                jobDao.cancel(outcome.existingJobId, now)
+                jobDao.markShouldCancel(outcome.existingJobId, now)
+                val jobId = jobDao.enqueue(buildRow(stage, target, path, now, parentJobId = null, payload = payload))
+                CommandAcceptance.Replaced(jobId = jobId, supersededJobId = outcome.existingJobId)
+            }
+            is PolicyOutcome.Reject -> CommandAcceptance.Rejected(outcome.reason)
+            is PolicyOutcome.Hold -> {
+                val jobId = jobDao.enqueue(
+                    buildRow(stage, target, path, now, parentJobId = outcome.parentJobId, payload = payload),
+                )
+                CommandAcceptance.Accepted(jobId)
+            }
+            is PolicyOutcome.CancelDescendantsThenRun -> {
+                outcome.descendantJobIds.forEach { id ->
+                    jobDao.cancel(id, now)
+                    jobDao.markShouldCancel(id, now)
+                }
+                val jobId = jobDao.enqueue(buildRow(stage, target, path, now, parentJobId = null, payload = payload))
+                CommandAcceptance.Accepted(jobId)
+            }
+        }
+    }
+
+    private fun buildRow(
+        stage: Stage,
+        target: CommandTarget,
+        path: String,
+        now: Long,
+        parentJobId: JobId?,
+        payload: String? = null,
+    ): NewJobRow = NewJobRow(
+        stage = stage,
+        targetKind = target.kind,
+        targetId = target.id,
+        targetPath = path,
+        parentJobId = parentJobId,
+        nextAttemptAt = now,
+        payload = payload,
+    )
+
+    private fun payloadFor(command: LibraryCommand): String? = when (command) {
+        is LibraryCommand.RefreshMetadata -> "{\"depth\":\"${command.depth.name}\"}"
+        else -> null
+    }
+
+    companion object {
+        /**
+         * Static stage selection per command variant. Externalised so tests
+         * can assert the mapping without going through the queue.
+         */
+        fun stageFor(command: LibraryCommand): Stage = when (command) {
+            is LibraryCommand.AddLibraryRoot -> Stage.DISCOVER
+            is LibraryCommand.RemoveLibraryRoot -> Stage.DISCOVER
+            is LibraryCommand.RescanDirectory -> Stage.DISCOVER
+            is LibraryCommand.CancelDirectory -> Stage.DISCOVER
+            is LibraryCommand.IdentifyTarget -> Stage.IDENTIFY
+            is LibraryCommand.RematchMediaLink -> Stage.IDENTIFY
+            is LibraryCommand.RemoveMediaLink -> Stage.IDENTIFY
+            is LibraryCommand.RefreshMetadata -> Stage.REFRESH_METADATA
+            is LibraryCommand.RefetchImages -> Stage.FETCH_IMAGE
+        }
+
+        /**
+         * Map a [LibraryCommand] to the [CommandTarget] the queue keys on.
+         */
+        fun targetFor(command: LibraryCommand): CommandTarget = when (command) {
+            is LibraryCommand.AddLibraryRoot -> CommandTarget.Library(command.libraryId)
+            is LibraryCommand.RemoveLibraryRoot -> CommandTarget.Directory(command.directoryId)
+            is LibraryCommand.RescanDirectory -> CommandTarget.Directory(command.directoryId)
+            is LibraryCommand.CancelDirectory -> CommandTarget.Directory(command.directoryId)
+            is LibraryCommand.IdentifyTarget -> targetFor(command.target)
+            is LibraryCommand.RematchMediaLink -> CommandTarget.MediaLink(command.mediaLinkId)
+            is LibraryCommand.RemoveMediaLink -> CommandTarget.MediaLink(command.mediaLinkId)
+            is LibraryCommand.RefreshMetadata -> targetFor(command.target)
+            is LibraryCommand.RefetchImages -> targetFor(command.target)
+        }
+
+        private fun targetFor(target: LibraryTarget): CommandTarget = when (target) {
+            is LibraryTarget.Library -> CommandTarget.Library(target.id)
+            is LibraryTarget.Directory -> CommandTarget.Directory(target.id)
+            is LibraryTarget.MediaLink -> CommandTarget.MediaLink(target.id)
+        }
+
+        private fun targetFor(target: MetadataTarget): CommandTarget = when (target) {
+            is MetadataTarget.Movie -> CommandTarget.Metadata(target.id)
+            is MetadataTarget.Show -> CommandTarget.Metadata(target.id)
+            is MetadataTarget.Season -> CommandTarget.Metadata(target.id)
+            is MetadataTarget.Episode -> CommandTarget.Metadata(target.id)
+        }
+    }
+}

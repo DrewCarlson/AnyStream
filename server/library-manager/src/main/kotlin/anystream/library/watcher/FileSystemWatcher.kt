@@ -1,0 +1,350 @@
+@file:OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
+
+package anystream.library.watcher
+
+import anystream.commands.LibraryCommand
+import anystream.db.LibraryDao
+import anystream.db.tables.references.SETTING
+import anystream.di.ServerScope
+import anystream.library.LibraryCoordinator
+import anystream.models.Directory
+import anystream.models.DirectoryId
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.future.await
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.jooq.DSLContext
+import org.slf4j.LoggerFactory
+import java.nio.file.ClosedWatchServiceException
+import java.nio.file.FileSystem
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardWatchEventKinds
+import java.nio.file.WatchKey
+import java.nio.file.WatchService
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlin.io.path.exists
+import kotlin.io.path.isDirectory
+
+/**
+ * Filesystem watcher that translates `WatchService` events into debounced
+ * [LibraryCommand.RescanDirectory] commands submitted through the
+ * [LibraryCoordinator].
+ *
+ * Plan §2.4 coalesce policy. Bursts of filesystem events on the same
+ * subtree are collapsed into a single `RescanDirectory` per *closest tracked
+ * ancestor* once a quiet window of `watcher.debounce_ms` (default 2000ms)
+ * has elapsed. This collapses:
+ *
+ *  * single file create → one command for the parent.
+ *  * N rapid file creates inside the debounce window → one command, not N.
+ *  * file create in a freshly-discovered subdirectory → command for the
+ *    subdirectory (auto-registered with the WatchService so future events
+ *    inside it are observed).
+ *
+ * Master switch. If the `libraries.watch_filesystem` setting is `false`,
+ * [start] is a no-op. The watcher does *not* re-read this on the fly;
+ * restart the watcher to pick up a change.
+ *
+ * Auto-registration. Whenever a directory create event is seen, the new
+ * directory tree is walked and each subdirectory is registered with the
+ * watch service so child events fire normally. Deletion of the watched root
+ * unregisters the key and emits a final `RescanDirectory` for downstream
+ * pruning.
+ *
+ * Test seam. Wiring into a `WorkerSupervisor` happens in a later step; for
+ * now bootstrap code calls [start] explicitly and tests can call
+ * [watchTree] directly to drive a single root.
+ */
+@SingleIn(ServerScope::class)
+@Inject
+class FileSystemWatcher(
+    private val fs: FileSystem,
+    private val coordinator: LibraryCoordinator,
+    private val libraryDao: LibraryDao,
+    private val db: DSLContext,
+) {
+    private val logger = LoggerFactory.getLogger(this::class.java)
+    private val rootJobs = ConcurrentHashMap<DirectoryId, Job>()
+
+    @Volatile
+    private var topScope: CoroutineScope? = null
+
+    /**
+     * Read the watch master switch and, if enabled, spawn a watcher job per
+     * library root directory. Repeated calls without [stop] in between are
+     * additive: already-watched roots are not re-spawned.
+     */
+    suspend fun start(scope: CoroutineScope) {
+        if (!readWatchEnabled()) {
+            logger.info("FileSystemWatcher disabled via libraries.watch_filesystem=false")
+            return
+        }
+        topScope = scope
+        val debounceMs = readDebounceMs()
+        val roots = libraryDao.fetchLibraryRootDirectories()
+        roots.forEach { directory ->
+            val rootPath = runCatching { fs.getPath(directory.filePath) }.getOrNull() ?: return@forEach
+            if (!rootPath.exists() || !rootPath.isDirectory()) {
+                logger.warn("Skipping non-existent watch root '{}'", directory.filePath)
+                return@forEach
+            }
+            rootJobs.computeIfAbsent(directory.id) {
+                watchTreeInternal(directory, rootPath, scope, debounceMs)
+            }
+        }
+    }
+
+    /** Cancel all running watcher jobs. */
+    suspend fun stop() {
+        rootJobs.values.toList().forEach { it.cancelAndJoin() }
+        rootJobs.clear()
+        topScope = null
+    }
+
+    /**
+     * Watch a single tree rooted at [root]. Exposed for tests so they can
+     * drive a single watcher without seeding a full library / directory row.
+     *
+     * The returned [Job] runs the watch loop until cancelled or the root
+     * disappears.
+     */
+    internal fun watchTree(root: Path, scope: CoroutineScope, debounceMs: Long): Job =
+        watchTreeInternal(directory = null, root = root, scope = scope, debounceMs = debounceMs)
+
+    private fun watchTreeInternal(
+        directory: Directory?,
+        root: Path,
+        scope: CoroutineScope,
+        debounceMs: Long,
+    ): Job {
+        val events = Channel<Path>(Channel.UNLIMITED)
+        val pollerJob = scope.launch(Dispatchers.IO) {
+            runWatcher(root, events)
+        }
+        val debouncerJob = scope.launch(Dispatchers.Default) {
+            try {
+                runDebouncer(root, directory, events, debounceMs)
+            } finally {
+                pollerJob.cancel()
+            }
+        }
+        return scope.launch {
+            try {
+                pollerJob.join()
+                debouncerJob.join()
+            } finally {
+                events.close()
+            }
+        }
+    }
+
+    private suspend fun runWatcher(root: Path, events: Channel<Path>) {
+        val watchService: WatchService = try {
+            withContext(Dispatchers.IO) { root.fileSystem.newWatchService() }
+        } catch (t: Throwable) {
+            logger.warn("Filesystem does not support WatchService for {}: {}", root, t.toString())
+            events.close()
+            return
+        }
+        val keyToDir = HashMap<WatchKey, Path>()
+        try {
+            registerRecursively(root, watchService, keyToDir)
+            while (coroutineIsActive()) {
+                val key = withContext(Dispatchers.IO) {
+                    try {
+                        watchService.poll(200, TimeUnit.MILLISECONDS)
+                    } catch (_: ClosedWatchServiceException) {
+                        null
+                    } catch (_: InterruptedException) {
+                        null
+                    }
+                } ?: continue
+                val dir = keyToDir[key] ?: run { key.reset(); continue }
+                val pollEvents = key.pollEvents()
+                for (event in pollEvents) {
+                    val kind = event.kind()
+                    if (kind == StandardWatchEventKinds.OVERFLOW) {
+                        // Best-effort: emit the dir itself so downstream rescans cover it.
+                        events.trySend(dir)
+                        continue
+                    }
+                    val ctx = event.context() as? Path ?: continue
+                    val child = dir.resolve(ctx)
+                    events.trySend(child)
+                    if (kind == StandardWatchEventKinds.ENTRY_CREATE && runCatching { child.isDirectory() }.getOrDefault(false)) {
+                        // Auto-register the new subtree so child events fire.
+                        runCatching { registerRecursively(child, watchService, keyToDir) }
+                    }
+                }
+                val valid = key.reset()
+                if (!valid) {
+                    keyToDir.remove(key)
+                    if (dir == root) {
+                        // The watched root disappeared. Fire a final event so the
+                        // coordinator can prune, then exit.
+                        events.trySend(root)
+                        break
+                    }
+                }
+            }
+        } finally {
+            runCatching { watchService.close() }
+            events.close()
+        }
+    }
+
+    private suspend fun coroutineIsActive(): Boolean {
+        return kotlinx.coroutines.currentCoroutineContext()[Job]?.isActive ?: true
+    }
+
+    private fun registerRecursively(
+        start: Path,
+        watchService: WatchService,
+        keyToDir: MutableMap<WatchKey, Path>,
+    ) {
+        if (!start.exists() || !start.isDirectory()) return
+        Files.walk(start).use { stream ->
+            stream.filter { Files.isDirectory(it) }.forEach { p ->
+                val key = p.register(
+                    watchService,
+                    StandardWatchEventKinds.ENTRY_CREATE,
+                    StandardWatchEventKinds.ENTRY_DELETE,
+                    StandardWatchEventKinds.ENTRY_MODIFY,
+                )
+                keyToDir[key] = p
+            }
+        }
+    }
+
+    /**
+     * Drive the debounce/coalesce loop directly with [events]. Exposed for
+     * tests so they can drive the watcher without the OS-level
+     * `WatchService` (which on macOS uses a 10-second polling interval, too
+     * slow for tight unit tests).
+     */
+    internal suspend fun debounceForTest(
+        root: Path,
+        directory: Directory?,
+        events: Channel<Path>,
+        debounceMs: Long,
+    ) = runDebouncer(root, directory, events, debounceMs)
+
+    /**
+     * Coalesce inbound paths into per-affected-directory rescan commands once
+     * the debounce window has elapsed without a new event.
+     */
+    private suspend fun runDebouncer(
+        root: Path,
+        directory: Directory?,
+        events: Channel<Path>,
+        debounceMs: Long,
+    ) {
+        val pending = LinkedHashSet<Path>()
+        var lastEventAt = 0L
+
+        while (true) {
+            if (pending.isEmpty()) {
+                // Block until something arrives or the channel closes.
+                val first = events.receiveCatching().getOrNull() ?: break
+                pending.add(affectedDirectory(first, root))
+                lastEventAt = System.currentTimeMillis()
+            }
+
+            val sinceLast = System.currentTimeMillis() - lastEventAt
+            val remaining = debounceMs - sinceLast
+            if (remaining <= 0) {
+                emitRescans(pending, directory)
+                pending.clear()
+                continue
+            }
+
+            // Drain anything available, otherwise wait remaining ms.
+            val drained = events.tryReceive().getOrNull()
+            if (drained != null) {
+                pending.add(affectedDirectory(drained, root))
+                lastEventAt = System.currentTimeMillis()
+            } else {
+                delay(minOf(remaining, 50L))
+            }
+
+            if (events.isClosedForReceive && pending.isNotEmpty()) {
+                // Drain remaining and emit before exit.
+                while (true) {
+                    val more = events.tryReceive().getOrNull() ?: break
+                    pending.add(affectedDirectory(more, root))
+                }
+                emitRescans(pending, directory)
+                pending.clear()
+                break
+            }
+        }
+    }
+
+    /**
+     * Closest tracked ancestor of [path]. With recursive auto-registration we
+     * track every directory under the root, so this is the parent directory
+     * of the changed entry (or the root itself if the entry is the root).
+     */
+    private fun affectedDirectory(path: Path, root: Path): Path {
+        val candidate = if (Files.isDirectory(path)) path else (path.parent ?: root)
+        return if (candidate.startsWith(root)) candidate else root
+    }
+
+    private suspend fun emitRescans(paths: Collection<Path>, directory: Directory?) {
+        // Per affected directory, resolve the DirectoryId and submit one command.
+        paths.distinct().forEach { affected ->
+            val directoryId = resolveDirectoryId(affected, directory)
+            if (directoryId != null) {
+                runCatching {
+                    coordinator.submit(LibraryCommand.RescanDirectory(directoryId))
+                }.onFailure { t ->
+                    logger.debug("RescanDirectory submit failed for {}: {}", affected, t.toString())
+                }
+            } else {
+                logger.debug("No tracked Directory row for {}", affected)
+            }
+        }
+    }
+
+    private suspend fun resolveDirectoryId(affected: Path, root: Directory?): DirectoryId? {
+        val absolute = runCatching { affected.toAbsolutePath().toString() }.getOrNull()
+        if (absolute != null) {
+            val match = runCatching { libraryDao.fetchDirectoryByPath(absolute) }.getOrNull()
+            if (match != null) return match.id
+        }
+        // Fall back to the root we were spawned for.
+        return root?.id
+    }
+
+    private suspend fun readWatchEnabled(): Boolean = readSetting("libraries.watch_filesystem")
+        ?.equals("true", ignoreCase = true)
+        ?: true
+
+    private suspend fun readDebounceMs(): Long = readSetting("watcher.debounce_ms")
+        ?.toLongOrNull()
+        ?: 2_000L
+
+    private suspend fun readSetting(key: String): String? = try {
+        db.select(SETTING.VALUE)
+            .from(SETTING)
+            .where(SETTING.KEY.eq(key))
+            .fetchAsync()
+            .await()
+            .firstOrNull()
+            ?.value1()
+            ?.trim()
+            ?.trim('"')
+    } catch (t: Throwable) {
+        logger.debug("Could not read setting {}: {}", key, t.toString())
+        null
+    }
+}

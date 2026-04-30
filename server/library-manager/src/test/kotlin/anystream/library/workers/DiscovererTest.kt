@@ -1,0 +1,126 @@
+package anystream.library.workers
+
+import anystream.commands.WorkerOutcome
+import anystream.db.LibraryDao
+import anystream.db.MediaLinkDao
+import anystream.db.bindFileSystem
+import anystream.db.bindForTest
+import anystream.db.bindTestDatabase
+import anystream.library.jobs.ClaimedJob
+import anystream.library.jobs.JobRow
+import anystream.library.jobs.JobState
+import anystream.library.jobs.NewJobRow
+import anystream.library.jobs.SqliteJobDao
+import anystream.library.jobs.SqliteJobQueue
+import anystream.library.jobs.TargetKind
+import anystream.media.createMovieDirectory
+import anystream.media.scanner.MediaFileScanner
+import anystream.models.LifecycleState
+import anystream.models.MediaKind
+import anystream.models.Stage
+import kotlin.time.Duration
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
+import org.jooq.DSLContext
+import kotlin.io.path.absolutePathString
+
+class DiscovererTest : FunSpec({
+
+    val db: DSLContext by bindTestDatabase()
+    val libraryDao by bindForTest({ LibraryDao(db) })
+    val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
+    val fs by bindFileSystem()
+
+    test("discovers files, marks SCANNED, enqueues IDENTIFY jobs")
+        .config(timeout = Duration.parse("10s")) {
+            libraryDao.insertDefaultLibraries().shouldBeTrue()
+
+            val movieLibrary = libraryDao
+                .fetchLibraries()
+                .firstOrNull { it.mediaKind == MediaKind.MOVIE }
+                .shouldNotBeNull()
+
+            val (moviesRoot, movieFolders) = fs.createMovieDirectory()
+            val rootDir = libraryDao.insertDirectory(
+                parentId = null,
+                libraryId = movieLibrary.id,
+                path = moviesRoot.absolutePathString(),
+            )
+
+            val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs)
+            val jobDao = SqliteJobDao(db)
+            val queue = SqliteJobQueue(jobDao)
+            val publisher = LifecyclePublisher()
+            val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher)
+
+            val rootJobId = queue.submit(
+                NewJobRow(
+                    stage = Stage.DISCOVER,
+                    targetKind = TargetKind.DIRECTORY,
+                    targetId = rootDir.id.value,
+                    targetPath = "/${movieLibrary.id.value}/${rootDir.id.value}",
+                    nextAttemptAt = 0,
+                ),
+            )
+            val claimed = queue.claimNext(Stage.DISCOVER, "test")
+                .shouldNotBeNull()
+            claimed.row.id shouldBe rootJobId
+
+            val outcome = discoverer.run(claimed)
+            outcome.shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+
+            // All discovered links in SCANNED state
+            val expectedFileCount = movieFolders.values.sumOf { it.size }
+            val links = mediaLinkDao.all().shouldHaveSize(expectedFileCount)
+            links.forEach { link ->
+                link.lifecycleState shouldBe LifecycleState.SCANNED.name
+            }
+
+            // One IDENTIFY job per link
+            val identifyJobs: List<JobRow> = links.flatMap { link ->
+                jobDao.listByTarget(TargetKind.MEDIA_LINK.name, link.id.value)
+            }.filter { it.stage == Stage.IDENTIFY }
+            identifyJobs.shouldHaveSize(expectedFileCount)
+            identifyJobs.forEach { job ->
+                job.state shouldBe JobState.PENDING
+            }
+        }
+
+    test("returns Cancelled when shouldCancel is set")
+        .config(timeout = Duration.parse("10s")) {
+            libraryDao.insertDefaultLibraries().shouldBeTrue()
+
+            val library = libraryDao
+                .fetchLibraries()
+                .first { it.mediaKind == MediaKind.MOVIE }
+            val (moviesRoot, _) = fs.createMovieDirectory()
+            val dir = libraryDao.insertDirectory(null, library.id, moviesRoot.absolutePathString())
+
+            val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs)
+            val jobDao = SqliteJobDao(db)
+            val queue = SqliteJobQueue(jobDao)
+            val publisher = LifecyclePublisher()
+            val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher)
+
+            val jobId = queue.submit(
+                NewJobRow(
+                    stage = Stage.DISCOVER,
+                    targetKind = TargetKind.DIRECTORY,
+                    targetId = dir.id.value,
+                    targetPath = "/x/${dir.id.value}",
+                    nextAttemptAt = 0,
+                ),
+            )
+            val claimed = queue.claimNext(Stage.DISCOVER, "test")
+                .shouldNotBeNull()
+            queue.markShouldCancel(jobId)
+
+            val outcome = discoverer.run(ClaimedJob(claimed.row))
+            outcome.shouldBeInstanceOf<WorkerOutcome.Failure.Cancelled>()
+        }
+})

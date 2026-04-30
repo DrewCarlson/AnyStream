@@ -1,0 +1,106 @@
+package anystream.library.workers
+
+import anystream.db.tables.references.SETTING
+import anystream.di.ServerScope
+import anystream.library.jobs.ClaimedJob
+import anystream.library.jobs.JobQueue
+import anystream.models.Stage
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.future.await
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.jooq.DSLContext
+import org.slf4j.LoggerFactory
+
+/**
+ * Owns the worker pools. [start] launches one [WorkerLoop] per stage per
+ * configured pool size; [stop] cancels them.
+ *
+ * Plan §2.1 / §2.10: pool sizes come from the `setting` table
+ * (`workers.<stage>` keys). Defaults match the V2 migration seeds.
+ *
+ * Does not subscribe to setting changes; restart to pick up new sizes.
+ */
+@SingleIn(ServerScope::class)
+@Inject
+class WorkerSupervisor(
+    private val queue: JobQueue,
+    private val workers: Set<Worker>,
+    private val db: DSLContext,
+) {
+    private val logger = LoggerFactory.getLogger(this::class.java)
+    private val lock = Mutex()
+    private val launched = mutableListOf<Job>()
+
+    /**
+     * Launch one [WorkerLoop] per stage per pool size on [scope]. Idempotent;
+     * a second call without [stop] in between is a no-op.
+     */
+    suspend fun start(scope: CoroutineScope) = lock.withLock {
+        if (launched.isNotEmpty()) return@withLock
+        val poolSizes = readPoolSizes()
+        Stage.entries.forEach { stage ->
+            val pool = poolSizes[stage] ?: 0
+            if (pool <= 0) return@forEach
+            val template = workers.firstOrNull { it.stage == stage }
+            if (template == null) {
+                // No worker registered for this stage yet; skip silently.
+                return@forEach
+            }
+            repeat(pool) { index ->
+                val worker = AdaptedWorker(template, "${stage.name.lowercase()}-${index + 1}")
+                val loop = WorkerLoop(worker, queue)
+                launched += scope.launch { loop.run() }
+            }
+        }
+        logger.info("WorkerSupervisor started ${launched.size} loops")
+    }
+
+    /** Cancel all launched loops. Safe to call repeatedly. */
+    suspend fun stop() = lock.withLock {
+        launched.forEach { it.cancel() }
+        launched.clear()
+    }
+
+    private suspend fun readPoolSizes(): Map<Stage, Int> {
+        val defaults = mapOf(
+            Stage.DISCOVER to 2,
+            Stage.IDENTIFY to 4,
+            Stage.ANALYZE to 2,
+            Stage.ENRICH to 2,
+        )
+        return defaults.mapValues { (stage, default) ->
+            readSettingInt("workers.${stage.name.lowercase()}", default)
+        }
+    }
+
+    private suspend fun readSettingInt(key: String, default: Int): Int = try {
+        val raw = db.select(SETTING.VALUE)
+            .from(SETTING)
+            .where(SETTING.KEY.eq(key))
+            .fetchAsync()
+            .await()
+            .firstOrNull()
+            ?.value1()
+        raw?.trim()?.trim('"')?.toIntOrNull() ?: default
+    } catch (_: Throwable) {
+        logger.debug("Could not read setting {}, using default {}", key, default)
+        default
+    }
+}
+
+/**
+ * Wraps an injected [Worker] to give each loop a stable, distinct
+ * [Worker.workerId] for `claimed_by` accounting.
+ */
+private class AdaptedWorker(
+    private val delegate: Worker,
+    override val workerId: String,
+) : Worker by delegate {
+    override val stage: Stage get() = delegate.stage
+    override suspend fun run(job: ClaimedJob) = delegate.run(job)
+}

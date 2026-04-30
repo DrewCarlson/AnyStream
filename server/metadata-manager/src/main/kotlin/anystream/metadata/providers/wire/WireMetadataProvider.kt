@@ -1,0 +1,167 @@
+package anystream.metadata.providers.wire
+
+import anystream.commands.WorkerOutcome
+import anystream.metadata.core.api.MetadataProvider
+import anystream.metadata.core.api.ProviderId
+import anystream.metadata.core.api.ProviderImageBytes
+import anystream.metadata.core.api.ProviderImageSource
+import anystream.metadata.core.api.ProviderMatch
+import anystream.metadata.core.api.ProviderQuery
+import anystream.metadata.core.api.ProviderRecord
+import anystream.metadata.providers.wire.WireMappers.toRecord
+import anystream.models.MediaKind
+import anystream.models.RemoteId
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.ResponseException
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsBytes
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import org.slf4j.LoggerFactory
+import wire.client.WireApiClient
+import wire.models.WireMovie
+import wire.models.WireTvShow
+import wire.models.api.WireMovieSearchResult
+import wire.models.api.WireTvShowSearchResult
+
+/**
+ * DTO-only [MetadataProvider] backed by the AnyStream Wire metadata service.
+ *
+ * No DB writes, no on-disk image caching; those concerns belong to the
+ * metadata-manager core. See plan §2.6.
+ */
+class WireMetadataProvider(
+    private val wireApi: WireApiClient,
+    private val httpClient: HttpClient,
+) : MetadataProvider {
+
+    private val logger = LoggerFactory.getLogger(this::class.java)
+
+    override val id: ProviderId = ProviderId(WireMappers.PROVIDER)
+
+    override val mediaKinds: Set<MediaKind> = setOf(MediaKind.MOVIE, MediaKind.TV)
+
+    override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> {
+        return when (query.mediaKind) {
+            MediaKind.MOVIE -> searchMovie(query)
+            MediaKind.TV -> searchTv(query)
+            else -> WorkerOutcome.Failure.UnsupportedMediaKind
+        }
+    }
+
+    override suspend fun fetch(remoteId: RemoteId): WorkerOutcome<ProviderRecord> {
+        if (remoteId.provider != WireMappers.PROVIDER) {
+            return WorkerOutcome.Failure.ProviderFailure(
+                providerId = id.value,
+                cause = IllegalArgumentException("RemoteId provider mismatch: ${remoteId.canonical}"),
+            )
+        }
+        val tmdbId = remoteId.id.toIntOrNull()
+            ?: return WorkerOutcome.Failure.ParserFailure("Non-numeric tmdbId in RemoteId: ${remoteId.canonical}")
+        return when (remoteId.kind) {
+            MediaKind.MOVIE -> wireCall { wireApi.getMovie(tmdbId).toRecord() }
+            MediaKind.TV -> wireCall { wireApi.getTvShow(tmdbId).toRecord() }
+            else -> WorkerOutcome.Failure.UnsupportedMediaKind
+        }
+    }
+
+    override suspend fun fetchImageBytes(source: ProviderImageSource): WorkerOutcome<ProviderImageBytes> {
+        return try {
+            val response = httpClient.get(source.remoteUrl)
+            if (!response.status.isSuccess()) {
+                return WorkerOutcome.Failure.IoFailure(
+                    cause = IllegalStateException("HTTP ${response.status.value} for ${source.remoteUrl}"),
+                )
+            }
+            val bytes = response.bodyAsBytes()
+            val mime = response.contentType()?.toString() ?: "application/octet-stream"
+            WorkerOutcome.Success(ProviderImageBytes(bytes = bytes, mimeType = mime))
+        } catch (e: Throwable) {
+            logger.debug("Image fetch failed for {}", source.remoteUrl, e)
+            WorkerOutcome.Failure.IoFailure(cause = e)
+        }
+    }
+
+    // ---- Search helpers -----------------------------------------------------
+
+    private suspend fun searchMovie(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> = wireCall {
+        val movies: List<WireMovie> = when {
+            query.remoteId != null -> {
+                val tmdbId = query.remoteId.id.toIntOrNull() ?: return@wireCall emptyList()
+                listOfNotNull(safeGetMovie(tmdbId))
+            }
+
+            query.text != null -> {
+                val response = wireApi.searchMovies(query.text)
+                response.movies
+                    .run { if (query.firstResultOnly) take(1) else this }
+                    .map(WireMovieSearchResult::tmdbId)
+                    .mapNotNull { safeGetMovie(it) }
+            }
+
+            else -> emptyList()
+        }
+        movies.map { wireMovie ->
+            val record = wireMovie.toRecord()
+            ProviderMatch(
+                providerId = id,
+                remoteId = record.remoteId,
+                mediaKind = MediaKind.MOVIE,
+                title = record.title,
+                year = record.year,
+                overview = record.overview,
+                images = record.images,
+            )
+        }
+    }
+
+    private suspend fun searchTv(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> = wireCall {
+        val shows: List<WireTvShow> = when {
+            query.remoteId != null -> {
+                val tmdbId = query.remoteId.id.toIntOrNull() ?: return@wireCall emptyList()
+                listOfNotNull(safeGetTvShow(tmdbId))
+            }
+
+            query.text != null -> {
+                val response = wireApi.searchTv(query.text)
+                response.tvShows
+                    .run { if (query.firstResultOnly) take(1) else this }
+                    .map(WireTvShowSearchResult::tmdbId)
+                    .mapNotNull { safeGetTvShow(it) }
+            }
+
+            else -> emptyList()
+        }
+        shows.map { wireShow ->
+            val record = wireShow.toRecord()
+            ProviderMatch(
+                providerId = id,
+                remoteId = record.remoteId,
+                mediaKind = MediaKind.TV,
+                title = record.title,
+                overview = record.overview,
+                images = record.images,
+            )
+        }
+    }
+
+    private suspend fun safeGetMovie(tmdbId: Int): WireMovie? = try {
+        wireApi.getMovie(tmdbId)
+    } catch (e: ResponseException) {
+        if (e.response.status == HttpStatusCode.NotFound) null else throw e
+    }
+
+    private suspend fun safeGetTvShow(tmdbId: Int): WireTvShow? = try {
+        wireApi.getTvShow(tmdbId)
+    } catch (e: ResponseException) {
+        if (e.response.status == HttpStatusCode.NotFound) null else throw e
+    }
+
+    private inline fun <T> wireCall(block: () -> T): WorkerOutcome<T> = try {
+        WorkerOutcome.Success(block())
+    } catch (e: Throwable) {
+        logger.debug("Wire provider call failed", e)
+        WorkerOutcome.Failure.ProviderFailure(providerId = id.value, cause = e)
+    }
+}

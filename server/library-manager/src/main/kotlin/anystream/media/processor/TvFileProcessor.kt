@@ -1,25 +1,9 @@
-/*
- * AnyStream
- * Copyright (C) 2021 AnyStream Maintainers
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Affero General Public License for more details.
- *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
- */
 package anystream.media.processor
 
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
+import anystream.db.MetadataDao
 import anystream.di.ServerScope
 import anystream.media.file.FileNameParser
 import anystream.media.file.ParsedFileNameResult
@@ -49,6 +33,7 @@ class TvFileProcessor(
     private val metadataService: MetadataService,
     private val mediaLinkDao: MediaLinkDao,
     private val libraryDao: LibraryDao,
+    private val metadataDao: MetadataDao,
     private val fs: FileSystem,
 ) : MediaFileProcessor {
     private val logger = LoggerFactory.getLogger(this::class.java)
@@ -152,11 +137,117 @@ class TvFileProcessor(
         )
     }
 
+    /**
+     * Episode-level matching for an individual VIDEO link. Strategy:
+     *  1. Parse the file name to extract `(season, episode)`.
+     *  2. Walk up the directory chain to find a sibling/parent video link
+     *     that already carries `rootMetadataId`. That identifies the show
+     *     without re-querying a provider.
+     *  3. If found, build a [MetadataMatch.TvShowMatch] for the existing
+     *     show and (optionally on `import`) link the episode.
+     *  4. Otherwise fall back to a provider search using the show folder
+     *     name, and import only when [import] is true.
+     */
     private suspend fun findMatchesForFile(
         mediaLink: MediaLink,
         import: Boolean,
     ): MediaLinkMatchResult {
-        TODO("Support matching metadata for individual episode files")
+        val knownShowMatch = findExistingShowMatchForLink(mediaLink)
+        val matches: List<MetadataMatch.TvShowMatch> = if (knownShowMatch != null) {
+            listOf(knownShowMatch)
+        } else {
+            findShowMatchesViaProvider(mediaLink, firstResultOnly = import)
+        }
+        if (matches.isEmpty()) {
+            return MediaLinkMatchResult.NoMatchesFound(mediaLink, null)
+        }
+
+        val resultMatches = if (import) {
+            val seed = matches.first()
+            val resolved = importMetadataMatch(mediaLink, seed)
+                ?: return MediaLinkMatchResult.NoMatchesFound(mediaLink, null)
+            listOf(resolved)
+        } else {
+            matches
+        }
+
+        return MediaLinkMatchResult.Success(
+            mediaLink = mediaLink,
+            directory = null,
+            matches = resultMatches,
+            subResults = emptyList(),
+        )
+    }
+
+    /**
+     * Walk parent directories looking for any sibling VIDEO link whose
+     * `rootMetadataId` is set. Returns a fully-loaded TV show match if one
+     * is found, or null otherwise.
+     */
+    private suspend fun findExistingShowMatchForLink(mediaLink: MediaLink): MetadataMatch.TvShowMatch? {
+        // Walk up via directory chain.
+        var directoryId: DirectoryId? = mediaLink.directoryId
+        var hops = 0
+        while (directoryId != null && hops < 6) {
+            val rootMetadataId = mediaLinkDao
+                .findByDirectoryId(directoryId)
+                .firstOrNull { it.descriptor == Descriptor.VIDEO && it.rootMetadataId != null }
+                ?.rootMetadataId
+            if (rootMetadataId != null) {
+                return loadTvShowMatch(rootMetadataId)
+            }
+            val parent = libraryDao.fetchDirectory(directoryId)?.parentId ?: return null
+            directoryId = parent
+            hops += 1
+        }
+        return null
+    }
+
+    private suspend fun loadTvShowMatch(showId: MetadataId): MetadataMatch.TvShowMatch? {
+        val showRecord = metadataDao.findByIdAndType(showId, MediaType.TV_SHOW) ?: return null
+        val seasons = metadataDao
+            .findAllByParentIdAndType(showId, MediaType.TV_SEASON)
+            .map(Metadata::toTvSeasonModel)
+        val episodes = metadataDao
+            .findAllByRootIdAndType(showId, MediaType.TV_EPISODE)
+            .map(Metadata::toTvEpisodeModel)
+        val tvShow = showRecord.toTvShowModel()
+        return MetadataMatch.TvShowMatch(
+            tvShow = tvShow,
+            seasons = seasons,
+            episodes = episodes,
+            remoteMetadataId = showRecord.tmdbId?.toString().orEmpty(),
+            remoteId = "local:tv:${tvShow.id.value}",
+            exists = true,
+            providerId = showRecord.providerId ?: "local",
+        )
+    }
+
+    private suspend fun findShowMatchesViaProvider(
+        mediaLink: MediaLink,
+        firstResultOnly: Boolean,
+    ): List<MetadataMatch.TvShowMatch> {
+        // Walk up to find the show folder name. Episode lives in a season
+        // folder, whose parent is typically the show folder.
+        val seasonDir = libraryDao.fetchDirectory(mediaLink.directoryId)
+        val showDirId = seasonDir?.parentId ?: return emptyList()
+        val showDir = libraryDao.fetchDirectory(showDirId) ?: return emptyList()
+        val showPath = showDir.filePath
+        val parseResult = fileNameParser.parseFileName(fs.getPath(showPath))
+        val showFolder = parseResult as? ParsedFileNameResult.Tv.ShowFolder
+            ?: run {
+                logger.debug("Could not parse show folder '{}' (got {})", showPath, parseResult)
+                return emptyList()
+            }
+        val results = metadataService.search(MediaKind.TV) {
+            this.query = showFolder.name
+            this.year = showFolder.year
+            this.firstResultOnly = firstResultOnly
+        }
+        return results
+            .filterIsInstance<QueryMetadataResult.Success>()
+            .flatMap { it.results }
+            .filterIsInstance<MetadataMatch.TvShowMatch>()
     }
 
     override suspend fun findMetadata(
@@ -177,21 +268,68 @@ class TvFileProcessor(
         mediaLink: MediaLink,
         metadataMatch: MetadataMatch,
     ): MetadataMatch? {
-        val match = (metadataMatch as? MetadataMatch.TvShowMatch)
-            ?.let { getOrImportMetadata(it) }
-            ?: return null
+        val seed = (metadataMatch as? MetadataMatch.TvShowMatch) ?: return null
+        // Ensure the show is fully imported. After this we can either trust
+        // the seed's episode list (when `exists`) or reload from the DB.
+        val match = getOrImportMetadata(seed) ?: return null
 
         when (mediaLink.descriptor) {
             Descriptor.VIDEO -> {
-                TODO("Support importing metadata for individual episode files")
+                val episodeFile = fs.getPath(requireNotNull(mediaLink.filePath))
+                val parsed = fileNameParser.parseFileName(episodeFile)
+                val episodeParse = parsed as? ParsedFileNameResult.Tv.EpisodeFile
+                    ?: run {
+                        logger.warn(
+                            "Could not parse episode file '{}' for import (got {})",
+                            episodeFile.absolutePathString(),
+                            parsed,
+                        )
+                        return null
+                    }
+
+                // Fall back to a freshly loaded match if the seed's episode
+                // list looks empty (search results often are).
+                val resolved = if (match.episodes.isEmpty()) {
+                    loadTvShowMatch(match.tvShow.id) ?: match
+                } else {
+                    match
+                }
+                val episode = resolved.episodes.firstOrNull { ep ->
+                    ep.seasonNumber == (episodeParse.seasonNumber ?: -1) &&
+                        ep.number == episodeParse.episodeNumber
+                }
+                if (episode == null) {
+                    logger.warn(
+                        "No episode S{}E{} found for show '{}' while importing '{}'",
+                        episodeParse.seasonNumber,
+                        episodeParse.episodeNumber,
+                        resolved.tvShow.name,
+                        episodeFile.absolutePathString(),
+                    )
+                    return null
+                }
+                mediaLinkDao.updateMetadataIds(
+                    MediaLinkMetadataUpdate(
+                        mediaLinkId = mediaLink.id,
+                        metadataId = episode.id,
+                        rootMetadataId = resolved.tvShow.id,
+                    ),
+                )
+                // Sweep sibling SUBTITLE / IMAGE files in the same directory
+                // and link them to the same episode.
+                SupplementaryFileLinker.linkSiblings(
+                    mediaLinkDao = mediaLinkDao,
+                    video = mediaLink,
+                    metadataId = episode.id,
+                    rootMetadataId = resolved.tvShow.id,
+                )
+                return resolved
             }
 
             else -> {
                 error("Cannot import metadata for ${mediaLink.descriptor}")
             }
         }
-        // TODO: Update supplementary files (SUBTITLE/IMAGE)
-        return match
     }
 
     private suspend fun importMetadataMatch(
@@ -202,7 +340,6 @@ class TvFileProcessor(
             ?.let { getOrImportMetadata(it) }
             ?: return null
 
-        // TODO: Update supplementary files (SUBTITLE/IMAGE)
         val childDirectories = libraryDao.fetchChildDirectories(directory.id)
         val mediaLinkUpdates = childDirectories
             .flatMap { childDirLink ->
@@ -210,6 +347,19 @@ class TvFileProcessor(
             }
 
         mediaLinkDao.updateMetadataIds(mediaLinkUpdates)
+
+        // Pair sibling SUBTITLE / IMAGE files alongside each freshly-linked
+        // episode VIDEO. Done in a second pass so DAO state is consistent
+        // when the linker reads it back.
+        mediaLinkUpdates.forEach { update ->
+            val video = mediaLinkDao.findById(update.mediaLinkId) ?: return@forEach
+            SupplementaryFileLinker.linkSiblings(
+                mediaLinkDao = mediaLinkDao,
+                video = video,
+                metadataId = update.metadataId,
+                rootMetadataId = update.rootMetadataId,
+            )
+        }
 
         return match
     }

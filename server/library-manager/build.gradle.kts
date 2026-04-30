@@ -14,6 +14,7 @@ dependencies {
     implementation(libsCommon.coroutines.jdk8)
 
     implementation(libsServer.logback)
+    implementation(libsServer.bundles.jooq)
 
     implementation(libsServer.jaffree)
 

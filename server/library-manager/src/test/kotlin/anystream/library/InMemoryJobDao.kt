@@ -1,0 +1,52 @@
+package anystream.library
+
+import anystream.commands.JobId
+import anystream.library.jobs.ClaimedJob
+import anystream.library.jobs.CommandTarget
+import anystream.library.jobs.JobDao
+import anystream.library.jobs.JobLogEntry
+import anystream.library.jobs.JobRow
+import anystream.library.jobs.JobState
+import anystream.library.jobs.NewJobRow
+import anystream.models.LifecycleState
+import anystream.models.Stage
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Test double for [JobDao]. Captures every enqueued row in [enqueued] for
+ * later assertions and resolves `target_path` as a single-segment
+ * `/{kind}/{id}` so the coordinator never rejects with `TargetNotFound`.
+ */
+class InMemoryJobDao : JobDao {
+    private val nextId = AtomicLong(1)
+    val enqueued: MutableList<Pair<JobId, NewJobRow>> = mutableListOf()
+    var resolveTargetPath: ((CommandTarget) -> String?) =
+        { target -> "/${target.kind.name.lowercase()}/${target.id}" }
+
+    override suspend fun enqueue(row: NewJobRow): JobId {
+        val id = JobId(nextId.getAndIncrement())
+        enqueued += id to row
+        return id
+    }
+
+    override suspend fun claim(stage: Stage, claimedBy: String, now: Long): ClaimedJob? = null
+    override suspend fun complete(jobId: JobId, now: Long) = Unit
+    override suspend fun fail(jobId: JobId, error: String, now: Long, retryAt: Long?) = Unit
+    override suspend fun cancel(jobId: JobId, now: Long) = Unit
+    override suspend fun shouldCancel(jobId: JobId): Boolean = false
+    override suspend fun markShouldCancel(jobId: JobId, now: Long) = Unit
+    override suspend fun heartbeat(jobId: JobId, now: Long) = Unit
+    override suspend fun listByTarget(targetKind: String, targetId: String): List<JobRow> = emptyList()
+    override suspend fun listByPathPrefix(
+        pathPrefix: String,
+        stage: Stage?,
+        states: Set<JobState>?,
+    ): List<JobRow> = emptyList()
+    override suspend fun get(jobId: JobId): JobRow? = null
+    override suspend fun recentJobs(limit: Int): List<JobRow> = emptyList()
+    override suspend fun countByStateAndStage(): Map<Pair<JobState, Stage>, Int> = emptyMap()
+    override suspend fun runningJobs(): List<JobRow> = emptyList()
+    override suspend fun jobLog(jobId: JobId): List<JobLogEntry> = emptyList()
+    override suspend fun lifecycleStateCounts(): Map<LifecycleState, Int> = emptyMap()
+    override suspend fun lookupTargetPath(target: CommandTarget): String? = resolveTargetPath(target)
+}

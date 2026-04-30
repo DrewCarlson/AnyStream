@@ -1,20 +1,3 @@
-/*
- * AnyStream
- * Copyright (C) 2025 AnyStream Maintainers
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Affero General Public License for more details.
- *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
- */
 package anystream.media.processor
 
 import anystream.data.MetadataDbQueries
@@ -97,7 +80,7 @@ class MovieFileProcessorTest :
                 .shouldNotBeNull()
 
             val (mediaRootPath, _) = fs.createMovieDirectory(
-                fileMap = mapOf("Memento (2000)" to listOf("mkv")),
+                fileMap = mapOf("Memento (2000)" to listOf("mkv", "en.srt")),
             )
             val rootDirectory = libraryDao.insertDirectory(
                 parentId = null,
@@ -122,9 +105,8 @@ class MovieFileProcessorTest :
                     .shouldBeInstanceOf<MetadataMatch.MovieMatch>()
                 match.movie.title shouldBeEqual "Memento"
 
-                mediaLinkDao
-                    .findByDirectoryId(directory.id)
-                    // TODO: Support other files like subtitles and posters
+                val allLinks = mediaLinkDao.findByDirectoryId(directory.id)
+                allLinks
                     .filter { it.descriptor == Descriptor.VIDEO }
                     .shouldForAll {
                         it.rootMetadataId
@@ -135,6 +117,16 @@ class MovieFileProcessorTest :
                             .shouldNotBeNull()
                             .shouldBeEqual(match.movie.id)
                     }
+
+                // Sibling subtitle inherits the movie's metadata via the
+                // SupplementaryFileLinker sweep.
+                val subtitle = allLinks.first { it.descriptor == Descriptor.SUBTITLE }
+                subtitle.rootMetadataId
+                    .shouldNotBeNull()
+                    .shouldBeEqual(match.movie.id)
+                subtitle.metadataId
+                    .shouldNotBeNull()
+                    .shouldBeEqual(match.movie.id)
             }
         }
     })

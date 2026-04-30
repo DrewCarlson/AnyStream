@@ -1,0 +1,149 @@
+package anystream.library.workers
+
+import anystream.commands.WorkerOutcome
+import anystream.db.LibraryDao
+import anystream.db.MediaLinkDao
+import anystream.db.MediaLinkMetadataUpdate
+import anystream.db.MetadataDao
+import anystream.db.bindFileSystem
+import anystream.db.bindForTest
+import anystream.db.bindTestDatabase
+import anystream.db.pojos.toMediaLink
+import anystream.library.jobs.NewJobRow
+import anystream.library.jobs.SqliteJobDao
+import anystream.library.jobs.SqliteJobQueue
+import anystream.library.jobs.TargetKind
+import anystream.models.Descriptor
+import anystream.models.LifecycleState
+import anystream.models.MediaKind
+import anystream.models.MediaType
+import anystream.models.Metadata
+import anystream.models.MetadataId
+import anystream.models.Stage
+import anystream.util.ObjectId
+import kotlin.time.Clock
+import kotlin.time.Duration
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
+import org.jooq.DSLContext
+import kotlin.io.path.absolutePathString
+import kotlin.io.path.createDirectory
+import kotlin.io.path.createFile
+
+class EnricherTest : FunSpec({
+
+    val db: DSLContext by bindTestDatabase()
+    val libraryDao by bindForTest({ LibraryDao(db) })
+    val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
+    val fs by bindFileSystem()
+
+    test("video link's matched metadataId fans out to sibling subtitle and image; READY transition")
+        .config(timeout = Duration.parse("10s")) {
+            libraryDao.insertDefaultLibraries().shouldBeTrue()
+            val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+            val moviesRoot = fs.getPath("/movies").createDirectory()
+            val movieDir = moviesRoot.resolve("Test").createDirectory()
+            libraryDao.insertDirectory(null, library.id, moviesRoot.absolutePathString())
+            val parent = libraryDao.fetchDirectoryByPath(moviesRoot.absolutePathString())!!
+            val dir = libraryDao.insertDirectory(parent.id, library.id, movieDir.absolutePathString())
+
+            val videoPath = movieDir.resolve("movie.mkv").createFile()
+            val subtitlePath = movieDir.resolve("movie.eng.srt").createFile()
+            val imagePath = movieDir.resolve("movie-poster.jpg").createFile()
+
+            val videoLink = videoPath.toMediaLink(MediaKind.MOVIE, Descriptor.VIDEO, dir.id)
+            val subLink = subtitlePath.toMediaLink(MediaKind.MOVIE, Descriptor.SUBTITLE, dir.id)
+            val imgLink = imagePath.toMediaLink(MediaKind.MOVIE, Descriptor.IMAGE, dir.id)
+
+            mediaLinkDao.insertLink(videoLink).shouldBeTrue()
+            mediaLinkDao.insertLink(subLink).shouldBeTrue()
+            mediaLinkDao.insertLink(imgLink).shouldBeTrue()
+
+            // The video has been matched + analyzed by upstream stages.
+            // Insert a real metadata row so the FK on media_link.metadata_id
+            // doesn't trip when the worker calls updateMetadataIds.
+            val metadataDao = MetadataDao(db)
+            val metadataId = MetadataId(ObjectId.next())
+            val now = Clock.System.now()
+            metadataDao.insertMetadata(
+                Metadata(
+                    id = metadataId,
+                    title = "Test",
+                    mediaKind = MediaKind.MOVIE,
+                    mediaType = MediaType.MOVIE,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+            mediaLinkDao.updateMetadataIds(
+                MediaLinkMetadataUpdate(
+                    mediaLinkId = videoLink.id,
+                    metadataId = metadataId,
+                    rootMetadataId = metadataId,
+                ),
+            )
+            mediaLinkDao.setLifecycleState(videoLink.id, LifecycleState.ANALYZED)
+
+            val jobDao = SqliteJobDao(db)
+            val queue = SqliteJobQueue(jobDao)
+            val publisher = LifecyclePublisher()
+            val enricher = Enricher(mediaLinkDao, queue, publisher)
+
+            queue.submit(
+                NewJobRow(
+                    stage = Stage.ENRICH,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = videoLink.id.value,
+                    targetPath = "/x/${videoLink.id.value}",
+                    nextAttemptAt = 0,
+                ),
+            )
+            val claimed = queue.claimNext(Stage.ENRICH, "test")!!
+            val outcome = enricher.run(claimed)
+            outcome.shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+
+            mediaLinkDao.getLifecycleState(videoLink.id) shouldBe LifecycleState.READY
+
+            val sibAfter = mediaLinkDao.findById(subLink.id)!!
+            sibAfter.metadataId shouldBe metadataId
+            sibAfter.rootMetadataId shouldBe metadataId
+            mediaLinkDao.getLifecycleState(subLink.id) shouldBe LifecycleState.READY
+
+            val imgAfter = mediaLinkDao.findById(imgLink.id)!!
+            imgAfter.metadataId shouldBe metadataId
+            mediaLinkDao.getLifecycleState(imgLink.id) shouldBe LifecycleState.READY
+        }
+
+    test("video without metadata still transitions to READY without touching siblings")
+        .config(timeout = Duration.parse("10s")) {
+            libraryDao.insertDefaultLibraries().shouldBeTrue()
+            val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+            val moviesRoot = fs.getPath("/movies").createDirectory()
+            libraryDao.insertDirectory(null, library.id, moviesRoot.absolutePathString())
+            val dir = libraryDao.fetchDirectoryByPath(moviesRoot.absolutePathString())!!
+            val videoPath = moviesRoot.resolve("v.mkv").createFile()
+            val videoLink = videoPath.toMediaLink(MediaKind.MOVIE, Descriptor.VIDEO, dir.id)
+            mediaLinkDao.insertLink(videoLink).shouldBeTrue()
+            mediaLinkDao.setLifecycleState(videoLink.id, LifecycleState.ANALYZED)
+
+            val jobDao = SqliteJobDao(db)
+            val queue = SqliteJobQueue(jobDao)
+            val publisher = LifecyclePublisher()
+            val enricher = Enricher(mediaLinkDao, queue, publisher)
+
+            queue.submit(
+                NewJobRow(
+                    stage = Stage.ENRICH,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = videoLink.id.value,
+                    targetPath = "/x/${videoLink.id.value}",
+                    nextAttemptAt = 0,
+                ),
+            )
+            val claimed = queue.claimNext(Stage.ENRICH, "test")!!
+            enricher.run(claimed).shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+            mediaLinkDao.getLifecycleState(videoLink.id) shouldBe LifecycleState.READY
+        }
+})
