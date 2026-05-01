@@ -17,10 +17,14 @@
  */
 package anystream.library.observability
 
+import anystream.commands.JobId
 import anystream.commands.LifecycleEvent
 import anystream.di.ServerScope
+import anystream.library.jobs.ItemSummaryRow
 import anystream.library.jobs.JobQueue
 import anystream.library.jobs.JobQueueEvent
+import anystream.library.jobs.JobRow
+import anystream.library.jobs.ScanSummaryRow
 import anystream.library.workers.LifecyclePublisher
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -54,12 +58,15 @@ import kotlinx.coroutines.flow.shareIn
 class ActivityFeed(
     lifecyclePublisher: LifecyclePublisher,
     jobQueue: JobQueue,
+    scanProgressBroadcaster: ScanProgressBroadcaster,
+    itemUpdateBroadcaster: ItemUpdateBroadcaster,
+    taskUpdateBroadcaster: TaskUpdateBroadcaster,
 ) {
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /**
      * Live merged feed. `shareIn` with [SharingStarted.Eagerly] subscribes to
-     * both upstream flows the moment this class is constructed, so callers
+     * the upstream flows the moment this class is constructed, so callers
      * that subscribe later still observe events emitted after their
      * subscription (replay = 0).
      */
@@ -67,6 +74,9 @@ class ActivityFeed(
         merge(
             jobQueue.events.map<JobQueueEvent, ActivityEvent> { ActivityEvent.JobQueue(it) },
             lifecyclePublisher.events.map<LifecycleEvent, ActivityEvent> { ActivityEvent.Lifecycle(it) },
+            scanProgressBroadcaster.events,
+            itemUpdateBroadcaster.events,
+            taskUpdateBroadcaster.events,
         ).shareIn(scope, started = SharingStarted.Eagerly, replay = 0)
 }
 
@@ -83,5 +93,39 @@ sealed interface ActivityEvent {
     /** A [JobQueueEvent] emitted by the [JobQueue]. */
     data class JobQueue(
         val event: JobQueueEvent,
+    ) : ActivityEvent
+
+    /**
+     * A scan's descendant counts changed. Subscribers can refresh their
+     * sidebar progress line / Scan row from [summary] without re-fetching.
+     */
+    data class ScanProgressUpdate(
+        val summary: ScanSummaryRow,
+    ) : ActivityEvent
+
+    /**
+     * A scan reached a fully terminal state. Subscribers should drop the
+     * scan from any "active" UI (sidebar) and refresh the historical Scans
+     * list to show the final status.
+     */
+    data class ScanCompleted(
+        val rootJobId: JobId,
+        val summary: ScanSummaryRow,
+    ) : ActivityEvent
+
+    /**
+     * A media link's lifecycle changed. Subscribers can upsert the row
+     * directly into the Items list without a refetch.
+     */
+    data class ItemUpdated(
+        val summary: ItemSummaryRow,
+    ) : ActivityEvent
+
+    /**
+     * A task's state changed. Subscribers can upsert the row directly into
+     * the Tasks list without a refetch.
+     */
+    data class TaskUpdated(
+        val task: JobRow,
     ) : ActivityEvent
 }

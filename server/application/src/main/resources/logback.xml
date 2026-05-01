@@ -22,6 +22,7 @@
     <logger name="org.jooq.impl.DefaultBinding" level="ERROR"/>
     <logger name="org.jooq.impl.DefaultConnectionProvider" level="WARN"/>
     <logger name="org.jooq.tools.LoggerListener" level="INFO"/>
+    <logger name="org.jooq.impl.AbstractQuery" level="WARN"/>
     <logger name="org.eclipse.jetty" level="INFO"/>
     <logger name="io.netty" level="INFO"/>
     <logger name="info.movito.themoviedbapi" level="INFO"/>

@@ -20,6 +20,7 @@ package anystream.library.workers
 import anystream.commands.WorkerOutcome
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
+import anystream.db.MediaLinkMetadataUpdate
 import anystream.db.MetadataDao
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
@@ -59,6 +60,9 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import org.jooq.DSLContext
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectory
@@ -68,12 +72,15 @@ import kotlin.time.Duration
 
 private class SearchOnlyProvider(
     private val matches: List<ProviderMatch>,
+    private val onSearchInvoked: (() -> Unit)? = null,
 ) : MetadataProvider {
     override val id: ProviderId = ProviderId("wire")
     override val mediaKinds: Set<MediaKind> = setOf(MediaKind.MOVIE, MediaKind.TV)
 
-    override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> =
-        WorkerOutcome.Success(matches.filter { it.mediaKind == query.mediaKind })
+    override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> {
+        onSearchInvoked?.invoke()
+        return WorkerOutcome.Success(matches.filter { it.mediaKind == query.mediaKind })
+    }
 
     override suspend fun fetch(remoteId: RemoteId): WorkerOutcome<ProviderRecord> =
         WorkerOutcome.Failure.ProviderFailure(providerId = "wire")
@@ -325,6 +332,63 @@ class IdentifierTest :
             return SeededShow(showId, episodeId)
         }
 
+        test("TV episode: a sibling under the same show directory is already linked → skip provider search entirely")
+            .config(timeout = testTimeout) {
+                // Performance regression: provider search is the most
+                // expensive step (network round-trip per call). Once any
+                // sibling episode under a show directory is matched, we know
+                // the show metadata id locally — every subsequent episode
+                // must resolve through that without re-asking the provider.
+                // Asserted by handing the worker a provider whose `search`
+                // throws if invoked.
+                val (link, _, seasonDirId) = seedScannedEpisode()
+                val showRemote = RemoteId.parseOrThrow("wire:tv:1234")
+                val seeded = seedShowAndEpisode(showRemote, season = 1, episode = 3)
+
+                // Seed a sibling episode file in the same season directory
+                // and link it to the show — this is what gives the worker a
+                // local-only path to the show id.
+                val siblingPath = fs
+                    .getPath("/tv/My Show (2020)/Season 1/My Show - S01E04 - Sibling.mkv")
+                    .createFile()
+                val sibling = siblingPath.toMediaLink(MediaKind.TV, Descriptor.VIDEO, seasonDirId)
+                mediaLinkDao.insertLink(sibling).shouldBeTrue()
+                mediaLinkDao.updateMetadataIds(
+                    MediaLinkMetadataUpdate(
+                        mediaLinkId = sibling.id,
+                        metadataId = seeded.episodeId,
+                        rootMetadataId = seeded.showId,
+                    ),
+                )
+
+                val explodingProvider = SearchOnlyProvider(
+                    matches = emptyList(),
+                    onSearchInvoked = { error("provider.search must not be called when a sibling already knows the show") },
+                )
+                val (identifier, jobDao, queue) = makeIdentifier(explodingProvider)
+
+                queue.submit(
+                    NewJobRow(
+                        stage = Stage.IDENTIFY,
+                        targetKind = TargetKind.MEDIA_LINK,
+                        targetId = link.id.value,
+                        targetPath = "/${link.directoryId.value}/${link.id.value}",
+                        nextAttemptAt = 0,
+                    ),
+                )
+                identifier
+                    .run(queue.claimNext(Stage.IDENTIFY, "test")!!)
+                    .shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+
+                val refreshed = mediaLinkDao.findById(link.id)!!
+                refreshed.metadataId shouldBe seeded.episodeId
+                refreshed.rootMetadataId shouldBe seeded.showId
+                jobDao
+                    .listByTarget(TargetKind.MEDIA_LINK.name, link.id.value)
+                    .filter { it.stage == Stage.ANALYZE }
+                    .shouldHaveSize(1)
+            }
+
         test("TV episode happy path: show + episode in DB → links episode and queues ANALYZE")
             .config(timeout = testTimeout) {
                 val (link, _, _) = seedScannedEpisode()
@@ -368,11 +432,13 @@ class IdentifierTest :
                     .shouldHaveSize(1)
             }
 
-        test("TV episode: show in DB but episode missing → enqueues refresh and re-enqueues self")
+        test("TV episode: show in DB but episode S/E not present → fails the link without re-refreshing the show")
             .config(timeout = testTimeout) {
+                // Provider tree is authoritative: if (season, episode) isn't
+                // there after the show is imported, refreshing again won't
+                // produce it. Fail the link rather than re-running the import.
                 val (link, _, _) = seedScannedEpisode()
                 val showRemote = RemoteId.parseOrThrow("wire:tv:5555")
-                // Insert the show only — no episode row.
                 val now = Clock.System.now()
                 metadataDao.insertMetadata(
                     Metadata(
@@ -410,23 +476,17 @@ class IdentifierTest :
                 )
                 identifier
                     .run(queue.claimNext(Stage.IDENTIFY, "test")!!)
-                    .shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+                    .shouldBeInstanceOf<WorkerOutcome.Failure.ParserFailure>()
 
-                val refreshJobs = jobDao
+                jobDao
                     .listByTarget(TargetKind.METADATA.name, MetadataId(showRemote.canonical).value)
                     .filter { it.stage == Stage.REFRESH_METADATA }
-                refreshJobs shouldHaveSize 1
-
-                val held = jobDao
+                    .shouldHaveSize(0)
+                jobDao
                     .listByTarget(TargetKind.MEDIA_LINK.name, link.id.value)
                     .filter { it.stage == Stage.IDENTIFY && it.parentJobId != null }
-                held shouldHaveSize 1
-                held.first().parentJobId shouldBe refreshJobs.single().id
-                // Payload encodes show RemoteId + season/episode for the resume pass.
-                val payload = held.first().payload!!
-                payload.contains(showRemote.canonical) shouldBe true
-                payload.contains("\"seasonNumber\":1") shouldBe true
-                payload.contains("\"episodeNumber\":3") shouldBe true
+                    .shouldHaveSize(0)
+                mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.FAILED
             }
 
         test("TV episode resume: refresh produced the show + episode → links episode")
@@ -686,5 +746,186 @@ class IdentifierTest :
                     .firstOrNull { it.stage == Stage.IDENTIFY && it.parentJobId == parentJobId }
                 (ep1Held != null) shouldBe true
                 (ep2Held != null) shouldBe true
+            }
+
+        test("concurrent IDENTIFY claims for episodes of the same un-imported show enqueue ONE refresh, not N")
+            .config(timeout = testTimeout) {
+                // The IDENTIFY worker pool can resolve several episodes of the
+                // same un-imported show in parallel; each one calls
+                // `coordinator.submit(RefreshMetadata)`. Submit must serialize
+                // so only the first inserts a refresh and the rest coalesce.
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.TV }
+                val tvRoot = fs.getPath("/tv").createDirectory()
+                val showDir = tvRoot.resolve("My Show (2020)").createDirectory()
+                val seasonDir = showDir.resolve("Season 1").createDirectory()
+                val episodes = (1..6).map { ep ->
+                    seasonDir.resolve("My Show - S01E0$ep - Title.mkv").createFile()
+                }
+                libraryDao.insertDirectory(null, library.id, tvRoot.absolutePathString())
+                val rootDirRow = libraryDao.fetchDirectoryByPath(tvRoot.absolutePathString())!!
+                val showDirRow = libraryDao.insertDirectory(rootDirRow.id, library.id, showDir.absolutePathString())
+                val seasonDirRow = libraryDao.insertDirectory(showDirRow.id, library.id, seasonDir.absolutePathString())
+                val links = episodes.map { path ->
+                    path.toMediaLink(MediaKind.TV, Descriptor.VIDEO, seasonDirRow.id).also { link ->
+                        mediaLinkDao.insertLink(link).shouldBeTrue()
+                        mediaLinkDao.setLifecycleState(link.id, LifecycleState.SCANNED)
+                    }
+                }
+                val showRemote = RemoteId.parseOrThrow("wire:tv:6001")
+                val provider = SearchOnlyProvider(
+                    matches = listOf(
+                        ProviderMatch(
+                            providerId = ProviderId("wire"),
+                            remoteId = showRemote,
+                            mediaKind = MediaKind.TV,
+                            title = "My Show",
+                            year = 2020,
+                        ),
+                    ),
+                )
+                val (identifier, jobDao, queue) = makeIdentifier(provider)
+                links.forEach { link ->
+                    queue.submit(
+                        NewJobRow(
+                            stage = Stage.IDENTIFY,
+                            targetKind = TargetKind.MEDIA_LINK,
+                            targetId = link.id.value,
+                            targetPath = "/${link.directoryId.value}/${link.id.value}",
+                            nextAttemptAt = 0,
+                        ),
+                    )
+                }
+
+                // Claim all IDENTIFY rows up front, then run them in parallel
+                // so they all hit `coordinator.submit(RefreshMetadata)` at the
+                // same time. The submit transaction must serialize them so
+                // only the first inserts a refresh.
+                val claimed = links.map { queue.claimNext(Stage.IDENTIFY, "test")!! }
+                coroutineScope {
+                    claimed
+                        .map { c -> async(Dispatchers.IO) { identifier.run(c) } }
+                        .forEach { it.await() }
+                }
+
+                val refreshJobs = jobDao
+                    .listByTarget(TargetKind.METADATA.name, MetadataId(showRemote.canonical).value)
+                    .filter { it.stage == Stage.REFRESH_METADATA }
+                refreshJobs shouldHaveSize 1
+            }
+
+        test("idempotent: re-running IDENTIFY for an already-matched READY link is a no-op")
+            .config(timeout = testTimeout) {
+                // A leftover IDENTIFY for a link that has already moved past
+                // MATCHED (e.g. on restart) must short-circuit — no re-search,
+                // no re-link, no extra ANALYZE.
+                val (link, _) = seedScannedMovie()
+                val seededMovieId = MetadataId(ObjectId.next())
+                val now = Clock.System.now()
+                metadataDao.insertMetadata(
+                    Metadata(
+                        id = seededMovieId,
+                        remoteId = "wire:movie:42",
+                        title = "My Movie",
+                        mediaKind = MediaKind.MOVIE,
+                        mediaType = MediaType.MOVIE,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+                mediaLinkDao.updateMetadataIds(
+                    MediaLinkMetadataUpdate(
+                        mediaLinkId = link.id,
+                        metadataId = seededMovieId,
+                        rootMetadataId = seededMovieId,
+                    ),
+                )
+                mediaLinkDao.setLifecycleState(link.id, LifecycleState.READY)
+
+                // A provider that throws if its search is consulted: proves the
+                // worker did not call into provider code at all.
+                val provider = SearchOnlyProvider(
+                    matches = emptyList(),
+                    onSearchInvoked = { error("search must not be called for an already-matched link") },
+                )
+                val (identifier, jobDao, queue) = makeIdentifier(provider)
+
+                queue.submit(
+                    NewJobRow(
+                        stage = Stage.IDENTIFY,
+                        targetKind = TargetKind.MEDIA_LINK,
+                        targetId = link.id.value,
+                        targetPath = "/${link.directoryId.value}/${link.id.value}",
+                        nextAttemptAt = 0,
+                    ),
+                )
+                val claimed = queue.claimNext(Stage.IDENTIFY, "test")!!
+                identifier.run(claimed).shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+
+                // The link stays at READY, no fresh ANALYZE / REFRESH_METADATA
+                // jobs are enqueued, and no held IDENTIFY child is queued.
+                mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.READY
+                jobDao
+                    .listByTarget(TargetKind.MEDIA_LINK.name, link.id.value)
+                    .filter { it.stage == Stage.ANALYZE } shouldHaveSize 0
+                jobDao
+                    .listByTarget(TargetKind.MEDIA_LINK.name, link.id.value)
+                    .filter { it.stage == Stage.IDENTIFY && it.id != claimed.row.id } shouldHaveSize 0
+            }
+
+        test("idempotent: a stale resume IDENTIFY for a matched link does not re-link or re-queue ANALYZE")
+            .config(timeout = testTimeout) {
+                // Same shape as above but with a payload-carrying IDENTIFY job
+                // (the held-then-resumed shape produced after a REFRESH_METADATA
+                // completes). On restart the writer's work is already on disk;
+                // resuming must observe that and exit cleanly.
+                val (link, _) = seedScannedMovie()
+                val seededMovieId = MetadataId(ObjectId.next())
+                val now = Clock.System.now()
+                metadataDao.insertMetadata(
+                    Metadata(
+                        id = seededMovieId,
+                        remoteId = "wire:movie:42",
+                        title = "My Movie",
+                        mediaKind = MediaKind.MOVIE,
+                        mediaType = MediaType.MOVIE,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+                mediaLinkDao.updateMetadataIds(
+                    MediaLinkMetadataUpdate(
+                        mediaLinkId = link.id,
+                        metadataId = seededMovieId,
+                        rootMetadataId = seededMovieId,
+                    ),
+                )
+                mediaLinkDao.setLifecycleState(link.id, LifecycleState.MATCHED)
+
+                val provider = SearchOnlyProvider(
+                    matches = emptyList(),
+                    onSearchInvoked = { error("search must not be called for an already-matched link") },
+                )
+                val (identifier, jobDao, queue) = makeIdentifier(provider)
+
+                val payload = JobPayload
+                    .Identify(rootRemoteId = RemoteId.parseOrThrow("wire:movie:42"))
+                    .encode()
+                queue.submit(
+                    NewJobRow(
+                        stage = Stage.IDENTIFY,
+                        targetKind = TargetKind.MEDIA_LINK,
+                        targetId = link.id.value,
+                        targetPath = "/${link.directoryId.value}/${link.id.value}",
+                        payload = payload,
+                        nextAttemptAt = 0,
+                    ),
+                )
+                val claimed = queue.claimNext(Stage.IDENTIFY, "test")!!
+                identifier.run(claimed).shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+
+                jobDao
+                    .listByTarget(TargetKind.MEDIA_LINK.name, link.id.value)
+                    .filter { it.stage == Stage.ANALYZE } shouldHaveSize 0
             }
     })

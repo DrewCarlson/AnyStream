@@ -69,7 +69,6 @@ sealed interface MetadataMutation {
 @Serializable
 data class PendingImageDownload(
     val metadataId: MetadataId,
-    val rootMetadataId: MetadataId,
     val source: ProviderImageSource,
 )
 
@@ -158,10 +157,9 @@ class MetadataWriter(
             fields = movieScalarFields(record),
         )
 
-        val pending = record.images.map { source ->
+        val pending = record.images.distinctBy { it.imageType }.map { source ->
             PendingImageDownload(
                 metadataId = metadataId,
-                rootMetadataId = metadataId,
                 source = source,
             )
         }
@@ -223,7 +221,7 @@ class MetadataWriter(
         val seasonIds = mutableListOf<MetadataId>()
         val episodeIds = mutableListOf<MetadataId>()
         val pending = mutableListOf<PendingImageDownload>()
-        record.images.forEach { src -> pending += PendingImageDownload(showId, showId, src) }
+        record.images.distinctBy { it.imageType }.forEach { src -> pending += PendingImageDownload(showId, src) }
 
         for (season in record.seasons) {
             val seasonRemote = season.remoteId.canonical
@@ -249,8 +247,8 @@ class MetadataWriter(
                 nextRefreshAt = nextRefreshFor(season, now),
             )
             seasonIds += seasonId
-            season.images.forEach { src ->
-                pending += PendingImageDownload(seasonId, showId, src)
+            season.images.distinctBy { it.imageType }.forEach { src ->
+                pending += PendingImageDownload(seasonId, src)
             }
             for (episode in season.episodes) {
                 val episodeRemote = episode.remoteId.canonical
@@ -279,8 +277,8 @@ class MetadataWriter(
                     nextRefreshAt = nextRefreshFor(episode, now),
                 )
                 episodeIds += episodeId
-                episode.images.forEach { src ->
-                    pending += PendingImageDownload(episodeId, showId, src)
+                episode.images.distinctBy { it.imageType }.forEach { src ->
+                    pending += PendingImageDownload(episodeId, src)
                 }
             }
         }

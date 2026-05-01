@@ -24,7 +24,9 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.db.util.fetchCountAsync
 import anystream.metadata.core.api.ProviderId
+import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.api.ProviderRecord
+import anystream.models.ImageType
 import anystream.models.MetadataId
 import anystream.models.RemoteId
 import io.kotest.core.spec.style.FunSpec
@@ -252,6 +254,57 @@ class MetadataWriterTest :
                 .fetchAsync()
                 .await()
             titleProvenance shouldHaveSize 1
+        }
+
+        test("write dedupes pending images per (record, imageType) so providers returning many variants don't explode the queue") {
+            // Some providers return several variants of the same image type;
+            // we only need one per (record, type).
+            val show = ProviderRecord.TvShow(
+                remoteId = RemoteId.parseOrThrow("wire:tv:5500"),
+                title = "Show",
+                images = listOf(
+                    ProviderImageSource("https://a/p1.jpg", ImageType.POSTER),
+                    ProviderImageSource("https://a/p2.jpg", ImageType.POSTER),
+                    ProviderImageSource("https://a/b1.jpg", ImageType.BACKDROP),
+                    ProviderImageSource("https://a/b2.jpg", ImageType.BACKDROP),
+                ),
+                seasons = listOf(
+                    ProviderRecord.TvSeason(
+                        remoteId = RemoteId.parseOrThrow("wire:tv:5500-1"),
+                        showRemoteId = RemoteId.parseOrThrow("wire:tv:5500"),
+                        seasonNumber = 1,
+                        images = listOf(
+                            ProviderImageSource("https://a/sp1.jpg", ImageType.POSTER),
+                            ProviderImageSource("https://a/sp2.jpg", ImageType.POSTER),
+                        ),
+                        episodes = listOf(
+                            ProviderRecord.TvEpisode(
+                                remoteId = RemoteId.parseOrThrow("wire:tv:5500-1-1"),
+                                showRemoteId = RemoteId.parseOrThrow("wire:tv:5500"),
+                                seasonNumber = 1,
+                                episodeNumber = 1,
+                                title = "E1",
+                                images = listOf(
+                                    ProviderImageSource("https://a/e1a.jpg", ImageType.POSTER),
+                                    ProviderImageSource("https://a/e1b.jpg", ImageType.POSTER),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            val mutation = writer
+                .write(show, wireProvider)
+                .shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+                .value
+                .shouldBeInstanceOf<MetadataMutation.TvShow>()
+            // Show: POSTER + BACKDROP. Season: POSTER. Episode: POSTER. = 4.
+            mutation.pendingImages shouldHaveSize 4
+            mutation.pendingImages
+                .groupingBy { it.metadataId to it.source.imageType }
+                .eachCount()
+                .values
+                .all { it == 1 } shouldBe true
         }
 
         test("write returns DatabaseFailure on invalid record") {

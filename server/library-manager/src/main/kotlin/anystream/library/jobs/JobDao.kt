@@ -42,15 +42,28 @@ interface JobDao {
     suspend fun enqueue(row: NewJobRow): JobId
 
     /**
-     * Atomically pick the next eligible PENDING row for [stage] (lowest
-     * `next_attempt_at` first), set it RUNNING, stamp `claimed_at` /
-     * `claimed_by`, increment `attempt_count`, append a `CLAIMED` job_log
-     * entry, and return the row. Returns `null` if no row is eligible.
+     * Atomically pick the next eligible PENDING row for [stage], set it
+     * RUNNING, stamp `claimed_at` / `claimed_by`, increment `attempt_count`,
+     * append a `CLAIMED` job_log entry, and return the row.
+     *
+     * Pickup ordering is `(priority asc, next_attempt_at asc, root_job_id asc,
+     * id asc)`. Lower priority numbers run first so visible work (primary
+     * images, completion of already-imported items) jumps ahead of bulk new
+     * work; within a tier, scans drain in submission order rather than
+     * round-robin.
+     *
+     * [scanInflightCap] limits how many jobs from any one scan can be
+     * RUNNING concurrently across all stages. A candidate whose
+     * `root_job_id` already has the cap-many running jobs is skipped over,
+     * so a single large scan cannot starve other work.
+     *
+     * Returns `null` if no row is eligible.
      */
     suspend fun claim(
         stage: Stage,
         claimedBy: String,
         now: Long,
+        scanInflightCap: Int = Int.MAX_VALUE,
     ): ClaimedJob?
 
     /**
@@ -72,6 +85,7 @@ interface JobDao {
         error: String,
         now: Long,
         retryAt: Long? = null,
+        terminal: Boolean = false,
     )
 
     /**
@@ -168,7 +182,175 @@ interface JobDao {
      * the format), or `null` if the target cannot be resolved.
      */
     suspend fun lookupTargetPath(target: CommandTarget): String?
+
+    /**
+     * List Scan summaries — one per root DISCOVER job, with aggregate counts
+     * across every descendant rooted at that job.
+     */
+    suspend fun listScans(
+        state: ScanState? = null,
+        libraryId: LibraryId? = null,
+        limit: Int = 50,
+        beforeRootJobId: JobId? = null,
+    ): List<ScanSummaryRow>
+
+    /**
+     * Detail view for a single scan: the summary plus every descendant task,
+     * grouped on the caller side.
+     */
+    suspend fun scanDetail(rootJobId: JobId): ScanDetailRow?
+
+    /**
+     * Summary-only counterpart to [scanDetail]. Computes the same
+     * [ScanSummaryRow] via SQL aggregates without loading every descendant
+     * task into memory. Used by the scan progress broadcaster on every
+     * job event so a 5,000-job scan doesn't read 5,000 rows per emit.
+     */
+    suspend fun scanSummary(rootJobId: JobId): ScanSummaryRow?
+
+    /**
+     * Lean variant of [itemDetail] that returns just the [ItemSummaryRow]
+     * without joining `job_log` for the timeline. Used by the item update
+     * broadcaster so each lifecycle event costs one indexed row read.
+     */
+    suspend fun findItemSummary(mediaLinkId: MediaLinkId): ItemSummaryRow?
+
+    /**
+     * Page through a scan's descendant tasks newest-first. [beforeJobId]
+     * is the cursor: pass the smallest id from the previous page to fetch
+     * the next.
+     */
+    suspend fun scanTasksPage(
+        rootJobId: JobId,
+        limit: Int,
+        beforeJobId: JobId? = null,
+    ): List<JobRow>
+
+    /**
+     * One [ScanSummaryRow] per library that currently has a non-terminal
+     * Scan. When a library has multiple in-flight scans, only the most
+     * recently-created root is returned.
+     */
+    suspend fun activeScansPerLibrary(): List<ScanSummaryRow>
+
+    /**
+     * List media-link rows for the Items view. Paged by `(lastEventAt desc,
+     * mediaLinkId desc)`. The `lastEventAt` is `media_link.lifecycle_updated_at`.
+     */
+    suspend fun listItems(
+        libraryId: LibraryId? = null,
+        state: LifecycleState? = null,
+        limit: Int = 100,
+        beforeUpdatedAt: Long? = null,
+    ): List<ItemSummaryRow>
+
+    /**
+     * Detail view for a single media link: the row's lifecycle plus a derived
+     * timeline of events (lifecycle state + per-target job_log entries).
+     */
+    suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow?
 }
+
+/**
+ * Scan-level rollup state. Maps to a status pill on the Scans view.
+ */
+enum class ScanState {
+    Running,
+    Completed,
+    Failed,
+    Cancelled,
+    Partial,
+}
+
+/**
+ * Aggregate row for the Scans list. Counts cover every job in the scan's
+ * descendant tree (including the root itself).
+ */
+data class ScanSummaryRow(
+    val rootJobId: JobId,
+    val libraryId: LibraryId?,
+    val libraryName: String?,
+    val targetPath: String,
+    val state: ScanState,
+    val startedAt: Long,
+    val completedAt: Long?,
+    val totalDescendants: Int,
+    val pendingCount: Int,
+    val runningCount: Int,
+    val doneCount: Int,
+    val failedCount: Int,
+    val cancelledCount: Int,
+    val perStageActiveCounts: Map<Stage, Int>,
+    /**
+     * Per-stage rollup for the drilldown's progress table. Server-computed
+     * so the client doesn't need every descendant task to render the
+     * "Identify 1/87" rows.
+     */
+    val perStageProgress: Map<Stage, StageProgress>,
+    /** Whether the root DISCOVER job itself is in a terminal state. */
+    val discoveryComplete: Boolean,
+    /** The stage with the most RUNNING descendants right now (excluding DISCOVER itself). */
+    val dominantStage: Stage?,
+    val itemsAdded: Int,
+    val itemsFailed: Int,
+    val itemsSkipped: Int,
+)
+
+/**
+ * Per-stage rollup carried in [ScanSummaryRow]. `total` is every job in
+ * the stage; `done` is every terminal job (DONE / FAILED / CANCELLED) so
+ * the progress bar reaches 100% even when some tasks failed terminally;
+ * `running` is `JobState.RUNNING`.
+ */
+data class StageProgress(
+    val total: Int,
+    val done: Int,
+    val running: Int,
+)
+
+/**
+ * Detail rollup for a single Scan: summary plus the full descendant list.
+ */
+data class ScanDetailRow(
+    val summary: ScanSummaryRow,
+    val tasks: List<JobRow>,
+    val itemIds: List<MediaLinkId>,
+)
+
+/**
+ * Row shape for the Items list. `metadataTitle` is null when the item has
+ * not yet been identified.
+ */
+data class ItemSummaryRow(
+    val mediaLinkId: MediaLinkId,
+    val libraryId: LibraryId?,
+    val filePath: String,
+    val lifecycleState: LifecycleState,
+    val lifecycleError: String?,
+    val lifecycleUpdatedAt: Long,
+    val metadataId: MetadataId?,
+    val metadataTitle: String?,
+)
+
+/**
+ * Detail row for one item: its current lifecycle plus a derived timeline.
+ * Timeline entries come from `job_log` rows of jobs whose target was this
+ * media link, ordered ascending. We do not persist a separate
+ * `lifecycle_event` table; timeline is derived from job log + lifecycle
+ * state for the reasons documented in the design plan.
+ */
+data class ItemDetailRow(
+    val summary: ItemSummaryRow,
+    val timeline: List<ItemTimelineEntryRow>,
+)
+
+data class ItemTimelineEntryRow(
+    val at: Long,
+    val stage: Stage,
+    val event: String,
+    val detail: String?,
+    val jobId: JobId,
+)
 
 /**
  * Discriminator for the type of target a job operates on. Mirrors the
@@ -250,9 +432,31 @@ data class NewJobRow(
     val targetPath: String,
     val payload: String? = null,
     val parentJobId: JobId? = null,
+    /**
+     * Scan-grouping id. Workers fanning out child jobs pass the claimed job's
+     * `rootJobId ?: id` here so the whole tree shares one root. Top-level
+     * commands leave this `null` and the dao stamps the inserted id back in
+     * at insert time so a self-rooted scan still has a non-null root.
+     */
+    val rootJobId: JobId? = null,
+    /**
+     * Pickup priority. Lower runs first. Default mirrors the schema default
+     * (100). Visible-work stages (primary image fetches) pass a smaller
+     * value to jump ahead of bulk work without changing pool sizes.
+     */
+    val priority: Int = DEFAULT_JOB_PRIORITY,
     val maxAttempts: Int = 5,
     val nextAttemptAt: Long,
 )
+
+/** Default pickup priority used when a caller doesn't override it. */
+const val DEFAULT_JOB_PRIORITY: Int = 100
+
+/**
+ * Reserved priority for visible-work jobs (e.g. primary image fetches for an
+ * already-imported item). Lower than [DEFAULT_JOB_PRIORITY] so it runs first.
+ */
+const val VISIBLE_WORK_JOB_PRIORITY: Int = 50
 
 /**
  * The full shape of a row in the `job` table.
@@ -266,6 +470,8 @@ data class JobRow(
     val payload: String?,
     val state: JobState,
     val parentJobId: JobId?,
+    val rootJobId: JobId?,
+    val priority: Int,
     val shouldCancel: Boolean,
     val attemptCount: Int,
     val maxAttempts: Int,
@@ -284,7 +490,14 @@ data class JobRow(
  */
 data class ClaimedJob(
     val row: JobRow,
-)
+) {
+    /**
+     * The scan-grouping id that should propagate to any jobs this worker
+     * fans out. If this row is itself the root, returns its own id.
+     */
+    val rootJobIdForChildren: JobId
+        get() = row.rootJobId ?: row.id
+}
 
 /**
  * A single row from `job_log`. Append-only history backing per-job

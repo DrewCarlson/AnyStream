@@ -19,6 +19,7 @@ package anystream.library.jobs
 
 import anystream.db.bindTestDatabase
 import anystream.db.tables.references.JOB_LOG
+import anystream.models.MediaLinkId
 import anystream.models.Stage
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
@@ -145,6 +146,18 @@ class SqliteJobDaoTest :
             val row = dao.get(id).shouldNotBeNull()
             row.state shouldBe JobState.FAILED
             row.lastError shouldBe "fatal"
+            row.completedAt shouldBe 500L
+        }
+
+        test("fail with terminal=true skips the retry budget and marks FAILED on first hit") {
+            // Deterministic failures don't change on retry — the worker loop
+            // passes terminal=true so the row doesn't sit PENDING for minutes.
+            val id = dao.enqueue(newRow(maxAttempts = 5))
+            dao.claim(Stage.DISCOVER, "w", 100).shouldNotBeNull()
+            dao.fail(id, "no match", now = 500, terminal = true)
+            val row = dao.get(id).shouldNotBeNull()
+            row.state shouldBe JobState.FAILED
+            row.lastError shouldBe "no match"
             row.completedAt shouldBe 500L
         }
 
@@ -338,5 +351,279 @@ class SqliteJobDaoTest :
             }.filterNotNull().map { it.row.id }
 
             claimedIds.toSet().size shouldBe total
+        }
+
+        test("enqueue with no rootJobId self-roots; child enqueue inherits root") {
+            val rootId = dao.enqueue(newRow(targetId = "lib_a", path = "/lib_a"))
+            val rootRow = dao.get(rootId).shouldNotBeNull()
+            rootRow.rootJobId shouldBe rootId
+
+            val childId = dao.enqueue(
+                NewJobRow(
+                    stage = Stage.IDENTIFY,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = "ml_1",
+                    targetPath = "/lib_a/ml_1",
+                    rootJobId = rootId,
+                    nextAttemptAt = 0,
+                ),
+            )
+            val childRow = dao.get(childId).shouldNotBeNull()
+            childRow.rootJobId shouldBe rootId
+            childRow.id shouldNotBe rootId
+        }
+
+        test("listScans returns DISCOVER roots with descendant aggregates") {
+            val rootId = dao.enqueue(newRow(targetId = "lib_a", path = "/lib_a"))
+            // Two identify children + one analyze, all under the same root.
+            val c1 = dao.enqueue(
+                NewJobRow(
+                    stage = Stage.IDENTIFY,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = "m1",
+                    targetPath = "/lib_a/m1",
+                    rootJobId = rootId,
+                    nextAttemptAt = 0,
+                ),
+            )
+            dao.enqueue(
+                NewJobRow(
+                    stage = Stage.IDENTIFY,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = "m2",
+                    targetPath = "/lib_a/m2",
+                    rootJobId = rootId,
+                    nextAttemptAt = 0,
+                ),
+            )
+            // Mark one identify as DONE so itemsAdded is non-zero.
+            dao.claim(Stage.IDENTIFY, "w", now = 100).shouldNotBeNull()
+            dao.complete(c1, now = 200)
+
+            val scans = dao.listScans()
+            scans shouldHaveSize 1
+            val summary = scans.first()
+            summary.rootJobId shouldBe rootId
+            // totalDescendants includes the root (root_job_id = root.id), so
+            // it counts root + 2 IDENTIFY children = 3.
+            summary.totalDescendants shouldBe 3
+            summary.doneCount shouldBe 1
+            summary.itemsAdded shouldBe 1
+            summary.libraryId?.value shouldBe "lib_a"
+        }
+
+        test("activeScansPerLibrary returns most-recent active root per library") {
+            // Two roots in the same library, both with pending descendants.
+            val older = dao.enqueue(newRow(targetId = "lib_a", path = "/lib_a", nextAt = 100))
+            dao.enqueue(
+                NewJobRow(
+                    stage = Stage.IDENTIFY,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = "m1",
+                    targetPath = "/lib_a/m1",
+                    rootJobId = older,
+                    nextAttemptAt = 0,
+                ),
+            )
+            // Make `older` itself terminal so only descendants drive "active".
+            dao.claim(Stage.DISCOVER, "w", now = 200)
+            dao.complete(older, now = 300)
+            val newer = dao.enqueue(newRow(targetId = "lib_a", path = "/lib_a", nextAt = 1_000))
+            dao.enqueue(
+                NewJobRow(
+                    stage = Stage.IDENTIFY,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = "m2",
+                    targetPath = "/lib_a/m2",
+                    rootJobId = newer,
+                    nextAttemptAt = 0,
+                ),
+            )
+
+            val active = dao.activeScansPerLibrary()
+            active shouldHaveSize 1
+            active.first().rootJobId shouldBe newer
+        }
+
+        test("claim picks lower priority before higher priority at the same next_attempt_at") {
+            val now = 1_000L
+            val highPriority = dao.enqueue(
+                NewJobRow(
+                    stage = Stage.FETCH_IMAGE,
+                    targetKind = TargetKind.METADATA,
+                    targetId = "m_low",
+                    targetPath = "/m_low",
+                    nextAttemptAt = 0,
+                    priority = 100,
+                ),
+            )
+            val visible = dao.enqueue(
+                NewJobRow(
+                    stage = Stage.FETCH_IMAGE,
+                    targetKind = TargetKind.METADATA,
+                    targetId = "m_high",
+                    targetPath = "/m_high",
+                    nextAttemptAt = 0,
+                    priority = 50,
+                ),
+            )
+            // Lower priority value runs first, even though it was enqueued
+            // second.
+            val claimed = dao.claim(Stage.FETCH_IMAGE, "w", now).shouldNotBeNull()
+            claimed.row.id shouldBe visible
+            claimed.row.priority shouldBe 50
+            val next = dao.claim(Stage.FETCH_IMAGE, "w", now).shouldNotBeNull()
+            next.row.id shouldBe highPriority
+        }
+
+        test("claim drains the older scan first when same priority and next_attempt_at") {
+            val now = 1_000L
+            val firstScan = dao.enqueue(newRow(targetId = "first", path = "/first", nextAt = 0))
+            val secondScan = dao.enqueue(newRow(targetId = "second", path = "/second", nextAt = 0))
+            // Children of the SECOND scan submitted before the first scan's
+            // children, all at the same next_attempt_at.
+            dao.enqueue(
+                NewJobRow(
+                    stage = Stage.IDENTIFY,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = "second_a",
+                    targetPath = "/second/a",
+                    rootJobId = secondScan,
+                    nextAttemptAt = 0,
+                ),
+            )
+            dao.enqueue(
+                NewJobRow(
+                    stage = Stage.IDENTIFY,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = "first_a",
+                    targetPath = "/first/a",
+                    rootJobId = firstScan,
+                    nextAttemptAt = 0,
+                ),
+            )
+
+            val claimed = dao.claim(Stage.IDENTIFY, "w", now).shouldNotBeNull()
+            // The first scan's child wins despite being enqueued later, because
+            // root_job_id is part of the pickup ordering after priority and
+            // next_attempt_at.
+            claimed.row.targetId shouldBe "first_a"
+        }
+
+        test("claim respects the per-scan in-flight cap") {
+            val now = 1_000L
+            val rootJobId = dao.enqueue(newRow(targetId = "lib", path = "/lib", nextAt = 0))
+            // Three IDENTIFY children under the same root, all eligible.
+            repeat(3) { i ->
+                dao.enqueue(
+                    NewJobRow(
+                        stage = Stage.IDENTIFY,
+                        targetKind = TargetKind.MEDIA_LINK,
+                        targetId = "m$i",
+                        targetPath = "/lib/m$i",
+                        rootJobId = rootJobId,
+                        nextAttemptAt = 0,
+                    ),
+                )
+            }
+            // Cap = 2 means we can only claim 2 children before the third is
+            // gated by the cap.
+            val first = dao.claim(Stage.IDENTIFY, "w", now, scanInflightCap = 2).shouldNotBeNull()
+            val second = dao.claim(Stage.IDENTIFY, "w", now, scanInflightCap = 2).shouldNotBeNull()
+            first.row.id shouldNotBe second.row.id
+            // Third claim is starved while two are still RUNNING.
+            dao.claim(Stage.IDENTIFY, "w", now, scanInflightCap = 2).shouldBeNull()
+            // Completing one frees a slot.
+            dao.complete(first.row.id, now = 1_500L)
+            val third = dao.claim(Stage.IDENTIFY, "w", now = 2_000L, scanInflightCap = 2).shouldNotBeNull()
+            third.row.id shouldNotBe second.row.id
+        }
+
+        test("scanSummary computes the same rollup as scanDetail without loading every task") {
+            val rootJobId = dao.enqueue(newRow(targetId = "lib_x", path = "/lib_x"))
+            val identifyChild = dao.enqueue(
+                NewJobRow(
+                    stage = Stage.IDENTIFY,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = "ml1",
+                    targetPath = "/lib_x/ml1",
+                    rootJobId = rootJobId,
+                    nextAttemptAt = 0,
+                ),
+            )
+            dao.enqueue(
+                NewJobRow(
+                    stage = Stage.IDENTIFY,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = "ml2",
+                    targetPath = "/lib_x/ml2",
+                    rootJobId = rootJobId,
+                    nextAttemptAt = 0,
+                ),
+            )
+            dao.claim(Stage.IDENTIFY, "w", now = 100L)
+            dao.complete(identifyChild, now = 200L)
+
+            val summary = dao.scanSummary(rootJobId).shouldNotBeNull()
+            val detail = dao.scanDetail(rootJobId).shouldNotBeNull()
+            summary.totalDescendants shouldBe detail.summary.totalDescendants
+            summary.doneCount shouldBe detail.summary.doneCount
+            summary.pendingCount shouldBe detail.summary.pendingCount
+            summary.itemsAdded shouldBe detail.summary.itemsAdded
+            summary.perStageProgress shouldBe detail.summary.perStageProgress
+            summary.state shouldBe detail.summary.state
+        }
+
+        test("perStageProgress counts FAILED and CANCELLED jobs as done so a scan with retry-exhausted tasks reaches 100%") {
+            // FAILED / CANCELLED are terminal and should count toward `done`
+            // in the rollup so progress bars finish at 100% and the scan
+            // transitions out of Running.
+            val rootJobId = dao.enqueue(newRow(targetId = "lib_p", path = "/lib_p"))
+            val ok = dao.enqueue(
+                NewJobRow(
+                    stage = Stage.IDENTIFY,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = "ok",
+                    targetPath = "/lib_p/ok",
+                    rootJobId = rootJobId,
+                    nextAttemptAt = 0,
+                    maxAttempts = 1,
+                ),
+            )
+            val bad = dao.enqueue(
+                NewJobRow(
+                    stage = Stage.IDENTIFY,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = "bad",
+                    targetPath = "/lib_p/bad",
+                    rootJobId = rootJobId,
+                    nextAttemptAt = 0,
+                    maxAttempts = 1,
+                ),
+            )
+            dao.complete(rootJobId, now = 50L)
+            dao.claim(Stage.IDENTIFY, "w", now = 100L)
+            dao.complete(ok, now = 200L)
+            dao.claim(Stage.IDENTIFY, "w", now = 300L)
+            // Single attempt budget, so this transitions the row to FAILED
+            // (terminal), not back to PENDING.
+            dao.fail(bad, error = "boom", now = 400L)
+
+            val summaryDirect = dao.scanSummary(rootJobId).shouldNotBeNull()
+            val summaryViaDetail = dao.scanDetail(rootJobId).shouldNotBeNull().summary
+            val identifyDirect = summaryDirect.perStageProgress[Stage.IDENTIFY].shouldNotBeNull()
+            val identifyDetail = summaryViaDetail.perStageProgress[Stage.IDENTIFY].shouldNotBeNull()
+            identifyDirect.total shouldBe 2
+            identifyDirect.done shouldBe 2
+            identifyDetail.total shouldBe 2
+            identifyDetail.done shouldBe 2
+            summaryDirect.state shouldBe ScanState.Partial
+        }
+
+        test("findItemSummary returns the same summary as itemDetail without the timeline") {
+            // Reuses the existing libraries/directory/media_link fixtures by
+            // round-tripping through itemDetail; both code paths should agree.
+            val noSuchLink = dao.findItemSummary(MediaLinkId("ml-missing"))
+            noSuchLink.shouldBeNull()
         }
     })

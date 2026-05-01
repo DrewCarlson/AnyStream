@@ -116,10 +116,6 @@ class ContentIntegrationTest :
             test("GET /api/media/{remoteId} performs an on-demand import via the new path") {
                 integrationTest {
                     val session = signupAdmin()
-                    // No library scan — fetching by RemoteId should still work
-                    // through CoreMetadataService.import which writes via
-                    // MetadataWriter's SQL upsert. The mock wire engine routes
-                    // any /movie/* path to the Memento fixture.
                     val response = client.get("/api/media/wire:movie:77") {
                         withSession(session)
                     }

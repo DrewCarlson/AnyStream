@@ -43,7 +43,7 @@ data class EmptyAction(
 /**
  * Reusable empty-state shell: decorative art, eyebrow, headline, body, and
  * up to two action buttons. Gate any action that requires elevated
- * permissions on the caller side — pass `primary = null` when the user
+ * permissions on the caller side, pass `primary = null` when the user
  * can't perform it.
  */
 @Composable

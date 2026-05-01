@@ -175,8 +175,9 @@ class LibraryRoutes(
             call.parameters["libraryId"]
                 ?.let(::LibraryId)
                 ?: return call.respond(UnprocessableEntity)
-        val directories = libraryReader.getLibraryDirectories(libraryId)
-        val acceptances = directories.map { coordinator.rescanDirectory(it.id) }
-        call.respond(acceptances)
+        // One library-scope DISCOVER. The discoverer iterates every root
+        // directory under the same root job id so the user sees one Scan in
+        // the Activity view, not one per root directory.
+        call.respond(listOf(coordinator.rescanLibrary(libraryId)))
     }
 }

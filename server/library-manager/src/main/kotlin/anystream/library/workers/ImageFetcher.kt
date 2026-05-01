@@ -80,7 +80,6 @@ class ImageFetcher(
                 imageStore
                     .save(
                         metadataId = image.metadataId,
-                        rootMetadataId = image.rootMetadataId,
                         imageType = image.source.imageType,
                         bytes = bytes,
                         source = provider.id,

@@ -17,27 +17,26 @@
  */
 package anystream.library.workers
 
+import anystream.commands.JobId
 import anystream.commands.LifecycleEvent
 import anystream.commands.WorkerOutcome
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
-import anystream.db.tables.references.METADATA
 import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
+import anystream.library.jobs.DEFAULT_JOB_PRIORITY
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobQueue
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
-import anystream.library.jobs.decodeJobPayload
+import anystream.library.jobs.VISIBLE_WORK_JOB_PRIORITY
 import anystream.library.jobs.encode
 import anystream.metadata.core.CoreMetadataService
+import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.MetadataMutation
-import anystream.metadata.core.PendingImageDownload
-import anystream.metadata.core.RefreshCadence
+import anystream.models.ImageType
 import anystream.models.LifecycleState
-import anystream.models.MediaType
 import anystream.models.MetadataId
-import anystream.models.RefreshDepth
 import anystream.models.RemoteId
 import anystream.models.Stage
 import anystream.util.isRemoteId
@@ -45,19 +44,16 @@ import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import kotlinx.coroutines.future.await
-import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
-import kotlin.time.Clock
 
 /**
  * `REFRESH_METADATA` stage worker. Resolves the [RemoteId] for a metadata
  * target, drives [CoreMetadataService.import] (which writes via
  * [anystream.metadata.core.MetadataWriter]), enqueues per-image FETCH_IMAGE
- * jobs, recomputes `metadata.next_refresh_at`, and fans out child refreshes
- * when [RefreshDepth] requests it.
- *
- * Plan §2.5 / Step 7.
+ * jobs, and bumps a previously-READY MediaLink back to READY once the
+ * canonical row has been rewritten. Children (seasons / episodes) are
+ * persisted inline by the writer rather than fanned out as their own
+ * refresh jobs.
  */
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(scope = ServerScope::class, binding = binding<Worker>())
@@ -66,10 +62,9 @@ class MetadataRefresher(
     private val coreMetadataService: CoreMetadataService,
     private val metadataDao: MetadataDao,
     private val mediaLinkDao: MediaLinkDao,
-    private val refreshCadence: RefreshCadence,
+    private val imageStore: MetadataImageStore,
     private val queue: JobQueue,
     private val lifecycle: LifecyclePublisher,
-    private val db: DSLContext,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -121,38 +116,7 @@ class MetadataRefresher(
         return when (outcome) {
             is WorkerOutcome.Success -> {
                 val mutation = outcome.value
-                enqueueImageJobs(mutation.pendingImages)
-                val depth = job.row.payload
-                    .decodeJobPayload<JobPayload.RefreshMetadata>()
-                    ?.depth ?: RefreshDepth.SELF_ONLY
-                applyDepthFanOut(mutation, depth)
-                // Refresh cadence is recomputed below only when we already have
-                // a row at this id. For initial imports, MetadataWriter set
-                // next_refresh_at as part of the upsert. Use the writer's
-                // returned mutation id (the row's opaque id) — `metadataId`
-                // before import may have been the RemoteId form for a
-                // first-time import.
-                if (record != null) {
-                    runCatching {
-                        val now = Clock.System.now()
-                        val nextAt = refreshCadence.computeNextRefreshAt(
-                            kind = record.mediaKind,
-                            mediaType = record.mediaType,
-                            status = null,
-                            firstAirDate = if (record.mediaType == MediaType.TV_SHOW) record.firstAvailableAt else null,
-                            lastAirDate = null,
-                            nextAirDate = null,
-                            releaseDate = if (record.mediaType == MediaType.MOVIE) record.firstAvailableAt else null,
-                            now = now,
-                        )
-                        db
-                            .update(METADATA)
-                            .set(METADATA.NEXT_REFRESH_AT, nextAt.toEpochMilliseconds())
-                            .where(METADATA.ID.eq(mutation.metadataId))
-                            .executeAsync()
-                            .await()
-                    }
-                }
+                enqueueImageJobs(mutation, job.rootJobIdForChildren)
                 priorReadyLinkIds.forEach { id ->
                     mediaLinkDao.setLifecycleState(id, LifecycleState.READY)
                     lifecycle.emit(LifecycleEvent.Refreshed(id))
@@ -169,9 +133,19 @@ class MetadataRefresher(
         }
     }
 
-    private suspend fun enqueueImageJobs(pending: List<PendingImageDownload>) {
+    private suspend fun enqueueImageJobs(
+        mutation: MetadataMutation,
+        rootJobId: JobId,
+    ) {
+        if (mutation.pendingImages.isEmpty()) return
         val now = System.currentTimeMillis()
-        for (image in pending) {
+        val tier = tierResolver(mutation)
+        // Skip slots already persisted on disk — the wire URL is stable, the
+        // bytes hash to the same content, and `onConflictDoNothing` would drop
+        // any duplicate insert anyway. One batched query beats N point reads.
+        val alreadyFetched = imageStore.existingTypes(mutation.pendingImages.map { it.metadataId }.toSet())
+        for (image in mutation.pendingImages) {
+            if (image.source.imageType in alreadyFetched.getOrDefault(image.metadataId, emptySet())) continue
             queue.submit(
                 NewJobRow(
                     stage = Stage.FETCH_IMAGE,
@@ -179,36 +153,51 @@ class MetadataRefresher(
                     targetId = image.metadataId.value,
                     targetPath = "/metadata/${image.metadataId.value}",
                     payload = JobPayload.FetchImage(image).encode(),
+                    rootJobId = rootJobId,
+                    priority = priorityFor(tier(image.metadataId), image.source.imageType),
                     nextAttemptAt = now,
                 ),
             )
         }
     }
 
-    private suspend fun applyDepthFanOut(
-        mutation: MetadataMutation,
-        depth: RefreshDepth,
-    ) {
-        if (depth == RefreshDepth.SELF_ONLY) return
-        if (mutation !is MetadataMutation.TvShow) return
-        val now = System.currentTimeMillis()
-        val targets: List<MetadataId> = when (depth) {
-            RefreshDepth.SELF_AND_DIRECT_CHILDREN -> mutation.seasonIds
-            RefreshDepth.SELF_AND_DESCENDANTS -> mutation.seasonIds + mutation.episodeIds
-            RefreshDepth.SELF_ONLY -> return
+    private enum class ImageTier { PRIMARY, SECONDARY, TERTIARY }
+
+    /**
+     * Primary art (movie / show poster + backdrop) is what the home grid
+     * renders, so it jumps the queue. Season art is mid-tier (show pages),
+     * episode stills + non-poster types run at default priority.
+     */
+    private fun tierResolver(mutation: MetadataMutation): (MetadataId) -> ImageTier =
+        when (mutation) {
+            is MetadataMutation.Movie -> {
+                { _ -> ImageTier.PRIMARY }
+            }
+
+            is MetadataMutation.TvShow -> {
+                val showId = mutation.metadataId
+                val seasonIds = mutation.seasonIds.toHashSet()
+                val resolve: (MetadataId) -> ImageTier = { id ->
+                    when {
+                        id == showId -> ImageTier.PRIMARY
+                        id in seasonIds -> ImageTier.SECONDARY
+                        else -> ImageTier.TERTIARY
+                    }
+                }
+                resolve
+            }
         }
-        val childPayload = JobPayload.RefreshMetadata(RefreshDepth.SELF_ONLY).encode()
-        for (id in targets) {
-            queue.submit(
-                NewJobRow(
-                    stage = Stage.REFRESH_METADATA,
-                    targetKind = TargetKind.METADATA,
-                    targetId = id.value,
-                    targetPath = "/metadata/${id.value}",
-                    payload = childPayload,
-                    nextAttemptAt = now,
-                ),
-            )
+
+    private fun priorityFor(
+        tier: ImageTier,
+        type: ImageType,
+    ): Int {
+        val isPrimaryArt = type == ImageType.POSTER || type == ImageType.BACKDROP
+        if (!isPrimaryArt) return DEFAULT_JOB_PRIORITY
+        return when (tier) {
+            ImageTier.PRIMARY -> VISIBLE_WORK_JOB_PRIORITY
+            ImageTier.SECONDARY -> (VISIBLE_WORK_JOB_PRIORITY + DEFAULT_JOB_PRIORITY) / 2
+            ImageTier.TERTIARY -> DEFAULT_JOB_PRIORITY
         }
     }
 }

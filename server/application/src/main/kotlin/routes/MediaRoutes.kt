@@ -75,11 +75,6 @@ class MediaRoutes(
             call.parameters["includePlaybackStates"]?.toBoolean() ?: true
         val playbackStateUserId = if (includePlaybackState) session.userId else null
 
-        // Path id may be either the opaque public ObjectId (the typical
-        // front-end key) or a provider-scoped RemoteId form (`wire:movie:N`).
-        // RemoteId-shaped input triggers an on-demand import — the row may
-        // not yet exist — and is then resolved to its opaque id via
-        // `metadata.remote_id`.
         val effectiveId = if (metadataId.isRemoteId) {
             val remoteId = RemoteId.parse(metadataId.value)
                 ?: return call.respond(NotFound)

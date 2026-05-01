@@ -51,6 +51,8 @@ class LibraryCoordinator(
 
     suspend fun rescanDirectory(directoryId: DirectoryId): CommandAcceptance = submit(LibraryCommand.RescanDirectory(directoryId))
 
+    suspend fun rescanLibrary(libraryId: LibraryId): CommandAcceptance = submit(LibraryCommand.RescanLibrary(libraryId))
+
     suspend fun cancelDirectory(directoryId: DirectoryId): CommandAcceptance = submit(LibraryCommand.CancelDirectory(directoryId))
 
     suspend fun identify(target: LibraryTarget): CommandAcceptance = submit(LibraryCommand.IdentifyTarget(target))

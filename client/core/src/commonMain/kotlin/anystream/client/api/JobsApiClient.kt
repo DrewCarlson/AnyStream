@@ -41,6 +41,8 @@ class JobsApiClient(
 
     suspend fun snapshot(): ProgressSnapshotView = core.http.get("/api/jobs/snapshot").bodyOrThrow()
 
+    suspend fun get(jobId: JobId): JobView = core.http.get("/api/jobs/${jobId.value}").bodyOrThrow()
+
     suspend fun jobLog(jobId: JobId): List<JobLogEntryView> = core.http.get("/api/jobs/${jobId.value}/log").bodyOrThrow()
 
     suspend fun cancel(jobId: JobId) {

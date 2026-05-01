@@ -18,9 +18,9 @@
 package anystream.library.workers
 
 import anystream.commands.WorkerOutcome
-import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
+import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.tables.references.METADATA
@@ -31,6 +31,7 @@ import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.encode
 import anystream.metadata.core.CoreMetadataService
+import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.MetadataWriter
 import anystream.metadata.core.ProviderChain
 import anystream.metadata.core.RefreshCadence
@@ -53,6 +54,7 @@ import anystream.models.Stage
 import anystream.util.ObjectId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -100,11 +102,10 @@ class MetadataRefresherTest :
     FunSpec({
 
         val db by bindTestDatabase()
+        val fs by bindFileSystem()
         val metadataDao by bindForTest({ MetadataDao(db) })
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
-
-        @Suppress("UNUSED_VARIABLE")
-        val libraryDao by bindForTest({ LibraryDao(db) })
+        val imageStore by bindForTest({ MetadataImageStore(fs.getPath("/data"), db) })
 
         test("refresh on a movie metadata bumps revision and enqueues FETCH_IMAGE per image")
             .config(timeout = Duration.parse("10s")) {
@@ -147,12 +148,11 @@ class MetadataRefresherTest :
 
                 val refresher = MetadataRefresher(
                     coreMetadataService = core,
+                    imageStore = imageStore,
                     metadataDao = metadataDao,
                     mediaLinkDao = mediaLinkDao,
-                    refreshCadence = cadence,
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
-                    db = db,
                 )
 
                 queue.submit(
@@ -187,7 +187,77 @@ class MetadataRefresherTest :
                 imageJob.row.payload!!.contains("https://x/poster.jpg") shouldBe true
             }
 
-        test("SELF_AND_DESCENDANTS on a show fans out per-season and per-episode REFRESH_METADATA jobs")
+        test("refresh skips FETCH_IMAGE for (metadataId, imageType) slots that already have bytes on disk")
+            .config(timeout = Duration.parse("10s")) {
+                // Cadence-driven re-refresh shouldn't re-fetch images whose
+                // bytes are already persisted; the URL and hash are stable.
+                val remoteId = RemoteId.parseOrThrow("wire:movie:777")
+                val metadataId = MetadataId(ObjectId.next())
+                val now = Clock.System.now()
+                metadataDao.insertMetadata(
+                    Metadata(
+                        id = metadataId,
+                        remoteId = remoteId.canonical,
+                        title = "Stub",
+                        mediaKind = MediaKind.MOVIE,
+                        mediaType = MediaType.MOVIE,
+                        createdAt = now,
+                        updatedAt = now,
+                        metadataRevision = 1,
+                        providerId = "wire",
+                    ),
+                )
+                // Pre-populate the metadata_image row for POSTER so the
+                // refresher's `imageStore.exists(...)` skip kicks in.
+                imageStore
+                    .save(
+                        metadataId = metadataId,
+                        imageType = ImageType.POSTER,
+                        bytes = ProviderImageBytes(byteArrayOf(1, 2, 3), "image/jpeg"),
+                        source = ProviderId("wire"),
+                        sourceUrl = "https://x/poster.jpg",
+                    ).shouldBeInstanceOf<WorkerOutcome.Success<java.nio.file.Path>>()
+
+                val record = ProviderRecord.Movie(
+                    remoteId = remoteId,
+                    title = "Refreshed",
+                    releaseDate = now - 30.days,
+                    images = listOf(ProviderImageSource("https://x/poster.jpg", ImageType.POSTER)),
+                )
+
+                val cadence = RefreshCadence(FakeSettings())
+                val writer = MetadataWriter(db, cadence)
+                val provider = StubProvider(record = record)
+                val core = CoreMetadataService(ProviderChain(setOf(provider)), writer)
+                val jobDao = SqliteJobDao(db)
+                val queue = SqliteJobQueue(jobDao)
+                val refresher = MetadataRefresher(
+                    coreMetadataService = core,
+                    imageStore = imageStore,
+                    metadataDao = metadataDao,
+                    mediaLinkDao = mediaLinkDao,
+                    queue = queue,
+                    lifecycle = LifecyclePublisher(),
+                )
+
+                queue.submit(
+                    NewJobRow(
+                        stage = Stage.REFRESH_METADATA,
+                        targetKind = TargetKind.METADATA,
+                        targetId = metadataId.value,
+                        targetPath = "/metadata/${metadataId.value}",
+                        payload = "{\"depth\":\"SELF_ONLY\"}",
+                        nextAttemptAt = 0,
+                    ),
+                )
+                refresher
+                    .run(queue.claimNext(Stage.REFRESH_METADATA, "test")!!)
+                    .shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+
+                queue.claimNext(Stage.FETCH_IMAGE, "test").shouldBeNull()
+            }
+
+        test("SELF_AND_DESCENDANTS on a show writes children inline and does not fan out per-child refresh jobs")
             .config(timeout = Duration.parse("10s")) {
                 val showRemote = RemoteId.parseOrThrow("wire:tv:99")
                 val seasonRemote = RemoteId.parseOrThrow("wire:tv:99-1")
@@ -240,12 +310,11 @@ class MetadataRefresherTest :
                 val queue = SqliteJobQueue(jobDao)
                 val refresher = MetadataRefresher(
                     coreMetadataService = core,
+                    imageStore = imageStore,
                     metadataDao = metadataDao,
                     mediaLinkDao = mediaLinkDao,
-                    refreshCadence = cadence,
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
-                    db = db,
                 )
 
                 queue.submit(
@@ -261,19 +330,20 @@ class MetadataRefresherTest :
                 val claimed = queue.claimNext(Stage.REFRESH_METADATA, "test")!!
                 refresher.run(claimed).shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
 
-                val followups = mutableListOf<String>()
-                while (true) {
-                    val next = queue.claimNext(Stage.REFRESH_METADATA, "test") ?: break
-                    followups += next.row.targetId
-                }
-                // One season + one episode = 2 follow-ups. Target ids are the
-                // writer-allocated opaque ids; resolve back through `remote_id`
-                // to confirm each follow-up points at the right child row.
-                followups shouldHaveSize 2
-                val followupRemotes = followups
-                    .mapNotNull { metadataDao.find(MetadataId(it))?.remoteId }
-                    .toSet()
-                followupRemotes shouldBe setOf(seasonRemote.canonical, episodeRemote.canonical)
+                // No per-child REFRESH_METADATA jobs are queued: the writer
+                // already persisted the season + episode rows when the parent
+                // fetch returned them, so re-fetching each individually would
+                // be wasted provider chatter and queue volume.
+                queue.claimNext(Stage.REFRESH_METADATA, "test").shouldBeNull()
+
+                // The children landed in the canonical metadata table and
+                // both have a non-null next_refresh_at written by the writer.
+                val seasonRow = metadataDao.findByRemoteId(seasonRemote.canonical)
+                seasonRow.shouldNotBeNull()
+                seasonRow.nextRefreshAt.shouldNotBeNull()
+                val episodeRow = metadataDao.findByRemoteId(episodeRemote.canonical)
+                episodeRow.shouldNotBeNull()
+                episodeRow.nextRefreshAt.shouldNotBeNull()
             }
 
         test("initial import: refresh job for a metadata id with no row creates the row")
@@ -299,12 +369,11 @@ class MetadataRefresherTest :
                 val queue = SqliteJobQueue(jobDao)
                 val refresher = MetadataRefresher(
                     coreMetadataService = core,
+                    imageStore = imageStore,
                     metadataDao = metadataDao,
                     mediaLinkDao = mediaLinkDao,
-                    refreshCadence = cadence,
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
-                    db = db,
                 )
 
                 // The IDENTIFY worker queues this job with the RemoteId form as
@@ -348,12 +417,11 @@ class MetadataRefresherTest :
                 val queue = SqliteJobQueue(jobDao)
                 val refresher = MetadataRefresher(
                     coreMetadataService = core,
+                    imageStore = imageStore,
                     metadataDao = metadataDao,
                     mediaLinkDao = mediaLinkDao,
-                    refreshCadence = cadence,
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
-                    db = db,
                 )
 
                 // First pass: initial import.
@@ -445,12 +513,11 @@ class MetadataRefresherTest :
                 val queue = SqliteJobQueue(jobDao)
                 val refresher = MetadataRefresher(
                     coreMetadataService = core,
+                    imageStore = imageStore,
                     metadataDao = metadataDao,
                     mediaLinkDao = mediaLinkDao,
-                    refreshCadence = cadence,
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
-                    db = db,
                 )
 
                 queue.submit(
@@ -526,12 +593,11 @@ class MetadataRefresherTest :
                 val queue = SqliteJobQueue(jobDao)
                 val refresher = MetadataRefresher(
                     coreMetadataService = core,
+                    imageStore = imageStore,
                     metadataDao = metadataDao,
                     mediaLinkDao = mediaLinkDao,
-                    refreshCadence = cadence,
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
-                    db = db,
                 )
 
                 queue.submit(

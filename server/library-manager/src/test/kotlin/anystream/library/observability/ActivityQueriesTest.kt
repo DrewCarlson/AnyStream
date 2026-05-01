@@ -29,6 +29,7 @@ import anystream.db.tables.references.JOB_LOG
 import anystream.library.jobs.JobState
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.SqliteJobDao
+import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
 import anystream.models.Descriptor
 import anystream.models.LifecycleState
@@ -116,7 +117,7 @@ class ActivityQueriesTest :
                 setJobState(d, JobState.DONE)
                 setJobState(e, JobState.FAILED)
 
-                val queries = ActivityQueries(dao)
+                val queries = ActivityQueries(dao, SqliteJobQueue(dao))
                 val counts = queries.jobCountsByState()
 
                 counts[JobState.PENDING to Stage.DISCOVER] shouldBe 2
@@ -132,7 +133,8 @@ class ActivityQueriesTest :
                 seedMediaLink(LifecycleState.SCANNED)
                 seedMediaLink(LifecycleState.MATCHED)
 
-                val queries = ActivityQueries(SqliteJobDao(db))
+                val dao = SqliteJobDao(db)
+                val queries = ActivityQueries(dao, SqliteJobQueue(dao))
                 val counts = queries.lifecycleStateCounts()
 
                 counts[LifecycleState.NEW] shouldBe 1
@@ -146,7 +148,7 @@ class ActivityQueriesTest :
                 val ids = (1..7).map { i ->
                     dao.enqueue(newRow(Stage.DISCOVER, "t$i", nextAt = i * 1000L))
                 }
-                val queries = ActivityQueries(dao)
+                val queries = ActivityQueries(dao, SqliteJobQueue(dao))
                 val rows = queries.recentJobs(limit = 5)
                 rows shouldHaveSize 5
                 // Newest first: ids[6], ids[5], ids[4], ids[3], ids[2]
@@ -176,7 +178,7 @@ class ActivityQueriesTest :
                     .values(id.value.toInt(), 200L, "HEARTBEAT", "second")
                     .execute()
 
-                val queries = ActivityQueries(dao)
+                val queries = ActivityQueries(dao, SqliteJobQueue(dao))
                 val log = queries.jobLog(id)
                 log.map { it.event } shouldContainExactly listOf("CLAIMED", "HEARTBEAT", "SUCCEEDED")
                 log.map { it.at } shouldContainExactly listOf(100L, 200L, 300L)
@@ -201,7 +203,7 @@ class ActivityQueriesTest :
                 seedMediaLink(LifecycleState.READY)
                 seedMediaLink(LifecycleState.NEW)
 
-                val queries = ActivityQueries(dao)
+                val queries = ActivityQueries(dao, SqliteJobQueue(dao))
                 val snapshot = queries.snapshot()
 
                 snapshot.activeJobCount shouldBe 2
@@ -224,7 +226,7 @@ class ActivityQueriesTest :
                 setJobState(a, JobState.RUNNING)
                 setJobState(b, JobState.RUNNING)
 
-                val queries = ActivityQueries(dao)
+                val queries = ActivityQueries(dao, SqliteJobQueue(dao))
                 val running = queries.runningJobs()
                 running.map { it.id }.toSet() shouldBe setOf(a, b)
             }

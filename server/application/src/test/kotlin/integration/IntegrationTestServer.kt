@@ -85,8 +85,6 @@ fun integrationTest(
     val librariesConfig = libraryFileTree?.let { seedTree(fs, it) }
         ?: AnyStreamConfig.LibrariesConfig()
 
-    // SQLite ":memory:" gives a different DB per connection, so back the test DB with a
-    // throwaway file on the host FS — Flyway and the app pool both connect via JDBC URL.
     val dbFile = Files.createTempFile("anystream-it-", ".db")
     Files.deleteIfExists(dbFile)
     val databaseUrl = "jdbc:sqlite:${dbFile.toAbsolutePath()}"

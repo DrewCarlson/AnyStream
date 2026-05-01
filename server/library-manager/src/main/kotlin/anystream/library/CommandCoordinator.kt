@@ -35,13 +35,13 @@ import anystream.models.MetadataTarget
 import anystream.models.Stage
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Thin layer between routes/coordinators and the persistent job queue.
- *
- * Plan §2.4. Step 5 wires the data-driven [PolicyResolver] in front of the
- * enqueue: incoming commands are resolved against live jobs and either
- * accepted, coalesced into an existing job, replace a narrower one, are
+ * Incoming commands are resolved by [PolicyResolver] against live jobs and
+ * either accepted, coalesced into an existing job, replace a narrower one,
  * rejected, held under a parent, or trigger descendant cancellation.
  */
 @SingleIn(ServerScope::class)
@@ -50,58 +50,89 @@ class CommandCoordinator(
     private val jobDao: JobDao,
     private val policyResolver: PolicyResolver,
 ) {
+    // Resolve+enqueue is a check-then-act pair against the DB. An in-process
+    // mutex serializes concurrent callers so the second one sees the first's
+    // PENDING row and coalesces. Sufficient while all writers share a JVM;
+    // for multi-process writers, move to a SQL-level partial unique index on
+    // (stage, target_id) WHERE state IN ('PENDING','RUNNING').
+    private val submitLock = Mutex()
+
     /**
      * Resolve [command] against in-flight work and return the resulting
      * [CommandAcceptance].
+     *
+     * @param rootJobId Scan-grouping id inherited from the calling worker.
+     *  Pass the worker's `rootJobIdForChildren` so any new job submitted
+     *  by this command lands under the same Scan in the Activity view.
+     *  Top-level callers (e.g. HTTP routes) leave this null and the new
+     *  job self-roots.
      */
-    suspend fun submit(command: LibraryCommand): CommandAcceptance {
-        val stage = stageFor(command)
-        val target = targetFor(command)
-        val path = jobDao.lookupTargetPath(target)
-            ?: return CommandAcceptance.Rejected(RejectionReason.TargetNotFound)
+    suspend fun submit(
+        command: LibraryCommand,
+        rootJobId: JobId? = null,
+    ): CommandAcceptance =
+        submitLock.withLock {
+            val stage = stageFor(command)
+            val target = targetFor(command)
+            val path = jobDao.lookupTargetPath(target)
+                ?: return@withLock CommandAcceptance.Rejected(RejectionReason.TargetNotFound)
 
-        val outcome = policyResolver.resolve(command, target, path, stage)
-        val now = System.currentTimeMillis()
-        val payload = payloadFor(command)
+            val outcome = policyResolver.resolve(command, target, path, stage)
+            val now = System.currentTimeMillis()
+            val payload = payloadFor(command)
 
-        return when (outcome) {
-            is PolicyOutcome.ProceedAsNew -> {
-                val jobId = jobDao.enqueue(buildRow(stage, target, path, now, parentJobId = null, payload = payload))
-                CommandAcceptance.Accepted(jobId)
-            }
-
-            is PolicyOutcome.Coalesce -> {
-                CommandAcceptance.Coalesced(outcome.existingJobId)
-            }
-
-            is PolicyOutcome.Replace -> {
-                jobDao.cancel(outcome.existingJobId, now)
-                jobDao.markShouldCancel(outcome.existingJobId, now)
-                val jobId = jobDao.enqueue(buildRow(stage, target, path, now, parentJobId = null, payload = payload))
-                CommandAcceptance.Replaced(jobId = jobId, supersededJobId = outcome.existingJobId)
-            }
-
-            is PolicyOutcome.Reject -> {
-                CommandAcceptance.Rejected(outcome.reason)
-            }
-
-            is PolicyOutcome.Hold -> {
-                val jobId = jobDao.enqueue(
-                    buildRow(stage, target, path, now, parentJobId = outcome.parentJobId, payload = payload),
-                )
-                CommandAcceptance.Accepted(jobId)
-            }
-
-            is PolicyOutcome.CancelDescendantsThenRun -> {
-                outcome.descendantJobIds.forEach { id ->
-                    jobDao.cancel(id, now)
-                    jobDao.markShouldCancel(id, now)
+            when (outcome) {
+                is PolicyOutcome.ProceedAsNew -> {
+                    val jobId = jobDao.enqueue(
+                        buildRow(stage, target, path, now, parentJobId = null, rootJobId = rootJobId, payload = payload),
+                    )
+                    CommandAcceptance.Accepted(jobId)
                 }
-                val jobId = jobDao.enqueue(buildRow(stage, target, path, now, parentJobId = null, payload = payload))
-                CommandAcceptance.Accepted(jobId)
+
+                is PolicyOutcome.Coalesce -> {
+                    CommandAcceptance.Coalesced(outcome.existingJobId)
+                }
+
+                is PolicyOutcome.Replace -> {
+                    jobDao.cancel(outcome.existingJobId, now)
+                    jobDao.markShouldCancel(outcome.existingJobId, now)
+                    val jobId = jobDao.enqueue(
+                        buildRow(stage, target, path, now, parentJobId = null, rootJobId = rootJobId, payload = payload),
+                    )
+                    CommandAcceptance.Replaced(jobId = jobId, supersededJobId = outcome.existingJobId)
+                }
+
+                is PolicyOutcome.Reject -> {
+                    CommandAcceptance.Rejected(outcome.reason)
+                }
+
+                is PolicyOutcome.Hold -> {
+                    val jobId = jobDao.enqueue(
+                        buildRow(
+                            stage,
+                            target,
+                            path,
+                            now,
+                            parentJobId = outcome.parentJobId,
+                            rootJobId = rootJobId,
+                            payload = payload,
+                        ),
+                    )
+                    CommandAcceptance.Accepted(jobId)
+                }
+
+                is PolicyOutcome.CancelDescendantsThenRun -> {
+                    outcome.descendantJobIds.forEach { id ->
+                        jobDao.cancel(id, now)
+                        jobDao.markShouldCancel(id, now)
+                    }
+                    val jobId = jobDao.enqueue(
+                        buildRow(stage, target, path, now, parentJobId = null, rootJobId = rootJobId, payload = payload),
+                    )
+                    CommandAcceptance.Accepted(jobId)
+                }
             }
         }
-    }
 
     private fun buildRow(
         stage: Stage,
@@ -109,6 +140,7 @@ class CommandCoordinator(
         path: String,
         now: Long,
         parentJobId: JobId?,
+        rootJobId: JobId? = null,
         payload: String? = null,
     ): NewJobRow =
         NewJobRow(
@@ -117,6 +149,7 @@ class CommandCoordinator(
             targetId = target.id,
             targetPath = path,
             parentJobId = parentJobId,
+            rootJobId = rootJobId,
             nextAttemptAt = now,
             payload = payload,
         )
@@ -138,6 +171,7 @@ class CommandCoordinator(
                 is LibraryCommand.AddLibraryRoot -> Stage.DISCOVER
                 is LibraryCommand.RemoveLibraryRoot -> Stage.DISCOVER
                 is LibraryCommand.RescanDirectory -> Stage.DISCOVER
+                is LibraryCommand.RescanLibrary -> Stage.DISCOVER
                 is LibraryCommand.CancelDirectory -> Stage.DISCOVER
                 is LibraryCommand.IdentifyTarget -> Stage.IDENTIFY
                 is LibraryCommand.RematchMediaLink -> Stage.IDENTIFY
@@ -154,6 +188,7 @@ class CommandCoordinator(
                 is LibraryCommand.AddLibraryRoot -> CommandTarget.Library(command.libraryId, command.path)
                 is LibraryCommand.RemoveLibraryRoot -> CommandTarget.Directory(command.directoryId)
                 is LibraryCommand.RescanDirectory -> CommandTarget.Directory(command.directoryId)
+                is LibraryCommand.RescanLibrary -> CommandTarget.Library(command.libraryId, path = null)
                 is LibraryCommand.CancelDirectory -> CommandTarget.Directory(command.directoryId)
                 is LibraryCommand.IdentifyTarget -> targetFor(command.target)
                 is LibraryCommand.RematchMediaLink -> CommandTarget.MediaLink(command.mediaLinkId)

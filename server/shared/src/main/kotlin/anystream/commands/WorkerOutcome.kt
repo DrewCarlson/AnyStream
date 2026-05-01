@@ -79,6 +79,28 @@ sealed interface WorkerOutcome<out T> {
 }
 
 /**
+ * Whether the failure is worth retrying. Deterministic failures (parse
+ * mismatches, unsupported media kinds, missing targets) produce the same
+ * outcome on every attempt and should be marked FAILED immediately;
+ * transient failures (network / IO / DB / provider) keep retrying.
+ */
+val WorkerOutcome.Failure.isRetriable: Boolean
+    get() =
+        when (this) {
+            WorkerOutcome.Failure.NoLibraryForTarget,
+            WorkerOutcome.Failure.NoProcessorForMediaKind,
+            WorkerOutcome.Failure.UnsupportedMediaKind,
+            is WorkerOutcome.Failure.ParserFailure,
+            -> false
+
+            is WorkerOutcome.Failure.Cancelled,
+            is WorkerOutcome.Failure.ProviderFailure,
+            is WorkerOutcome.Failure.IoFailure,
+            is WorkerOutcome.Failure.DatabaseFailure,
+            -> true
+        }
+
+/**
  * Inline branching helper. Mirrors `Result.fold`.
  */
 inline fun <T, R> WorkerOutcome<T>.fold(

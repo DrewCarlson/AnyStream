@@ -37,6 +37,7 @@ import java.nio.file.Path
 import java.security.MessageDigest
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.exists
+import kotlin.io.path.fileSize
 import kotlin.io.path.writeBytes
 
 @SingleIn(ServerScope::class)
@@ -50,7 +51,6 @@ class MetadataImageStore(
 
     suspend fun save(
         metadataId: MetadataId,
-        rootMetadataId: MetadataId = metadataId,
         imageType: ImageType,
         bytes: ProviderImageBytes,
         source: ProviderId,
@@ -60,12 +60,14 @@ class MetadataImageStore(
             val hash = sha256Hex(bytes.bytes)
             val ext = extensionFor(bytes.mimeType)
             val path = withContext(Dispatchers.IO) {
-                pathFor(rootMetadataId, imageType, hash, ext).also { p ->
+                pathFor(metadataId, imageType, hash, ext).also { p ->
                     p.createParentDirectories()
-                    if (!p.exists()) p.writeBytes(bytes.bytes)
+                    if (!p.exists() || p.fileSize() != bytes.bytes.size.toLong()) {
+                        p.writeBytes(bytes.bytes)
+                    }
                 }
             }
-            val now = epochSeconds()
+            val now = System.currentTimeMillis()
             db
                 .insertInto(METADATA_IMAGE)
                 .set(METADATA_IMAGE.METADATA_ID, metadataId)
@@ -88,6 +90,34 @@ class MetadataImageStore(
         }
     }
 
+    suspend fun exists(
+        metadataId: MetadataId,
+        imageType: ImageType,
+    ): Boolean = existingTypes(listOf(metadataId)).getOrDefault(metadataId, emptySet()).contains(imageType)
+
+    /**
+     * Bulk variant of [exists]. Returns the set of [ImageType]s already on
+     * disk for each metadata id, in one query. The refresher uses this to
+     * skip queueing redundant fetches for hundreds of records without paying
+     * one round-trip per record.
+     */
+    suspend fun existingTypes(metadataIds: Collection<MetadataId>): Map<MetadataId, Set<ImageType>> {
+        if (metadataIds.isEmpty()) return emptyMap()
+        val rows = db
+            .select(METADATA_IMAGE.METADATA_ID, METADATA_IMAGE.IMAGE_TYPE)
+            .from(METADATA_IMAGE)
+            .where(METADATA_IMAGE.METADATA_ID.`in`(metadataIds))
+            .fetchAsync()
+            .await()
+        val out = HashMap<MetadataId, MutableSet<ImageType>>(metadataIds.size)
+        for (row in rows) {
+            val id = row.value1() ?: continue
+            val type = row.value2()?.let { runCatching { ImageType.valueOf(it) }.getOrNull() } ?: continue
+            out.getOrPut(id) { HashSet() }.add(type)
+        }
+        return out
+    }
+
     suspend fun get(
         metadataId: MetadataId,
         imageType: ImageType,
@@ -102,28 +132,8 @@ class MetadataImageStore(
             .fetchAsync()
             .await()
             .firstOrNull() ?: return null
-        val hash = record.value1() ?: return null
-        val mime = record.value2() ?: "application/octet-stream"
-        val candidate = pathFor(metadataId, imageType, hash, extensionFor(mime))
-        return candidate.takeIf { it.exists() }
-    }
-
-    suspend fun getByContentHash(
-        metadataId: MetadataId,
-        imageType: ImageType,
-        hash: String,
-    ): Path? {
-        val mime = db
-            .select(METADATA_IMAGE.MIME_TYPE)
-            .from(METADATA_IMAGE)
-            .where(METADATA_IMAGE.METADATA_ID.eq(metadataId))
-            .and(METADATA_IMAGE.IMAGE_TYPE.eq(imageType.name))
-            .and(METADATA_IMAGE.CONTENT_HASH.eq(hash))
-            .fetchAsync()
-            .await()
-            .firstOrNull()
-            ?.value1()
-            ?: return null
+        val hash = record.getValue(METADATA_IMAGE.CONTENT_HASH) ?: return null
+        val mime = record.getValue(METADATA_IMAGE.MIME_TYPE) ?: "application/octet-stream"
         val candidate = pathFor(metadataId, imageType, hash, extensionFor(mime))
         return candidate.takeIf { it.exists() }
     }
@@ -136,6 +146,7 @@ class MetadataImageStore(
     ): Path =
         dataPath
             .resolve("metadata")
+            .resolve(pathBucketFor(metadataId.value))
             .resolve(metadataId.value)
             .resolve(imageType.name.lowercase())
             .resolve("$contentHash.$extension")
@@ -163,7 +174,5 @@ class MetadataImageStore(
             }
 
         private val HEX = "0123456789abcdef".toCharArray()
-
-        private fun epochSeconds(): Long = System.currentTimeMillis()
     }
 }

@@ -2144,3 +2144,319 @@ video {
     opacity: 1;
   }
 }
+
+// ── Activity screen ─────────────────────────────────────────────
+@keyframes as-pulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.4; }
+}
+
+@keyframes as-shimmer {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(250%); }
+}
+
+.as-activity-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.72);
+
+  &::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.4);
+    flex-shrink: 0;
+  }
+
+  &.size-md { padding: 4px 10px; font-size: 11px; }
+
+  &.tone-running {
+    background: color-mix(in oklab, $primary 18%, transparent);
+    color: $primary;
+    &::before { background: $primary; animation: as-pulse 1.4s ease-in-out infinite; }
+  }
+  &.tone-completed {
+    background: color-mix(in oklab, #7cf2a0 14%, transparent);
+    color: #7cf2a0;
+    &::before { background: #7cf2a0; }
+  }
+  &.tone-failed {
+    background: color-mix(in oklab, #ff6168 14%, transparent);
+    color: #ff6168;
+    &::before { background: #ff6168; }
+  }
+  &.tone-partial {
+    background: color-mix(in oklab, #ffb347 14%, transparent);
+    color: #ffb347;
+    &::before { background: #ffb347; }
+  }
+  &.tone-cancelled {
+    background: rgba(255, 255, 255, 0.04);
+    color: rgba(255, 255, 255, 0.48);
+    &::before { background: rgba(255, 255, 255, 0.4); }
+  }
+  &.tone-pending {
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.72);
+  }
+}
+
+.as-lifecycle-pill {
+  display: inline-flex;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.72);
+
+  &.lc-identified { background: color-mix(in oklab, #5ec8ff 14%, transparent); color: #5ec8ff; }
+  &.lc-analyzed   { background: color-mix(in oklab, #a78bfa 14%, transparent); color: #a78bfa; }
+  &.lc-enriched   { background: color-mix(in oklab, #7cf2a0 14%, transparent); color: #7cf2a0; }
+  &.lc-ready      { background: color-mix(in oklab, #7cf2a0 14%, transparent); color: #7cf2a0; }
+  &.lc-failed     { background: color-mix(in oklab, #ff6168 14%, transparent); color: #ff6168; }
+  &.lc-skipped    { background: rgba(255, 255, 255, 0.04); color: rgba(255, 255, 255, 0.48); }
+}
+
+.as-activity-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--bs-border-color);
+  margin-bottom: 22px;
+}
+
+.as-activity-tab {
+  background: none;
+  border: none;
+  padding: 10px 14px;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.55);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+
+  &.active {
+    color: white;
+    border-bottom-color: $primary;
+  }
+}
+
+.as-activity-tab-count {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.55);
+
+  .as-activity-tab.active & {
+    background: color-mix(in oklab, $primary 22%, transparent);
+    color: $primary;
+  }
+}
+
+.as-activity-card {
+  border-radius: 10px;
+  border: 1px solid var(--bs-border-color);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.as-activity-row {
+  cursor: pointer;
+  transition: background-color .12s ease;
+
+  &:hover { background: rgba(255, 255, 255, 0.025); }
+  & + & { border-top: 1px solid var(--bs-border-color); }
+}
+
+.as-activity-thead {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: rgba(255, 255, 255, 0.55);
+  text-transform: uppercase;
+  background: rgba(0, 0, 0, 0.2);
+  border-bottom: 1px solid var(--bs-border-color);
+  padding: 10px 14px;
+}
+
+.as-activity-stat {
+  padding: 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--bs-border-color);
+}
+
+.as-activity-stat-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.as-activity-stat-value {
+  font-size: 22px;
+  font-weight: 700;
+  margin-top: 6px;
+  letter-spacing: -0.3px;
+
+  &.tone-good { color: #7cf2a0; }
+  &.tone-warn { color: #ffb347; }
+  &.tone-bad  { color: #ff6168; }
+  &.tone-dim  { color: rgba(255, 255, 255, 0.55); }
+}
+
+.as-activity-stat-sub {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.48);
+  margin-top: 2px;
+}
+
+.as-activity-section {
+  font-size: 13px;
+  margin: 0 0 12px 0;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.as-activity-progress {
+  height: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 2px;
+  overflow: hidden;
+
+  > div {
+    height: 100%;
+    background: $primary;
+    border-radius: 2px;
+    transition: width .4s ease;
+
+    &.tone-done { background: #7cf2a0; }
+  }
+}
+
+.as-activity-progress-thin {
+  @extend .as-activity-progress;
+  height: 2px;
+}
+
+.as-activity-progress-shimmer {
+  height: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 2px;
+  overflow: hidden;
+  position: relative;
+
+  > div {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 40%;
+    background: linear-gradient(90deg, transparent, $primary, transparent);
+    animation: as-shimmer 1.4s linear infinite;
+  }
+}
+
+.as-activity-sidebar-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  color: rgba(255, 255, 255, 0.55);
+  text-transform: uppercase;
+  margin-bottom: 8px;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.as-activity-sidebar-line {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--bs-border-color);
+  cursor: pointer;
+  transition: background-color .12s ease;
+  &:hover { background: rgba(255, 255, 255, 0.05); }
+}
+
+.as-activity-timeline {
+  position: relative;
+  padding: 4px 0 8px 24px;
+
+  &::before {
+    content: "";
+    position: absolute;
+    left: 7px;
+    top: 8px;
+    bottom: 8px;
+    width: 1px;
+    background: var(--bs-border-color);
+  }
+}
+
+.as-activity-timeline-row {
+  position: relative;
+  padding: 6px 0 14px 0;
+
+  &::before {
+    content: "";
+    position: absolute;
+    left: -22px;
+    top: 8px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: $body-bg;
+    border: 2px solid #7cf2a0;
+  }
+
+  &.is-failed::before { border-color: #ff6168; }
+}
+
+.as-activity-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--bs-border-color);
+  color: rgba(255, 255, 255, 0.72);
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color .12s ease, color .12s ease, border-color .12s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.07);
+    color: white;
+  }
+
+  &.active {
+    background: color-mix(in oklab, $primary 20%, transparent);
+    border-color: color-mix(in oklab, $primary 60%, var(--bs-border-color));
+    color: $primary;
+    font-weight: 600;
+  }
+}

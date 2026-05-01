@@ -137,6 +137,7 @@ internal fun JobRow.toView(): JobView =
         createdAt = createdAt,
         updatedAt = updatedAt,
         completedAt = completedAt,
+        rootJobId = rootJobId?.value,
     )
 
 internal fun JobLogEntry.toView(): JobLogEntryView =

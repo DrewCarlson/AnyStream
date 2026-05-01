@@ -18,6 +18,7 @@
 package anystream.library.workers
 
 import anystream.commands.WorkerOutcome
+import anystream.commands.isRetriable
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.JobQueue
 import kotlinx.coroutines.CancellationException
@@ -38,6 +39,7 @@ class WorkerLoop(
     private val worker: Worker,
     private val queue: JobQueue,
     private val idleBackoffMs: Long = 100L,
+    private val scanInflightCap: Int = Int.MAX_VALUE,
 ) {
     private val logger = LoggerFactory.getLogger("${this::class.java.name}-${worker.workerId}")
 
@@ -47,7 +49,7 @@ class WorkerLoop(
     suspend fun run() {
         while (currentCoroutineContext().isActive) {
             val claimed: ClaimedJob? = try {
-                queue.claimNext(worker.stage, worker.workerId)
+                queue.claimNext(worker.stage, worker.workerId, scanInflightCap)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
@@ -80,10 +82,6 @@ class WorkerLoop(
             WorkerOutcome.Failure.IoFailure(cause = t, message = t.message)
         }
         val durationMs = (System.nanoTime() - started) / 1_000_000
-        // Plan §2.11: one structured INFO line per stage transition. The
-        // exception path above does NOT swallow the throwable; it is logged
-        // at error level and the IoFailure that wraps it is handed to the
-        // queue below, just like any other Failure outcome.
         val outcomeLabel = when (outcome) {
             is WorkerOutcome.Success -> "SUCCESS"
             is WorkerOutcome.Failure -> outcome.describe()
@@ -100,9 +98,17 @@ class WorkerLoop(
 
         try {
             when (outcome) {
-                is WorkerOutcome.Success -> queue.complete(claimed.row.id)
-                is WorkerOutcome.Failure.Cancelled -> queue.cancel(claimed.row.id)
-                is WorkerOutcome.Failure -> queue.fail(claimed.row.id, outcome.describe())
+                is WorkerOutcome.Success -> {
+                    queue.complete(claimed.row.id)
+                }
+
+                is WorkerOutcome.Failure.Cancelled -> {
+                    queue.cancel(claimed.row.id)
+                }
+
+                is WorkerOutcome.Failure -> {
+                    queue.fail(claimed.row.id, outcome.describe(), terminal = !outcome.isRetriable)
+                }
             }
         } catch (ce: CancellationException) {
             throw ce

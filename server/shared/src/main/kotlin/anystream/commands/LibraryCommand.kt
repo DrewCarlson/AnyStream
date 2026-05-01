@@ -49,6 +49,16 @@ sealed interface LibraryCommand {
         val directoryId: DirectoryId,
     ) : LibraryCommand
 
+    /**
+     * Rescan the entire library: one DISCOVER job at the LIBRARY scope.
+     * The discoverer iterates every root directory under one root job id so
+     * the user sees a single Scan in the Activity view.
+     */
+    @Serializable
+    data class RescanLibrary(
+        val libraryId: LibraryId,
+    ) : LibraryCommand
+
     @Serializable
     data class CancelDirectory(
         val directoryId: DirectoryId,

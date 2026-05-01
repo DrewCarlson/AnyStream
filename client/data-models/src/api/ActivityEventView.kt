@@ -109,4 +109,39 @@ sealed interface ActivityEventView {
             override val jobId: Long,
         ) : JobQueue
     }
+
+    /**
+     * A scan-level rollup change. Subscribers can update the sidebar progress
+     * line and the Scans list directly from [summary] without re-fetching.
+     */
+    @Serializable
+    data class ScanProgressUpdate(
+        val summary: ScanSummaryView,
+    ) : ActivityEventView
+
+    /**
+     * A scan reached a fully terminal state. Subscribers should drop the
+     * scan from any "active" UI and refresh the historical Scans list.
+     */
+    @Serializable
+    data class ScanCompleted(
+        val rootJobId: Long,
+        val summary: ScanSummaryView,
+    ) : ActivityEventView
+
+    /**
+     * One Item changed. Subscribers can upsert by `summary.mediaLinkId`.
+     */
+    @Serializable
+    data class ItemUpdated(
+        val summary: ItemSummaryView,
+    ) : ActivityEventView
+
+    /**
+     * One Task changed. Subscribers can upsert by `task.id`.
+     */
+    @Serializable
+    data class TaskUpdated(
+        val task: JobView,
+    ) : ActivityEventView
 }

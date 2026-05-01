@@ -32,6 +32,7 @@ import anystream.models.MetadataId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.future.await
 import kotlin.io.path.exists
@@ -104,5 +105,33 @@ class MetadataImageStoreTest :
 
             val resolved = store.get(metadataId, ImageType.POSTER).shouldNotBeNull()
             resolved.toString() shouldBe path.toString()
+        }
+
+        test("save and get use the per-record metadataId in the disk path so child records resolve correctly") {
+            // Regression: writes for season / episode images previously used
+            // their parent show id for the disk path while [get] reads by
+            // the per-record id, so the file existed but the lookup looked
+            // in the wrong directory and returned null. Verify that saving
+            // under one id and immediately reading it back agrees.
+            val seasonId = MetadataId("wire:tv:99-1")
+            seedMetadata(seasonId)
+
+            val bytes = "season-poster".toByteArray()
+            store
+                .save(
+                    metadataId = seasonId,
+                    imageType = ImageType.POSTER,
+                    bytes = ProviderImageBytes(bytes, "image/jpeg"),
+                    source = ProviderId("wire"),
+                    sourceUrl = "https://example/season.jpg",
+                ).shouldBeInstanceOf<WorkerOutcome.Success<java.nio.file.Path>>()
+
+            val resolved = store.get(seasonId, ImageType.POSTER).shouldNotBeNull()
+            resolved.exists() shouldBe true
+            resolved.readBytes().contentEquals(bytes) shouldBe true
+            // Path is sharded: metadata/{xx}/{metadataId}/{imageType}/...
+            // where xx is the last two chars of the id.
+            val expectedBucket = pathBucketFor(seasonId.value)
+            resolved.toString() shouldContain "/metadata/$expectedBucket/${seasonId.value}/poster/"
         }
     })

@@ -53,6 +53,16 @@ CREATE TABLE job
     state            TEXT    NOT NULL CHECK (state IN
                                               ('PENDING', 'RUNNING', 'FAILED', 'DONE', 'CANCELLED')),
     parent_job_id    INTEGER REFERENCES job (id) ON DELETE SET NULL,
+    -- root_job_id groups a scan-style command and every descendant fanned out
+    -- under it (e.g. a DISCOVER plus all IDENTIFY/ANALYZE/ENRICH jobs spawned
+    -- by it). Set to the job's own id if the job has no parent. Distinct from
+    -- parent_job_id, which encodes HOLD-policy ordering and is sparse.
+    root_job_id      INTEGER REFERENCES job (id) ON DELETE SET NULL,
+    -- Lower priority runs first. Workers `claim()` orders by this column
+    -- before next_attempt_at so visible work (primary images, completion of
+    -- already-imported items) jumps ahead of bulk new work without changing
+    -- pool sizes or stage parallelism.
+    priority         INTEGER NOT NULL DEFAULT 100,
     should_cancel    INTEGER NOT NULL DEFAULT 0 CHECK (should_cancel IN (0, 1)),
     attempt_count    INTEGER NOT NULL DEFAULT 0,
     max_attempts     INTEGER NOT NULL DEFAULT 5,
@@ -70,6 +80,14 @@ CREATE INDEX idx_job_pickup ON job (state, next_attempt_at)
 CREATE INDEX idx_job_target ON job (target_kind, target_id, stage);
 CREATE INDEX idx_job_path_stage ON job (target_path, stage);
 CREATE INDEX idx_job_parent ON job (parent_job_id);
+CREATE INDEX idx_job_root ON job (root_job_id);
+-- Lets the per-scan running-count check in claim() and the broadcaster's
+-- aggregate query walk an index instead of scanning the table.
+CREATE INDEX idx_job_root_state ON job (root_job_id, state);
+-- Pickup index aligned with the `(priority, next_attempt_at, root_job_id, id)`
+-- ORDER BY in claim().
+CREATE INDEX idx_job_pickup_priority ON job (priority, next_attempt_at, root_job_id, id)
+    WHERE state IN ('PENDING', 'FAILED');
 
 -- ---- job_log (append-only event trail) ------------------------------------
 CREATE TABLE job_log
@@ -362,21 +380,21 @@ VALUES
      '"30d"', NULL, strftime('%s','now') * 1000),
 
     -- Advanced tier: workers
-    ('workers.discover', '2', 'int', 'advanced', 'performance',
+    ('workers.discover', '1', 'int', 'advanced', 'performance',
      'Discover workers', 'Concurrent directory walkers.',
-     '2', '{"min":1,"max":32}', strftime('%s','now') * 1000),
+     '1', '{"min":1,"max":32}', strftime('%s','now') * 1000),
     ('workers.identify', '4', 'int', 'advanced', 'performance',
      'Identify workers', 'Concurrent provider identify calls.',
      '4', '{"min":1,"max":32}', strftime('%s','now') * 1000),
-    ('workers.analyze', '2', 'int', 'advanced', 'performance',
+    ('workers.analyze', '1', 'int', 'advanced', 'performance',
      'Analyze workers', 'Concurrent FFprobe analyzers.',
-     '2', '{"min":1,"max":32}', strftime('%s','now') * 1000),
-    ('workers.enrich', '2', 'int', 'advanced', 'performance',
+     '1', '{"min":1,"max":32}', strftime('%s','now') * 1000),
+    ('workers.enrich', '1', 'int', 'advanced', 'performance',
      'Enrich workers', 'Concurrent enrichers.',
-     '2', '{"min":1,"max":32}', strftime('%s','now') * 1000),
-    ('workers.images', '8', 'int', 'advanced', 'performance',
+     '1', '{"min":1,"max":32}', strftime('%s','now') * 1000),
+    ('workers.images', '4', 'int', 'advanced', 'performance',
      'Image workers', 'Concurrent image downloads.',
-     '8', '{"min":1,"max":64}', strftime('%s','now') * 1000),
+     '4', '{"min":1,"max":64}', strftime('%s','now') * 1000),
 
     -- Advanced tier: rate limits
     ('rate_limits.wire_rps', '5', 'int', 'advanced', 'performance',
@@ -427,6 +445,10 @@ VALUES
     ('jobs.retry_backoff', '"30s,2m,10m,1h"', 'string', 'advanced', 'performance',
      'Retry backoff', 'Backoff schedule per attempt.',
      '"30s,2m,10m,1h"', NULL, strftime('%s','now') * 1000),
+    ('jobs.scan_inflight_cap', '16', 'int', 'advanced', 'performance',
+     'Per-scan in-flight cap',
+     'Max concurrent jobs allowed per scan across all stages. Prevents one large scan from monopolising every worker pool.',
+     '16', '{"min":1,"max":256}', strftime('%s','now') * 1000),
     ('parsers.movie', '["plex","scene"]', 'json', 'advanced', 'metadata',
      'Movie parsers', 'Ordered parser pipeline.',
      '["plex","scene"]', NULL, strftime('%s','now') * 1000),

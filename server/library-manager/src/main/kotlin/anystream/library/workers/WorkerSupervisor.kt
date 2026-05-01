@@ -74,6 +74,7 @@ class WorkerSupervisor(
                 logger.info("WorkerSupervisor recovered $recovered stale RUNNING jobs")
             }
             val poolSizes = readPoolSizes()
+            val scanInflightCap = readSettingInt("jobs.scan_inflight_cap", DEFAULT_SCAN_INFLIGHT_CAP)
             Stage.entries.forEach { stage ->
                 val pool = poolSizes[stage] ?: 0
                 if (pool <= 0) return@forEach
@@ -84,7 +85,7 @@ class WorkerSupervisor(
                 }
                 repeat(pool) { index ->
                     val worker = AdaptedWorker(template, "${stage.name.lowercase()}-${index + 1}")
-                    val loop = WorkerLoop(worker, queue)
+                    val loop = WorkerLoop(worker, queue, scanInflightCap = scanInflightCap)
                     // jOOQ's transactionCoroutine blocks the calling thread waiting on a
                     // reactive subscription. Running on Dispatchers.IO keeps that block
                     // off the CPU pool where Default-thread starvation would deadlock.
@@ -102,17 +103,25 @@ class WorkerSupervisor(
         }
 
     private suspend fun readPoolSizes(): Map<Stage, Int> {
+        // Defaults match the V2 migration seeds. Changes here must stay in
+        // lockstep with the `workers.<stage>` rows so the config UI shows
+        // the same numbers a fresh install starts with.
         val defaults = mapOf(
-            Stage.DISCOVER to 2,
+            Stage.DISCOVER to 1,
             Stage.IDENTIFY to 4,
-            Stage.ANALYZE to 2,
-            Stage.ENRICH to 2,
+            Stage.ANALYZE to 1,
+            Stage.ENRICH to 1,
             Stage.REFRESH_METADATA to 2,
             Stage.FETCH_IMAGE to 4,
         )
         return defaults.mapValues { (stage, default) ->
             readSettingInt("workers.${stage.name.lowercase()}", default)
         }
+    }
+
+    private companion object {
+        /** Mirrors the `jobs.scan_inflight_cap` row seeded by V2. */
+        const val DEFAULT_SCAN_INFLIGHT_CAP = 16
     }
 
     private suspend fun readSettingInt(

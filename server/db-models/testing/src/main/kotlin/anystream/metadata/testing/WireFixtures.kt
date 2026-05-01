@@ -40,7 +40,7 @@ import kotlin.io.path.writeText
  * Pre-recorded Wire JSON fixtures served through a real [WireApiClient] over a [MockEngine], so tests
  * exercise the production deserialization path.
  *
- * Routing — `/movie/{any}` → Memento, `/tv/{any}` → The Pitt, `/search?filter=MOVIE` → Memento search,
+ * Routing: `/movie/{any}` → Memento, `/tv/{any}` → The Pitt, `/search?filter=MOVIE` → Memento search,
  * `/search?filter=TV&query=$EMPTY_TV_QUERY` → empty, any other TV search → The Pitt search.
  *
  * Flip [RECORD_MODE] to `true` to re-fetch every fixture from [WIRE_BASE_URL] into the source tree

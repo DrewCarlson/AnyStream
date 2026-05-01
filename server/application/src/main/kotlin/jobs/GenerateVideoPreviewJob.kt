@@ -20,6 +20,7 @@ package anystream.jobs
 import anystream.config.AnyStreamConfig
 import anystream.db.MediaLinkDao
 import anystream.di.ServerScope
+import anystream.metadata.core.pathBucketFor
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaLinkType
@@ -71,10 +72,11 @@ class GenerateVideoPreviewJob(
     }
 
     private suspend fun generatePreview(mediaLink: MediaLink) {
-        val outputPath = previewsPath
+        val contentDir = previewsPath
+            .resolve(pathBucketFor(mediaLink.id.value))
             .resolve(mediaLink.id.value)
             .createDirectories()
-            .resolve(PREVIEW_IMAGE_FILE_NAME)
+        val outputPath = contentDir.resolve(PREVIEW_IMAGE_FILE_NAME)
         logger.debug("Starting video preview generation in: {}", outputPath)
         try {
             ffmpeg()
@@ -92,7 +94,6 @@ class GenerateVideoPreviewJob(
             return
         }
 
-        val contentDir = previewsPath.resolve(mediaLink.id.value)
         val bifPath = contentDir.resolve("index-sd.bif")
         val frames = contentDir
             .listDirectoryEntries("preview*")

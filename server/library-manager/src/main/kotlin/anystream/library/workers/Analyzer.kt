@@ -111,6 +111,7 @@ class Analyzer(
                 targetKind = TargetKind.MEDIA_LINK,
                 targetId = mediaLinkId.value,
                 targetPath = "/${link.directoryId.value}/${mediaLinkId.value}",
+                rootJobId = job.rootJobIdForChildren,
                 nextAttemptAt = System.currentTimeMillis(),
             ),
         )

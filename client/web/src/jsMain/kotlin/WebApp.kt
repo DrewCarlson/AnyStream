@@ -37,7 +37,6 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.routing.Routes
 import anystream.routing.WebRouter
 import anystream.screens.*
-import anystream.screens.admin.ActivityScreen
 import anystream.screens.admin.SystemSettingsScreen
 import anystream.screens.settings.SettingsScreen
 import app.softwork.routingcompose.BrowserRouter
@@ -144,19 +143,13 @@ private fun ContentContainer(appGraph: JsAppGraph) {
             noMatch { redirect("/settings/server") }
         }
         route("admin") {
-            route("activity") {
-                noMatch {
-                    isWebExclusiveRoute = true
-                    ScreenContainer(client) { ActivityScreen() }
-                }
-            }
             route("settings") {
                 noMatch {
                     isWebExclusiveRoute = true
                     ScreenContainer(client) { SystemSettingsScreen() }
                 }
             }
-            noMatch { redirect("/admin/activity") }
+            noMatch { redirect("/settings/activity") }
         }
         route("media") {
             isWebExclusiveRoute = false

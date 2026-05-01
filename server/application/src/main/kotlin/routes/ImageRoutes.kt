@@ -21,6 +21,7 @@ import anystream.db.MetadataDao
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
 import anystream.metadata.core.MetadataImageStore
+import anystream.metadata.core.pathBucketFor
 import anystream.models.ImageType
 import anystream.models.MetadataId
 import anystream.util.isRemoteId
@@ -66,6 +67,7 @@ class ImageRoutes(
         val mediaLinkId = call.parameters["mediaLinkId"] ?: return call.respond(NotFound)
         val imagePath = dataPath
             .resolve("previews")
+            .resolve(pathBucketFor(mediaLinkId))
             .resolve(mediaLinkId)
             .resolve("index-sd.bif")
         if (imagePath.exists()) {

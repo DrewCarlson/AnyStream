@@ -23,11 +23,17 @@ import anystream.db.tables.records.JobRecord
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.JOB
 import anystream.db.tables.references.JOB_LOG
+import anystream.db.tables.references.LIBRARY
 import anystream.db.tables.references.MEDIA_LINK
+import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.SETTING
+import anystream.db.util.awaitFirstOrNullInto
+import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
+import anystream.db.util.intoType
 import anystream.di.ServerScope
 import anystream.models.DirectoryId
+import anystream.models.Job
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
@@ -39,10 +45,15 @@ import dev.zacsweers.metro.binding
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirst
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import kotlinx.coroutines.reactive.awaitSingle
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import org.jooq.impl.DSL.count
+import org.jooq.impl.DSL.countDistinct
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.field
+import org.jooq.impl.DSL.max
+import org.jooq.impl.SQLDataType
 import org.jooq.kotlin.coroutines.transactionCoroutine
 
 /**
@@ -83,6 +94,8 @@ class SqliteJobDao(
                 payload = row.payload,
                 state = JobState.PENDING.name,
                 parentJobId = row.parentJobId?.value?.toInt(),
+                rootJobId = row.rootJobId?.value?.toInt(),
+                priority = row.priority,
                 shouldCancel = 0,
                 attemptCount = 0,
                 maxAttempts = row.maxAttempts,
@@ -94,12 +107,24 @@ class SqliteJobDao(
                 updatedAt = row.nextAttemptAt,
                 completedAt = null,
             )
-            val inserted = db
+            val newId = db
                 .insertInto(JOB)
                 .set(record)
                 .returning(JOB.ID)
                 .awaitFirst()
-            JobId(inserted.id!!.toLong())
+                .id!!
+
+            // Self-rooted jobs (no rootJobId provided) point at themselves.
+            // Done as a follow-up update because we don't know the assigned id
+            // until after the insert returns.
+            if (row.rootJobId == null) {
+                db
+                    .update(JOB)
+                    .set(JOB.ROOT_JOB_ID, newId)
+                    .where(JOB.ID.eq(newId))
+                    .awaitFirstOrNull()
+            }
+            JobId(newId.toLong())
         }
     }
 
@@ -107,6 +132,7 @@ class SqliteJobDao(
         stage: Stage,
         claimedBy: String,
         now: Long,
+        scanInflightCap: Int,
     ): ClaimedJob? {
         // Bounded retry: only retries on lost-race; after a small handful we
         // assume contention has cleared the queue and there is nothing to do.
@@ -120,17 +146,38 @@ class SqliteJobDao(
                 .where(field("p.id", Int::class.java).eq(JOB.PARENT_JOB_ID))
                 .and(field("p.state", String::class.java).eq(JobState.DONE.name)),
         )
+        // Per-scan in-flight cap: skip a candidate whose scan already has the
+        // cap-many RUNNING jobs across all stages. Built as a correlated
+        // scalar subquery; SQLite resolves it via the (root_job_id, state)
+        // index.
+        val applyCap = scanInflightCap < Int.MAX_VALUE
         repeat(MAX_CLAIM_RETRIES) {
             val claimed: JobRow? = db.transactionCoroutine {
-                val candidate = db
+                var query = db
                     .select(JOB.ID, JOB.ATTEMPT_COUNT)
                     .from(JOB)
                     .where(JOB.STATE.eq(JobState.PENDING.name))
                     .and(JOB.STAGE.eq(stage.name))
                     .and(JOB.NEXT_ATTEMPT_AT.le(now))
                     .and(JOB.PARENT_JOB_ID.isNull.or(parentDone))
-                    .orderBy(JOB.NEXT_ATTEMPT_AT.asc(), JOB.ID.asc())
-                    .limit(1)
+                if (applyCap) {
+                    val runningCountForRoot = db
+                        .selectCount()
+                        .from(JOB.`as`("r"))
+                        .where(field("r.root_job_id", Int::class.java).eq(JOB.ROOT_JOB_ID))
+                        .and(field("r.state", String::class.java).eq(JobState.RUNNING.name))
+                        .asField<Int>()
+                    query = query.and(
+                        JOB.ROOT_JOB_ID.isNull.or(runningCountForRoot.lt(scanInflightCap)),
+                    )
+                }
+                val candidate = query
+                    .orderBy(
+                        JOB.PRIORITY.asc(),
+                        JOB.NEXT_ATTEMPT_AT.asc(),
+                        JOB.ROOT_JOB_ID.asc(),
+                        JOB.ID.asc(),
+                    ).limit(1)
                     .awaitFirstOrNull() ?: return@transactionCoroutine null
 
                 val id = candidate.value1()!!
@@ -192,6 +239,7 @@ class SqliteJobDao(
         error: String,
         now: Long,
         retryAt: Long?,
+        terminal: Boolean,
     ) {
         db.transactionCoroutine {
             val row = db
@@ -200,7 +248,7 @@ class SqliteJobDao(
                 .awaitFirstOrNull() ?: return@transactionCoroutine
             val attemptCount = row.attemptCount ?: 0
             val maxAttempts = row.maxAttempts ?: DEFAULT_MAX_ATTEMPTS
-            if (attemptCount < maxAttempts) {
+            if (!terminal && attemptCount < maxAttempts) {
                 // attemptCount is 1-based (incremented at claim). First retry
                 // uses schedule[0], so index by (attemptCount - 1).
                 val next = retryAt ?: (now + computeBackoffMs((attemptCount - 1).coerceAtLeast(0)))
@@ -466,7 +514,13 @@ class SqliteJobDao(
         return when (target) {
             is CommandTarget.Library -> {
                 val base = "/${target.libraryId.value}"
-                if (target.path.isNullOrBlank()) base else "$base${target.path.trimStart('/').let { "/$it" }}"
+                if (target.path.isNullOrBlank()) {
+                    base
+                } else {
+                    "$base${
+                        target.path.trimStart('/').let { "/$it" }
+                    }"
+                }
             }
 
             is CommandTarget.Directory -> {
@@ -502,6 +556,517 @@ class SqliteJobDao(
         }
         val lib = libraryId ?: return null
         return "/${lib.value}/${parts.joinToString("/")}"
+    }
+
+    override suspend fun listScans(
+        state: ScanState?,
+        libraryId: LibraryId?,
+        limit: Int,
+        beforeRootJobId: JobId?,
+    ): List<ScanSummaryRow> {
+        // Roots: jobs whose id == root_job_id and stage == DISCOVER. We page
+        // by created_at desc with id as a tiebreaker.
+        var rootsQuery = db
+            .selectFrom(JOB)
+            .where(JOB.STAGE.eq(Stage.DISCOVER.name))
+            .and(JOB.ID.eq(JOB.ROOT_JOB_ID))
+        if (libraryId != null) {
+            rootsQuery = rootsQuery.and(
+                JOB.TARGET_PATH
+                    .like("/${libraryId.value}/%")
+                    .or(JOB.TARGET_PATH.eq("/${libraryId.value}")),
+            )
+        }
+        if (beforeRootJobId != null) {
+            rootsQuery = rootsQuery.and(JOB.ID.lt(beforeRootJobId.value.toInt()))
+        }
+        val roots = rootsQuery
+            .orderBy(JOB.CREATED_AT.desc(), JOB.ID.desc())
+            .limit(limit)
+            .fetchAsync()
+            .await()
+            .map { it.toJobRow() }
+        val summaries = roots.map { aggregateScan(it) }
+        return if (state == null) summaries else summaries.filter { it.state == state }
+    }
+
+    override suspend fun scanDetail(rootJobId: JobId): ScanDetailRow? {
+        val rootRecord = db
+            .selectFrom(JOB)
+            .where(JOB.ID.eq(rootJobId.value.toInt()))
+            .and(JOB.STAGE.eq(Stage.DISCOVER.name))
+            .and(JOB.ID.eq(JOB.ROOT_JOB_ID))
+            .fetchAsync()
+            .await()
+            .firstOrNull() ?: return null
+        val root = rootRecord.toJobRow()
+        val tasks = db
+            .selectFrom(JOB)
+            .where(JOB.ROOT_JOB_ID.eq(rootJobId.value.toInt()))
+            .orderBy(JOB.CREATED_AT.asc(), JOB.ID.asc())
+            .fetchAsync()
+            .await()
+            .map { it.toJobRow() }
+        val itemIds = tasks
+            .filter { it.targetKind == TargetKind.MEDIA_LINK }
+            .map { MediaLinkId(it.targetId) }
+            .distinct()
+        return ScanDetailRow(
+            summary = aggregateScan(root, descendants = tasks),
+            tasks = tasks,
+            itemIds = itemIds,
+        )
+    }
+
+    override suspend fun scanSummary(rootJobId: JobId): ScanSummaryRow? {
+        val rootRecord = db
+            .selectFrom(JOB)
+            .where(JOB.ID.eq(rootJobId.value.toInt()))
+            .and(JOB.STAGE.eq(Stage.DISCOVER.name))
+            .and(JOB.ID.eq(JOB.ROOT_JOB_ID))
+            .fetchAsync()
+            .await()
+            .firstOrNull() ?: return null
+        return aggregateScanFromCounts(rootRecord.toJobRow())
+    }
+
+    override suspend fun scanTasksPage(
+        rootJobId: JobId,
+        limit: Int,
+        beforeJobId: JobId?,
+    ): List<JobRow> {
+        var query = db
+            .selectFrom(JOB)
+            .where(JOB.ROOT_JOB_ID.eq(rootJobId.value.toInt()))
+        if (beforeJobId != null) {
+            query = query.and(JOB.ID.lt(beforeJobId.value.toInt()))
+        }
+        return query
+            .orderBy(JOB.ID.desc())
+            .limit(limit)
+            .fetchAsync()
+            .await()
+            .map { it.toJobRow() }
+    }
+
+    override suspend fun activeScansPerLibrary(): List<ScanSummaryRow> {
+        // Roots that are themselves non-terminal OR that have any descendant
+        // still in PENDING/RUNNING. A correlated EXISTS keeps this in one
+        // statement.
+        val activeDescendant = exists(
+            db
+                .selectOne()
+                .from(JOB.`as`("d"))
+                .where(field("d.root_job_id", Int::class.java).eq(JOB.ID))
+                .and(
+                    field("d.state", String::class.java).`in`(
+                        JobState.PENDING.name,
+                        JobState.RUNNING.name,
+                    ),
+                ),
+        )
+        val rootSelfActive = JOB.STATE.`in`(JobState.PENDING.name, JobState.RUNNING.name)
+        val roots = db
+            .selectFrom(JOB)
+            .where(JOB.STAGE.eq(Stage.DISCOVER.name))
+            .and(JOB.ID.eq(JOB.ROOT_JOB_ID))
+            .and(rootSelfActive.or(activeDescendant))
+            .orderBy(JOB.CREATED_AT.desc(), JOB.ID.desc())
+            .fetchAsync()
+            .await()
+            .map { it.toJobRow() }
+        val summaries = roots.map { aggregateScan(it) }
+        // Most-recent active scan per library wins.
+        return summaries
+            .filter { it.libraryId != null }
+            .groupBy { it.libraryId!! }
+            .values
+            .map { perLib -> perLib.maxBy { it.startedAt } }
+    }
+
+    /**
+     * SQL-aggregate variant of [aggregateScan]. Computes the same
+     * [ScanSummaryRow] without loading every descendant row into memory:
+     * counts and per-stage rollups come from `GROUP BY (state, stage)`,
+     * and item counts from a small `(stage, state, target_kind)` group.
+     * Used for live broadcast events where the per-emit cost matters.
+     */
+    private suspend fun aggregateScanFromCounts(root: JobRow): ScanSummaryRow {
+        val rootIdInt = root.id.value.toInt()
+        val libraryId = libraryIdFromTargetPath(root.targetPath)
+        val libraryName = if (libraryId != null) {
+            db
+                .select(LIBRARY.NAME)
+                .from(LIBRARY)
+                .where(LIBRARY.ID.eq(libraryId))
+                .fetchAsync()
+                .await()
+                .firstOrNull()
+                ?.value1()
+        } else {
+            null
+        }
+        // (state, stage) histogram across the whole scan.
+        val stageStateRows = db
+            .select(JOB.STATE, JOB.STAGE, count())
+            .from(JOB)
+            .where(JOB.ROOT_JOB_ID.eq(rootIdInt))
+            .groupBy(JOB.STATE, JOB.STAGE)
+            .fetchAsync()
+            .await()
+        var pending = 0
+        var running = 0
+        var done = 0
+        var failed = 0
+        var cancelled = 0
+        val perStageActive = LinkedHashMap<Stage, Int>()
+        val perStageTotal = LinkedHashMap<Stage, Int>()
+        val perStageDone = LinkedHashMap<Stage, Int>()
+        val perStageRunning = LinkedHashMap<Stage, Int>()
+        for (row in stageStateRows) {
+            val state = JobState.valueOf(row.value1()!!)
+            val stage = Stage.valueOf(row.value2()!!)
+            val countValue = row.value3() ?: 0
+            perStageTotal[stage] = (perStageTotal[stage] ?: 0) + countValue
+            when (state) {
+                JobState.PENDING -> {
+                    pending += countValue
+                }
+
+                JobState.RUNNING -> {
+                    running += countValue
+                    perStageActive[stage] = (perStageActive[stage] ?: 0) + countValue
+                    perStageRunning[stage] = (perStageRunning[stage] ?: 0) + countValue
+                }
+
+                JobState.DONE -> {
+                    done += countValue
+                    perStageDone[stage] = (perStageDone[stage] ?: 0) + countValue
+                }
+
+                JobState.FAILED -> {
+                    failed += countValue
+                    perStageDone[stage] = (perStageDone[stage] ?: 0) + countValue
+                }
+
+                JobState.CANCELLED -> {
+                    cancelled += countValue
+                    perStageDone[stage] = (perStageDone[stage] ?: 0) + countValue
+                }
+            }
+        }
+        val perStageProgress = perStageTotal.mapValues { (stage, total) ->
+            StageProgress(
+                total = total,
+                done = perStageDone[stage] ?: 0,
+                running = perStageRunning[stage] ?: 0,
+            )
+        }
+        // Item rollups: distinct media-link target_id counts for the IDENTIFY
+        // DONE bucket (added) and any FAILED state (failed).
+        val itemsAdded = db
+            .select(countDistinct(JOB.TARGET_ID))
+            .from(JOB)
+            .where(JOB.ROOT_JOB_ID.eq(rootIdInt))
+            .and(JOB.TARGET_KIND.eq(TargetKind.MEDIA_LINK.name))
+            .and(JOB.STAGE.eq(Stage.IDENTIFY.name))
+            .and(JOB.STATE.eq(JobState.DONE.name))
+            .fetchAsync()
+            .await()
+            .firstOrNull()
+            ?.value1() ?: 0
+        val itemsFailed = db
+            .select(countDistinct(JOB.TARGET_ID))
+            .from(JOB)
+            .where(JOB.ROOT_JOB_ID.eq(rootIdInt))
+            .and(JOB.TARGET_KIND.eq(TargetKind.MEDIA_LINK.name))
+            .and(JOB.STATE.eq(JobState.FAILED.name))
+            .fetchAsync()
+            .await()
+            .firstOrNull()
+            ?.value1() ?: 0
+        val totalDescendants = pending + running + done + failed + cancelled
+        val terminalStates = setOf(JobState.DONE, JobState.FAILED, JobState.CANCELLED)
+        val rootTerminal = root.state in terminalStates
+        val anyActive = pending > 0 || running > 0 || !rootTerminal
+        val state = when {
+            anyActive -> ScanState.Running
+            root.state == JobState.CANCELLED -> ScanState.Cancelled
+            failed > 0 && done > 0 -> ScanState.Partial
+            failed > 0 -> ScanState.Failed
+            else -> ScanState.Completed
+        }
+        val completedAt = if (anyActive) {
+            null
+        } else {
+            db
+                .select(max(JOB.COMPLETED_AT))
+                .from(JOB)
+                .where(JOB.ROOT_JOB_ID.eq(rootIdInt))
+                .fetchAsync()
+                .await()
+                .firstOrNull()
+                ?.value1()
+        }
+        val dominantStage = perStageActive
+            .filterKeys { it != Stage.DISCOVER }
+            .maxByOrNull { it.value }
+            ?.key
+        return ScanSummaryRow(
+            rootJobId = root.id,
+            libraryId = libraryId,
+            libraryName = libraryName,
+            targetPath = root.targetPath,
+            state = state,
+            startedAt = root.createdAt,
+            completedAt = completedAt,
+            totalDescendants = totalDescendants,
+            pendingCount = pending,
+            runningCount = running,
+            doneCount = done,
+            failedCount = failed,
+            cancelledCount = cancelled,
+            perStageActiveCounts = perStageActive,
+            perStageProgress = perStageProgress,
+            discoveryComplete = rootTerminal,
+            dominantStage = dominantStage,
+            itemsAdded = itemsAdded,
+            itemsFailed = itemsFailed,
+            itemsSkipped = 0,
+        )
+    }
+
+    /**
+     * Aggregate a scan's descendants into a [ScanSummaryRow]. Pass [descendants]
+     * if the caller has already fetched them; otherwise we issue one extra
+     * query to load them.
+     */
+    private suspend fun aggregateScan(
+        root: JobRow,
+        descendants: List<JobRow>? = null,
+    ): ScanSummaryRow {
+        val all = descendants ?: db
+            .selectFrom(JOB)
+            .where(JOB.ROOT_JOB_ID.eq(root.id.value.toInt()))
+            .fetchAsync()
+            .await()
+            .map { it.toJobRow() }
+        val libraryId = libraryIdFromTargetPath(root.targetPath)
+        val libraryName = if (libraryId != null) {
+            db
+                .select(LIBRARY.NAME)
+                .from(LIBRARY)
+                .where(LIBRARY.ID.eq(libraryId))
+                .fetchAsync()
+                .await()
+                .firstOrNull()
+                ?.value1()
+        } else {
+            null
+        }
+        val pending = all.count { it.state == JobState.PENDING }
+        val running = all.count { it.state == JobState.RUNNING }
+        val done = all.count { it.state == JobState.DONE }
+        val failed = all.count { it.state == JobState.FAILED }
+        val cancelled = all.count { it.state == JobState.CANCELLED }
+        val perStageActive = all
+            .filter { it.state == JobState.RUNNING }
+            .groupBy { it.stage }
+            .mapValues { it.value.size }
+        val perStageProgress = all
+            .groupBy { it.stage }
+            .mapValues { (_, rows) ->
+                StageProgress(
+                    total = rows.size,
+                    done = rows.count {
+                        it.state == JobState.DONE ||
+                            it.state == JobState.FAILED ||
+                            it.state == JobState.CANCELLED
+                    },
+                    running = rows.count { it.state == JobState.RUNNING },
+                )
+            }
+        val dominantStage = perStageActive
+            .filterKeys { it != Stage.DISCOVER }
+            .maxByOrNull { it.value }
+            ?.key
+        val itemTargets = all.filter { it.targetKind == TargetKind.MEDIA_LINK }
+        val itemsAdded = itemTargets
+            .filter { it.stage == Stage.IDENTIFY && it.state == JobState.DONE }
+            .map { it.targetId }
+            .distinct()
+            .size
+        val itemsFailed = itemTargets
+            .filter { it.state == JobState.FAILED }
+            .map { it.targetId }
+            .distinct()
+            .size
+        val terminalStates = setOf(JobState.DONE, JobState.FAILED, JobState.CANCELLED)
+        val rootTerminal = root.state in terminalStates
+        val anyActive = pending > 0 || running > 0 || !rootTerminal
+        val state = when {
+            anyActive -> ScanState.Running
+            root.state == JobState.CANCELLED -> ScanState.Cancelled
+            failed > 0 && done > 0 -> ScanState.Partial
+            failed > 0 -> ScanState.Failed
+            else -> ScanState.Completed
+        }
+        val completedAt = if (anyActive) {
+            null
+        } else {
+            (all + root).mapNotNull { it.completedAt }.maxOrNull()
+        }
+        return ScanSummaryRow(
+            rootJobId = root.id,
+            libraryId = libraryId,
+            libraryName = libraryName,
+            targetPath = root.targetPath,
+            state = state,
+            startedAt = root.createdAt,
+            completedAt = completedAt,
+            totalDescendants = all.size,
+            pendingCount = pending,
+            runningCount = running,
+            doneCount = done,
+            failedCount = failed,
+            cancelledCount = cancelled,
+            perStageActiveCounts = perStageActive,
+            perStageProgress = perStageProgress,
+            discoveryComplete = rootTerminal,
+            dominantStage = dominantStage,
+            itemsAdded = itemsAdded,
+            itemsFailed = itemsFailed,
+            itemsSkipped = 0,
+        )
+    }
+
+    /**
+     * Pull the library segment from a job's target_path. Conventionally the
+     * first segment is the library id; metadata-rooted paths (`/metadata/…`)
+     * have no library and return null.
+     */
+    private fun libraryIdFromTargetPath(targetPath: String): LibraryId? {
+        val first =
+            targetPath.trim('/').substringBefore('/').takeIf { it.isNotBlank() } ?: return null
+        if (first == "metadata") return null
+        return LibraryId(first)
+    }
+
+    override suspend fun listItems(
+        libraryId: LibraryId?,
+        state: LifecycleState?,
+        limit: Int,
+        beforeUpdatedAt: Long?,
+    ): List<ItemSummaryRow> {
+        var query = db
+            .select(
+                MEDIA_LINK.ID,
+                MEDIA_LINK.DIRECTORY_ID,
+                MEDIA_LINK.FILE_PATH,
+                MEDIA_LINK.LIFECYCLE_STATE,
+                MEDIA_LINK.LIFECYCLE_ERROR,
+                MEDIA_LINK.LIFECYCLE_UPDATED_AT,
+                MEDIA_LINK.METADATA_ID,
+                METADATA.TITLE,
+                DIRECTORY.LIBRARY_ID,
+            ).from(MEDIA_LINK)
+            .leftJoin(METADATA)
+            .on(METADATA.ID.eq(MEDIA_LINK.METADATA_ID))
+            .leftJoin(DIRECTORY)
+            .on(DIRECTORY.ID.eq(MEDIA_LINK.DIRECTORY_ID))
+            .where(MEDIA_LINK.ID.isNotNull)
+        if (libraryId != null) {
+            query = query.and(DIRECTORY.LIBRARY_ID.eq(libraryId))
+        }
+        if (state != null) {
+            query = query.and(MEDIA_LINK.LIFECYCLE_STATE.eq(state.name))
+        }
+        if (beforeUpdatedAt != null) {
+            query = query.and(MEDIA_LINK.LIFECYCLE_UPDATED_AT.lt(beforeUpdatedAt))
+        }
+        return query
+            .orderBy(MEDIA_LINK.LIFECYCLE_UPDATED_AT.desc(), MEDIA_LINK.ID.desc())
+            .limit(limit)
+            .fetchAsync()
+            .await()
+            .mapNotNull { row ->
+                val rawState = row.value4() ?: return@mapNotNull null
+                val lifecycleState = runCatching { LifecycleState.valueOf(rawState) }.getOrNull()
+                    ?: return@mapNotNull null
+                ItemSummaryRow(
+                    mediaLinkId = row.value1()!!,
+                    libraryId = row.value9(),
+                    filePath = row.value3() ?: "",
+                    lifecycleState = lifecycleState,
+                    lifecycleError = row.value5(),
+                    lifecycleUpdatedAt = row.value6() ?: 0L,
+                    metadataId = row.value7(),
+                    metadataTitle = row.value8(),
+                )
+            }
+    }
+
+    override suspend fun findItemSummary(mediaLinkId: MediaLinkId): ItemSummaryRow? {
+        val record = db
+            .select(
+                MEDIA_LINK.ID,
+                MEDIA_LINK.DIRECTORY_ID,
+                MEDIA_LINK.FILE_PATH,
+                MEDIA_LINK.LIFECYCLE_STATE,
+                MEDIA_LINK.LIFECYCLE_ERROR,
+                MEDIA_LINK.LIFECYCLE_UPDATED_AT,
+                MEDIA_LINK.METADATA_ID,
+                METADATA.TITLE,
+                DIRECTORY.LIBRARY_ID,
+            ).from(MEDIA_LINK)
+            .leftJoin(METADATA)
+            .on(METADATA.ID.eq(MEDIA_LINK.METADATA_ID))
+            .leftJoin(DIRECTORY)
+            .on(DIRECTORY.ID.eq(MEDIA_LINK.DIRECTORY_ID))
+            .where(MEDIA_LINK.ID.eq(mediaLinkId))
+            .fetchAsync()
+            .await()
+            .firstOrNull() ?: return null
+        val rawState = record.value4() ?: return null
+        val lifecycleState = runCatching { LifecycleState.valueOf(rawState) }.getOrNull() ?: return null
+        return ItemSummaryRow(
+            mediaLinkId = record.value1()!!,
+            libraryId = record.value9(),
+            filePath = record.value3() ?: "",
+            lifecycleState = lifecycleState,
+            lifecycleError = record.value5(),
+            lifecycleUpdatedAt = record.value6() ?: 0L,
+            metadataId = record.value7(),
+            metadataTitle = record.value8(),
+        )
+    }
+
+    override suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow? {
+        val summary = findItemSummary(mediaLinkId) ?: return null
+        // Derived timeline: every job_log row for jobs targeting this media
+        // link, ordered ascending. Stage comes from the parent job.
+        val timeline = db
+            .select(JOB_LOG.AT, JOB_LOG.EVENT, JOB_LOG.DETAIL, JOB_LOG.JOB_ID, JOB.STAGE)
+            .from(JOB_LOG)
+            .join(JOB)
+            .on(JOB.ID.eq(JOB_LOG.JOB_ID))
+            .where(JOB.TARGET_KIND.eq(TargetKind.MEDIA_LINK.name))
+            .and(JOB.TARGET_ID.eq(mediaLinkId.value))
+            .orderBy(JOB_LOG.AT.asc(), JOB_LOG.ID.asc())
+            .fetchAsync()
+            .await()
+            .mapNotNull { row ->
+                val stage = runCatching { Stage.valueOf(row.value5()!!) }.getOrNull()
+                    ?: return@mapNotNull null
+                ItemTimelineEntryRow(
+                    at = row.value1()!!,
+                    stage = stage,
+                    event = row.value2()!!,
+                    detail = row.value3(),
+                    jobId = JobId(row.value4()!!.toLong()),
+                )
+            }
+        return ItemDetailRow(summary = summary, timeline = timeline)
     }
 
     private suspend fun resolveMediaLinkPath(mediaLinkId: MediaLinkId): String? {
@@ -582,6 +1147,8 @@ class SqliteJobDao(
             payload = payload,
             state = JobState.valueOf(state),
             parentJobId = parentJobId?.let { JobId(it.toLong()) },
+            rootJobId = rootJobId?.let { JobId(it.toLong()) },
+            priority = priority ?: DEFAULT_JOB_PRIORITY,
             shouldCancel = (shouldCancel ?: 0) != 0,
             attemptCount = attemptCount ?: 0,
             maxAttempts = maxAttempts ?: DEFAULT_MAX_ATTEMPTS,

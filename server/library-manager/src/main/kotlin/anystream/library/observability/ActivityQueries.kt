@@ -19,11 +19,19 @@ package anystream.library.observability
 
 import anystream.commands.JobId
 import anystream.di.ServerScope
+import anystream.library.jobs.ItemDetailRow
+import anystream.library.jobs.ItemSummaryRow
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.JobLogEntry
+import anystream.library.jobs.JobQueue
 import anystream.library.jobs.JobRow
 import anystream.library.jobs.JobState
+import anystream.library.jobs.ScanDetailRow
+import anystream.library.jobs.ScanState
+import anystream.library.jobs.ScanSummaryRow
+import anystream.models.LibraryId
 import anystream.models.LifecycleState
+import anystream.models.MediaLinkId
 import anystream.models.Stage
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -44,7 +52,21 @@ import dev.zacsweers.metro.SingleIn
 @Inject
 class ActivityQueries(
     private val jobDao: JobDao,
+    private val jobQueue: JobQueue,
 ) {
+    /**
+     * Cancel an entire Scan: the root DISCOVER plus every descendant that
+     * is still PENDING / RUNNING. Returns the number of jobs we attempted
+     * to cancel (terminal jobs are skipped).
+     */
+    suspend fun cancelScan(rootJobId: JobId): Int {
+        val detail = jobDao.scanDetail(rootJobId) ?: return 0
+        val terminal = setOf(JobState.DONE, JobState.FAILED, JobState.CANCELLED)
+        val targets = detail.tasks.filter { it.state !in terminal }.map { it.id }
+        targets.forEach { jobQueue.cancel(it) }
+        return targets.size
+    }
+
     /** Most-recently-created jobs across all stages, newest first. */
     suspend fun recentJobs(limit: Int = 100): List<JobRow> = jobDao.recentJobs(limit)
 
@@ -67,11 +89,41 @@ class ActivityQueries(
     suspend fun runningJobs(): List<JobRow> = jobDao.runningJobs()
 
     /**
-     * Single batch read used by the HTTP polling fallback (clients without a
-     * websocket connection). Each component is the same value the live feed
-     * exposes; issuing one [snapshot] and then subscribing to
-     * [ActivityFeed.events] gives an admin UI a complete starting state.
+     * Scan list — one row per root DISCOVER job, with descendant rollups.
      */
+    suspend fun listScans(
+        state: ScanState? = null,
+        libraryId: LibraryId? = null,
+        limit: Int = 50,
+        beforeRootJobId: JobId? = null,
+    ): List<ScanSummaryRow> = jobDao.listScans(state, libraryId, limit, beforeRootJobId)
+
+    suspend fun scanDetail(rootJobId: JobId): ScanDetailRow? = jobDao.scanDetail(rootJobId)
+
+    suspend fun scanTasksPage(
+        rootJobId: JobId,
+        limit: Int,
+        beforeJobId: JobId?,
+    ): List<JobRow> = jobDao.scanTasksPage(rootJobId, limit, beforeJobId)
+
+    /**
+     * Sidebar source: most-recent active scan per library, only those that
+     * have non-terminal work.
+     */
+    suspend fun activeScansPerLibrary(): List<ScanSummaryRow> = jobDao.activeScansPerLibrary()
+
+    /**
+     * Items list with optional library / lifecycle-state filters.
+     */
+    suspend fun listItems(
+        libraryId: LibraryId? = null,
+        state: LifecycleState? = null,
+        limit: Int = 100,
+        beforeUpdatedAt: Long? = null,
+    ): List<ItemSummaryRow> = jobDao.listItems(libraryId, state, limit, beforeUpdatedAt)
+
+    suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow? = jobDao.itemDetail(mediaLinkId)
+
     suspend fun snapshot(): ProgressSnapshot {
         val counts = jobDao.countByStateAndStage()
         val activeJobCount = counts.entries.filter { it.key.first == JobState.RUNNING }.sumOf { it.value }

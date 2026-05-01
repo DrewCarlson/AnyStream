@@ -56,8 +56,15 @@ class ActivityFeedTest :
         test("merged feed surfaces both lifecycle and job-queue events")
             .config(timeout = Duration.parse("10s")) {
                 val publisher = LifecyclePublisher()
-                val queue = SqliteJobQueue(SqliteJobDao(db))
-                val feed = ActivityFeed(publisher, queue)
+                val dao = SqliteJobDao(db)
+                val queue = SqliteJobQueue(dao)
+                val feed = ActivityFeed(
+                    publisher,
+                    queue,
+                    ScanProgressBroadcaster(queue, dao),
+                    ItemUpdateBroadcaster(publisher, dao),
+                    TaskUpdateBroadcaster(queue, dao),
+                )
 
                 coroutineScope {
                     val ready = CompletableDeferred<Unit>()

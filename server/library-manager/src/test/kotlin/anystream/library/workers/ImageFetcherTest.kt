@@ -104,7 +104,6 @@ class ImageFetcherTest :
 
                 val pending = PendingImageDownload(
                     metadataId = metadataId,
-                    rootMetadataId = metadataId,
                     source = ProviderImageSource(
                         remoteUrl = "https://x/poster.jpg",
                         imageType = ImageType.POSTER,
@@ -200,7 +199,6 @@ class ImageFetcherTest :
                 val pendings = listOf(ImageType.POSTER, ImageType.BACKDROP, ImageType.BANNER).map { type ->
                     PendingImageDownload(
                         metadataId = metadataId,
-                        rootMetadataId = metadataId,
                         source = ProviderImageSource(
                             remoteUrl = "https://x/${type.name.lowercase()}.jpg",
                             imageType = type,

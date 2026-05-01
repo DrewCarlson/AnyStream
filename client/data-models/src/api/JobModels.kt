@@ -53,6 +53,8 @@ data class JobView(
     val createdAt: Long,
     val updatedAt: Long,
     val completedAt: Long?,
+    /** Scan grouping id; equals [id] if this job is the root of a scan. */
+    val rootJobId: Long?,
 )
 
 @Serializable

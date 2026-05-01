@@ -20,12 +20,19 @@ package anystream.library
 import anystream.commands.JobId
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.CommandTarget
+import anystream.library.jobs.ItemDetailRow
+import anystream.library.jobs.ItemSummaryRow
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.JobLogEntry
 import anystream.library.jobs.JobRow
 import anystream.library.jobs.JobState
 import anystream.library.jobs.NewJobRow
+import anystream.library.jobs.ScanDetailRow
+import anystream.library.jobs.ScanState
+import anystream.library.jobs.ScanSummaryRow
+import anystream.models.LibraryId
 import anystream.models.LifecycleState
+import anystream.models.MediaLinkId
 import anystream.models.Stage
 import java.util.concurrent.atomic.AtomicLong
 
@@ -50,6 +57,7 @@ class InMemoryJobDao : JobDao {
         stage: Stage,
         claimedBy: String,
         now: Long,
+        scanInflightCap: Int,
     ): ClaimedJob? = null
 
     override suspend fun complete(
@@ -62,6 +70,7 @@ class InMemoryJobDao : JobDao {
         error: String,
         now: Long,
         retryAt: Long?,
+        terminal: Boolean,
     ) = Unit
 
     override suspend fun cancel(
@@ -107,4 +116,34 @@ class InMemoryJobDao : JobDao {
     override suspend fun lifecycleStateCounts(): Map<LifecycleState, Int> = emptyMap()
 
     override suspend fun lookupTargetPath(target: CommandTarget): String? = resolveTargetPath(target)
+
+    override suspend fun listScans(
+        state: ScanState?,
+        libraryId: LibraryId?,
+        limit: Int,
+        beforeRootJobId: JobId?,
+    ): List<ScanSummaryRow> = emptyList()
+
+    override suspend fun scanDetail(rootJobId: JobId): ScanDetailRow? = null
+
+    override suspend fun scanSummary(rootJobId: JobId): ScanSummaryRow? = null
+
+    override suspend fun findItemSummary(mediaLinkId: MediaLinkId): ItemSummaryRow? = null
+
+    override suspend fun scanTasksPage(
+        rootJobId: JobId,
+        limit: Int,
+        beforeJobId: JobId?,
+    ): List<JobRow> = emptyList()
+
+    override suspend fun activeScansPerLibrary(): List<ScanSummaryRow> = emptyList()
+
+    override suspend fun listItems(
+        libraryId: LibraryId?,
+        state: LifecycleState?,
+        limit: Int,
+        beforeUpdatedAt: Long?,
+    ): List<ItemSummaryRow> = emptyList()
+
+    override suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow? = null
 }

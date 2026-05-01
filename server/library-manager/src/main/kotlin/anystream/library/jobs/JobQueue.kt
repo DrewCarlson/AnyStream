@@ -43,16 +43,30 @@ interface JobQueue {
 
     suspend fun submit(row: NewJobRow): JobId
 
+    /**
+     * Pull the next eligible job for [stage], caps included.
+     *
+     * @param scanInflightCap See [JobDao.claim]. Default [Int.MAX_VALUE]
+     *   disables the per-scan cap; the [WorkerSupervisor] supplies the
+     *   user-configured value.
+     */
     suspend fun claimNext(
         stage: Stage,
         workerId: String,
+        scanInflightCap: Int = Int.MAX_VALUE,
     ): ClaimedJob?
 
     suspend fun complete(jobId: JobId)
 
+    /**
+     * Record a failure for [jobId]. [terminal] = false follows the retry
+     * schedule; [terminal] = true marks the row FAILED on the first hit
+     * (deterministic failures that can't succeed on a re-attempt).
+     */
     suspend fun fail(
         jobId: JobId,
         error: String,
+        terminal: Boolean = false,
     )
 
     suspend fun cancel(jobId: JobId)
@@ -119,8 +133,9 @@ class SqliteJobQueue(
     override suspend fun claimNext(
         stage: Stage,
         workerId: String,
+        scanInflightCap: Int,
     ): ClaimedJob? {
-        val claimed = dao.claim(stage, workerId, System.currentTimeMillis()) ?: return null
+        val claimed = dao.claim(stage, workerId, System.currentTimeMillis(), scanInflightCap) ?: return null
         _events.emit(JobQueueEvent.Claimed(claimed.row.id, workerId))
         return claimed
     }
@@ -133,8 +148,9 @@ class SqliteJobQueue(
     override suspend fun fail(
         jobId: JobId,
         error: String,
+        terminal: Boolean,
     ) {
-        dao.fail(jobId, error, System.currentTimeMillis())
+        dao.fail(jobId, error, System.currentTimeMillis(), terminal = terminal)
         _events.emit(JobQueueEvent.Failed(jobId, error))
     }
 

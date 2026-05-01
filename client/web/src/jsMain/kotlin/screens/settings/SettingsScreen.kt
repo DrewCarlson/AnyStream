@@ -19,6 +19,7 @@ package anystream.screens.settings
 
 import androidx.compose.runtime.Composable
 import anystream.models.LibraryId
+import anystream.screens.admin.ActivityRoutes
 import anystream.screens.settings.library.LibrariesScreen
 import anystream.screens.settings.library.MediaLinkListScreen
 import anystream.screens.settings.sections.DownloadsSection
@@ -37,6 +38,10 @@ fun RouteBuilder.SettingsScreen(subscreen: String) {
             "library" -> {
                 string { id -> MediaLinkListScreen(libraryId = LibraryId(id)) }
                 noMatch { LibrariesScreen() }
+            }
+
+            "activity" -> {
+                ActivityRoutes()
             }
 
             "profiles" -> {
