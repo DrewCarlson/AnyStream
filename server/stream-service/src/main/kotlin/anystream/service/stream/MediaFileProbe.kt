@@ -24,7 +24,6 @@ import com.github.kokorin.jaffree.StreamType
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import com.github.kokorin.jaffree.ffprobe.FFprobeResult
 import dev.zacsweers.metro.Inject
-import dev.zacsweers.metro.Provider
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.withContext
@@ -39,7 +38,7 @@ import kotlin.time.Duration.Companion.seconds
 @SingleIn(ServerScope::class)
 @Inject
 class MediaFileProbe(
-    private val ffprobe: Provider<FFprobe>,
+    private val ffprobe: () -> FFprobe,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 

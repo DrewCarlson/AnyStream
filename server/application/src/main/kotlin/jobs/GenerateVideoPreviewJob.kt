@@ -30,7 +30,6 @@ import com.github.kokorin.jaffree.ffmpeg.FFmpeg
 import com.github.kokorin.jaffree.ffmpeg.UrlInput
 import com.github.kokorin.jaffree.ffmpeg.UrlOutput
 import dev.zacsweers.metro.Inject
-import dev.zacsweers.metro.Provider
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.future.await
@@ -50,7 +49,7 @@ private const val FFMPEG_FILTER = "fps=fps=1/$PREVIEW_IMAGE_INTERVAL,scale=$PREV
 @SingleIn(ServerScope::class)
 @Inject
 class GenerateVideoPreviewJob(
-    private val ffmpeg: Provider<FFmpeg>,
+    private val ffmpeg: () -> FFmpeg,
     config: AnyStreamConfig,
     private val mediaLinkDao: MediaLinkDao,
 ) {
