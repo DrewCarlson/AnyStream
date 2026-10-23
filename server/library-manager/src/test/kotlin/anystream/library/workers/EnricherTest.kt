@@ -26,7 +26,7 @@ import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.pojos.toMediaLink
-import anystream.library.jobs.NewJobRow
+import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
@@ -110,7 +110,7 @@ class EnricherTest :
                 val enricher = Enricher(mediaLinkDao, queue, publisher)
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.ENRICH,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = videoLink.id.value,
@@ -152,7 +152,7 @@ class EnricherTest :
                 val enricher = Enricher(mediaLinkDao, queue, publisher)
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.ENRICH,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = videoLink.id.value,

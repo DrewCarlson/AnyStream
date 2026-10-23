@@ -24,7 +24,7 @@ import anystream.db.bindTestDatabase
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_IMAGE
 import anystream.library.jobs.JobPayload
-import anystream.library.jobs.NewJobRow
+import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
@@ -112,7 +112,7 @@ class ImageFetcherTest :
                 val payload = JobPayload.FetchImage(pending).encode()
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.FETCH_IMAGE,
                         targetKind = TargetKind.METADATA,
                         targetId = metadataId.value,
@@ -152,7 +152,7 @@ class ImageFetcherTest :
                 val fetcher = ImageFetcher(chain = chain, imageStore = store, queue = queue)
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.FETCH_IMAGE,
                         targetKind = TargetKind.METADATA,
                         targetId = "x",
@@ -207,7 +207,7 @@ class ImageFetcherTest :
                 }
                 pendings.forEach { p ->
                     queue.submit(
-                        NewJobRow(
+                        testNewJobRow(
                             stage = Stage.FETCH_IMAGE,
                             targetKind = TargetKind.METADATA,
                             targetId = metadataId.value,

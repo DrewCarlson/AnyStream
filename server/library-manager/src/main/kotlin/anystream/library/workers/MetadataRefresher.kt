@@ -27,6 +27,8 @@ import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.DEFAULT_JOB_PRIORITY
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobQueue
+import anystream.library.jobs.JobScope
+import anystream.library.jobs.JobTrigger
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.VISIBLE_WORK_JOB_PRIORITY
@@ -116,7 +118,12 @@ class MetadataRefresher(
         return when (outcome) {
             is WorkerOutcome.Success -> {
                 val mutation = outcome.value
-                enqueueImageJobs(mutation, job.rootJobIdForChildren)
+                enqueueImageJobs(
+                    mutation,
+                    job.rootJobIdForChildren,
+                    JobScope(job.row.libraryId, job.row.directoryId),
+                    job.row.trigger,
+                )
                 priorReadyLinkIds.forEach { id ->
                     mediaLinkDao.setLifecycleState(id, LifecycleState.READY)
                     lifecycle.emit(LifecycleEvent.Refreshed(id))
@@ -136,6 +143,8 @@ class MetadataRefresher(
     private suspend fun enqueueImageJobs(
         mutation: MetadataMutation,
         rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
     ) {
         if (mutation.pendingImages.isEmpty()) return
         val now = System.currentTimeMillis()
@@ -152,6 +161,9 @@ class MetadataRefresher(
                     targetKind = TargetKind.METADATA,
                     targetId = image.metadataId.value,
                     targetPath = "/metadata/${image.metadataId.value}",
+                    libraryId = scope.libraryId,
+                    directoryId = scope.directoryId,
+                    trigger = trigger,
                     payload = JobPayload.FetchImage(image).encode(),
                     rootJobId = rootJobId,
                     priority = priorityFor(tier(image.metadataId), image.source.imageType),

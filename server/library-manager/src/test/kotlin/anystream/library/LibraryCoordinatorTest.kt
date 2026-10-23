@@ -19,6 +19,7 @@ package anystream.library
 
 import anystream.commands.CommandAcceptance
 import anystream.db.bindForTest
+import anystream.library.jobs.stubJobScopeResolver
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.LibraryTarget
@@ -41,7 +42,7 @@ class LibraryCoordinatorTest :
     FunSpec({
         val jobDao by bindForTest({ InMemoryJobDao() })
         val coordinator by bindForTest({
-            LibraryCoordinator(CommandCoordinator(jobDao, NoOpPolicyResolver()))
+            LibraryCoordinator(CommandCoordinator(jobDao, NoOpPolicyResolver(), stubJobScopeResolver()))
         })
 
         test("addLibraryRoot enqueues DISCOVER job") {

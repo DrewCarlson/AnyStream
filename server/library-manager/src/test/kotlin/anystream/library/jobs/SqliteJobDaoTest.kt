@@ -48,7 +48,7 @@ class SqliteJobDaoTest :
             nextAt: Long = 0,
             maxAttempts: Int = 5,
         ): NewJobRow =
-            NewJobRow(
+            testNewJobRow(
                 stage = stage,
                 targetKind = TargetKind.LIBRARY,
                 targetId = targetId,
@@ -219,7 +219,7 @@ class SqliteJobDaoTest :
 
         test("claim skips a row whose parent_job_id parent is not yet DONE (HOLD gating)") {
             val parentId = dao.enqueue(newRow(targetId = "parent", path = "/lib_a"))
-            val childRow = NewJobRow(
+            val childRow = testNewJobRow(
                 stage = Stage.IDENTIFY,
                 targetKind = TargetKind.MEDIA_LINK,
                 targetId = "child",
@@ -251,7 +251,7 @@ class SqliteJobDaoTest :
                 newRow(targetId = "p", path = "/lib_b", maxAttempts = 1),
             )
             dao.enqueue(
-                NewJobRow(
+                testNewJobRow(
                     stage = Stage.IDENTIFY,
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = "c",
@@ -359,7 +359,7 @@ class SqliteJobDaoTest :
             rootRow.rootJobId shouldBe rootId
 
             val childId = dao.enqueue(
-                NewJobRow(
+                testNewJobRow(
                     stage = Stage.IDENTIFY,
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = "ml_1",
@@ -377,7 +377,7 @@ class SqliteJobDaoTest :
             val rootId = dao.enqueue(newRow(targetId = "lib_a", path = "/lib_a"))
             // Two identify children + one analyze, all under the same root.
             val c1 = dao.enqueue(
-                NewJobRow(
+                testNewJobRow(
                     stage = Stage.IDENTIFY,
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = "m1",
@@ -387,7 +387,7 @@ class SqliteJobDaoTest :
                 ),
             )
             dao.enqueue(
-                NewJobRow(
+                testNewJobRow(
                     stage = Stage.IDENTIFY,
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = "m2",
@@ -416,7 +416,7 @@ class SqliteJobDaoTest :
             // Two roots in the same library, both with pending descendants.
             val older = dao.enqueue(newRow(targetId = "lib_a", path = "/lib_a", nextAt = 100))
             dao.enqueue(
-                NewJobRow(
+                testNewJobRow(
                     stage = Stage.IDENTIFY,
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = "m1",
@@ -430,7 +430,7 @@ class SqliteJobDaoTest :
             dao.complete(older, now = 300)
             val newer = dao.enqueue(newRow(targetId = "lib_a", path = "/lib_a", nextAt = 1_000))
             dao.enqueue(
-                NewJobRow(
+                testNewJobRow(
                     stage = Stage.IDENTIFY,
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = "m2",
@@ -448,7 +448,7 @@ class SqliteJobDaoTest :
         test("claim picks lower priority before higher priority at the same next_attempt_at") {
             val now = 1_000L
             val highPriority = dao.enqueue(
-                NewJobRow(
+                testNewJobRow(
                     stage = Stage.FETCH_IMAGE,
                     targetKind = TargetKind.METADATA,
                     targetId = "m_low",
@@ -458,7 +458,7 @@ class SqliteJobDaoTest :
                 ),
             )
             val visible = dao.enqueue(
-                NewJobRow(
+                testNewJobRow(
                     stage = Stage.FETCH_IMAGE,
                     targetKind = TargetKind.METADATA,
                     targetId = "m_high",
@@ -483,7 +483,7 @@ class SqliteJobDaoTest :
             // Children of the SECOND scan submitted before the first scan's
             // children, all at the same next_attempt_at.
             dao.enqueue(
-                NewJobRow(
+                testNewJobRow(
                     stage = Stage.IDENTIFY,
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = "second_a",
@@ -493,7 +493,7 @@ class SqliteJobDaoTest :
                 ),
             )
             dao.enqueue(
-                NewJobRow(
+                testNewJobRow(
                     stage = Stage.IDENTIFY,
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = "first_a",
@@ -516,7 +516,7 @@ class SqliteJobDaoTest :
             // Three IDENTIFY children under the same root, all eligible.
             repeat(3) { i ->
                 dao.enqueue(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.IDENTIFY,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = "m$i",
@@ -542,7 +542,7 @@ class SqliteJobDaoTest :
         test("scanSummary computes the same rollup as scanDetail without loading every task") {
             val rootJobId = dao.enqueue(newRow(targetId = "lib_x", path = "/lib_x"))
             val identifyChild = dao.enqueue(
-                NewJobRow(
+                testNewJobRow(
                     stage = Stage.IDENTIFY,
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = "ml1",
@@ -552,7 +552,7 @@ class SqliteJobDaoTest :
                 ),
             )
             dao.enqueue(
-                NewJobRow(
+                testNewJobRow(
                     stage = Stage.IDENTIFY,
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = "ml2",
@@ -580,7 +580,7 @@ class SqliteJobDaoTest :
             // transitions out of Running.
             val rootJobId = dao.enqueue(newRow(targetId = "lib_p", path = "/lib_p"))
             val ok = dao.enqueue(
-                NewJobRow(
+                testNewJobRow(
                     stage = Stage.IDENTIFY,
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = "ok",
@@ -591,7 +591,7 @@ class SqliteJobDaoTest :
                 ),
             )
             val bad = dao.enqueue(
-                NewJobRow(
+                testNewJobRow(
                     stage = Stage.IDENTIFY,
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = "bad",

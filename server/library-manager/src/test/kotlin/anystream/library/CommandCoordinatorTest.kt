@@ -21,6 +21,7 @@ import anystream.commands.CommandAcceptance
 import anystream.commands.LibraryCommand
 import anystream.commands.RejectionReason
 import anystream.library.jobs.TargetKind
+import anystream.library.jobs.stubJobScopeResolver
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.LibraryTarget
@@ -100,7 +101,7 @@ class CommandCoordinatorTest :
             test(label) {
                 val (expectedStage, expectedKind) = expected
                 val dao = InMemoryJobDao()
-                val coordinator = CommandCoordinator(dao, NoOpPolicyResolver())
+                val coordinator = CommandCoordinator(dao, NoOpPolicyResolver(), stubJobScopeResolver())
 
                 val acceptance = coordinator.submit(command)
 
@@ -115,7 +116,7 @@ class CommandCoordinatorTest :
 
         test("rejects with TargetNotFound when DAO returns no path") {
             val dao = InMemoryJobDao().apply { resolveTargetPath = { null } }
-            val coordinator = CommandCoordinator(dao, NoOpPolicyResolver())
+            val coordinator = CommandCoordinator(dao, NoOpPolicyResolver(), stubJobScopeResolver())
 
             val acceptance = coordinator.submit(LibraryCommand.RescanDirectory(dirId))
 

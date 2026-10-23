@@ -25,6 +25,9 @@ import anystream.di.ServerScope
 import anystream.library.jobs.CommandTarget
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.JobPayload
+import anystream.library.jobs.JobScope
+import anystream.library.jobs.JobScopeResolver
+import anystream.library.jobs.JobTrigger
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.encode
@@ -49,6 +52,7 @@ import kotlinx.coroutines.sync.withLock
 class CommandCoordinator(
     private val jobDao: JobDao,
     private val policyResolver: PolicyResolver,
+    private val scopeResolver: JobScopeResolver,
 ) {
     // Resolve+enqueue is a check-then-act pair against the DB. An in-process
     // mutex serializes concurrent callers so the second one sees the first's
@@ -70,11 +74,15 @@ class CommandCoordinator(
     suspend fun submit(
         command: LibraryCommand,
         rootJobId: JobId? = null,
+        scopeOverride: JobScope? = null,
+        trigger: JobTrigger = JobTrigger.AUTO,
     ): CommandAcceptance =
         submitLock.withLock {
             val stage = stageFor(command)
             val target = targetFor(command)
             val path = jobDao.lookupTargetPath(target)
+                ?: return@withLock CommandAcceptance.Rejected(RejectionReason.TargetNotFound)
+            val scope = scopeOverride ?: scopeResolver.resolve(target)
                 ?: return@withLock CommandAcceptance.Rejected(RejectionReason.TargetNotFound)
 
             val outcome = policyResolver.resolve(command, target, path, stage)
@@ -84,7 +92,7 @@ class CommandCoordinator(
             when (outcome) {
                 is PolicyOutcome.ProceedAsNew -> {
                     val jobId = jobDao.enqueue(
-                        buildRow(stage, target, path, now, parentJobId = null, rootJobId = rootJobId, payload = payload),
+                        buildRow(stage, target, path, scope, trigger, now, parentJobId = null, rootJobId = rootJobId, payload = payload),
                     )
                     CommandAcceptance.Accepted(jobId)
                 }
@@ -97,7 +105,7 @@ class CommandCoordinator(
                     jobDao.cancel(outcome.existingJobId, now)
                     jobDao.markShouldCancel(outcome.existingJobId, now)
                     val jobId = jobDao.enqueue(
-                        buildRow(stage, target, path, now, parentJobId = null, rootJobId = rootJobId, payload = payload),
+                        buildRow(stage, target, path, scope, trigger, now, parentJobId = null, rootJobId = rootJobId, payload = payload),
                     )
                     CommandAcceptance.Replaced(jobId = jobId, supersededJobId = outcome.existingJobId)
                 }
@@ -112,6 +120,8 @@ class CommandCoordinator(
                             stage,
                             target,
                             path,
+                            scope,
+                            trigger,
                             now,
                             parentJobId = outcome.parentJobId,
                             rootJobId = rootJobId,
@@ -127,7 +137,7 @@ class CommandCoordinator(
                         jobDao.markShouldCancel(id, now)
                     }
                     val jobId = jobDao.enqueue(
-                        buildRow(stage, target, path, now, parentJobId = null, rootJobId = rootJobId, payload = payload),
+                        buildRow(stage, target, path, scope, trigger, now, parentJobId = null, rootJobId = rootJobId, payload = payload),
                     )
                     CommandAcceptance.Accepted(jobId)
                 }
@@ -138,6 +148,8 @@ class CommandCoordinator(
         stage: Stage,
         target: CommandTarget,
         path: String,
+        scope: JobScope,
+        trigger: JobTrigger,
         now: Long,
         parentJobId: JobId?,
         rootJobId: JobId? = null,
@@ -148,6 +160,9 @@ class CommandCoordinator(
             targetKind = target.kind,
             targetId = target.id,
             targetPath = path,
+            libraryId = scope.libraryId,
+            directoryId = scope.directoryId,
+            trigger = trigger,
             parentJobId = parentJobId,
             rootJobId = rootJobId,
             nextAttemptAt = now,

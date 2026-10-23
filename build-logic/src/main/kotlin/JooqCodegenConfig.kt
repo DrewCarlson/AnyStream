@@ -146,6 +146,7 @@ fun forcedTypes(): List<ForcedType> =
             includeExpression = listOf(
                 "library.id",
                 "directory.library_id",
+                "job.library_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.LibraryIdConverter",
         ),
@@ -155,6 +156,7 @@ fun forcedTypes(): List<ForcedType> =
                 "directory.id",
                 "directory.parent_id",
                 "media_link.directory_id",
+                "job.directory_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.DirectoryIdConverter",
         ),

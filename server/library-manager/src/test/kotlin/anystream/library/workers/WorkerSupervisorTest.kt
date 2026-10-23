@@ -27,7 +27,8 @@ import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.library.CommandCoordinator
-import anystream.library.jobs.NewJobRow
+import anystream.library.jobs.stubJobScopeResolver
+import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
@@ -153,7 +154,7 @@ class WorkerSupervisorTest :
                 }
                 val core = CoreMetadataService(ProviderChain(setOf(provider)), MetadataWriter(db))
                 val resolver = PolicyResolver(jobDao, SqliteCommandPolicyDao(db))
-                val coordinator = CommandCoordinator(jobDao, resolver)
+                val coordinator = CommandCoordinator(jobDao, resolver, stubJobScopeResolver())
 
                 // Mark VIDEO so scanner discovers it. The scanner only recognises
                 // canonical extensions, so we lay a real .mp4 alongside.
@@ -183,7 +184,7 @@ class WorkerSupervisorTest :
                 // hands us jobs in submission order per stage so the pipeline
                 // unfolds naturally: DISCOVER → IDENTIFY → ANALYZE → ENRICH.
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.DISCOVER,
                         targetKind = TargetKind.DIRECTORY,
                         targetId = rootDir.id.value,

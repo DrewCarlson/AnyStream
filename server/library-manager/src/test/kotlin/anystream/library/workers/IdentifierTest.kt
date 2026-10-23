@@ -27,8 +27,9 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.pojos.toMediaLink
 import anystream.library.CommandCoordinator
+import anystream.library.jobs.stubJobScopeResolver
 import anystream.library.jobs.JobPayload
-import anystream.library.jobs.NewJobRow
+import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
@@ -120,7 +121,7 @@ class IdentifierTest :
             val jobDao = SqliteJobDao(db)
             val queue = SqliteJobQueue(jobDao)
             val resolver = PolicyResolver(jobDao, SqliteCommandPolicyDao(db))
-            val coordinator = CommandCoordinator(jobDao, resolver)
+            val coordinator = CommandCoordinator(jobDao, resolver, stubJobScopeResolver())
             val core = CoreMetadataService(ProviderChain(setOf(provider)), MetadataWriter(db))
             val identifier = Identifier(
                 mediaLinkDao = mediaLinkDao,
@@ -166,7 +167,7 @@ class IdentifierTest :
                 val (identifier, jobDao, queue) = makeIdentifier(provider)
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.IDENTIFY,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = link.id.value,
@@ -203,7 +204,7 @@ class IdentifierTest :
                 val (identifier, jobDao, queue) = makeIdentifier(provider)
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.IDENTIFY,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = link.id.value,
@@ -251,7 +252,7 @@ class IdentifierTest :
                 val (identifier, jobDao, queue) = makeIdentifier(provider)
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.IDENTIFY,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = link.id.value,
@@ -368,7 +369,7 @@ class IdentifierTest :
                 val (identifier, jobDao, queue) = makeIdentifier(explodingProvider)
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.IDENTIFY,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = link.id.value,
@@ -409,7 +410,7 @@ class IdentifierTest :
                 val (identifier, jobDao, queue) = makeIdentifier(provider)
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.IDENTIFY,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = link.id.value,
@@ -466,7 +467,7 @@ class IdentifierTest :
                 val (identifier, jobDao, queue) = makeIdentifier(provider)
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.IDENTIFY,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = link.id.value,
@@ -498,7 +499,7 @@ class IdentifierTest :
                 val (identifier, jobDao, queue) = makeIdentifier(SearchOnlyProvider(emptyList()))
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.IDENTIFY,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = link.id.value,
@@ -543,7 +544,7 @@ class IdentifierTest :
 
                 val (identifier, _, queue) = makeIdentifier(SearchOnlyProvider(emptyList()))
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.IDENTIFY,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = link.id.value,
@@ -573,7 +574,7 @@ class IdentifierTest :
                 // job to find nothing.
                 val (identifier, _, queue) = makeIdentifier(SearchOnlyProvider(emptyList()))
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.IDENTIFY,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = link.id.value,
@@ -594,7 +595,7 @@ class IdentifierTest :
                 val (link, _) = seedScannedMovie()
                 val (identifier, _, queue) = makeIdentifier(SearchOnlyProvider(emptyList()))
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.IDENTIFY,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = link.id.value,
@@ -627,7 +628,7 @@ class IdentifierTest :
 
                 // First claim. Search hits, metadata missing → enqueue refresh + hold.
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.IDENTIFY,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = link.id.value,
@@ -714,7 +715,7 @@ class IdentifierTest :
 
                 listOf(ep1, ep2).forEach { ep ->
                     queue.submit(
-                        NewJobRow(
+                        testNewJobRow(
                             stage = Stage.IDENTIFY,
                             targetKind = TargetKind.MEDIA_LINK,
                             targetId = ep.id.value,
@@ -787,7 +788,7 @@ class IdentifierTest :
                 val (identifier, jobDao, queue) = makeIdentifier(provider)
                 links.forEach { link ->
                     queue.submit(
-                        NewJobRow(
+                        testNewJobRow(
                             stage = Stage.IDENTIFY,
                             targetKind = TargetKind.MEDIA_LINK,
                             targetId = link.id.value,
@@ -851,7 +852,7 @@ class IdentifierTest :
                 val (identifier, jobDao, queue) = makeIdentifier(provider)
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.IDENTIFY,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = link.id.value,
@@ -912,7 +913,7 @@ class IdentifierTest :
                     .Identify(rootRemoteId = RemoteId.parseOrThrow("wire:movie:42"))
                     .encode()
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.IDENTIFY,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = link.id.value,

@@ -24,7 +24,7 @@ import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.pojos.toMediaLink
-import anystream.library.jobs.NewJobRow
+import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
@@ -80,7 +80,7 @@ class AnalyzerTest :
                 val worker = Analyzer(analyzer, mediaLinkDao, queue, publisher)
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.ANALYZE,
                         targetKind = TargetKind.MEDIA_LINK,
                         targetId = link.id.value,
@@ -110,7 +110,7 @@ class AnalyzerTest :
 
                 // Build a synthetic claimed row pointing at a LIBRARY target
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.ANALYZE,
                         targetKind = TargetKind.LIBRARY,
                         targetId = "lib-x",

@@ -22,7 +22,7 @@ import anystream.commands.RejectionReason
 import anystream.db.bindTestDatabase
 import anystream.library.jobs.CommandTarget
 import anystream.library.jobs.JobState
-import anystream.library.jobs.NewJobRow
+import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.TargetKind
 import anystream.models.DirectoryId
@@ -71,7 +71,7 @@ class PolicyResolverTest :
             // Caller can transition the row to RUNNING via dao.claim if desired.
         ): Long {
             val id = jobDao.enqueue(
-                NewJobRow(
+                testNewJobRow(
                     stage = stage,
                     targetKind = kind,
                     targetId = targetId,

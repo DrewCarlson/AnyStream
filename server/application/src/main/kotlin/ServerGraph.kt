@@ -140,7 +140,9 @@ interface ServerGraph {
     @SingleIn(ServerScope::class)
     @Provides
     fun provideRefreshCommandSink(coordinator: LibraryCoordinator): RefreshCommandSink =
-        RefreshCommandSink { command -> coordinator.submit(command) }
+        RefreshCommandSink { command ->
+            coordinator.submit(command, trigger = anystream.library.jobs.JobTrigger.AUTO)
+        }
 
     @Provides
     fun provideQBittorrentClient(config: AnyStreamConfig): QBittorrentClient? {

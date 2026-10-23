@@ -22,6 +22,7 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.tables.references.SETTING
 import anystream.library.CommandCoordinator
+import anystream.library.jobs.stubJobScopeResolver
 import anystream.library.InMemoryJobDao
 import anystream.library.LibraryCoordinator
 import anystream.library.NoOpPolicyResolver
@@ -107,7 +108,7 @@ class FileSystemWatcherTest :
             jobDao: InMemoryJobDao,
             scope: CoroutineScope,
         ): FileSystemWatcher {
-            val cmdCoord = CommandCoordinator(jobDao, NoOpPolicyResolver())
+            val cmdCoord = CommandCoordinator(jobDao, NoOpPolicyResolver(), stubJobScopeResolver())
             val coordinator = LibraryCoordinator(cmdCoord)
             return FileSystemWatcher(realFs, coordinator, libraryDao, db, scope)
         }

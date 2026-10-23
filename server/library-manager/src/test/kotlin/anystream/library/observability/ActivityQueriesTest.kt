@@ -27,7 +27,7 @@ import anystream.db.pojos.toMediaLink
 import anystream.db.tables.references.JOB
 import anystream.db.tables.references.JOB_LOG
 import anystream.library.jobs.JobState
-import anystream.library.jobs.NewJobRow
+import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
@@ -65,7 +65,7 @@ class ActivityQueriesTest :
             stage: Stage,
             target: String,
             nextAt: Long = 0L,
-        ) = NewJobRow(
+        ) = testNewJobRow(
             stage = stage,
             targetKind = TargetKind.LIBRARY,
             targetId = target,

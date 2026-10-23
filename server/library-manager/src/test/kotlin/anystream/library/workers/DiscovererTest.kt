@@ -26,7 +26,7 @@ import anystream.db.bindTestDatabase
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.JobRow
 import anystream.library.jobs.JobState
-import anystream.library.jobs.NewJobRow
+import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
@@ -77,7 +77,7 @@ class DiscovererTest :
                 val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs)
 
                 val rootJobId = queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.DISCOVER,
                         targetKind = TargetKind.DIRECTORY,
                         targetId = rootDir.id.value,
@@ -128,7 +128,7 @@ class DiscovererTest :
                 val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs)
 
                 val jobId = queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.DISCOVER,
                         targetKind = TargetKind.DIRECTORY,
                         targetId = dir.id.value,

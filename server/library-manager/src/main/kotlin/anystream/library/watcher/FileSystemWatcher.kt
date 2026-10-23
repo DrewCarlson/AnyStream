@@ -333,7 +333,10 @@ class FileSystemWatcher(
             val directoryId = resolveDirectoryId(affected, directory)
             if (directoryId != null) {
                 runCatching {
-                    coordinator.submit(LibraryCommand.RescanDirectory(directoryId))
+                    coordinator.submit(
+                        LibraryCommand.RescanDirectory(directoryId),
+                        trigger = anystream.library.jobs.JobTrigger.AUTO,
+                    )
                 }.onFailure { t ->
                     logger.debug("RescanDirectory submit failed for {}: {}", affected, t.toString())
                 }

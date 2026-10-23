@@ -249,6 +249,7 @@ interface JobDao {
      * timeline of events (lifecycle state + per-target job_log entries).
      */
     suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow?
+
 }
 
 /**
@@ -376,6 +377,23 @@ enum class JobState {
 }
 
 /**
+ * Provenance of the work: did the user explicitly ask for it, or did the
+ * server start it on its own (file watcher, scheduler, worker fan-out)?
+ *
+ * Inheritance: a child job spawned by a worker carries the root's trigger
+ * so a manual rescan's IDENTIFY/ANALYZE/etc. tasks are also "manual." Tests
+ * verify this inheritance so a UI badge built on the root never disagrees
+ * with one rendered for a descendant.
+ */
+enum class JobTrigger {
+    /** User initiated through an HTTP route (rescan, manual refresh, etc.). */
+    MANUAL,
+
+    /** File watcher, scheduled refresh, worker fan-out without a manual root. */
+    AUTO,
+}
+
+/**
  * A typed reference to a job's target, used both to resolve the ancestry
  * `target_path` and to populate `(target_kind, target_id)` columns.
  */
@@ -430,6 +448,23 @@ data class NewJobRow(
      * - Metadata: `/metadata/{metadataId}` (no parent chain today)
      */
     val targetPath: String,
+    /**
+     * Owning library. Every job belongs to exactly one library. Manual
+     * one-offs trace through their target's media-link / directory.
+     */
+    val libraryId: LibraryId,
+    /**
+     * Owning directory. Every job belongs to exactly one library directory.
+     * For library-wide commands this is the library's root directory; for
+     * file-level commands it's the file's containing directory.
+     */
+    val directoryId: DirectoryId,
+    /**
+     * Provenance: user-initiated vs system-initiated. Workers fanning out
+     * children pass their parent's value so the whole tree shares one
+     * trigger.
+     */
+    val trigger: JobTrigger = JobTrigger.AUTO,
     val payload: String? = null,
     val parentJobId: JobId? = null,
     /**
@@ -467,6 +502,9 @@ data class JobRow(
     val targetKind: TargetKind,
     val targetId: String,
     val targetPath: String,
+    val libraryId: LibraryId,
+    val directoryId: DirectoryId,
+    val trigger: JobTrigger,
     val payload: String?,
     val state: JobState,
     val parentJobId: JobId?,

@@ -77,6 +77,7 @@ class Discoverer(
         }
 
         val rootJobId = job.rootJobIdForChildren
+        val trigger = job.row.trigger
         return try {
             when (job.row.targetKind) {
                 TargetKind.LIBRARY -> discoverLibrary(
@@ -85,9 +86,10 @@ class Discoverer(
                         .decodeJobPayload<JobPayload.AddLibraryRoot>()
                         ?.path,
                     rootJobId = rootJobId,
+                    trigger = trigger,
                 )
 
-                TargetKind.DIRECTORY -> discoverDirectory(DirectoryId(job.row.targetId), rootJobId)
+                TargetKind.DIRECTORY -> discoverDirectory(DirectoryId(job.row.targetId), rootJobId, trigger)
 
                 else -> WorkerOutcome.Failure.UnsupportedMediaKind
             }
@@ -107,6 +109,7 @@ class Discoverer(
         libraryId: LibraryId,
         path: String?,
         rootJobId: JobId,
+        trigger: anystream.library.jobs.JobTrigger,
     ): WorkerOutcome<Unit> {
         if (path != null) {
             val resolved = runCatching { fs.getPath(path) }.getOrNull()
@@ -122,13 +125,13 @@ class Discoverer(
             }
             val directoryId = ensureRootDirectory(libraryId, path)
                 ?: return WorkerOutcome.Failure.NoLibraryForTarget
-            return discoverDirectory(directoryId, rootJobId)
+            return discoverDirectory(directoryId, rootJobId, trigger)
         }
 
         val rootDirectories = libraryDao.fetchLibraryRootDirectories(libraryId)
         if (rootDirectories.isEmpty()) return WorkerOutcome.Failure.NoLibraryForTarget
         rootDirectories.forEach { directory ->
-            val outcome = discoverDirectory(directory.id, rootJobId)
+            val outcome = discoverDirectory(directory.id, rootJobId, trigger)
             if (outcome is WorkerOutcome.Failure) return outcome
         }
         return WorkerOutcome.Success(Unit)
@@ -152,6 +155,7 @@ class Discoverer(
     private suspend fun discoverDirectory(
         directoryId: DirectoryId,
         rootJobId: JobId,
+        trigger: anystream.library.jobs.JobTrigger,
     ): WorkerOutcome<Unit> {
         val directory = libraryDao.fetchDirectory(directoryId)
             ?: return WorkerOutcome.Failure.NoLibraryForTarget
@@ -195,6 +199,9 @@ class Discoverer(
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = link.id.value,
                     targetPath = "${minimalLibraryPath(directory.libraryId)}/${link.id.value}",
+                    libraryId = directory.libraryId,
+                    directoryId = directory.id,
+                    trigger = trigger,
                     rootJobId = rootJobId,
                     nextAttemptAt = System.currentTimeMillis(),
                 ),

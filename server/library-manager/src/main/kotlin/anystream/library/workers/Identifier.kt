@@ -32,6 +32,8 @@ import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobQueue
 import anystream.library.jobs.JobRow
+import anystream.library.jobs.JobScope
+import anystream.library.jobs.JobTrigger
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.decodeJobPayload
@@ -91,10 +93,12 @@ class Identifier(
             return WorkerOutcome.Failure.Cancelled(byJobId = job.row.id)
         }
         val rootJobId = job.rootJobIdForChildren
+        val scope = JobScope(job.row.libraryId, job.row.directoryId)
+        val trigger = job.row.trigger
         return try {
             when (job.row.targetKind) {
-                TargetKind.MEDIA_LINK -> identifyMediaLink(MediaLinkId(job.row.targetId), job.row, rootJobId)
-                TargetKind.DIRECTORY -> fanOutDirectory(DirectoryId(job.row.targetId), rootJobId)
+                TargetKind.MEDIA_LINK -> identifyMediaLink(MediaLinkId(job.row.targetId), job.row, rootJobId, scope, trigger)
+                TargetKind.DIRECTORY -> fanOutDirectory(DirectoryId(job.row.targetId), rootJobId, scope, trigger)
                 else -> WorkerOutcome.Failure.UnsupportedMediaKind
             }
         } catch (t: Throwable) {
@@ -107,6 +111,8 @@ class Identifier(
         linkId: MediaLinkId,
         jobRow: JobRow,
         rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
     ): WorkerOutcome<Unit> {
         val link = mediaLinkDao.findById(linkId)
             ?: return WorkerOutcome.Failure.NoLibraryForTarget
@@ -123,16 +129,16 @@ class Identifier(
         // Resume path: a held job just unblocked and carries the resolved id.
         val resume = jobRow.payload.decodeJobPayload<JobPayload.Identify>()
         if (resume != null) {
-            return resumeAfterRefresh(link, resume, rootJobId)
+            return resumeAfterRefresh(link, resume, rootJobId, scope, trigger)
         }
 
         return when (link.mediaKind) {
             MediaKind.MOVIE -> {
-                identifyMovie(link, rootJobId)
+                identifyMovie(link, rootJobId, scope, trigger)
             }
 
             MediaKind.TV -> {
-                identifyEpisode(link, rootJobId)
+                identifyEpisode(link, rootJobId, scope, trigger)
             }
 
             else -> {
@@ -151,6 +157,8 @@ class Identifier(
     private suspend fun identifyMovie(
         link: MediaLink,
         rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
     ): WorkerOutcome<Unit> {
         val filePath = link.filePath
             ?: return parseFailed(link.id, "media link has no filePath")
@@ -173,7 +181,7 @@ class Identifier(
         // IDENTIFY job re-runs and re-resolves the row.
         val existing = metadataDao.findByRemoteId(match.remoteId.canonical)
         if (existing != null) {
-            return linkAndAnalyze(link, targetId = existing.id, rootId = existing.id, rootJobId = rootJobId)
+            return linkAndAnalyze(link, targetId = existing.id, rootId = existing.id, rootJobId = rootJobId, scope = scope, trigger = trigger)
         }
         val refreshJob = enqueueRefresh(
             LibraryCommand.RefreshMetadata(
@@ -181,14 +189,18 @@ class Identifier(
                 depth = RefreshDepth.SELF_ONLY,
             ),
             rootJobId = rootJobId,
+            scope = scope,
+            trigger = trigger,
         ) ?: return matchFailed(link.id, "refresh of ${match.remoteId} rejected")
-        reEnqueueWithParent(link, refreshJob, JobPayload.Identify(rootRemoteId = match.remoteId), rootJobId)
+        reEnqueueWithParent(link, refreshJob, JobPayload.Identify(rootRemoteId = match.remoteId), rootJobId, scope, trigger)
         return WorkerOutcome.Success(Unit)
     }
 
     private suspend fun identifyEpisode(
         link: MediaLink,
         rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
     ): WorkerOutcome<Unit> {
         val filePath = link.filePath
             ?: return parseFailed(link.id, "media link has no filePath")
@@ -213,7 +225,7 @@ class Identifier(
         if (knownShowId != null) {
             val show = metadataDao.find(knownShowId)
                 ?: return matchFailed(link.id, "linked show $knownShowId no longer present")
-            return linkEpisodeOrFail(link, show.id, show.remoteId, seasonNumber, episodeNumber, rootJobId)
+            return linkEpisodeOrFail(link, show.id, show.remoteId, seasonNumber, episodeNumber, rootJobId, scope, trigger)
         }
 
         val showFolder = tvParser.parseFileName(fs.getPath(showDir.filePath))
@@ -237,6 +249,8 @@ class Identifier(
                 seasonNumber,
                 episodeNumber,
                 rootJobId,
+                scope,
+                trigger,
             )
         }
 
@@ -248,6 +262,8 @@ class Identifier(
                 depth = RefreshDepth.SELF_AND_DESCENDANTS,
             ),
             rootJobId = rootJobId,
+            scope = scope,
+            trigger = trigger,
         ) ?: return matchFailed(link.id, "refresh of ${match.remoteId} rejected")
         reEnqueueWithParent(
             link = link,
@@ -258,15 +274,12 @@ class Identifier(
                 episodeNumber = episodeNumber,
             ),
             rootJobId = rootJobId,
+            scope = scope,
+            trigger = trigger,
         )
         return WorkerOutcome.Success(Unit)
     }
 
-    /**
-     * Link an episode whose show is already in the local DB. The provider
-     * tree is authoritative, so a missing (season, episode) is a parse
-     * mismatch — not missing data — and we don't trigger another refresh.
-     */
     private suspend fun linkEpisodeOrFail(
         link: MediaLink,
         showId: MetadataId,
@@ -274,18 +287,22 @@ class Identifier(
         seasonNumber: Int,
         episodeNumber: Int,
         rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
     ): WorkerOutcome<Unit> {
         val episodeId = findEpisodeId(showId, seasonNumber, episodeNumber) ?: return matchFailed(
             link.id,
             formatEpisodeMissingError(showRemoteId ?: showId.value, seasonNumber, episodeNumber),
         )
-        return linkAndAnalyze(link, targetId = episodeId, rootId = showId, rootJobId = rootJobId)
+        return linkAndAnalyze(link, targetId = episodeId, rootId = showId, rootJobId = rootJobId, scope = scope, trigger = trigger)
     }
 
     private suspend fun resumeAfterRefresh(
         link: MediaLink,
         resume: JobPayload.Identify,
         rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
     ): WorkerOutcome<Unit> {
         val rootRecord = metadataDao.findByRemoteId(resume.rootRemoteId.canonical)
             ?: return matchFailed(link.id, "metadata ${resume.rootRemoteId} still missing after refresh")
@@ -297,13 +314,13 @@ class Identifier(
                     formatEpisodeMissingError(
                         resume.rootRemoteId.canonical,
                         resume.seasonNumber,
-                        resume.episodeNumber!!,
+                        resume.episodeNumber,
                     ),
                 )
         } else {
             rootId
         }
-        return linkAndAnalyze(link, targetId = targetId, rootId = rootId, rootJobId = rootJobId)
+        return linkAndAnalyze(link, targetId = targetId, rootId = rootId, rootJobId = rootJobId, scope = scope, trigger = trigger)
     }
 
     private suspend fun findEpisodeId(
@@ -334,8 +351,10 @@ class Identifier(
     private suspend fun enqueueRefresh(
         command: LibraryCommand.RefreshMetadata,
         rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
     ): JobId? =
-        when (val acceptance = coordinator.submit(command, rootJobId = rootJobId)) {
+        when (val acceptance = coordinator.submit(command, rootJobId = rootJobId, scopeOverride = scope, trigger = trigger)) {
             is CommandAcceptance.Accepted -> {
                 acceptance.jobId
             }
@@ -359,6 +378,8 @@ class Identifier(
         parentJobId: JobId,
         payload: JobPayload.Identify,
         rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
     ) {
         queue.submit(
             NewJobRow(
@@ -366,6 +387,9 @@ class Identifier(
                 targetKind = TargetKind.MEDIA_LINK,
                 targetId = link.id.value,
                 targetPath = "/${link.directoryId.value}/${link.id.value}",
+                libraryId = scope.libraryId,
+                directoryId = scope.directoryId,
+                trigger = trigger,
                 payload = payload.encode(),
                 parentJobId = parentJobId,
                 rootJobId = rootJobId,
@@ -379,6 +403,8 @@ class Identifier(
         targetId: MetadataId,
         rootId: MetadataId,
         rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
     ): WorkerOutcome<Unit> {
         mediaLinkDao.updateMetadataIds(
             MediaLinkMetadataUpdate(
@@ -395,6 +421,9 @@ class Identifier(
                 targetKind = TargetKind.MEDIA_LINK,
                 targetId = link.id.value,
                 targetPath = "/${link.directoryId.value}/${link.id.value}",
+                libraryId = scope.libraryId,
+                directoryId = scope.directoryId,
+                trigger = trigger,
                 rootJobId = rootJobId,
                 nextAttemptAt = System.currentTimeMillis(),
             ),
@@ -436,6 +465,8 @@ class Identifier(
     private suspend fun fanOutDirectory(
         directoryId: DirectoryId,
         rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
     ): WorkerOutcome<Unit> {
         val directory = libraryDao.fetchDirectory(directoryId)
             ?: return WorkerOutcome.Failure.NoLibraryForTarget
@@ -449,6 +480,9 @@ class Identifier(
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = link.id.value,
                     targetPath = "/${link.directoryId.value}/${link.id.value}",
+                    libraryId = scope.libraryId,
+                    directoryId = scope.directoryId,
+                    trigger = trigger,
                     rootJobId = rootJobId,
                     nextAttemptAt = System.currentTimeMillis(),
                 ),

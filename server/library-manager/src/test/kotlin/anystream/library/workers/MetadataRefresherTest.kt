@@ -25,10 +25,11 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.tables.references.METADATA
 import anystream.library.jobs.JobPayload
-import anystream.library.jobs.NewJobRow
+import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
+
 import anystream.library.jobs.encode
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.MetadataImageStore
@@ -156,7 +157,7 @@ class MetadataRefresherTest :
                 )
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.REFRESH_METADATA,
                         targetKind = TargetKind.METADATA,
                         targetId = metadataId.value,
@@ -241,7 +242,7 @@ class MetadataRefresherTest :
                 )
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.REFRESH_METADATA,
                         targetKind = TargetKind.METADATA,
                         targetId = metadataId.value,
@@ -318,7 +319,7 @@ class MetadataRefresherTest :
                 )
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.REFRESH_METADATA,
                         targetKind = TargetKind.METADATA,
                         targetId = showId.value,
@@ -379,7 +380,7 @@ class MetadataRefresherTest :
                 // The IDENTIFY worker queues this job with the RemoteId form as
                 // the target id (the row has no opaque id yet).
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.REFRESH_METADATA,
                         targetKind = TargetKind.METADATA,
                         targetId = remoteId.canonical,
@@ -426,7 +427,7 @@ class MetadataRefresherTest :
 
                 // First pass: initial import.
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.REFRESH_METADATA,
                         targetKind = TargetKind.METADATA,
                         targetId = remoteId.canonical,
@@ -447,7 +448,7 @@ class MetadataRefresherTest :
                 // The retry submits with the row's actual id (the writer
                 // allocated an opaque id on the first pass).
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.REFRESH_METADATA,
                         targetKind = TargetKind.METADATA,
                         targetId = firstRow.id.value,
@@ -521,7 +522,7 @@ class MetadataRefresherTest :
                 )
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.REFRESH_METADATA,
                         targetKind = TargetKind.METADATA,
                         targetId = showRemote.canonical,
@@ -601,7 +602,7 @@ class MetadataRefresherTest :
                 )
 
                 queue.submit(
-                    NewJobRow(
+                    testNewJobRow(
                         stage = Stage.REFRESH_METADATA,
                         targetKind = TargetKind.METADATA,
                         targetId = "not-a-remote-id",

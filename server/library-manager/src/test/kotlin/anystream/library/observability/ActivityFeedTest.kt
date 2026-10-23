@@ -20,7 +20,7 @@ package anystream.library.observability
 import anystream.commands.LifecycleEvent
 import anystream.db.bindTestDatabase
 import anystream.library.jobs.JobQueueEvent
-import anystream.library.jobs.NewJobRow
+import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
@@ -83,7 +83,7 @@ class ActivityFeedTest :
 
                     publisher.emit(LifecycleEvent.Discovered(MediaLinkId("ml-1")))
                     queue.submit(
-                        NewJobRow(
+                        testNewJobRow(
                             stage = Stage.DISCOVER,
                             targetKind = TargetKind.LIBRARY,
                             targetId = "lib-1",

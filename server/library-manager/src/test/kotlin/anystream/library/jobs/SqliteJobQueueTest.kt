@@ -52,7 +52,7 @@ class SqliteJobQueueTest :
         }
 
         fun newRow() =
-            NewJobRow(
+            testNewJobRow(
                 stage = Stage.DISCOVER,
                 targetKind = TargetKind.LIBRARY,
                 targetId = "t1",

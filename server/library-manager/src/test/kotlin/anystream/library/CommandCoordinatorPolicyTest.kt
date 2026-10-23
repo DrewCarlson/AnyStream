@@ -23,6 +23,7 @@ import anystream.commands.LibraryCommand
 import anystream.commands.RejectionReason
 import anystream.library.jobs.CommandTarget
 import anystream.library.jobs.JobDao
+import anystream.library.jobs.stubJobScopeResolver
 import anystream.library.policy.PolicyOutcome
 import anystream.library.policy.PolicyResolver
 import anystream.models.DirectoryId
@@ -104,7 +105,7 @@ class CommandCoordinatorPolicyTest :
         test("ProceedAsNew → Accepted, row enqueued")
             .config(timeout = testTimeout) {
                 val dao = TrackingDao()
-                val coord = CommandCoordinator(dao, StubResolver(PolicyOutcome.ProceedAsNew))
+                val coord = CommandCoordinator(dao, StubResolver(PolicyOutcome.ProceedAsNew), stubJobScopeResolver())
 
                 val acceptance = coord.submit(rescanCommand)
 
@@ -117,7 +118,7 @@ class CommandCoordinatorPolicyTest :
             .config(timeout = testTimeout) {
                 val dao = TrackingDao()
                 val existing = JobId(99)
-                val coord = CommandCoordinator(dao, StubResolver(PolicyOutcome.Coalesce(existing)))
+                val coord = CommandCoordinator(dao, StubResolver(PolicyOutcome.Coalesce(existing)), stubJobScopeResolver())
 
                 val acceptance = coord.submit(rescanCommand)
 
@@ -130,7 +131,7 @@ class CommandCoordinatorPolicyTest :
             .config(timeout = testTimeout) {
                 val dao = TrackingDao()
                 val existing = JobId(7)
-                val coord = CommandCoordinator(dao, StubResolver(PolicyOutcome.Replace(existing)))
+                val coord = CommandCoordinator(dao, StubResolver(PolicyOutcome.Replace(existing)), stubJobScopeResolver())
 
                 val acceptance = coord.submit(rematchCommand)
 
@@ -148,6 +149,7 @@ class CommandCoordinatorPolicyTest :
                 val coord = CommandCoordinator(
                     dao,
                     StubResolver(PolicyOutcome.Reject(RejectionReason.ConflictsWithRunningJob(running))),
+                    stubJobScopeResolver(),
                 )
 
                 val acceptance = coord.submit(rescanCommand)
@@ -163,7 +165,7 @@ class CommandCoordinatorPolicyTest :
             .config(timeout = testTimeout) {
                 val dao = TrackingDao()
                 val parent = JobId(11)
-                val coord = CommandCoordinator(dao, StubResolver(PolicyOutcome.Hold(parent)))
+                val coord = CommandCoordinator(dao, StubResolver(PolicyOutcome.Hold(parent)), stubJobScopeResolver())
 
                 val acceptance = coord.submit(refreshCommand)
 
@@ -181,6 +183,7 @@ class CommandCoordinatorPolicyTest :
                 val coord = CommandCoordinator(
                     dao,
                     StubResolver(PolicyOutcome.CancelDescendantsThenRun(descendants)),
+                    stubJobScopeResolver(),
                 )
 
                 val acceptance = coord.submit(LibraryCommand.RemoveLibraryRoot(DirectoryId("d")))
