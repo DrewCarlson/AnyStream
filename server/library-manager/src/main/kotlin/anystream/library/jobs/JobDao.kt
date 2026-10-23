@@ -242,6 +242,9 @@ interface JobDao {
         state: LifecycleState? = null,
         limit: Int = 100,
         beforeUpdatedAt: Long? = null,
+        beforeMediaLinkId: MediaLinkId? = null,
+        verbState: anystream.models.api.ItemVerbState? = null,
+        directoryId: anystream.models.DirectoryId? = null,
     ): List<ItemSummaryRow>
 
     /**
@@ -315,13 +318,14 @@ enum class OperationKind {
     OTHER,
 }
 
-fun Stage.toOperationKind(): OperationKind = when (this) {
-    Stage.DISCOVER -> OperationKind.SCAN
-    Stage.REFRESH_METADATA -> OperationKind.REFRESH_METADATA
-    Stage.FETCH_IMAGE -> OperationKind.REFETCH_IMAGES
-    Stage.IDENTIFY -> OperationKind.IDENTIFY
-    else -> OperationKind.OTHER
-}
+fun Stage.toOperationKind(): OperationKind =
+    when (this) {
+        Stage.DISCOVER -> OperationKind.SCAN
+        Stage.REFRESH_METADATA -> OperationKind.REFRESH_METADATA
+        Stage.FETCH_IMAGE -> OperationKind.REFETCH_IMAGES
+        Stage.IDENTIFY -> OperationKind.IDENTIFY
+        else -> OperationKind.OTHER
+    }
 
 /**
  * Rollup row for the History audit. One per root job (a top-level

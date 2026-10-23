@@ -21,7 +21,6 @@ import anystream.commands.JobId
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.CommandTarget
 import anystream.library.jobs.FolderActivitySnapshot
-import anystream.models.DirectoryId
 import anystream.library.jobs.ItemDetailRow
 import anystream.library.jobs.ItemSummaryRow
 import anystream.library.jobs.JobDao
@@ -32,6 +31,7 @@ import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.ScanDetailRow
 import anystream.library.jobs.ScanState
 import anystream.library.jobs.ScanSummaryRow
+import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
@@ -145,6 +145,9 @@ class InMemoryJobDao : JobDao {
         state: LifecycleState?,
         limit: Int,
         beforeUpdatedAt: Long?,
+        beforeMediaLinkId: MediaLinkId?,
+        verbState: anystream.models.api.ItemVerbState?,
+        directoryId: anystream.models.DirectoryId?,
     ): List<ItemSummaryRow> = emptyList()
 
     override suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow? = null

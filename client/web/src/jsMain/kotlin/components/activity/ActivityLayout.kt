@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.components.activity
 
 import androidx.compose.runtime.Composable
@@ -83,7 +100,12 @@ fun FilterSelect(
  * page. Pair with [PagedList] / [usePaged] to slice locally.
  */
 @Composable
-fun Pagination(page: Int, perPage: Int, total: Int, onPage: (Int) -> Unit) {
+fun Pagination(
+    page: Int,
+    perPage: Int,
+    total: Int,
+    onPage: (Int) -> Unit,
+) {
     val pageCount = maxOf(1, (total + perPage - 1) / perPage)
     if (pageCount <= 1) return
     val first = if (total == 0) 0 else (page - 1) * perPage + 1
@@ -101,7 +123,12 @@ fun Pagination(page: Int, perPage: Int, total: Int, onPage: (Int) -> Unit) {
 }
 
 @Composable
-private fun PageBtn(icon: String, isDisabled: Boolean, title: String, onClick: () -> Unit) {
+private fun PageBtn(
+    icon: String,
+    isDisabled: Boolean,
+    title: String,
+    onClick: () -> Unit,
+) {
     Button({
         classes("as-activity-page-btn")
         attr("title", title)
@@ -125,8 +152,12 @@ data class PagedList<T>(
 )
 
 @Composable
-fun <T> usePaged(list: List<T>, perPage: Int): PagedList<T> {
-    var page by remember(list, perPage) { mutableStateOf(1) }
+fun <T> usePaged(
+    list: List<T>,
+    perPage: Int,
+    resetKey: Any? = null,
+): PagedList<T> {
+    var page by remember(resetKey, perPage) { mutableStateOf(1) }
     val total = list.size
     val pageCount = maxOf(1, (total + perPage - 1) / perPage)
     LaunchedEffect(pageCount) {

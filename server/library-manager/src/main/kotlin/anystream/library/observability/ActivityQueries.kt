@@ -63,7 +63,7 @@ class ActivityQueries(
      * Returns the number of jobs we attempted to cancel.
      */
     suspend fun cancelOperation(rootJobId: JobId): Int {
-        val detail = jobDao.scanDetail(rootJobId) ?: return 0
+        val detail = jobDao.operationDetail(rootJobId) ?: return 0
         val terminal = setOf(JobState.DONE, JobState.FAILED, JobState.CANCELLED)
         val targets = detail.tasks.filter { it.state !in terminal }.map { it.id }
         targets.forEach { jobQueue.cancel(it) }
@@ -100,7 +100,7 @@ class ActivityQueries(
             val folders = roots.map { directory ->
                 val rollup = jobDao.folderActivity(library.id, directory.id)
                 val activeOp = jobDao
-                    .listOperations(libraryId = library.id, directoryId = directory.id, limit = 5)
+                    .listOperations(libraryId = library.id, directoryId = directory.id, status = ScanState.Running, limit = 1)
                     .firstOrNull { it.state == ScanState.Running }
                 FolderRow(
                     directoryId = directory.id,
@@ -143,7 +143,10 @@ class ActivityQueries(
         state: LifecycleState? = null,
         limit: Int = 100,
         beforeUpdatedAt: Long? = null,
-    ): List<ItemSummaryRow> = jobDao.listItems(libraryId, state, limit, beforeUpdatedAt)
+        beforeMediaLinkId: MediaLinkId? = null,
+        verbState: anystream.models.api.ItemVerbState? = null,
+        directoryId: anystream.models.DirectoryId? = null,
+    ): List<ItemSummaryRow> = jobDao.listItems(libraryId, state, limit, beforeUpdatedAt, beforeMediaLinkId, verbState, directoryId)
 
     suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow? = jobDao.itemDetail(mediaLinkId)
 

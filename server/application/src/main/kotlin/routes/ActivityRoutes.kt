@@ -122,8 +122,19 @@ class ActivityRoutes(
         }
         val limit = call.parameters["limit"]?.toIntOrNull()?.coerceIn(1, 200) ?: 50
         val before = call.parameters["before"]?.toLongOrNull()?.let(::JobId)
-        val rows = activityQueries.listOperations(libraryId, directoryId, kind, state, limit, before)
-        call.respond(OperationListView(operations = rows.map(OperationSummaryRow::toView)))
+        val rows = activityQueries.listOperations(libraryId, directoryId, kind, state, limit + 1, before)
+        call.respond(
+            OperationListView(
+                operations = rows.take(limit).map(OperationSummaryRow::toView),
+                nextBefore = rows
+                    .takeIf {
+                        it.size >
+                            limit
+                    }?.get(limit - 1)
+                    ?.rootJobId
+                    ?.value,
+            ),
+        )
     }
 
     private suspend fun RoutingContext.operationDetail() {
@@ -136,9 +147,13 @@ class ActivityRoutes(
         val rootJobId = parseJobIdParam("rootJobId") ?: return
         val limit = call.parameters["limit"]?.toIntOrNull()?.coerceIn(1, 500) ?: 50
         val before = call.parameters["before"]?.toLongOrNull()?.let(::JobId)
-        val rows = activityQueries.operationTasksPage(rootJobId, limit, before)
-        val next = if (rows.size < limit) null else rows.last().id.value
-        call.respond(OperationTasksPageView(tasks = rows.map(JobRow::toView), nextBefore = next))
+        val rows = activityQueries.operationTasksPage(rootJobId, limit + 1, before)
+        val next = rows
+            .takeIf { it.size > limit }
+            ?.get(limit - 1)
+            ?.id
+            ?.value
+        call.respond(OperationTasksPageView(tasks = rows.take(limit).map(JobRow::toView), nextBefore = next))
     }
 
     private suspend fun RoutingContext.cancelOperation() {
@@ -153,9 +168,18 @@ class ActivityRoutes(
             ?.let { runCatching { LifecycleState.valueOf(it) }.getOrNull() }
         val limit = call.parameters["limit"]?.toIntOrNull()?.coerceIn(1, 500) ?: 100
         val before = call.parameters["before"]?.toLongOrNull()
-        val rows = activityQueries.listItems(libraryId, state, limit, before)
+        val beforeId = call.parameters["beforeId"]?.let(::MediaLinkId)
+        val verbState = call.parameters["verbState"]?.let {
+            runCatching {
+                anystream.models.api.ItemVerbState
+                    .valueOf(it)
+            }.getOrNull()
+        }
+        val directoryId = call.parameters["directoryId"]?.let(::DirectoryId)
+        val rows = activityQueries.listItems(libraryId, state, limit + 1, before, beforeId, verbState, directoryId)
+        val cursor = rows.takeIf { it.size > limit }?.get(limit - 1)
         val libraryNames = libraryDao.fetchLibraries().associate { it.id to it.name }
-        call.respond(ItemListView(rows.map { it.toView(libraryNames) }))
+        call.respond(ItemListView(rows.take(limit).map { it.toView(libraryNames) }, cursor?.lifecycleUpdatedAt, cursor?.mediaLinkId))
     }
 
     private suspend fun RoutingContext.itemDetail() {
@@ -211,18 +235,20 @@ internal fun OperationDetailRow.toView(): OperationDetailView =
         totalTaskCount = tasks.size,
     )
 
-internal fun OperationKind.toView(): OperationKindView = when (this) {
-    OperationKind.SCAN -> OperationKindView.SCAN
-    OperationKind.REFRESH_METADATA -> OperationKindView.REFRESH_METADATA
-    OperationKind.REFETCH_IMAGES -> OperationKindView.REFETCH_IMAGES
-    OperationKind.IDENTIFY -> OperationKindView.IDENTIFY
-    OperationKind.OTHER -> OperationKindView.OTHER
-}
+internal fun OperationKind.toView(): OperationKindView =
+    when (this) {
+        OperationKind.SCAN -> OperationKindView.SCAN
+        OperationKind.REFRESH_METADATA -> OperationKindView.REFRESH_METADATA
+        OperationKind.REFETCH_IMAGES -> OperationKindView.REFETCH_IMAGES
+        OperationKind.IDENTIFY -> OperationKindView.IDENTIFY
+        OperationKind.OTHER -> OperationKindView.OTHER
+    }
 
-internal fun JobTrigger.toView(): TriggerView = when (this) {
-    JobTrigger.MANUAL -> TriggerView.MANUAL
-    JobTrigger.AUTO -> TriggerView.AUTO
-}
+internal fun JobTrigger.toView(): TriggerView =
+    when (this) {
+        JobTrigger.MANUAL -> TriggerView.MANUAL
+        JobTrigger.AUTO -> TriggerView.AUTO
+    }
 
 internal fun FolderRow.toView(): FolderView =
     FolderView(
@@ -266,7 +292,9 @@ internal fun ItemSummaryRow.toView(libraryNames: Map<LibraryId, String>): ItemSu
 internal fun anystream.models.LifecycleState.toVerbState(metadataId: anystream.models.MetadataId?): anystream.models.api.ItemVerbState =
     when (this) {
         anystream.models.LifecycleState.FAILED -> anystream.models.api.ItemVerbState.BROKEN
+
         anystream.models.LifecycleState.READY -> anystream.models.api.ItemVerbState.HEALTHY
+
         anystream.models.LifecycleState.SCANNED -> if (metadataId == null) {
             anystream.models.api.ItemVerbState.UNMATCHED
         } else {

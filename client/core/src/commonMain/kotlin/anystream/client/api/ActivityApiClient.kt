@@ -35,18 +35,20 @@ class ActivityApiClient(
     private val core: AnyStreamApiCore,
 ) {
     /** Library → folders tree with rollups + active operations. */
-    suspend fun listFolders(): FolderListView =
-        core.http.get("/api/activity/folders").bodyOrThrow()
+    suspend fun listFolders(): FolderListView = core.http.get("/api/activity/folders").bodyOrThrow()
 
     /**
-     * Items tab list. Pages by `lifecycle_updated_at` descending; pass
-     * [beforeUpdatedAt] to fetch the next page.
+     * Items tab list. Pages by timestamp and ID descending. Pass both
+     * [beforeUpdatedAt] and [beforeMediaLinkId] from the previous response.
      */
     suspend fun listItems(
         libraryId: LibraryId? = null,
         state: LifecycleState? = null,
         limit: Int? = null,
         beforeUpdatedAt: Long? = null,
+        beforeMediaLinkId: MediaLinkId? = null,
+        verbState: anystream.models.api.ItemVerbState? = null,
+        directoryId: DirectoryId? = null,
     ): ItemListView =
         core.http
             .get("/api/activity/items") {
@@ -54,6 +56,9 @@ class ActivityApiClient(
                 if (state != null) parameter("state", state.name)
                 if (limit != null) parameter("limit", limit)
                 if (beforeUpdatedAt != null) parameter("before", beforeUpdatedAt)
+                if (beforeMediaLinkId != null) parameter("beforeId", beforeMediaLinkId.value)
+                if (verbState != null) parameter("verbState", verbState.name)
+                if (directoryId != null) parameter("directoryId", directoryId.value)
             }.bodyOrThrow()
 
     suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailView =
@@ -78,8 +83,7 @@ class ActivityApiClient(
                 if (before != null) parameter("before", before)
             }.bodyOrThrow()
 
-    suspend fun operationDetail(rootJobId: Long): OperationDetailView =
-        core.http.get("/api/activity/operations/$rootJobId").bodyOrThrow()
+    suspend fun operationDetail(rootJobId: Long): OperationDetailView = core.http.get("/api/activity/operations/$rootJobId").bodyOrThrow()
 
     /** Cancel any in-flight operation by root job id. */
     suspend fun cancelOperation(rootJobId: Long) {

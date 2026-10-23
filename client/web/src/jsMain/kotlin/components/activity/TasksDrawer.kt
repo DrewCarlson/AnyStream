@@ -1,21 +1,44 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.components.activity
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.client.util.CursorPage
 import anystream.models.api.JobView
-import anystream.models.api.OperationSummaryView
 import anystream.models.api.OperationStateView
+import anystream.models.api.OperationSummaryView
 import anystream.models.api.TriggerView
 import anystream.util.friendlyDuration
+import kotlinx.browser.document
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
+import org.w3c.dom.events.Event
+import org.w3c.dom.events.KeyboardEvent
 
 /**
  * Diagnostic drawer that slides in from the right. Always scoped to a
@@ -30,12 +53,23 @@ fun TasksDrawer(
     onClose: () -> Unit,
 ) {
     val client = LocalAnyStreamClient.current
-    var tasks by remember { mutableStateOf<List<JobView>>(emptyList()) }
-    var loadFailed by remember { mutableStateOf(false) }
-    LaunchedEffect(operation.rootJobId) {
-        runCatching { client.activity.operationTasks(operation.rootJobId, limit = 50) }
-            .onSuccess { tasks = it.tasks }
-            .onFailure { loadFailed = true }
+    var currentOperation by remember(operation.rootJobId) { mutableStateOf(operation) }
+    val pager = rememberActivityPager<JobView, Long>(operation.rootJobId) { cursor ->
+        if (cursor == null) currentOperation = client.activity.operationDetail(operation.rootJobId).summary
+        val page = client.activity.operationTasks(operation.rootJobId, limit = 50, before = cursor)
+        CursorPage(page.tasks, page.nextBefore)
+    }
+    val page by pager.state.collectAsState()
+    val tasks = page.items
+    DisposableEffect(operation.rootJobId, onClose) {
+        val listener: (Event) -> Unit = { event ->
+            if ((event as? KeyboardEvent)?.key == "Escape") {
+                event.preventDefault()
+                onClose()
+            }
+        }
+        document.addEventListener("keydown", listener)
+        onDispose { document.removeEventListener("keydown", listener) }
     }
 
     Div({
@@ -44,6 +78,9 @@ fun TasksDrawer(
     }) {
         Div({
             classes("as-tasks-drawer")
+            attr("role", "dialog")
+            attr("aria-modal", "true")
+            attr("aria-label", "Operation tasks")
             onClick { it.stopPropagation() }
         }) {
             Div({ classes("as-tasks-drawer-header") }) {
@@ -52,7 +89,7 @@ fun TasksDrawer(
                     Div({ classes("as-tasks-drawer-title") }) {
                         BiIcon(operation.kind.bootstrapIcon())
                         Span({ classes("as-tasks-drawer-title-label") }) { Text(operation.kind.label()) }
-                        StatusPill(operation.state)
+                        StatusPill(currentOperation.state)
                         if (operation.trigger == TriggerView.MANUAL) ManualBadge()
                     }
                     Div({ classes("as-tasks-drawer-target") }) {
@@ -71,15 +108,17 @@ fun TasksDrawer(
                     label = "Worker tasks",
                     trailing = {
                         Span({ classes("as-tasks-drawer-count") }) {
-                            Text("${tasks.size} loaded · max 50")
+                            Text("${tasks.size} loaded")
                         }
                     },
                 )
                 when {
-                    loadFailed -> Div({ classes("as-tasks-drawer-empty") }) { Text("Failed to load tasks.") }
+                    page.loading && tasks.isEmpty() -> Div { Text("Loading tasks…") }
+                    page.failed && tasks.isEmpty() -> Unit
                     tasks.isEmpty() -> Div({ classes("as-tasks-drawer-empty") }) { Text("No tasks recorded.") }
                     else -> TaskTable(tasks)
                 }
+                PageControls(pager, page)
             }
         }
     }

@@ -123,6 +123,8 @@ data class ItemTimelineEntryView(
 @Serializable
 data class ItemListView(
     val items: List<ItemSummaryView>,
+    val nextBefore: Long? = null,
+    val nextBeforeId: MediaLinkId? = null,
 )
 
 // ── Operation views (unified history) ──────────────────────────────────────
@@ -161,6 +163,7 @@ data class OperationSummaryView(
 @Serializable
 data class OperationListView(
     val operations: List<OperationSummaryView>,
+    val nextBefore: Long? = null,
 )
 
 @Serializable

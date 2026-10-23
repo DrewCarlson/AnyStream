@@ -1,23 +1,45 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.screens.admin
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.client.util.CursorPage
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
 import anystream.components.activity.FilterSelect
 import anystream.components.activity.FolderCard
 import anystream.components.activity.OperationTable
+import anystream.components.activity.PageControls
 import anystream.components.activity.Pagination
 import anystream.components.activity.TasksDrawer
 import anystream.components.activity.label
+import anystream.components.activity.rememberActivityPager
 import anystream.components.activity.usePaged
 import anystream.models.DirectoryId
+import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.api.LibraryFoldersView
 import anystream.models.api.OperationKindView
@@ -50,9 +72,7 @@ fun RouteBuilder.ActivityRoutes() {
             FolderDrillIn(
                 directoryId = DirectoryId(directoryId),
                 state = state,
-                onOpenTasks = { rootJobId ->
-                    drawerOp = state.operations.firstOrNull { it.rootJobId == rootJobId }
-                },
+                onOpenTasks = { drawerOp = it },
             )
         }
         noMatch { ActivityHome("activity", state) { drawerOp = it } }
@@ -78,8 +98,6 @@ private fun ActivityHome(
     onOpenTasks: (OperationSummaryView) -> Unit,
 ) {
     val router = Router.current
-    val operations = state.operations
-    val items = state.items
     val activeFolders = state.activeFolderCount
 
     H2({ classes("as-screen-title") }) { Text("Activity") }
@@ -95,21 +113,36 @@ private fun ActivityHome(
         ActivityTab("activity", "Activity", state.foldersTotal, activeTab, accent = activeFolders > 0) {
             router.navigate("/settings/activity/folders")
         }
-        ActivityTab("history", "History", operations.size, activeTab) {
+        ActivityTab("history", "History", null, activeTab) {
             router.navigate("/settings/activity/history")
         }
-        ActivityTab("items", "Items", items.size, activeTab) {
+        ActivityTab("items", "Items", null, activeTab) {
             router.navigate("/settings/activity/items")
         }
     }
 
     when (activeTab) {
-        "activity" -> FolderActivityTab(state.foldersByLibrary)
-        "history" -> HistoryTab(operations) { rootJobId ->
-            state.operations.firstOrNull { it.rootJobId == rootJobId }?.let(onOpenTasks)
+        "activity" -> {
+            val client = LocalAnyStreamClient.current
+            val scope = rememberCoroutineScope()
+            if (state.failed) {
+                P { Text("Could not refresh folders.") }
+                Button({ onClick { scope.launch { state.refresh(client) } } }) { Text("Retry") }
+            }
+            if (state.loading && state.foldersByLibrary.isEmpty()) {
+                P { Text("Loading…") }
+            } else {
+                FolderActivityTab(state.foldersByLibrary)
+            }
         }
 
-        "items" -> ItemsTab(items)
+        "history" -> {
+            HistoryTab(state.foldersByLibrary, onOpenTasks)
+        }
+
+        "items" -> {
+            ItemsTab()
+        }
     }
 }
 
@@ -117,7 +150,7 @@ private fun ActivityHome(
 private fun ActivityTab(
     key: String,
     label: String,
-    count: Int,
+    count: Int?,
     current: String,
     accent: Boolean = false,
     onClick: () -> Unit,
@@ -128,7 +161,7 @@ private fun ActivityTab(
         onClick { onClick() }
     }) {
         Text(label)
-        Span({ classes("as-activity-tab-count") }) { Text(count.toString()) }
+        if (count != null) Span({ classes("as-activity-tab-count") }) { Text(count.toString()) }
         if (accent && current != key) {
             Span({ classes("as-activity-tab-accent-dot") })
         }
@@ -192,27 +225,29 @@ private fun FolderActivityTab(libraries: List<LibraryFoldersView>) {
 
 @Composable
 private fun HistoryTab(
-    operations: List<OperationSummaryView>,
-    onOpenTasks: (Long) -> Unit,
+    libraries: List<LibraryFoldersView>,
+    onOpenTasks: (OperationSummaryView) -> Unit,
 ) {
+    val client = LocalAnyStreamClient.current
     var libraryFilter by remember { mutableStateOf("all") }
     var kindFilter by remember { mutableStateOf("all") }
-
-    val libraries = remember(operations) {
-        operations.mapNotNull { it.libraryName }.distinct().sorted()
+    val pager = rememberActivityPager<OperationSummaryView, Long>(libraryFilter, kindFilter) { cursor ->
+        val page = client.activity.listOperations(
+            libraryId = libraryFilter.takeUnless { it == "all" }?.let(::LibraryId),
+            kind = kindFilter.takeUnless { it == "all" },
+            limit = 25,
+            before = cursor,
+        )
+        CursorPage(page.operations, page.nextBefore)
     }
-    val filtered = operations.filter { op ->
-        (libraryFilter == "all" || op.libraryName == libraryFilter) &&
-            (kindFilter == "all" || op.kind.name.equals(kindFilter, ignoreCase = true))
-    }
-    val perPage = 25
-    val paged = usePaged(filtered, perPage)
-
+    val page by pager.state.collectAsState()
+    val paged = usePaged(page.items, 25, pager)
     Div({ classes("as-activity-toolbar") }) {
         FilterSelect(
             label = "Library",
             value = libraryFilter,
-            options = listOf("all") + libraries,
+            options = listOf("all") + libraries.map { it.libraryId.value },
+            optionLabel = { id -> libraries.firstOrNull { it.libraryId.value == id }?.libraryName ?: "All" },
             onChange = { libraryFilter = it },
         )
         FilterSelect(
@@ -226,16 +261,27 @@ private fun HistoryTab(
         )
         Div({ classes("as-activity-toolbar-spacer") })
         Span({ classes("as-activity-toolbar-count") }) {
-            Text("${filtered.size} operation${if (filtered.size == 1) "" else "s"}")
+            Text("${page.items.size} operations loaded")
         }
     }
 
-    OperationTable(operations = paged.slice, showFolder = true, onOpen = onOpenTasks)
-    Pagination(page = paged.page, perPage = perPage, total = paged.total, onPage = paged.setPage)
+    if (page.items.isNotEmpty() || (!page.loading && !page.failed)) {
+        OperationTable(operations = paged.slice, showFolder = true, onOpen = { id ->
+            page.items
+                .firstOrNull {
+                    it.rootJobId == id
+                }?.let(onOpenTasks)
+        })
+    }
+    Pagination(page = paged.page, perPage = 25, total = paged.total, onPage = paged.setPage)
+    PageControls(pager, page)
 }
 
 @Composable
-private fun EmptyShell(title: String, body: String) {
+private fun EmptyShell(
+    title: String,
+    body: String,
+) {
     Div({ classes("as-activity-empty-shell") }) {
         BiIcon("bi-folder")
         Div({ classes("as-activity-empty-title") }) { Text(title) }

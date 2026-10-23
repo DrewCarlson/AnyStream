@@ -1,15 +1,35 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.screens.admin
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.client.util.CursorPage
 import anystream.components.activity.LifecyclePill
+import anystream.components.activity.PageControls
 import anystream.components.activity.Pagination
 import anystream.components.activity.SectionTitle
+import anystream.components.activity.rememberActivityPager
 import anystream.components.activity.usePaged
 import anystream.models.MediaLinkId
 import anystream.models.api.ItemDetailView
@@ -25,7 +45,12 @@ import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 
-private data class VerbCategory(val key: String, val label: String, val tone: String, val descr: String)
+private data class VerbCategory(
+    val key: String,
+    val label: String,
+    val tone: String,
+    val descr: String,
+)
 
 private val VERB_CATEGORIES = listOf(
     VerbCategory("all", "All", "all", "Everything tracked"),
@@ -36,19 +61,31 @@ private val VERB_CATEGORIES = listOf(
 )
 
 @Composable
-fun ItemsTab(items: List<ItemSummaryView>) {
+fun ItemsTab() {
+    val client = LocalAnyStreamClient.current
     val router = Router.current
     var filter by remember { mutableStateOf("broken") }
 
-    val counts = remember(items) {
-        VERB_CATEGORIES.associate { c ->
-            c.key to if (c.key == "all") items.size else items.count { it.verbState.matches(c.key) }
-        }
+    val category = when (filter) {
+        "broken" -> ItemVerbState.BROKEN
+        "unmatched" -> ItemVerbState.UNMATCHED
+        "inflight" -> ItemVerbState.IN_FLIGHT
+        "ok" -> ItemVerbState.HEALTHY
+        else -> null
     }
-    val filtered = if (filter == "all") items else items.filter { it.verbState.matches(filter) }
+    val pager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>(category) { cursor ->
+        val page = client.activity.listItems(
+            verbState = category,
+            limit = 25,
+            beforeUpdatedAt = cursor?.first,
+            beforeMediaLinkId = cursor?.second,
+        )
+        CursorPage(page.items, page.nextBefore?.let { it to checkNotNull(page.nextBeforeId) })
+    }
+    val page by pager.state.collectAsState()
     val active = VERB_CATEGORIES.first { it.key == filter }
     val perPage = 25
-    val paged = usePaged(filtered, perPage)
+    val paged = usePaged(page.items, perPage, pager)
 
     Div({ classes("as-activity-toolbar") }) {
         Div({ classes("as-items-verb-chips") }) {
@@ -59,24 +96,29 @@ fun ItemsTab(items: List<ItemSummaryView>) {
                     onClick { filter = c.key }
                 }) {
                     Text(c.label)
-                    Span({ classes("as-items-verb-count") }) { Text((counts[c.key] ?: 0).toString()) }
                 }
             }
         }
         Div({ classes("as-activity-toolbar-spacer") })
-        Span({ classes("as-activity-toolbar-count") }) { Text("${filtered.size} items") }
+        Span({ classes("as-activity-toolbar-count") }) { Text("${page.items.size} items loaded") }
     }
 
     P({ classes("as-items-verb-descr") }) { Text(active.descr) }
 
-    ItemTable(paged.slice) { mediaLinkId ->
-        router.navigate("/settings/activity/items/${mediaLinkId.value}")
+    if (page.items.isNotEmpty() || (!page.loading && !page.failed)) {
+        ItemTable(paged.slice) { mediaLinkId ->
+            router.navigate("/settings/activity/items/${mediaLinkId.value}")
+        }
     }
     Pagination(page = paged.page, perPage = perPage, total = paged.total, onPage = paged.setPage)
+    PageControls(pager, page)
 }
 
 @Composable
-fun ItemTable(items: List<ItemSummaryView>, onOpen: ((MediaLinkId) -> Unit)? = null) {
+fun ItemTable(
+    items: List<ItemSummaryView>,
+    onOpen: ((MediaLinkId) -> Unit)? = null,
+) {
     Div({ classes("as-item-table") }) {
         if (items.isEmpty()) {
             Div({ classes("as-tasks-drawer-empty") }) { Text("Nothing matches.") }
@@ -117,28 +159,18 @@ fun ItemTable(items: List<ItemSummaryView>, onOpen: ((MediaLinkId) -> Unit)? = n
 fun ItemDrillIn(mediaLinkId: MediaLinkId) {
     val client = LocalAnyStreamClient.current
     val router = Router.current
-    var detail by remember { mutableStateOf<ItemDetailView?>(null) }
-    var loadFailed by remember { mutableStateOf(false) }
-
-    LaunchedEffect(mediaLinkId) {
-        runCatching { client.activity.itemDetail(mediaLinkId) }
-            .onSuccess { detail = it }
-            .onFailure { loadFailed = true }
+    val pager = rememberActivityPager<ItemDetailView, Unit>(mediaLinkId) {
+        CursorPage(listOf(client.activity.itemDetail(mediaLinkId)), null)
     }
+    val page by pager.state.collectAsState()
 
     Button({
         classes("as-back-btn")
         onClick { router.navigate("/settings/activity/items") }
     }) { Text("← Back to Items") }
 
-    if (loadFailed) {
-        P { Text("Failed to load item.") }
-        return
-    }
-    val view = detail ?: run {
-        P { Text("Loading…") }
-        return
-    }
+    PageControls(pager, page)
+    val view = page.items.firstOrNull() ?: return
     val item = view.summary
 
     Div({ classes("as-screen-title-row") }) {
@@ -172,12 +204,4 @@ private fun TimelineEntry(entry: ItemTimelineEntryView) {
         }
         Span({ classes("as-item-timeline-at") }) { Text(relativeTimeAgo(entry.at)) }
     }
-}
-
-private fun ItemVerbState.matches(key: String): Boolean = when (key) {
-    "broken" -> this == ItemVerbState.BROKEN
-    "unmatched" -> this == ItemVerbState.UNMATCHED
-    "inflight" -> this == ItemVerbState.IN_FLIGHT
-    "ok" -> this == ItemVerbState.HEALTHY
-    else -> true
 }

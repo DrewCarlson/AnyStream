@@ -965,6 +965,9 @@ class SqliteJobDao(
         state: LifecycleState?,
         limit: Int,
         beforeUpdatedAt: Long?,
+        beforeMediaLinkId: MediaLinkId?,
+        verbState: anystream.models.api.ItemVerbState?,
+        directoryId: anystream.models.DirectoryId?,
     ): List<ItemSummaryRow> {
         var query = db
             .select(
@@ -989,8 +992,28 @@ class SqliteJobDao(
         if (state != null) {
             query = query.and(MEDIA_LINK.LIFECYCLE_STATE.eq(state.name))
         }
+        if (directoryId != null) {
+            val directory = libraryDao.fetchDirectory(directoryId) ?: return emptyList()
+            query = query
+                .and(DIRECTORY.LIBRARY_ID.eq(directory.libraryId))
+                .and(MEDIA_LINK.FILE_PATH.startsWith(directory.filePath.trimEnd('/') + "/"))
+        }
+        val broken = MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.FAILED.name)
+        val healthy = MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.READY.name)
+        val unmatched = MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.SCANNED.name).and(MEDIA_LINK.METADATA_ID.isNull)
+        when (verbState) {
+            anystream.models.api.ItemVerbState.BROKEN -> query = query.and(broken)
+            anystream.models.api.ItemVerbState.HEALTHY -> query = query.and(healthy)
+            anystream.models.api.ItemVerbState.UNMATCHED -> query = query.and(unmatched)
+            anystream.models.api.ItemVerbState.IN_FLIGHT -> query = query.and(broken.or(healthy).or(unmatched).not())
+            null -> Unit
+        }
         if (beforeUpdatedAt != null) {
-            query = query.and(MEDIA_LINK.LIFECYCLE_UPDATED_AT.lt(beforeUpdatedAt))
+            var older = MEDIA_LINK.LIFECYCLE_UPDATED_AT.lt(beforeUpdatedAt)
+            if (beforeMediaLinkId != null) {
+                older = older.or(MEDIA_LINK.LIFECYCLE_UPDATED_AT.eq(beforeUpdatedAt).and(MEDIA_LINK.ID.lt(beforeMediaLinkId)))
+            }
+            query = query.and(older)
         }
         return query
             .orderBy(MEDIA_LINK.LIFECYCLE_UPDATED_AT.desc(), MEDIA_LINK.ID.desc())
@@ -1096,7 +1119,42 @@ class SqliteJobDao(
                 query = query.and(JOB.STAGE.`in`(stages.map { it.name }))
             }
         }
-        if (beforeJobId != null) query = query.and(JOB.ID.lt(beforeJobId.value.toInt()))
+        if (beforeJobId != null) {
+            val cursor = get(beforeJobId) ?: return emptyList()
+            query = query.and(
+                JOB.CREATED_AT.lt(cursor.createdAt).or(
+                    JOB.CREATED_AT.eq(cursor.createdAt).and(JOB.ID.lt(beforeJobId.value.toInt())),
+                ),
+            )
+        }
+        if (status != null) {
+            val task = JOB.`as`("operation_task")
+
+            fun hasState(vararg states: JobState) =
+                exists(
+                    db
+                        .selectOne()
+                        .from(task)
+                        .where(task.ROOT_JOB_ID.eq(JOB.ID))
+                        .and(task.STATE.`in`(states.map { it.name })),
+                )
+            val active = JOB.STATE
+                .notIn(JobState.DONE.name, JobState.FAILED.name, JobState.CANCELLED.name)
+                .or(hasState(JobState.PENDING, JobState.RUNNING))
+            val cancelled = JOB.STATE.eq(JobState.CANCELLED.name)
+            val failed = hasState(JobState.FAILED)
+            val done = hasState(JobState.DONE)
+            val terminal = active.not()
+            query = query.and(
+                when (status) {
+                    ScanState.Running -> active
+                    ScanState.Cancelled -> terminal.and(cancelled)
+                    ScanState.Partial -> terminal.and(cancelled.not()).and(failed).and(done)
+                    ScanState.Failed -> terminal.and(cancelled.not()).and(failed).and(done.not())
+                    ScanState.Completed -> terminal.and(cancelled.not()).and(failed.not())
+                },
+            )
+        }
 
         val roots = query
             .orderBy(JOB.CREATED_AT.desc(), JOB.ID.desc())
@@ -1104,8 +1162,7 @@ class SqliteJobDao(
             .fetchAsync()
             .await()
             .map { it.toJobRow() }
-        val summaries = roots.map { aggregateOperationFromCounts(it) }
-        return if (status == null) summaries else summaries.filter { it.state == status }
+        return roots.map { aggregateOperationFromCounts(it) }
     }
 
     override suspend fun operationDetail(rootJobId: JobId): OperationDetailRow? {
@@ -1183,7 +1240,10 @@ class SqliteJobDao(
             val countValue = row.value3() ?: 0
             perStageTotal[stage] = (perStageTotal[stage] ?: 0) + countValue
             when (state) {
-                JobState.PENDING -> pending += countValue
+                JobState.PENDING -> {
+                    pending += countValue
+                }
+
                 JobState.RUNNING -> {
                     running += countValue
                     perStageRunning[stage] = (perStageRunning[stage] ?: 0) + countValue
@@ -1343,7 +1403,10 @@ class SqliteJobDao(
             if (updated > lastActivityAt) lastActivityAt = updated
             perStageTotal[stage] = (perStageTotal[stage] ?: 0) + countValue
             when (state) {
-                JobState.PENDING -> pending += countValue
+                JobState.PENDING -> {
+                    pending += countValue
+                }
+
                 JobState.RUNNING -> {
                     running += countValue
                     perStageRunning[stage] = (perStageRunning[stage] ?: 0) + countValue

@@ -1,19 +1,40 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.screens.admin
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.client.util.CursorPage
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
 import anystream.components.activity.OperationTable
+import anystream.components.activity.PageControls
 import anystream.components.activity.SectionTitle
 import anystream.components.activity.label
+import anystream.components.activity.rememberActivityPager
 import anystream.models.DirectoryId
 import anystream.models.MediaLinkId
 import anystream.models.api.FolderView
@@ -39,7 +60,7 @@ import org.jetbrains.compose.web.dom.Text
 fun FolderDrillIn(
     directoryId: DirectoryId,
     state: ActivityState,
-    onOpenTasks: (Long) -> Unit,
+    onOpenTasks: (OperationSummaryView) -> Unit,
 ) {
     val router = Router.current
     val client = LocalAnyStreamClient.current
@@ -52,20 +73,23 @@ fun FolderDrillIn(
         } ?: (null to null)
     }
 
-    var folderOps by remember { mutableStateOf<List<OperationSummaryView>>(emptyList()) }
-    LaunchedEffect(directoryId, state.operations.size) {
-        runCatching {
-            client.activity.listOperations(
-                libraryId = folder?.libraryId,
-                directoryId = directoryId,
-                limit = 50,
-            )
-        }.onSuccess { folderOps = it.operations }
+    val operationsPager = rememberActivityPager<OperationSummaryView, Long>(directoryId) { cursor ->
+        val page = client.activity.listOperations(directoryId = directoryId, limit = 25, before = cursor)
+        CursorPage(page.operations, page.nextBefore)
     }
-    val folderItems = remember(folder?.path, state.items.toList()) {
-        val basePath = folder?.path ?: return@remember emptyList()
-        state.items.filter { it.filePath.startsWith(basePath) }
+    val operationsPage by operationsPager.state.collectAsState()
+    val folderOps = operationsPage.items
+    val itemsPager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>(directoryId) { cursor ->
+        val page = client.activity.listItems(
+            directoryId = directoryId,
+            limit = 25,
+            beforeUpdatedAt = cursor?.first,
+            beforeMediaLinkId = cursor?.second,
+        )
+        CursorPage(page.items, page.nextBefore?.let { it to checkNotNull(page.nextBeforeId) })
     }
+    val itemsPage by itemsPager.state.collectAsState()
+    val folderItems = itemsPage.items
 
     Button({
         classes("as-back-btn")
@@ -73,7 +97,20 @@ fun FolderDrillIn(
     }) { Text("← Back to Activity") }
 
     if (lib == null || folder == null) {
-        P { Text("Folder not found in current cache. Returning to the activity list will refresh it.") }
+        when {
+            state.loading -> {
+                P { Text("Loading folder…") }
+            }
+
+            state.failed -> {
+                P { Text("Could not load folder.") }
+                Button({ onClick { scope.launch { state.refresh(client) } } }) { Text("Retry") }
+            }
+
+            else -> {
+                P { Text("Folder not found.") }
+            }
+        }
         return
     }
 
@@ -126,18 +163,24 @@ fun FolderDrillIn(
     OperationTable(
         operations = folderOps,
         showFolder = false,
-        onOpen = { rootJobId -> onOpenTasks(rootJobId) },
+        onOpen = { rootJobId -> folderOps.firstOrNull { it.rootJobId == rootJobId }?.let(onOpenTasks) },
         emptyText = "No operations on this folder yet.",
     )
+
+    PageControls(operationsPager, operationsPage)
 
     SectionTitle("Items in this folder")
     ItemsInFolderSection(folderItems) { mediaLinkId ->
         router.navigate("/settings/activity/items/${mediaLinkId.value}")
     }
+    PageControls(itemsPager, itemsPage)
 }
 
 @Composable
-private fun NowSection(folder: FolderView, onCancelAll: () -> Unit) {
+private fun NowSection(
+    folder: FolderView,
+    onCancelAll: () -> Unit,
+) {
     val op = folder.activeOperation
     if (op == null || op.state != OperationStateView.Running) {
         Div({ classes("as-folder-now-idle") }) {
@@ -243,7 +286,11 @@ private fun ItemsInFolderSection(
 }
 
 @Composable
-private fun IconBtnSm(icon: String, title: String, onClick: () -> Unit) {
+private fun IconBtnSm(
+    icon: String,
+    title: String,
+    onClick: () -> Unit,
+) {
     Button({
         classes("as-iconbtn", "size-sm")
         attr("title", title)

@@ -17,19 +17,75 @@
  */
 package anystream.client.api
 
+import anystream.models.DirectoryId
+import anystream.models.MediaLinkId
+import anystream.models.api.ItemVerbState
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import io.ktor.http.HttpMethod
+import kotlinx.coroutines.cancel
 
-/**
- * The repo currently lacks a multiplatform WSS test harness; MockEngine does
- * not implement the WebSockets engine plugin, and no embedded test server is
- * wired into `client/core/jvmTest`. The reference WS-flow client
- * (`AdminApiClient`) ships without tests for the same reason. Once a Ktor
- * test-host setup lands in this module, this spec should assert that
- * collecting [ActivityApiClient.events] opens `/api/ws/admin/activity`.
- */
 class ActivityApiClientTest :
     FunSpec({
-        test("activity ws scaffolding pending; see file header") {
-            // Placeholder. See KDoc above.
+        test("item pages send category, folder, and both cursor fields") {
+            val (core, _) = fakeCore { request ->
+                request.url.encodedPath shouldBe "/api/activity/items"
+                request.url.parameters["verbState"] shouldBe "BROKEN"
+                request.url.parameters["directoryId"] shouldBe "folder"
+                request.url.parameters["before"] shouldBe "100"
+                request.url.parameters["beforeId"] shouldBe "item"
+                respondJson("""{"items":[],"nextBefore":90,"nextBeforeId":"next"}""")
+            }
+            try {
+                val page = ActivityApiClient(core).listItems(
+                    verbState = ItemVerbState.BROKEN,
+                    directoryId = DirectoryId("folder"),
+                    beforeUpdatedAt = 100,
+                    beforeMediaLinkId = MediaLinkId("item"),
+                )
+                page.nextBefore shouldBe 90
+                page.nextBeforeId shouldBe MediaLinkId("next")
+            } finally {
+                core.http.close()
+                core.scope.cancel()
+            }
+        }
+        test("history pages preserve filters and decode the next cursor") {
+            val (core, _) = fakeCore { request ->
+                request.url.parameters["state"] shouldBe "Running"
+                request.url.parameters["kind"] shouldBe "REFRESH_METADATA"
+                request.url.parameters["before"] shouldBe "42"
+                request.url.parameters["limit"] shouldBe "25"
+                respondJson("""{"operations":[],"nextBefore":12}""")
+            }
+            try {
+                ActivityApiClient(
+                    core,
+                ).listOperations(state = "Running", kind = "REFRESH_METADATA", before = 42, limit = 25).nextBefore shouldBe
+                    12
+            } finally {
+                core.http.close()
+                core.scope.cancel()
+            }
+        }
+        test("tasks use the cursor and cancellation uses the operation endpoint") {
+            val (core, _) = fakeCore { request ->
+                if (request.method == HttpMethod.Post) {
+                    request.url.encodedPath shouldBe "/api/activity/operations/9/cancel"
+                    respondJson("{}")
+                } else {
+                    request.url.encodedPath shouldBe "/api/activity/operations/9/tasks"
+                    request.url.parameters["before"] shouldBe "8"
+                    respondJson("""{"tasks":[],"nextBefore":null}""")
+                }
+            }
+            try {
+                val api = ActivityApiClient(core)
+                api.operationTasks(9, before = 8).nextBefore shouldBe null
+                api.cancelOperation(9)
+            } finally {
+                core.http.close()
+                core.scope.cancel()
+            }
         }
     })
