@@ -1,17 +1,39 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.routes
 
 import anystream.data.UserSession
 import anystream.di.ServerScope
+import anystream.library.jobs.JobDao
+import anystream.library.jobs.TargetKind
 import anystream.library.observability.FolderActivityNotifier
+import anystream.library.observability.ItemActivityNotifier
 import anystream.library.observability.ItemProcessingTracker
 import anystream.library.observability.NotificationBus
 import anystream.library.observability.OperationEventsNotifier
-import anystream.service.stats.ServerStatsNotifier
-import anystream.service.stream.PlaybackSessionsNotifier
+import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.api.Notification
 import anystream.models.api.NotificationBatch
 import anystream.models.api.NotificationScope
+import anystream.service.stats.ServerLogNotifier
+import anystream.service.stats.ServerStatsNotifier
+import anystream.service.stream.PlaybackSessionsNotifier
 import anystream.util.extractUserSession
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -20,7 +42,10 @@ import dev.zacsweers.metro.binding
 import io.ktor.server.routing.Route
 import io.ktor.server.websocket.DefaultWebSocketServerSession
 import io.ktor.server.websocket.webSocket
+import io.ktor.websocket.CloseReason
+import io.ktor.websocket.close
 import io.ktor.websocket.send
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -52,6 +77,9 @@ import kotlinx.serialization.json.Json
 @Inject
 class NotificationsRoute(
     private val bus: NotificationBus,
+    private val jobDao: JobDao,
+    @Suppress("unused") private val itemActivityNotifier: ItemActivityNotifier,
+    @Suppress("unused") private val serverLogNotifier: ServerLogNotifier,
     // Force eager instantiation of notification producers; Metro only
     // creates @SingleIn classes when something depends on them.
     @Suppress("unused") private val folderActivityNotifier: FolderActivityNotifier,
@@ -60,74 +88,122 @@ class NotificationsRoute(
     @Suppress("unused") private val serverStatsNotifier: ServerStatsNotifier,
     @Suppress("unused") private val playbackSessionsNotifier: PlaybackSessionsNotifier,
 ) : RoutingController {
-    private val json = Json { ignoreUnknownKeys = true }
-
     override fun init(parent: Route) {
-        parent.webSocket("/ws/notifications") { wsNotifications() }
-    }
-
-    private suspend fun DefaultWebSocketServerSession.wsNotifications() {
-        val session = checkNotNull(extractUserSession())
-        val pending = ArrayDeque<Notification>()
-        val mutex = Mutex()
-
-        coroutineScope {
-            val ingester = launch {
-                bus.events.collect { notification ->
-                    if (!session.canReceive(notification)) return@collect
-                    mutex.withLock {
-                        if (pending.size >= MAX_PENDING) pending.removeFirst()
-                        pending.addLast(notification)
-                    }
-                }
-            }
-
-            val flusher = launch {
-                while (isActive) {
-                    delay(BATCH_FLUSH_MS)
-                    val batch = mutex.withLock {
-                        if (pending.isEmpty()) null
-                        else NotificationBatch(pending.toList()).also { pending.clear() }
-                    }
-                    if (batch != null) {
-                        send(json.encodeToString(NotificationBatch.serializer(), batch))
-                    }
-                }
-            }
-
-            try {
-                for (frame in incoming) {
-                    // No client-side requests today; the connection is
-                    // receive-only after the auth token. Drop incoming
-                    // frames silently so a future client revision can
-                    // round-trip without breaking compatibility.
-                    @Suppress("UNUSED_VARIABLE")
-                    val ignored = frame
-                }
-            } catch (_: ClosedReceiveChannelException) {
-                // peer closed; cancel pumps in finally
-            } finally {
-                ingester.cancel()
-                flusher.cancel()
+        parent.webSocket("/ws/notifications") {
+            serveNotifications(bus) {
+                jobDao
+                    .runningJobs()
+                    .filter { it.targetKind == TargetKind.METADATA }
+                    .map { MetadataId(it.targetId) }
+                    .distinct()
             }
         }
     }
+}
 
-    private fun UserSession.canReceive(notification: Notification): Boolean {
-        return when (val scope = notification.scope) {
-            is NotificationScope.Global -> Permission.check(Permission.ConfigureSystem, permissions)
+internal suspend fun DefaultWebSocketServerSession.serveNotifications(
+    bus: NotificationBus,
+    processingItems: suspend () -> List<MetadataId>,
+) {
+    val json = Json { ignoreUnknownKeys = true }
+    val session = extractUserSession() ?: run {
+        close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Authentication required"))
+        return
+    }
+    val pending = NotificationBatchBuffer()
+    val mutex = Mutex()
 
-            is NotificationScope.Library -> {
-                Permission.check(Permission.ConfigureSystem, permissions) ||
-                    Permission.check(Permission.ViewCollection, permissions)
+    coroutineScope {
+        val ingester = launch(start = CoroutineStart.UNDISPATCHED) {
+            bus.events.collect { notification ->
+                if (!session.canReceive(notification.scope)) return@collect
+                mutex.withLock {
+                    pending.add(notification)
+                }
             }
+        }
 
-            is NotificationScope.User -> scope.userId == userId
+        // Subscribe before taking the snapshot so concurrent changes remain queued.
+        val processing = if (Permission.check(Permission.ConfigureSystem, session.permissions)) processingItems() else emptyList()
+        send(
+            json.encodeToString(
+                NotificationBatch.serializer(),
+                NotificationBatch(
+                    listOf(
+                        Notification.SessionReady(session.userId, processing),
+                    ),
+                ),
+            ),
+        )
+        val flusher = launch {
+            while (isActive) {
+                delay(BATCH_FLUSH_MS)
+                val batch = mutex.withLock {
+                    pending.drain()
+                }
+                if (batch != null) {
+                    send(json.encodeToString(NotificationBatch.serializer(), batch))
+                }
+            }
+        }
+
+        try {
+            for (frame in incoming) {
+                // No client-side requests today; the connection is
+                // receive-only after the auth token. Drop incoming
+                // frames silently so a future client revision can
+                // round-trip without breaking compatibility.
+                @Suppress("UNUSED_VARIABLE")
+                val ignored = frame
+            }
+        } catch (_: ClosedReceiveChannelException) {
+            // peer closed; cancel pumps in finally
+        } finally {
+            ingester.cancel()
+            flusher.cancel()
         }
     }
+}
 
-    private companion object {
-        const val BATCH_FLUSH_MS = 100L
-        const val MAX_PENDING = 1024
+internal fun UserSession.canReceive(scope: NotificationScope): Boolean {
+    return when (scope) {
+        is NotificationScope.Global -> {
+            Permission.check(Permission.ConfigureSystem, permissions)
+        }
+
+        is NotificationScope.Library -> {
+            Permission.check(Permission.ConfigureSystem, permissions) ||
+                Permission.check(Permission.ViewCollection, permissions)
+        }
+
+        is NotificationScope.User -> {
+            scope.userId == userId
+        }
     }
+}
+
+private const val BATCH_FLUSH_MS = 100L
+private const val MAX_PENDING = 1024
+
+/** Access requires the connection mutex. */
+internal class NotificationBatchBuffer(
+    private val capacity: Int = MAX_PENDING,
+) {
+    private val pending = ArrayDeque<Notification>()
+
+    init {
+        require(capacity > 0)
+    }
+
+    fun add(notification: Notification) {
+        if (pending.size == capacity) pending.removeFirst()
+        pending.addLast(notification)
+    }
+
+    fun drain(): NotificationBatch? =
+        if (pending.isEmpty()) {
+            null
+        } else {
+            NotificationBatch(pending.toList()).also { pending.clear() }
+        }
 }

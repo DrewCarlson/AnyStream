@@ -1,13 +1,34 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.state
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.models.ImageType
 import anystream.models.MetadataId
 import anystream.models.api.Notification
+import kotlin.js.Date
 
 /**
  * Compose-aware mirror of `media.image_changed` notifications. Stores the
@@ -18,8 +39,13 @@ import anystream.models.api.Notification
 class MediaImageVersions {
     private val versions = mutableStateMapOf<Pair<MetadataId, ImageType>, Long>()
 
+    private var reconnectVersion by mutableStateOf(0L)
+
     @Composable
-    fun version(id: MetadataId, type: ImageType): Long = versions[id to type] ?: 0L
+    fun version(
+        id: MetadataId,
+        type: ImageType,
+    ): Long = maxOf(versions[id to type] ?: 0L, reconnectVersion)
 
     fun apply(notification: Notification.MediaImageChanged) {
         versions[notification.metadataId to notification.imageType] = notification.version
@@ -30,7 +56,20 @@ class MediaImageVersions {
     fun Bind(client: AnyStreamClient) {
         LaunchedEffect(this, client) {
             client.notifications.notifications.collect { notification ->
-                if (notification is Notification.MediaImageChanged) apply(notification)
+                when (notification) {
+                    is Notification.MediaImageChanged -> {
+                        apply(notification)
+                    }
+
+                    is Notification.SessionReady -> {
+                        versions.clear()
+                        reconnectVersion = Date.now().toLong()
+                    }
+
+                    else -> {
+                        Unit
+                    }
+                }
             }
         }
     }

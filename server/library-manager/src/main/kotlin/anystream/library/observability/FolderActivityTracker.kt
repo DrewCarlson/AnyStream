@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.library.observability
 
 import anystream.di.ServerScope
@@ -9,88 +26,48 @@ import anystream.models.LibraryId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-/**
- * Per-folder rollup stream. Replaces the per-job event broadcast for the UI:
- * the activity surface groups by `(library, directory)` and re-renders from
- * a coalesced [FolderActivitySnapshot] instead of every single
- * `JobQueueEvent`.
- *
- * Throttling: every job event for a folder schedules at most one snapshot
- * recompute within [THROTTLE_MS]. Bursts (a 5,000-job scan ticking through
- * stages) collapse to a small steady stream of snapshots per folder.
- */
 @SingleIn(ServerScope::class)
 @Inject
 class FolderActivityTracker(
     private val jobQueue: JobQueue,
     private val jobDao: JobDao,
+    scope: CoroutineScope,
 ) {
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-    private val _events = MutableSharedFlow<FolderActivitySnapshot>(
-        extraBufferCapacity = OUTGOING_BUFFER,
+    private val updates = MutableSharedFlow<FolderActivitySnapshot>(
+        extraBufferCapacity = 64,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
-    val events: SharedFlow<FolderActivitySnapshot> = _events.asSharedFlow()
-
-    /**
-     * Conflated channel keyed by `(libraryId, directoryId)`. We don't care
-     * how many events for the same folder pile up; the drain loop reads
-     * the latest snapshot from the dao on flush so we always emit the
-     * up-to-date rollup.
-     */
-    private val pending: Channel<Pair<LibraryId, DirectoryId>> = Channel(
-        capacity = INTAKE_BUFFER,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
+    val events = updates.asSharedFlow()
+    private val pending = mutableSetOf<Pair<LibraryId, DirectoryId>>()
+    private val mutex = Mutex()
+    private val wakeup = Channel<Unit>(Channel.CONFLATED)
 
     init {
-        scope.launch { ingest() }
-        scope.launch { drain() }
-    }
-
-    private suspend fun ingest() {
-        jobQueue.events.collect { event ->
-            // Lookup the row's scope. Reads can race shutdown during tests;
-            // swallow failures, the worst case is a missed snapshot.
-            val row = runCatching { jobDao.get(event.jobId) }.getOrNull() ?: return@collect
-            pending.trySend(row.libraryId to row.directoryId)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            jobQueue.events.collect { event ->
+                val row = jobDao.get(event.jobId) ?: return@collect
+                mutex.withLock { pending.add(row.libraryId to row.directoryId) }
+                wakeup.trySend(Unit)
+            }
         }
-    }
-
-    private suspend fun drain() {
-        val lastEmitMs = HashMap<Pair<LibraryId, DirectoryId>, Long>()
-        pending.consumeEach { folder ->
-            val now = System.currentTimeMillis()
-            val last = lastEmitMs[folder] ?: 0L
-            val wait = (last + THROTTLE_MS) - now
-            if (wait > 0) delay(wait)
-            val snapshot = runCatching { jobDao.folderActivity(folder.first, folder.second) }
-                .getOrNull() ?: return@consumeEach
-            lastEmitMs[folder] = System.currentTimeMillis()
-            _events.emit(snapshot)
+        scope.launch {
+            for (signal in wakeup) {
+                delay(500)
+                val folders = mutex.withLock { pending.toList().also { pending.clear() } }
+                for ((libraryId, directoryId) in folders) {
+                    jobDao.folderActivity(libraryId, directoryId)?.let { updates.emit(it) }
+                }
+            }
         }
-    }
-
-    companion object {
-        /** Per-folder throttle window. Bursts coalesce to one snapshot. */
-        private const val THROTTLE_MS = 500L
-
-        /** Conflated channel buffer. */
-        private const val INTAKE_BUFFER = 256
-
-        /** SharedFlow buffer for downstream subscribers. */
-        private const val OUTGOING_BUFFER = 64
     }
 }

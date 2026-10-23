@@ -1,83 +1,58 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.library.observability
 
 import anystream.di.ServerScope
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.JobQueue
-import anystream.library.jobs.JobQueueEvent
-import anystream.library.jobs.JobState
 import anystream.library.jobs.TargetKind
 import anystream.models.MetadataId
 import anystream.models.api.Notification
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Tracks per-metadata processing windows: emits
- * [Notification.MediaProcessingStarted] when the first METADATA-targeted
- * job for an id begins running, and [Notification.MediaProcessingEnded]
- * when no in-flight jobs remain. Image changes are emitted as one-shot
- * [Notification.MediaImageChanged] notifications by [anystream.library.workers.ImageFetcher]
- * directly; this class only owns the start/end bracket.
- */
 @SingleIn(ServerScope::class)
 @Inject
 class ItemProcessingTracker(
-    private val jobQueue: JobQueue,
-    private val jobDao: JobDao,
-    private val bus: NotificationBus,
+    jobQueue: JobQueue,
+    jobDao: JobDao,
+    bus: NotificationBus,
+    scope: CoroutineScope,
 ) {
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val activeJobsByItem = ConcurrentHashMap<MetadataId, MutableSet<Long>>()
-    private val mutex = Mutex()
-
     init {
-        scope.launch { observe() }
-    }
-
-    private suspend fun observe() {
-        jobQueue.events.collect { event ->
-            handle(event)
-        }
-    }
-
-    private suspend fun handle(event: JobQueueEvent) {
-        val row = runCatching { jobDao.get(event.jobId) }.getOrNull() ?: return
-        if (row.targetKind != TargetKind.METADATA) return
-        val itemId = MetadataId(row.targetId)
-
-        val terminal = row.state in TERMINAL_STATES
-        val started = row.state == JobState.RUNNING
-
-        if (started) {
-            val firstForItem = mutex.withLock {
-                val set = activeJobsByItem.getOrPut(itemId) { mutableSetOf() }
-                set.add(event.jobId.value).also { /* discard */ }
-                set.size == 1
-            }
-            if (firstForItem) bus.emit(Notification.MediaProcessingStarted(itemId))
-        } else if (terminal) {
-            val lastForItem = mutex.withLock {
-                val set = activeJobsByItem[itemId] ?: return@withLock false
-                set.remove(event.jobId.value)
-                if (set.isEmpty()) {
-                    activeJobsByItem.remove(itemId)
-                    true
-                } else {
-                    false
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val active = mutableSetOf<MetadataId>()
+            jobQueue.events.collect { event ->
+                val row = jobDao.get(event.jobId) ?: return@collect
+                if (row.targetKind != TargetKind.METADATA) return@collect
+                val id = MetadataId(row.targetId)
+                val running = jobDao.runningJobs().any { it.targetKind == TargetKind.METADATA && it.targetId == row.targetId }
+                if (running && active.add(id)) bus.emit(Notification.MediaProcessingStarted(id))
+                // Emit end even if this tracker started after the claim; clients may
+                // have learned about the running job from their connection snapshot.
+                if (!running) {
+                    active.remove(id)
+                    bus.emit(Notification.MediaProcessingEnded(id))
                 }
             }
-            if (lastForItem) bus.emit(Notification.MediaProcessingEnded(itemId))
         }
-    }
-
-    private companion object {
-        val TERMINAL_STATES = setOf(JobState.DONE, JobState.FAILED, JobState.CANCELLED)
     }
 }

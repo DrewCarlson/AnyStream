@@ -64,6 +64,8 @@ kotlin {
         val jvmTest by getting {
             dependencies {
                 implementation(libsCommon.ktor.client.mock)
+                implementation(libsCommon.ktor.server.tests)
+                implementation(libsCommon.ktor.server.websockets)
                 implementation(libsCommon.ktor.client.contentNegotiation)
                 implementation(libsCommon.ktor.serialization)
                 implementation(libsCommon.kotest.runner.junit5)

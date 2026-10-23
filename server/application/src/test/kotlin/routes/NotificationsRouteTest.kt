@@ -1,0 +1,118 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.routes
+
+import anystream.data.UserSession
+import anystream.library.observability.NotificationBus
+import anystream.models.*
+import anystream.models.api.*
+import anystream.util.WebsocketAuthorization
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import io.ktor.client.plugins.websocket.webSocket
+import io.ktor.server.application.install
+import io.ktor.server.routing.routing
+import io.ktor.server.testing.testApplication
+import io.ktor.server.websocket.webSocket
+import io.ktor.websocket.*
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import io.ktor.client.plugins.websocket.WebSockets as ClientWebSockets
+import io.ktor.server.websocket.WebSockets as ServerWebSockets
+
+class NotificationsRouteTest :
+    FunSpec({
+        test("global library and user scopes are filtered according to session permissions") {
+            val user = UserId("user")
+            val admin = UserSession(user, setOf(Permission.ConfigureSystem))
+            val viewer = UserSession(user, setOf(Permission.ViewCollection))
+            val anonymousPermissions = UserSession(user, emptySet())
+            admin.canReceive(NotificationScope.Global) shouldBe true
+            viewer.canReceive(NotificationScope.Global) shouldBe false
+            anonymousPermissions.canReceive(NotificationScope.Library(LibraryId("library"))) shouldBe false
+            viewer.canReceive(NotificationScope.Library(LibraryId("library"))) shouldBe true
+            viewer.canReceive(NotificationScope.User(user)) shouldBe true
+            admin.canReceive(NotificationScope.User(UserId("other"))) shouldBe false
+        }
+        test("bounded batches drop oldest entries and drain exactly once") {
+            val buffer = NotificationBatchBuffer(3)
+            repeat(5) { buffer.add(Notification.ServerLog("INFO", it.toLong(), "$it")) }
+            buffer.drain()!!.notifications.map { (it as Notification.ServerLog).message } shouldBe listOf("2", "3", "4")
+            buffer.drain() shouldBe null
+        }
+        test("websocket authenticates sends a snapshot batches notifications and filters other users") {
+            testApplication {
+                val bus = NotificationBus()
+                val user = UserId("admin")
+                application {
+                    install(ServerWebSockets)
+                    install(WebsocketAuthorization) {
+                        extractUserSession { token -> if (token == "valid") UserSession(user, setOf(Permission.ConfigureSystem)) else null }
+                    }
+                    routing { webSocket("/notifications") { serveNotifications(bus) { listOf(MetadataId("processing")) } } }
+                }
+                val http = createClient { install(ClientWebSockets) }
+                withTimeout(5_000) {
+                    http.webSocket("/notifications") {
+                        send("valid")
+
+                        suspend fun batch() =
+                            Json.decodeFromString(NotificationBatch.serializer(), (incoming.receive() as Frame.Text).readText())
+                        val snapshot = batch().notifications.single() as Notification.SessionReady
+                        snapshot.processingMetadataIds shouldBe listOf(MetadataId("processing"))
+                        bus.emit(Notification.SessionReady(UserId("other"), emptyList()))
+                        bus.emit(Notification.ServerLog("INFO", 1, "one"))
+                        bus.emit(Notification.ServerLog("INFO", 2, "two"))
+                        val received = mutableListOf<Notification>()
+                        while (received.size < 2) received.addAll(batch().notifications)
+                        received.map { (it as Notification.ServerLog).message } shouldBe listOf("one", "two")
+                        close()
+                    }
+                    http.webSocket("/notifications") {
+                        send("invalid")
+                        closeReason.await()!!.code shouldBe CloseReason.Codes.VIOLATED_POLICY.code
+                    }
+                }
+            }
+        }
+        test("non-admin websocket gets no global notifications or processing metadata") {
+            testApplication {
+                val bus = NotificationBus()
+                val user = UserId("viewer")
+                application {
+                    install(ServerWebSockets)
+                    install(WebsocketAuthorization) { extractUserSession { UserSession(user, setOf(Permission.ViewCollection)) } }
+                    routing { webSocket("/notifications") { serveNotifications(bus) { error("private snapshot must not be queried") } } }
+                }
+                withTimeout(5_000) {
+                    createClient { install(ClientWebSockets) }.webSocket("/notifications") {
+                        send("viewer-token")
+
+                        suspend fun batch() =
+                            Json.decodeFromString(NotificationBatch.serializer(), (incoming.receive() as Frame.Text).readText())
+                        (batch().notifications.single() as Notification.SessionReady).processingMetadataIds shouldBe emptyList()
+                        bus.emit(Notification.ServerLog("INFO", 1, "private"))
+                        val own = Notification.SessionReady(user, emptyList())
+                        bus.emit(own)
+                        batch().notifications shouldBe listOf(own)
+                        close()
+                    }
+                }
+            }
+        }
+    })

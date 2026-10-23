@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -56,11 +57,11 @@ class LibraryScreenPresenter(
         val library = libraries.firstOrNull { it.id == props.libraryId }
             ?: return LibraryScreenModel.NotFound
 
-        var refetchTick by remember(library) { mutableStateOf(0) }
+        var refetchTick by remember(library) { mutableIntStateOf(0) }
         @OptIn(FlowPreview::class)
         LaunchedEffect(library) {
             client.notifications.notifications
-                .filter { it is Notification.MediaChanged && it.libraryId == library.id }
+                .filter { (it is Notification.MediaChanged && it.libraryId == library.id) || it is Notification.SessionReady }
                 .debounce(REFETCH_DEBOUNCE_MS)
                 .collect { refetchTick += 1 }
         }

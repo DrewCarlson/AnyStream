@@ -20,6 +20,7 @@ package anystream.presentation.home
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -46,11 +47,11 @@ class HomeScreenPresenter(
 ) : Presenter<HomeScreenProps, HomeScreenModel> {
     @Composable
     override fun model(props: HomeScreenProps): HomeScreenModel {
-        var refetchTick by remember { mutableStateOf(0) }
+        var refetchTick by remember { mutableIntStateOf(0) }
         @OptIn(FlowPreview::class)
         LaunchedEffect(Unit) {
             client.notifications.notifications
-                .filter { it is Notification.MediaChanged }
+                .filter { it is Notification.MediaChanged || it is Notification.SessionReady }
                 .debounce(REFETCH_DEBOUNCE_MS)
                 .collect { refetchTick += 1 }
         }

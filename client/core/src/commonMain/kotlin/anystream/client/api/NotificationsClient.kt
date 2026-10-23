@@ -1,12 +1,32 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.client.api
 
 import anystream.client.json
+import anystream.models.MetadataId
 import anystream.models.api.Notification
 import anystream.models.api.NotificationBatch
 import io.ktor.client.plugins.websocket.WebSocketException
 import io.ktor.client.plugins.websocket.wss
 import io.ktor.websocket.Frame
+import io.ktor.websocket.close
 import io.ktor.websocket.readText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,10 +34,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -45,6 +68,9 @@ class NotificationsClient(
     )
     val notifications: SharedFlow<Notification> = _notifications.asSharedFlow()
 
+    private val processingItems = MutableStateFlow<Set<MetadataId>>(emptySet())
+    val processing = processingItems.asStateFlow()
+
     private var pumpJob: Job? = null
 
     fun start() {
@@ -55,16 +81,18 @@ class NotificationsClient(
     suspend fun stop() {
         pumpJob?.cancelAndJoin()
         pumpJob = null
+        processingItems.value = emptySet()
     }
 
     fun close() {
         pumpJob?.cancel()
         scope.cancel()
+        processingItems.value = emptySet()
     }
 
     private suspend fun runReconnectLoop() {
         var attempt = 0
-        while (scope.isActive) {
+        while (currentCoroutineContext().isActive) {
             val token = core.sessionManager.tokenFlow
                 .first { !it.isNullOrBlank() }
                 .orEmpty()
@@ -74,9 +102,10 @@ class NotificationsClient(
                 core.http.wss(path = "/api/ws/notifications") {
                     send(Frame.Text(token))
 
+                    val socket = this
                     val tokenWatcher = launch {
                         core.sessionManager.tokenFlow.first { it != token }
-                        runCatching { close() }
+                        socket.close()
                     }
 
                     try {
@@ -86,6 +115,12 @@ class NotificationsClient(
                                 json.decodeFromString(NotificationBatch.serializer(), text)
                             }.getOrNull() ?: continue
                             for (notification in batch.notifications) {
+                                when (notification) {
+                                    is Notification.SessionReady -> processingItems.value = notification.processingMetadataIds.toSet()
+                                    is Notification.MediaProcessingStarted -> processingItems.value += notification.metadataId
+                                    is Notification.MediaProcessingEnded -> processingItems.value -= notification.metadataId
+                                    else -> Unit
+                                }
                                 _notifications.emit(notification)
                             }
                         }
@@ -95,13 +130,16 @@ class NotificationsClient(
                         tokenWatcher.cancel()
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: WebSocketException) {
                 // socket closed; backoff and retry
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 // any IO-ish failure; backoff and retry
             }
 
-            if (!scope.isActive) break
+            processingItems.value = emptySet()
+            if (!currentCoroutineContext().isActive) break
 
             val openMs = started.elapsedNow().inWholeMilliseconds
             attempt = if (openMs >= HEALTHY_OPEN_MS) 1 else (attempt + 1).coerceAtMost(MAX_BACKOFF_STEPS)

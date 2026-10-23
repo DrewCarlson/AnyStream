@@ -1,8 +1,26 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.models.api
 
 import anystream.models.DirectoryId
 import anystream.models.ImageType
 import anystream.models.LibraryId
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Stage
 import anystream.models.UserId
@@ -17,6 +35,24 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface Notification {
     val scope: NotificationScope
+
+    /** Authenticated connection snapshot; clients refresh REST state after a gap. */
+    @Serializable
+    @SerialName("session.ready")
+    data class SessionReady(
+        val userId: UserId,
+        val processingMetadataIds: List<MetadataId>,
+    ) : Notification {
+        override val scope: NotificationScope get() = NotificationScope.User(userId)
+    }
+
+    @Serializable
+    @SerialName("activity.item_changed")
+    data class ItemChanged(
+        val mediaLinkId: MediaLinkId,
+    ) : Notification {
+        override val scope: NotificationScope get() = NotificationScope.Global
+    }
 
     // ---- activity ----------------------------------------------------------
 
@@ -218,12 +254,16 @@ sealed interface NotificationScope {
     /** Requires read access to the named library (or admin). */
     @Serializable
     @SerialName("library")
-    data class Library(val libraryId: LibraryId) : NotificationScope
+    data class Library(
+        val libraryId: LibraryId,
+    ) : NotificationScope
 
     /** Self-only — addressed to a specific [UserId]. */
     @Serializable
     @SerialName("user")
-    data class User(val userId: UserId) : NotificationScope
+    data class User(
+        val userId: UserId,
+    ) : NotificationScope
 }
 
 /**

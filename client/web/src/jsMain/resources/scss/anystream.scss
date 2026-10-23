@@ -3653,3 +3653,16 @@ $tone-good:      #7cf2a0;
   font-family: ui-monospace, monospace;
   color: rgba(255, 255, 255, 0.45);
 }
+
+.as-poster-processing {
+  position: absolute;
+  top: .5rem;
+  left: .5rem;
+  z-index: 4;
+  padding: .25rem .5rem;
+  border-radius: .3rem;
+  background: rgba(0, 0, 0, .8);
+  color: white;
+  font-size: .75rem;
+  pointer-events: none;
+}

@@ -18,6 +18,8 @@
 package anystream.components
 
 import androidx.compose.runtime.*
+import androidx.compose.runtime.collectAsState
+import anystream.LocalAnyStreamClient
 import anystream.models.ImageType
 import anystream.models.MetadataId
 import anystream.state.LocalMediaImageVersions
@@ -26,6 +28,7 @@ import org.jetbrains.compose.web.css.keywords.auto
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.I
 import org.jetbrains.compose.web.dom.Img
+import org.jetbrains.compose.web.dom.Text
 import web.animations.awaitAnimationFrame
 
 private const val EMPTY_IMG = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="
@@ -120,6 +123,16 @@ fun PosterCard(
                         }
                     })
                 }
+            }
+
+            val processing by LocalAnyStreamClient.current.notifications.processing
+                .collectAsState()
+            if (metadataId in processing) {
+                Div({
+                    classes("as-poster-processing")
+                    attr("role", "status")
+                    attr("aria-label", "Updating media")
+                }) { Text("Updating…") }
             }
 
             var opacity by remember { mutableStateOf(0) }
