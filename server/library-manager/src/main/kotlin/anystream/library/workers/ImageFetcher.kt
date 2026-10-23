@@ -24,10 +24,12 @@ import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobQueue
 import anystream.library.jobs.decodeJobPayload
+import anystream.library.observability.NotificationBus
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.PendingImageDownload
 import anystream.metadata.core.ProviderChain
 import anystream.models.Stage
+import anystream.models.api.Notification
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -50,6 +52,7 @@ class ImageFetcher(
     private val chain: ProviderChain,
     private val imageStore: MetadataImageStore,
     private val queue: JobQueue,
+    private val notificationBus: NotificationBus,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -74,7 +77,7 @@ class ImageFetcher(
                 cause = NoSuchElementException("no provider available for image fetch"),
             )
 
-        return provider
+        val outcome = provider
             .fetchImageBytes(image.source)
             .flatMap { bytes ->
                 imageStore
@@ -96,5 +99,15 @@ class ImageFetcher(
                     )
                 }
             }
+        if (outcome is WorkerOutcome.Success) {
+            notificationBus.emit(
+                Notification.MediaImageChanged(
+                    metadataId = image.metadataId,
+                    imageType = image.source.imageType,
+                    version = System.currentTimeMillis(),
+                ),
+            )
+        }
+        return outcome
     }
 }

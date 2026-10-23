@@ -21,12 +21,15 @@ import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.pojos.toMediaLink
 import anystream.di.ServerScope
+import anystream.library.observability.MediaChangeNotifier
 import anystream.media.AUDIO_EXTENSIONS
 import anystream.media.SUBTITLE_EXTENSIONS
 import anystream.media.VIDEO_EXTENSIONS
 import anystream.models.Descriptor
 import anystream.models.Directory
+import anystream.models.LibraryId
 import anystream.models.MediaKind
+import anystream.models.MetadataId
 import anystream.models.api.ContentIdContainer
 import anystream.models.api.MediaScanResult
 import anystream.models.backend.MediaScannerMessage
@@ -47,6 +50,7 @@ class MediaFileScanner(
     private val mediaLinkDao: MediaLinkDao,
     private val libraryDao: LibraryDao,
     private val fs: FileSystem,
+    private val mediaChangeNotifier: MediaChangeNotifier,
 ) {
     companion object {
         private val MOVIE_TV_DESCRIPTOR_EXTENSION_MAP = mapOf(
@@ -194,7 +198,23 @@ class MediaFileScanner(
 
     private suspend fun pruneAllPathRecords(path: Path): MediaScanResult.Success {
         val pathString = path.absolutePathString()
+        // Snapshot impacted root metadata ids and their library ids before
+        // deleting so we can fire ItemRemoved for any root that loses its
+        // last underlying file.
+        val priorLinks = mediaLinkDao.findByBasePath(pathString)
+        val rootInfo: Map<MetadataId, LibraryId?> = priorLinks
+            .mapNotNull { link ->
+                val rootId = link.rootMetadataId ?: return@mapNotNull null
+                val libraryId = libraryDao.fetchDirectory(link.directoryId)?.libraryId
+                rootId to libraryId
+            }.toMap()
         val deletedMediaLinks = mediaLinkDao.deleteByBasePath(pathString)
+        rootInfo.forEach { (rootId, libraryId) ->
+            if (libraryId == null) return@forEach
+            if (mediaLinkDao.findByRootMetadataIds(listOf(rootId)).isEmpty()) {
+                mediaChangeNotifier.itemRemoved(libraryId)
+            }
+        }
         val deletedIds = libraryDao
             .fetchDirectoryByPath(pathString)
             ?.run {

@@ -53,6 +53,20 @@ val playerMediaLinkId = MutableStateFlow<MediaLinkId?>(null)
 val LocalAnyStreamClient =
     compositionLocalOf<AnyStreamClient> { error("AnyStream client not provided") }
 
+/**
+ * Drives [AnyStreamClient.notifications] from the user's auth state: starts
+ * the WebSocket once authenticated, stops it on logout. Without this gate
+ * the client would dial `/api/ws/notifications` while logged out and the
+ * server would close each handshake, looping at the backoff floor.
+ */
+@Composable
+private fun ManageNotificationsClient(client: AnyStreamClient) {
+    val authed by client.user.authenticated.collectAsState(client.user.isAuthenticated())
+    LaunchedEffect(authed) {
+        if (authed) client.notifications.start() else client.notifications.stop()
+    }
+}
+
 fun webApp(appGraph: JsAppGraph) =
     renderComposable(rootElementId = "root") {
         Div(
@@ -85,6 +99,7 @@ fun webApp(appGraph: JsAppGraph) =
             )
 
             val toaster = remember { Toaster() }
+            ManageNotificationsClient(appGraph.client)
             CompositionLocalProvider(
                 LocalAnyStreamClient provides appGraph.client,
             ) {

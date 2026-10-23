@@ -29,6 +29,7 @@ import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.encode
+import anystream.library.observability.testNotificationBus
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.PendingImageDownload
 import anystream.metadata.core.ProviderChain
@@ -100,7 +101,12 @@ class ImageFetcherTest :
 
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
-                val fetcher = ImageFetcher(chain = chain, imageStore = store, queue = queue)
+                val fetcher = ImageFetcher(
+                    chain = chain,
+                    imageStore = store,
+                    queue = queue,
+                    notificationBus = testNotificationBus(),
+                )
 
                 val pending = PendingImageDownload(
                     metadataId = metadataId,
@@ -149,7 +155,12 @@ class ImageFetcherTest :
                 val chain = ProviderChain(setOf(provider))
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
-                val fetcher = ImageFetcher(chain = chain, imageStore = store, queue = queue)
+                val fetcher = ImageFetcher(
+                    chain = chain,
+                    imageStore = store,
+                    queue = queue,
+                    notificationBus = testNotificationBus(),
+                )
 
                 queue.submit(
                     testNewJobRow(
@@ -191,7 +202,12 @@ class ImageFetcherTest :
                 val chain = ProviderChain(setOf(provider))
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
-                val fetcher = ImageFetcher(chain = chain, imageStore = store, queue = queue)
+                val fetcher = ImageFetcher(
+                    chain = chain,
+                    imageStore = store,
+                    queue = queue,
+                    notificationBus = testNotificationBus(),
+                )
 
                 // Three image jobs lined up, one per type. Mirrors what the
                 // refresher would enqueue for a freshly-imported movie with

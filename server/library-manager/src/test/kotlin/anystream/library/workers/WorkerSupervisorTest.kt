@@ -33,6 +33,7 @@ import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
 import anystream.library.policy.PolicyResolver
+import anystream.library.observability.testMediaChangeNotifier
 import anystream.library.policy.SqliteCommandPolicyDao
 import anystream.media.analyzer.MediaFileAnalyzer
 import anystream.media.scanner.MediaFileScanner
@@ -103,7 +104,9 @@ class WorkerSupervisorTest :
                 libraryDao.insertDirectory(null, library.id, moviesRoot.absolutePathString())
                 val rootDir = libraryDao.fetchDirectoryByPath(moviesRoot.absolutePathString())!!
 
-                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs)
+                val metadataDao = MetadataDao(db)
+                val mediaChangeNotifier = testMediaChangeNotifier()
+                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs, mediaChangeNotifier)
                 val analyzerImpl = MediaFileAnalyzer({ error("ffprobe not used") }, mediaLinkDao)
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
@@ -113,7 +116,6 @@ class WorkerSupervisorTest :
                 // and skips the REFRESH_METADATA path. `id` is opaque (ObjectId);
                 // `remote_id` carries the provider-scoped form the search will
                 // use to locate the row.
-                val metadataDao = MetadataDao(db)
                 val remoteId = RemoteId.parseOrThrow("wire:movie:1")
                 val metadataId = MetadataId(anystream.util.ObjectId.next())
                 val now = Clock.System.now()
@@ -172,7 +174,7 @@ class WorkerSupervisorTest :
                     lifecycle = publisher,
                 )
                 val analyzer = Analyzer(analyzerImpl, mediaLinkDao, queue, publisher)
-                val enricher = Enricher(mediaLinkDao, queue, publisher)
+                val enricher = Enricher(mediaLinkDao, libraryDao, queue, publisher, mediaChangeNotifier)
                 val loops = mapOf(
                     Stage.DISCOVER to WorkerLoop(discoverer, queue),
                     Stage.IDENTIFY to WorkerLoop(identifier, queue),

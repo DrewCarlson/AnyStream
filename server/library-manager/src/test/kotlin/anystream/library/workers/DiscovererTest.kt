@@ -30,6 +30,7 @@ import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
+import anystream.library.observability.testMediaChangeNotifier
 import anystream.media.createMovieDirectory
 import anystream.media.scanner.MediaFileScanner
 import anystream.models.LifecycleState
@@ -70,7 +71,7 @@ class DiscovererTest :
                     path = moviesRoot.absolutePathString(),
                 )
 
-                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs)
+                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs, testMediaChangeNotifier())
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
@@ -121,7 +122,7 @@ class DiscovererTest :
                 val (moviesRoot, _) = fs.createMovieDirectory()
                 val dir = libraryDao.insertDirectory(null, library.id, moviesRoot.absolutePathString())
 
-                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs)
+                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs, testMediaChangeNotifier())
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()

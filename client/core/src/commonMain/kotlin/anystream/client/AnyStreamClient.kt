@@ -24,6 +24,7 @@ import anystream.client.api.ImagesApiClient
 import anystream.client.api.JobsApiClient
 import anystream.client.api.LibraryApiClient
 import anystream.client.api.MetadataRefreshApiClient
+import anystream.client.api.NotificationsClient
 import anystream.client.api.SettingsApiClient
 import anystream.client.api.StreamApiClient
 import anystream.client.api.TorrentsApiClient
@@ -54,7 +55,8 @@ class AnyStreamClient(
 
     val user = UserApiClient(core = core)
     val stream = StreamApiClient(core = core)
-    val admin = AdminApiClient(core = core)
+    val notifications = NotificationsClient(core = core)
+    val admin = AdminApiClient(core = core, notifications = notifications)
     val torrents = TorrentsApiClient(core = core)
     val images = ImagesApiClient(core = core)
     val library = LibraryApiClient(core = core, dataStore = dataStore)

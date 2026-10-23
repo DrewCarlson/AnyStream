@@ -1,0 +1,124 @@
+package anystream.client.api
+
+import anystream.client.json
+import anystream.models.api.Notification
+import anystream.models.api.NotificationBatch
+import io.ktor.client.plugins.websocket.WebSocketException
+import io.ktor.client.plugins.websocket.wss
+import io.ktor.websocket.Frame
+import io.ktor.websocket.readText
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.time.TimeSource
+
+/**
+ * One persistent WebSocket to `/api/ws/notifications` per client. Hot,
+ * replay = 0, fan-out to all consumers (admin activity screens, sidebar,
+ * settings, presenters that refetch on `media.changed`).
+ *
+ * Lifecycle is gated by [start] / [stop] — callers (typically an
+ * auth-aware controller in the app layer) start the loop when the user is
+ * authenticated and stop it on logout. Reconnect uses exponential backoff
+ * with the same "healthy = open ≥ 2s" heuristic as the prior signals
+ * client.
+ */
+class NotificationsClient(
+    private val core: AnyStreamApiCore,
+) {
+    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+
+    private val _notifications = MutableSharedFlow<Notification>(
+        replay = 0,
+        extraBufferCapacity = NOTIFICATION_BUFFER,
+    )
+    val notifications: SharedFlow<Notification> = _notifications.asSharedFlow()
+
+    private var pumpJob: Job? = null
+
+    fun start() {
+        if (pumpJob?.isActive == true) return
+        pumpJob = scope.launch { runReconnectLoop() }
+    }
+
+    suspend fun stop() {
+        pumpJob?.cancelAndJoin()
+        pumpJob = null
+    }
+
+    fun close() {
+        pumpJob?.cancel()
+        scope.cancel()
+    }
+
+    private suspend fun runReconnectLoop() {
+        var attempt = 0
+        while (scope.isActive) {
+            val token = core.sessionManager.tokenFlow
+                .first { !it.isNullOrBlank() }
+                .orEmpty()
+
+            val started = TimeSource.Monotonic.markNow()
+            try {
+                core.http.wss(path = "/api/ws/notifications") {
+                    send(Frame.Text(token))
+
+                    val tokenWatcher = launch {
+                        core.sessionManager.tokenFlow.first { it != token }
+                        runCatching { close() }
+                    }
+
+                    try {
+                        for (frame in incoming) {
+                            val text = (frame as? Frame.Text)?.readText() ?: continue
+                            val batch = runCatching {
+                                json.decodeFromString(NotificationBatch.serializer(), text)
+                            }.getOrNull() ?: continue
+                            for (notification in batch.notifications) {
+                                _notifications.emit(notification)
+                            }
+                        }
+                    } catch (_: ClosedReceiveChannelException) {
+                        // socket closed; reconnect
+                    } finally {
+                        tokenWatcher.cancel()
+                    }
+                }
+            } catch (_: WebSocketException) {
+                // socket closed; backoff and retry
+            } catch (_: Throwable) {
+                // any IO-ish failure; backoff and retry
+            }
+
+            if (!scope.isActive) break
+
+            val openMs = started.elapsedNow().inWholeMilliseconds
+            attempt = if (openMs >= HEALTHY_OPEN_MS) 1 else (attempt + 1).coerceAtMost(MAX_BACKOFF_STEPS)
+            delay(backoffMillis(attempt))
+        }
+    }
+
+    private fun backoffMillis(attempt: Int): Long {
+        val base = INITIAL_BACKOFF_MS shl (attempt - 1).coerceAtLeast(0)
+        return base.coerceAtMost(MAX_BACKOFF_MS)
+    }
+
+    private companion object {
+        const val NOTIFICATION_BUFFER = 64
+        const val HEALTHY_OPEN_MS = 2_000L
+        const val INITIAL_BACKOFF_MS = 1_000L
+        const val MAX_BACKOFF_MS = 30_000L
+        const val MAX_BACKOFF_STEPS = 6
+    }
+}

@@ -19,15 +19,19 @@ package anystream.library.workers
 
 import anystream.commands.LifecycleEvent
 import anystream.commands.WorkerOutcome
+import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
 import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.JobQueue
 import anystream.library.jobs.TargetKind
+import anystream.library.observability.MediaChangeNotifier
 import anystream.models.Descriptor
+import anystream.models.DirectoryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
 import anystream.models.Stage
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -50,8 +54,10 @@ import org.slf4j.LoggerFactory
 @Inject
 class Enricher(
     private val mediaLinkDao: MediaLinkDao,
+    private val libraryDao: LibraryDao,
     private val queue: JobQueue,
     private val lifecycle: LifecyclePublisher,
+    private val mediaChangeNotifier: MediaChangeNotifier,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -104,7 +110,20 @@ class Enricher(
 
             mediaLinkDao.setLifecycleState(videoId, LifecycleState.ENRICHED)
             lifecycle.emit(LifecycleEvent.Enriched(videoId))
+            // First-time visibility: if no other link under this root is
+            // READY yet, this transition takes the show/movie's playable-link
+            // count from 0 to 1, so emit ItemAdded for the root.
+            val priorReadyCount = if (rootMetadataId != null) {
+                mediaLinkDao
+                    .findByRootMetadataIds(listOf(rootMetadataId))
+                    .count { it.id != videoId && it.lifecycleState == LifecycleState.READY.name }
+            } else {
+                -1
+            }
             mediaLinkDao.setLifecycleState(videoId, LifecycleState.READY)
+            if (rootMetadataId != null && priorReadyCount == 0) {
+                emitItemAdded(video.directoryId)
+            }
             WorkerOutcome.Success(Unit)
         } catch (t: Throwable) {
             logger.error("Enricher failed on $videoId", t)
@@ -117,5 +136,10 @@ class Enricher(
             lifecycle.emit(LifecycleEvent.FailedAtStage(videoId, Stage.ENRICH, failure))
             failure
         }
+    }
+
+    private suspend fun emitItemAdded(directoryId: DirectoryId) {
+        val libraryId = libraryDao.fetchDirectory(directoryId)?.libraryId ?: return
+        mediaChangeNotifier.itemAdded(libraryId)
     }
 }

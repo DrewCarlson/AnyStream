@@ -27,6 +27,7 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.pojos.toMediaLink
 import anystream.library.jobs.testNewJobRow
+import anystream.library.observability.testMediaChangeNotifier
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
@@ -55,6 +56,8 @@ class EnricherTest :
         val db: DSLContext by bindTestDatabase()
         val libraryDao by bindForTest({ LibraryDao(db) })
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
+        val metadataDao by bindForTest({ MetadataDao(db) })
+        val mediaChangeNotifier by bindForTest({ testMediaChangeNotifier() })
         val fs by bindFileSystem()
 
         test("video link's matched metadataId fans out to sibling subtitle and image; READY transition")
@@ -107,7 +110,7 @@ class EnricherTest :
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
-                val enricher = Enricher(mediaLinkDao, queue, publisher)
+                val enricher = Enricher(mediaLinkDao, libraryDao, queue, publisher, mediaChangeNotifier)
 
                 queue.submit(
                     testNewJobRow(
@@ -149,7 +152,7 @@ class EnricherTest :
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
-                val enricher = Enricher(mediaLinkDao, queue, publisher)
+                val enricher = Enricher(mediaLinkDao, libraryDao, queue, publisher, mediaChangeNotifier)
 
                 queue.submit(
                     testNewJobRow(

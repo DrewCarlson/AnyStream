@@ -18,6 +18,7 @@
 package anystream.media
 
 import anystream.db.*
+import anystream.library.observability.testMediaChangeNotifier
 import anystream.media.scanner.MediaFileScanner
 import anystream.models.MediaKind
 import anystream.models.api.MediaScanResult
@@ -39,7 +40,9 @@ class MediaFileScannerTest :
         val libraryDao by bindForTest({ LibraryDao(db) })
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
         val fs by bindFileSystem()
-        val mediaFileScanner by bindForTest({ MediaFileScanner(mediaLinkDao, libraryDao, fs) })
+        val metadataDao by bindForTest({ MetadataDao(db) })
+        val mediaChangeNotifier by bindForTest({ testMediaChangeNotifier() })
+        val mediaFileScanner by bindForTest({ MediaFileScanner(mediaLinkDao, libraryDao, fs, mediaChangeNotifier) })
 
         listOf(MediaKind.MOVIE, MediaKind.TV).forEach { mediaKind ->
             suspend fun createLibrary() {
