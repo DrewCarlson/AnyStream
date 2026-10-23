@@ -55,9 +55,11 @@ fun SideMenu() {
     val user by client.user.user.collectAsState(null)
     val serverUrl by client.core.serverUrlFlow.collectAsState()
 
-    var expanded by remember {
+    val mobile = LocalMobileNavigation.current?.mobile == true
+    var desktopExpanded by remember {
         mutableStateOf(localStorage.getItem(MENU_EXPANDED_KEY)?.toBoolean() == true)
     }
+    val expanded = mobile || desktopExpanded
     val showSystemDetails = remember(permissions) {
         Permission.check(Permission.ConfigureSystem, permissions)
     }
@@ -65,6 +67,7 @@ fun SideMenu() {
     Aside(
         {
             classes(
+                "as-sidebar",
                 "d-flex",
                 "flex-column",
                 "flex-shrink-0",
@@ -85,9 +88,11 @@ fun SideMenu() {
     ) {
         SideMenuHeader(expanded)
 
-        CollapseToggleRow(expanded) {
-            expanded = !expanded
-            localStorage.setItem(MENU_EXPANDED_KEY, expanded.toString())
+        if (!mobile) {
+            CollapseToggleRow(expanded) {
+                desktopExpanded = !desktopExpanded
+                localStorage.setItem(MENU_EXPANDED_KEY, desktopExpanded.toString())
+            }
         }
 
         Div(
@@ -125,7 +130,7 @@ fun SideMenu() {
         }
 
         if (expanded && showSystemDetails) {
-            ServerPanel(serverUrl)
+            Div({ classes("as-sidebar-server") }) { ServerPanel(serverUrl) }
         }
 
         ProfileRow(
@@ -173,6 +178,7 @@ private fun SideMenuHeader(expanded: Boolean) {
             Img(src = "/images/as-emblem.svg") {
                 style {
                     height(30.px)
+                    opacity(if (expanded) 0 else 1)
                     maxWidth("none")
                     position(Position.Absolute)
                     marginLeft(1.px)
@@ -245,6 +251,7 @@ private fun SideNavItem(
 ) {
     val router = Router.current
     val currentPath by router.getPath("/")
+    val navigation = LocalMobileNavigation.current
     val isActive = remember(currentPath, path) { currentPath.startsWith(path) }
     A(
         attrs = {
@@ -254,7 +261,12 @@ private fun SideNavItem(
                 attr("aria-current", "page")
             }
             if (!expanded) tooltip(text, "right")
-            onClick { router.navigate(path) }
+            attr("href", path)
+            onClick {
+                it.preventDefault()
+                navigation?.open = false
+                router.navigate(path)
+            }
         },
     ) {
         I({ classes("bi", icon, "as-sidenav-icon") })
@@ -469,6 +481,16 @@ private fun ProfileRow(
     Div(
         {
             classes("border-top", "d-flex", "align-items-center", "gap-2")
+            attr("role", "button")
+            attr("tabindex", "0")
+            attr("aria-label", "User menu")
+            attr("aria-expanded", menuVisible.toString())
+            onKeyDown {
+                if (it.key == "Enter" || it.key == " ") {
+                    it.preventDefault()
+                    menuVisible = !menuVisible
+                }
+            }
             style {
                 paddingTop(12.px)
                 paddingBottom(12.px)
@@ -547,9 +569,10 @@ private fun ProfileMenu(
     onClose: () -> Unit,
 ) {
     val router = Router.current
+    val mobile = LocalMobileNavigation.current?.mobile == true
     PopperElement(
         element,
-        popperOptions(placement = "right-end"),
+        popperOptions(placement = if (mobile) "top-start" else "right-end"),
         attrs = { style { property("z-index", 100) } },
     ) { popper ->
         Div(

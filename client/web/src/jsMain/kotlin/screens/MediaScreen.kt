@@ -170,8 +170,8 @@ private fun BaseDetailsView(
     parentMetadatId: MetadataId? = null,
     menuOptions: List<MenuOptionModel>,
 ) {
-    Div({ classes("d-flex") }) {
-        Div({ classes("d-flex", "flex-column", "align-items-center", "flex-shrink-0") }) {
+    Div({ classes("as-media-details", "d-flex") }) {
+        Div({ classes("as-media-details-poster", "d-flex", "flex-column", "align-items-center", "flex-shrink-0") }) {
             PosterCard(
                 title = null,
                 metadataId = mediaItem.mediaId,
@@ -197,7 +197,7 @@ private fun BaseDetailsView(
                 }
             }
         }
-        Div({ classes("d-flex", "flex-column", "flex-grow-1", "p-4") }) {
+        Div({ classes("as-media-details-info", "d-flex", "flex-column", "flex-grow-1", "p-4") }) {
             Div({ classes("d-flex", "align-items-center") }) {
                 Div({ classes("fs-3") }) {
                     LinkedText("/media/$rootMetadataId") {

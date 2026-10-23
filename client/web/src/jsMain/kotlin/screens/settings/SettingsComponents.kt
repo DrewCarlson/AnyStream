@@ -18,12 +18,14 @@
 package anystream.screens.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import app.softwork.routingcompose.Router
+import kotlinx.browser.document
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 
@@ -51,7 +53,7 @@ fun SettingsPage(
     content: @Composable () -> Unit,
 ) {
     Div({
-        classes("w-100", "overflow-auto")
+        classes("as-settings-page", "w-100", "overflow-auto")
         style {
             paddingLeft(32.px)
             paddingRight(32.px)
@@ -60,6 +62,7 @@ fun SettingsPage(
         }
     }) {
         H1({
+            classes("as-settings-title")
             style {
                 marginTop(0.px)
                 marginBottom(32.px)
@@ -69,24 +72,24 @@ fun SettingsPage(
             }
         }) { Text("Settings") }
 
-        Div({
-            style {
-                display(DisplayStyle.Grid)
-                gridTemplateColumns("220px 1fr")
-                gap(40.px)
-            }
-        }) {
+        Div({ classes("as-settings-layout") }) {
             SettingsNav(activeKey)
-            Div({ style { maxWidth(960.px) } }) { content() }
+            Div({ classes("as-settings-content") }) { content() }
         }
     }
 }
 
 @Composable
 private fun SettingsNav(activeKey: String) {
+    LaunchedEffect(activeKey) {
+        document
+            .querySelector(".as-settings-nav .active")
+            ?.asDynamic()
+            ?.scrollIntoView(js("({block: 'nearest', inline: 'nearest'})"))
+    }
     val router = Router.current
     Nav({
-        classes("d-flex", "flex-column")
+        classes("as-settings-nav")
         style { gap(2.px) }
     }) {
         SETTINGS_SECTIONS.forEach { section ->
@@ -107,7 +110,8 @@ private fun SettingsNavButton(
     active: Boolean,
     onClick: () -> Unit,
 ) {
-    A(attrs = {
+    Button(attrs = {
+        attr("type", "button")
         classes("as-settings-nav-item")
         if (active) classes("active")
         onClick { onClick() }
@@ -184,6 +188,7 @@ data class StatCardData(
 @Composable
 fun SettingsStatGrid(stats: List<StatCardData>) {
     Div({
+        classes("as-settings-stat-grid")
         style {
             display(DisplayStyle.Grid)
             gridTemplateColumns("1fr 1fr")

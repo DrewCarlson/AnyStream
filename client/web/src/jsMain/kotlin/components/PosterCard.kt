@@ -52,7 +52,8 @@ fun PosterCard(
     val isMouseOver = remember { mutableStateOf(false) }
     val isMenuVisible = remember { mutableStateOf(false) }
     Div({
-        classes("d-flex", "flex-column")
+        classes("as-poster-card", "d-flex", "flex-column")
+        if (wide) classes("as-poster-wide")
         if (classes == null) {
             classes("p-3")
         } else {
@@ -178,7 +179,7 @@ fun PosterCard(
         }
 
         Div({
-            classes("d-flex", "flex-column")
+            classes("as-poster-caption", "d-flex", "flex-column")
             style {
                 width(posterWidth)
                 overflow("hidden")

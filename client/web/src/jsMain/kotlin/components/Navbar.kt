@@ -59,6 +59,17 @@ fun Navbar() {
         },
     ) {
         if (isAuthenticated) {
+            val navigation = LocalMobileNavigation.current
+            if (navigation?.mobile == true) {
+                Button({
+                    classes("as-iconbtn", "as-menu-toggle")
+                    attr("type", "button")
+                    attr("aria-label", "Open navigation")
+                    attr("aria-controls", "primary-navigation")
+                    attr("aria-expanded", navigation.open.toString())
+                    onClick { navigation.open = true }
+                }) { I({ classes("bi", "bi-list") }) }
+            }
             SearchBar(hidden = isSearchPage)
             Div({ classes("flex-grow-1") })
             IconActionButton("bi-bell", "Notifications", showBadge = false)

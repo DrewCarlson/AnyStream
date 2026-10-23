@@ -233,31 +233,9 @@ private fun ScreenContainer(
     val router = Router.current
     val currentPath by router.getPath("/")
 
-    Div(
-        {
-            classes(
-                "d-flex",
-                "flex-row",
-                "flex-grow-1",
-                "flex-shrink-1",
-                "overflow-hidden",
-            )
-            style {
-                flexBasis("auto")
-            }
-        },
-    ) {
-        menu()
-
-        Div(
-            {
-                classes("vstack", "w-100")
-                style { overflowX("hidden") }
-            },
-        ) {
-            Navbar()
-            content()
-        }
+    anystream.components.ResponsiveNavigation(menu) {
+        Navbar()
+        Div({ classes("as-app-content") }) { content() }
     }
 
     remember(isAuthenticated, currentPath) {

@@ -74,7 +74,7 @@ fun HomeScreen(screenModel: HomeScreenModel) {
             }*/
 
             Div({
-                classes("vh-100")
+                classes("as-home-content")
                 style {
                     overflow("hidden auto")
                 }
