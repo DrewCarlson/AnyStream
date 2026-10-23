@@ -177,7 +177,7 @@ internal fun ActivityEvent.toView(): ActivityEventView =
         is ActivityEvent.JobQueue -> event.toView()
         is ActivityEvent.ScanProgressUpdate -> ActivityEventView.ScanProgressUpdate(summary.toView())
         is ActivityEvent.ScanCompleted -> ActivityEventView.ScanCompleted(rootJobId.value, summary.toView())
-        is ActivityEvent.ItemUpdated -> ActivityEventView.ItemUpdated(summary.toView())
+        is ActivityEvent.ItemUpdated -> ActivityEventView.ItemUpdated(summary.toView(emptyMap()))
         is ActivityEvent.TaskUpdated -> ActivityEventView.TaskUpdated(task.toView())
     }
 

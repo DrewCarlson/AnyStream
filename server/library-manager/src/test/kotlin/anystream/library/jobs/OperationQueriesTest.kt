@@ -1,0 +1,129 @@
+package anystream.library.jobs
+
+import anystream.commands.CommandAcceptance
+import anystream.commands.LibraryCommand
+import anystream.db.LibraryDao
+import anystream.db.MediaLinkDao
+import anystream.db.MetadataDao
+import anystream.db.bindFileSystem
+import anystream.db.bindForTest
+import anystream.db.bindTestDatabase
+import anystream.library.CommandCoordinator
+import anystream.library.NoOpPolicyResolver
+import anystream.models.MediaKind
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
+import org.jooq.DSLContext
+import kotlin.io.path.absolutePathString
+import kotlin.io.path.createDirectory
+import kotlin.time.Duration
+
+/**
+ * Coverage for the unified-operation queries that replace the old
+ * scan-only history. Operations of any kind (scan / refresh-meta /
+ * refetch-images) flow through the same shape and the same row.
+ */
+class OperationQueriesTest :
+    FunSpec({
+        val testTimeout = Duration.parse("10s")
+
+        val db: DSLContext by bindTestDatabase()
+        val libraryDao by bindForTest({ LibraryDao(db) })
+        val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
+        val metadataDao by bindForTest({ MetadataDao(db) })
+        val fs by bindFileSystem()
+
+        fun coordinator() =
+            CommandCoordinator(
+                jobDao = SqliteJobDao(db),
+                policyResolver = NoOpPolicyResolver(),
+                scopeResolver = DaoJobScopeResolver(libraryDao, mediaLinkDao, metadataDao),
+            )
+
+        suspend fun seedLibraryAndRoot(): Pair<anystream.models.LibraryId, String> {
+            libraryDao.insertDefaultLibraries().shouldBeTrue()
+            val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+            val rootPath = fs.getPath("/movies").createDirectory().absolutePathString()
+            return library.id to rootPath
+        }
+
+        test("listOperations returns scan roots with their kind and trigger")
+            .config(timeout = testTimeout) {
+                val (libraryId, rootPath) = seedLibraryAndRoot()
+
+                // Two manual scans on the same library to verify ordering and shape.
+                val first = coordinator().submit(
+                    LibraryCommand.AddLibraryRoot(libraryId, rootPath),
+                    trigger = JobTrigger.MANUAL,
+                )
+                first.shouldBeInstanceOf<CommandAcceptance.Accepted>()
+                val second = coordinator().submit(
+                    LibraryCommand.RescanLibrary(libraryId),
+                    trigger = JobTrigger.AUTO,
+                )
+                second.shouldBeInstanceOf<CommandAcceptance.Accepted>()
+
+                val ops = SqliteJobDao(db).listOperations()
+
+                ops shouldHaveSize 2
+                // Newest-first by created_at desc, id desc.
+                ops.first().rootJobId.value shouldBe second.jobId.value
+                ops.first().kind shouldBe OperationKind.SCAN
+                ops.first().trigger shouldBe JobTrigger.AUTO
+                ops.last().rootJobId.value shouldBe first.jobId.value
+                ops.last().trigger shouldBe JobTrigger.MANUAL
+            }
+
+        test("listOperations filters by kind via stage mapping")
+            .config(timeout = testTimeout) {
+                val (libraryId, rootPath) = seedLibraryAndRoot()
+
+                coordinator().submit(LibraryCommand.AddLibraryRoot(libraryId, rootPath))
+
+                val scans = SqliteJobDao(db).listOperations(kind = OperationKind.SCAN)
+                scans shouldHaveSize 1
+                scans.single().kind shouldBe OperationKind.SCAN
+
+                val refreshes = SqliteJobDao(db).listOperations(kind = OperationKind.REFRESH_METADATA)
+                refreshes shouldHaveSize 0
+            }
+
+        test("listOperations filters by library and directory scope")
+            .config(timeout = testTimeout) {
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                val movie = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+                val tv = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.TV }
+                val moviePath = fs.getPath("/movies").createDirectory().absolutePathString()
+                val tvPath = fs.getPath("/tv").createDirectory().absolutePathString()
+
+                val movieOp = coordinator().submit(LibraryCommand.AddLibraryRoot(movie.id, moviePath))
+                val tvOp = coordinator().submit(LibraryCommand.AddLibraryRoot(tv.id, tvPath))
+                movieOp.shouldBeInstanceOf<CommandAcceptance.Accepted>()
+                tvOp.shouldBeInstanceOf<CommandAcceptance.Accepted>()
+
+                val byMovie = SqliteJobDao(db).listOperations(libraryId = movie.id)
+                byMovie.map { it.rootJobId.value } shouldContainExactly listOf(movieOp.jobId.value)
+
+                val byTv = SqliteJobDao(db).listOperations(libraryId = tv.id)
+                byTv.map { it.rootJobId.value } shouldContainExactly listOf(tvOp.jobId.value)
+            }
+
+        test("operationSummary surfaces kind and trigger")
+            .config(timeout = testTimeout) {
+                val (libraryId, rootPath) = seedLibraryAndRoot()
+
+                val acceptance = coordinator().submit(
+                    LibraryCommand.AddLibraryRoot(libraryId, rootPath),
+                    trigger = JobTrigger.MANUAL,
+                )
+                acceptance.shouldBeInstanceOf<CommandAcceptance.Accepted>()
+
+                val summary = SqliteJobDao(db).operationSummary(acceptance.jobId)
+                summary!!.kind shouldBe OperationKind.SCAN
+                summary.trigger shouldBe JobTrigger.MANUAL
+            }
+    })

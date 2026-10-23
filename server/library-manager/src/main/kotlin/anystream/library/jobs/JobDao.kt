@@ -250,7 +250,153 @@ interface JobDao {
      */
     suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow?
 
+    /**
+     * Page of operations matching the filters, newest-first by `started_at`.
+     * An "operation" is a top-level command — a root job (id == root_job_id)
+     * regardless of whether it's a scan, manual refresh, or image refetch.
+     * Drives the unified history audit.
+     */
+    suspend fun listOperations(
+        libraryId: LibraryId? = null,
+        directoryId: DirectoryId? = null,
+        kind: OperationKind? = null,
+        status: ScanState? = null,
+        limit: Int = 50,
+        beforeJobId: JobId? = null,
+    ): List<OperationSummaryRow>
+
+    /**
+     * Detail view for a single operation: the rolled-up summary plus every
+     * descendant task. Generalised from [scanDetail] for non-scan kinds.
+     */
+    suspend fun operationDetail(rootJobId: JobId): OperationDetailRow?
+
+    /**
+     * SQL-aggregate variant of [operationDetail] used by the live broadcast.
+     */
+    suspend fun operationSummary(rootJobId: JobId): OperationSummaryRow?
+
+    /**
+     * Rollup over every job that has touched this (library, directory)
+     * bucket. Used as the unit of UI grouping in the activity surface, and
+     * by the [anystream.library.observability.FolderActivityTracker] live
+     * broadcast.
+     */
+    suspend fun folderActivity(
+        libraryId: LibraryId,
+        directoryId: DirectoryId,
+    ): FolderActivitySnapshot?
+
+    /**
+     * Every folder that has at least one non-terminal job. Drives the
+     * "currently active" sidebar / settings list.
+     */
+    suspend fun activeFolderActivity(): List<FolderActivitySnapshot>
 }
+
+/**
+ * The user-visible kind of an operation, derived from the root job's
+ * [Stage]. Drives icon/label selection and the History tab's kind filter.
+ */
+enum class OperationKind {
+    /** DISCOVER root: a directory walk + downstream pipeline. */
+    SCAN,
+
+    /** REFRESH_METADATA root: refresh a metadata record's text fields. */
+    REFRESH_METADATA,
+
+    /** FETCH_IMAGE root: refetch images for a metadata record. */
+    REFETCH_IMAGES,
+
+    /** IDENTIFY root: rematch / identify a single media link. */
+    IDENTIFY,
+
+    /** ENRICH / ANALYZE root, or anything we don't surface specially. */
+    OTHER,
+}
+
+fun Stage.toOperationKind(): OperationKind = when (this) {
+    Stage.DISCOVER -> OperationKind.SCAN
+    Stage.REFRESH_METADATA -> OperationKind.REFRESH_METADATA
+    Stage.FETCH_IMAGE -> OperationKind.REFETCH_IMAGES
+    Stage.IDENTIFY -> OperationKind.IDENTIFY
+    else -> OperationKind.OTHER
+}
+
+/**
+ * Rollup row for the History audit. One per root job (a top-level
+ * command), regardless of the command's kind. Counts cover every
+ * descendant of the root.
+ */
+data class OperationSummaryRow(
+    val rootJobId: JobId,
+    val kind: OperationKind,
+    val trigger: JobTrigger,
+    val libraryId: LibraryId,
+    val libraryName: String?,
+    val directoryId: DirectoryId,
+    val targetPath: String,
+    val state: ScanState,
+    val startedAt: Long,
+    val completedAt: Long?,
+    val totalDescendants: Int,
+    val pendingCount: Int,
+    val runningCount: Int,
+    val doneCount: Int,
+    val failedCount: Int,
+    val cancelledCount: Int,
+    val perStageProgress: Map<Stage, StageProgress>,
+    val dominantStage: Stage?,
+    val itemsAdded: Int,
+    val itemsFailed: Int,
+    val itemsSkipped: Int,
+    val lastError: String?,
+)
+
+/** Detail view: summary plus every descendant task. */
+data class OperationDetailRow(
+    val summary: OperationSummaryRow,
+    val tasks: List<JobRow>,
+    val itemIds: List<MediaLinkId>,
+)
+
+/**
+ * Rollup of all jobs scoped to a single (library, directory) bucket.
+ * Replaces the per-scan [ScanSummaryRow] as the primary UI grouping.
+ *
+ * Counts cover every job that has *ever* run against this folder (DONE +
+ * FAILED + CANCELLED roll into [doneCount] / [failedCount] / [cancelledCount]
+ * just like the per-scan rollup). [active] is true while any job in the
+ * folder is non-terminal.
+ */
+data class FolderActivitySnapshot(
+    val libraryId: LibraryId,
+    val directoryId: DirectoryId,
+    val totalJobs: Int,
+    val pendingCount: Int,
+    val runningCount: Int,
+    val doneCount: Int,
+    val failedCount: Int,
+    val cancelledCount: Int,
+    val perStageProgress: Map<Stage, StageProgress>,
+    /** The stage with the most RUNNING jobs right now, or null when idle. */
+    val dominantStage: Stage?,
+    /** True while any job for this folder is PENDING or RUNNING. */
+    val active: Boolean,
+    /** Most recent `updated_at` timestamp across the folder's jobs. */
+    val lastActivityAt: Long,
+    /** Total media-link rows under this folder (any lifecycle state). */
+    val itemsCount: Int,
+    /** Items that scanned but didn't match a metadata candidate. */
+    val unmatchedCount: Int,
+    /** Items in FAILED lifecycle state — the "broken" verb-bucket. */
+    val brokenCount: Int,
+    /**
+     * `completed_at` of the most recent terminal SCAN root job for this
+     * folder, or null if no scan has ever finished here.
+     */
+    val lastScanCompletedAt: Long?,
+)
 
 /**
  * Scan-level rollup state. Maps to a status pill on the Scans view.

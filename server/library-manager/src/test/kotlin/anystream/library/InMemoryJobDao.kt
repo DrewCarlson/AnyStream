@@ -20,6 +20,8 @@ package anystream.library
 import anystream.commands.JobId
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.CommandTarget
+import anystream.library.jobs.FolderActivitySnapshot
+import anystream.models.DirectoryId
 import anystream.library.jobs.ItemDetailRow
 import anystream.library.jobs.ItemSummaryRow
 import anystream.library.jobs.JobDao
@@ -146,4 +148,24 @@ class InMemoryJobDao : JobDao {
     ): List<ItemSummaryRow> = emptyList()
 
     override suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow? = null
+
+    override suspend fun folderActivity(
+        libraryId: LibraryId,
+        directoryId: DirectoryId,
+    ): FolderActivitySnapshot? = null
+
+    override suspend fun activeFolderActivity(): List<FolderActivitySnapshot> = emptyList()
+
+    override suspend fun listOperations(
+        libraryId: LibraryId?,
+        directoryId: DirectoryId?,
+        kind: anystream.library.jobs.OperationKind?,
+        status: anystream.library.jobs.ScanState?,
+        limit: Int,
+        beforeJobId: anystream.commands.JobId?,
+    ): List<anystream.library.jobs.OperationSummaryRow> = emptyList()
+
+    override suspend fun operationDetail(rootJobId: anystream.commands.JobId): anystream.library.jobs.OperationDetailRow? = null
+
+    override suspend fun operationSummary(rootJobId: anystream.commands.JobId): anystream.library.jobs.OperationSummaryRow? = null
 }

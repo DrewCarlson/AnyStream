@@ -40,6 +40,13 @@ import org.jooq.impl.DSL
 import org.jooq.impl.DSL.length
 import kotlin.time.Clock
 
+/** Tuple result of [MediaLinkDao.countsByBasePath]. */
+data class MediaLinkBaseCounts(
+    val total: Int,
+    val unmatched: Int,
+    val broken: Int,
+)
+
 // @Poko
 data class MediaLinkMetadataUpdate(
     val mediaLinkId: MediaLinkId,
@@ -250,6 +257,33 @@ class MediaLinkDao(
             .selectFrom(MEDIA_LINK)
             .where(MEDIA_LINK.FILE_PATH.like("$basePath%"))
             .awaitInto()
+    }
+
+    /**
+     * Triple of (total, unmatched, broken) media-link counts under [basePath]
+     * (matched by file-path prefix). Powers the folder activity card's
+     * static stats — items, unmatched, broken — without the caller loading
+     * every link into memory.
+     *
+     * - `total`: any media-link whose file_path starts with [basePath].
+     * - `unmatched`: SCANNED with no metadata_id and no root_metadata_id.
+     * - `broken`: lifecycle_state = FAILED.
+     */
+    suspend fun countsByBasePath(basePath: String): MediaLinkBaseCounts {
+        val pathPredicate = MEDIA_LINK.FILE_PATH.like("$basePath%")
+        val total = db.fetchCountAsync(MEDIA_LINK, pathPredicate)
+        val unmatched = db.fetchCountAsync(
+            MEDIA_LINK,
+            pathPredicate
+                .and(MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.SCANNED.name))
+                .and(MEDIA_LINK.METADATA_ID.isNull)
+                .and(MEDIA_LINK.ROOT_METADATA_ID.isNull),
+        )
+        val broken = db.fetchCountAsync(
+            MEDIA_LINK,
+            pathPredicate.and(MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.FAILED.name)),
+        )
+        return MediaLinkBaseCounts(total = total, unmatched = unmatched, broken = broken)
     }
 
     suspend fun findAllFilePaths(): List<String> {

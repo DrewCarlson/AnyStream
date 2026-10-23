@@ -18,7 +18,9 @@
 package anystream.library.observability
 
 import anystream.commands.JobId
+import anystream.db.LibraryDao
 import anystream.di.ServerScope
+import anystream.library.jobs.FolderActivitySnapshot
 import anystream.library.jobs.ItemDetailRow
 import anystream.library.jobs.ItemSummaryRow
 import anystream.library.jobs.JobDao
@@ -26,9 +28,14 @@ import anystream.library.jobs.JobLogEntry
 import anystream.library.jobs.JobQueue
 import anystream.library.jobs.JobRow
 import anystream.library.jobs.JobState
+import anystream.library.jobs.OperationDetailRow
+import anystream.library.jobs.OperationKind
+import anystream.library.jobs.OperationSummaryRow
 import anystream.library.jobs.ScanDetailRow
 import anystream.library.jobs.ScanState
 import anystream.library.jobs.ScanSummaryRow
+import anystream.models.DirectoryId
+import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
@@ -41,19 +48,74 @@ import dev.zacsweers.metro.SingleIn
  * "Activity" admin panel and home-page dashboard tiles.
  *
  * Not event-driven; every method is a point-in-time read against the
- * database. Pair with [ActivityFeed] for live-update UIs that hydrate from a
- * snapshot and then subscribe.
- *
- * Plan §2.11: `server/application` will expose [snapshot] over an HTTP
- * polling endpoint for clients that don't subscribe to the websocket, and
- * [recentJobs] / [jobLog] / [runningJobs] under the "Activity" tab.
+ * database. Live-update UIs hydrate from these snapshots and then
+ * subscribe to [Notification.FolderActivity] / [Notification.OperationStarted]
+ * / [Notification.OperationCompleted] for deltas.
  */
 @SingleIn(ServerScope::class)
 @Inject
 class ActivityQueries(
     private val jobDao: JobDao,
     private val jobQueue: JobQueue,
+    private val libraryDao: LibraryDao,
 ) {
+    /**
+     * Cancel any in-flight operation by root job id. Walks the operation
+     * tree and asks the queue to cancel every non-terminal job under it.
+     * Returns the number of jobs we attempted to cancel.
+     */
+    suspend fun cancelOperation(rootJobId: JobId): Int {
+        val detail = jobDao.scanDetail(rootJobId) ?: return 0
+        val terminal = setOf(JobState.DONE, JobState.FAILED, JobState.CANCELLED)
+        val targets = detail.tasks.filter { it.state !in terminal }.map { it.id }
+        targets.forEach { jobQueue.cancel(it) }
+        return targets.size
+    }
+
+    /** Unified operation list — every kind (SCAN / REFRESH_METADATA / …). */
+    suspend fun listOperations(
+        libraryId: LibraryId? = null,
+        directoryId: DirectoryId? = null,
+        kind: OperationKind? = null,
+        status: ScanState? = null,
+        limit: Int = 50,
+        beforeJobId: JobId? = null,
+    ): List<OperationSummaryRow> = jobDao.listOperations(libraryId, directoryId, kind, status, limit, beforeJobId)
+
+    suspend fun operationDetail(rootJobId: JobId): OperationDetailRow? = jobDao.operationDetail(rootJobId)
+
+    suspend fun operationTasksPage(
+        rootJobId: JobId,
+        limit: Int,
+        beforeJobId: JobId?,
+    ): List<JobRow> = jobDao.scanTasksPage(rootJobId, limit, beforeJobId)
+
+    /**
+     * The folder list rendered as the front-door of the Activity surface:
+     * one entry per library, each with its root directories' rollups and
+     * the most-recent active operation if any.
+     */
+    suspend fun folderList(): List<LibraryFoldersRow> {
+        val libraries = libraryDao.fetchLibraries()
+        return libraries.map { library ->
+            val roots = libraryDao.fetchLibraryRootDirectories(library.id)
+            val folders = roots.map { directory ->
+                val rollup = jobDao.folderActivity(library.id, directory.id)
+                val activeOp = jobDao
+                    .listOperations(libraryId = library.id, directoryId = directory.id, limit = 5)
+                    .firstOrNull { it.state == ScanState.Running }
+                FolderRow(
+                    directoryId = directory.id,
+                    libraryId = library.id,
+                    path = directory.filePath,
+                    rollup = rollup,
+                    activeOperation = activeOp,
+                )
+            }
+            LibraryFoldersRow(library = library, folders = folders)
+        }
+    }
+
     /**
      * Cancel an entire Scan: the root DISCOVER plus every descendant that
      * is still PENDING / RUNNING. Returns the number of jobs we attempted
@@ -66,27 +128,6 @@ class ActivityQueries(
         targets.forEach { jobQueue.cancel(it) }
         return targets.size
     }
-
-    /** Most-recently-created jobs across all stages, newest first. */
-    suspend fun recentJobs(limit: Int = 100): List<JobRow> = jobDao.recentJobs(limit)
-
-    /**
-     * Current job counts grouped by `(state, stage)`. Only entries with
-     * non-zero counts are returned.
-     */
-    suspend fun jobCountsByState(): Map<Pair<JobState, Stage>, Int> = jobDao.countByStateAndStage()
-
-    /**
-     * Lifecycle-state breakdown across `media_link` rows. Only entries with
-     * non-zero counts are returned.
-     */
-    suspend fun lifecycleStateCounts(): Map<LifecycleState, Int> = jobDao.lifecycleStateCounts()
-
-    /** Append-only `job_log` for [jobId], oldest first. */
-    suspend fun jobLog(jobId: JobId): List<JobLogEntry> = jobDao.jobLog(jobId)
-
-    /** All RUNNING jobs, oldest claim first. */
-    suspend fun runningJobs(): List<JobRow> = jobDao.runningJobs()
 
     /**
      * Scan list — one row per root DISCOVER job, with descendant rollups.
@@ -111,6 +152,27 @@ class ActivityQueries(
      * have non-terminal work.
      */
     suspend fun activeScansPerLibrary(): List<ScanSummaryRow> = jobDao.activeScansPerLibrary()
+
+    /** Most-recently-created jobs across all stages, newest first. */
+    suspend fun recentJobs(limit: Int = 100): List<JobRow> = jobDao.recentJobs(limit)
+
+    /**
+     * Current job counts grouped by `(state, stage)`. Only entries with
+     * non-zero counts are returned.
+     */
+    suspend fun jobCountsByState(): Map<Pair<JobState, Stage>, Int> = jobDao.countByStateAndStage()
+
+    /**
+     * Lifecycle-state breakdown across `media_link` rows. Only entries with
+     * non-zero counts are returned.
+     */
+    suspend fun lifecycleStateCounts(): Map<LifecycleState, Int> = jobDao.lifecycleStateCounts()
+
+    /** Append-only `job_log` for [jobId], oldest first. */
+    suspend fun jobLog(jobId: JobId): List<JobLogEntry> = jobDao.jobLog(jobId)
+
+    /** All RUNNING jobs, oldest claim first. */
+    suspend fun runningJobs(): List<JobRow> = jobDao.runningJobs()
 
     /**
      * Items list with optional library / lifecycle-state filters.
@@ -162,4 +224,19 @@ data class ProgressSnapshot(
     val recentlyCompletedJobs: List<JobRow>,
     val mediaLinkLifecycleCounts: Map<LifecycleState, Int>,
     val perStageActiveCounts: Map<Stage, Int>,
+)
+
+/** One folder card row, before view conversion. */
+data class FolderRow(
+    val directoryId: DirectoryId,
+    val libraryId: LibraryId,
+    val path: String,
+    val rollup: FolderActivitySnapshot?,
+    val activeOperation: OperationSummaryRow?,
+)
+
+/** Library + its root folders + per-folder rollups. */
+data class LibraryFoldersRow(
+    val library: Library,
+    val folders: List<FolderRow>,
 )

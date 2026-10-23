@@ -17,13 +17,18 @@
  */
 package anystream.client.api
 
+import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
 import anystream.models.api.ActiveScansView
 import anystream.models.api.ActivityEventView
+import anystream.models.api.FolderListView
 import anystream.models.api.ItemDetailView
 import anystream.models.api.ItemListView
+import anystream.models.api.OperationDetailView
+import anystream.models.api.OperationListView
+import anystream.models.api.OperationTasksPageView
 import anystream.models.api.ScanDetailView
 import anystream.models.api.ScanListView
 import anystream.models.api.ScanTasksPageView
@@ -138,4 +143,47 @@ class ActivityApiClient(
         }
         awaitClose()
     }
+    /** Library → folders tree with rollups + active operations. */
+    suspend fun listFolders(): FolderListView =
+        core.http.get("/api/activity/folders").bodyOrThrow()
+
+    /** Unified history audit. */
+    suspend fun listOperations(
+        state: String? = null,
+        libraryId: LibraryId? = null,
+        directoryId: DirectoryId? = null,
+        kind: String? = null,
+        limit: Int? = null,
+        before: Long? = null,
+    ): OperationListView =
+        core.http
+            .get("/api/activity/operations") {
+                if (state != null) parameter("state", state)
+                if (libraryId != null) parameter("libraryId", libraryId.value)
+                if (directoryId != null) parameter("directoryId", directoryId.value)
+                if (kind != null) parameter("kind", kind)
+                if (limit != null) parameter("limit", limit)
+                if (before != null) parameter("before", before)
+            }.bodyOrThrow()
+
+    suspend fun operationDetail(rootJobId: Long): OperationDetailView =
+        core.http.get("/api/activity/operations/$rootJobId").bodyOrThrow()
+
+    /** Cancel any in-flight operation by root job id. */
+    suspend fun cancelOperation(rootJobId: Long) {
+        core.http.post("/api/activity/operations/$rootJobId/cancel").orThrow()
+    }
+
+    /** Page descendant tasks for any operation. */
+    suspend fun operationTasks(
+        rootJobId: Long,
+        limit: Int? = null,
+        before: Long? = null,
+    ): OperationTasksPageView =
+        core.http
+            .get("/api/activity/operations/$rootJobId/tasks") {
+                if (limit != null) parameter("limit", limit)
+                if (before != null) parameter("before", before)
+            }.bodyOrThrow()
+
 }
