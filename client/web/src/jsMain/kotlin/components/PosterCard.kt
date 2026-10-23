@@ -18,7 +18,9 @@
 package anystream.components
 
 import androidx.compose.runtime.*
+import anystream.models.ImageType
 import anystream.models.MetadataId
+import anystream.state.LocalMediaImageVersions
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.css.keywords.auto
 import org.jetbrains.compose.web.dom.Div
@@ -122,13 +124,18 @@ fun PosterCard(
 
             var opacity by remember { mutableStateOf(0) }
             val isInCache = LocalInVirtualScrollCache.current
-            val posterUrl: String by produceState(EMPTY_IMG, metadataId, isInCache) {
+            val imageVersions = LocalMediaImageVersions.current
+            val posterVersion = metadataId
+                ?.let { imageVersions.version(it, ImageType.POSTER) }
+                ?: 0L
+            val posterUrl: String by produceState(EMPTY_IMG, metadataId, isInCache, posterVersion) {
                 opacity = 0
                 if (isInCache) {
                     value = EMPTY_IMG
                 } else {
                     awaitAnimationFrame()
-                    value = "/api/image/${metadataId?.value}/poster.jpg?width=300"
+                    val versionParam = if (posterVersion > 0L) "&t=$posterVersion" else ""
+                    value = "/api/image/${metadataId?.value}/poster.jpg?width=300$versionParam"
                 }
             }
             Div({ classes("bg-dark-translucent", "h-100", "w-100") }) {

@@ -18,16 +18,26 @@
 package anystream.presentation.home
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.models.api.Notification
 import anystream.presentation.core.Presenter
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filter
 
 data object HomeScreenProps
+
+private const val REFETCH_DEBOUNCE_MS = 500L
 
 @SingleIn(AppScope::class)
 @Inject
@@ -36,7 +46,15 @@ class HomeScreenPresenter(
 ) : Presenter<HomeScreenProps, HomeScreenModel> {
     @Composable
     override fun model(props: HomeScreenProps): HomeScreenModel {
-        val state by produceState<HomeScreenModel>(HomeScreenModel.Loading) {
+        var refetchTick by remember { mutableStateOf(0) }
+        @OptIn(FlowPreview::class)
+        LaunchedEffect(Unit) {
+            client.notifications.notifications
+                .filter { it is Notification.MediaChanged }
+                .debounce(REFETCH_DEBOUNCE_MS)
+                .collect { refetchTick += 1 }
+        }
+        val state by produceState<HomeScreenModel>(HomeScreenModel.Loading, refetchTick) {
             value = try {
                 val homeData = client.library.getHomeData()
                 val libraries = client.library.getLibraries()

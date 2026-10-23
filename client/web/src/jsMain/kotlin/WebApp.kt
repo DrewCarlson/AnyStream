@@ -39,6 +39,8 @@ import anystream.routing.WebRouter
 import anystream.screens.*
 import anystream.screens.admin.SystemSettingsScreen
 import anystream.screens.settings.SettingsScreen
+import anystream.state.LocalMediaImageVersions
+import anystream.state.MediaImageVersions
 import app.softwork.routingcompose.BrowserRouter
 import app.softwork.routingcompose.Router
 import io.ktor.http.Url
@@ -99,9 +101,12 @@ fun webApp(appGraph: JsAppGraph) =
             )
 
             val toaster = remember { Toaster() }
+            val imageVersions = remember { MediaImageVersions() }
+            imageVersions.Bind(appGraph.client)
             ManageNotificationsClient(appGraph.client)
             CompositionLocalProvider(
                 LocalAnyStreamClient provides appGraph.client,
+                LocalMediaImageVersions provides imageVersions,
             ) {
                 ToasterContainer(toaster) {
                     ContentContainer(appGraph = appGraph)

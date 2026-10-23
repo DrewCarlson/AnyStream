@@ -22,10 +22,7 @@ import anystream.LocalAnyStreamClient
 import anystream.libs.PopperElement
 import anystream.libs.popperOptions
 import anystream.models.Permission
-import anystream.models.Stage
-import anystream.models.api.ActivityEventView
-import anystream.models.api.ScanStateView
-import anystream.models.api.ScanSummaryView
+import anystream.models.api.Notification
 import anystream.util.ExternalClickMask
 import anystream.util.bootstrapIcon
 import anystream.util.tooltip
@@ -271,193 +268,39 @@ private fun SideNavItem(
 private fun ActivitySidebarBlock() {
     val client = LocalAnyStreamClient.current
     val router = Router.current
-    // One HTTP hydration on mount; live updates land via WS. The server
-    // debounces per-scan progress events at 250ms, so a chatty scan can't
-    // flood the connection.
-    val scansById = remember { mutableStateMapOf<Long, ScanSummaryView>() }
+    val operationsById = remember { mutableStateMapOf<Long, anystream.models.api.OperationSummaryView>() }
+
+    suspend fun refresh() {
+        runCatching {
+            client.activity.listOperations(state = "Running", limit = 25).operations
+        }.onSuccess { rows ->
+            operationsById.clear()
+            // Most-recent in-flight operation per library wins; covers every
+            // kind (scan, refresh-metadata, refetch-images, identify).
+            rows
+                .groupBy { it.libraryId }
+                .values
+                .map { perLib -> perLib.maxBy { it.startedAt } }
+                .forEach { operationsById[it.rootJobId] = it }
+        }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
     LaunchedEffect(Unit) {
-        runCatching { client.activity.sidebar().scans }.onSuccess { rows ->
-            scansById.clear()
-            rows.forEach { scansById[it.rootJobId] = it }
-        }
-    }
-    LaunchedEffect(Unit) {
-        client.activity.events.collect { event ->
-            when (event) {
-                is ActivityEventView.ScanProgressUpdate -> {
-                    if (event.summary.state == ScanStateView.Running) {
-                        scansById[event.summary.rootJobId] = event.summary
-                    } else {
-                        scansById.remove(event.summary.rootJobId)
-                    }
-                }
+        client.notifications.notifications.collect { notification ->
+            when (notification) {
+                is Notification.OperationStarted,
+                is Notification.OperationCompleted,
+                is Notification.FolderActivity,
+                -> refresh()
 
-                is ActivityEventView.ScanCompleted -> {
-                    scansById.remove(event.rootJobId)
-                }
-
-                else -> {
-                    Unit
-                }
+                else -> Unit
             }
         }
     }
-    // Most-recent active scan per library for the sidebar line.
-    val scans = scansById.values
-        .filter { it.state == ScanStateView.Running }
-        .groupBy { it.libraryId }
-        .values
-        .map { perLib -> perLib.maxBy { it.startedAt } }
-        .sortedByDescending { it.startedAt }
-
-    Div({
-        style {
-            marginTop(14.px)
-            paddingTop(12.px)
-            property("border-top", "1px solid var(--bs-border-color)")
-        }
-    }) {
-        Div({
-            classes("d-flex", "align-items-center", "justify-content-between")
-            style { marginBottom(8.px) }
-        }) {
-            Div({
-                classes("text-uppercase", "fw-bold")
-                style {
-                    fontSize(10.px)
-                    letterSpacing(1.4.px)
-                    opacity(0.55)
-                }
-            }) { Text("Activity") }
-            A(attrs = {
-                classes("d-inline-flex", "align-items-center")
-                style {
-                    property("color", "inherit")
-                    property("text-decoration", "none")
-                    property("cursor", "pointer")
-                    fontSize(10.px)
-                    opacity(0.55)
-                    property("text-transform", "uppercase")
-                    fontWeight(700)
-                    letterSpacing(1.px)
-                    gap(2.px)
-                }
-                onClick { router.navigate("/settings/activity") }
-            }) {
-                Text("View")
-                I({
-                    classes("bi", "bi-chevron-right")
-                    style {
-                        fontSize(9.px)
-                        property("margin-left", "2px")
-                    }
-                })
-            }
-        }
-        if (scans.isEmpty()) {
-            Div({
-                style {
-                    padding(8.px, 10.px)
-                    borderRadius(8.px)
-                    property("border", "1px dashed var(--bs-border-color)")
-                    fontSize(11.px)
-                    opacity(0.55)
-                    property("display", "flex")
-                    property("align-items", "center")
-                    gap(8.px)
-                }
-            }) {
-                Span({
-                    style {
-                        width(6.px)
-                        height(6.px)
-                        borderRadius(50.percent)
-                        backgroundColor(rgba(255, 255, 255, 0.2))
-                    }
-                })
-                Text("No scans running")
-            }
-        } else {
-            Div({
-                classes("d-flex", "flex-column")
-                style { gap(6.px) }
-            }) {
-                scans.forEach { ActivityScanLine(it) { router.navigate("/settings/activity") } }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActivityScanLine(
-    scan: ScanSummaryView,
-    onClick: () -> Unit,
-) {
-    val running = scan.state == ScanStateView.Running
-    val total = scan.totalDescendants
-    val done = scan.doneCount + scan.failedCount + scan.cancelledCount
-    val pct = if (total > 0) (done.toDouble() / total.toDouble() * 100.0).coerceIn(0.0, 100.0) else 0.0
-    val knowsTotal = scan.discoveryComplete && total > 0
-    val finishing = running && knowsTotal && done >= total
-
-    Div({
-        classes("as-activity-sidebar-line")
-        onClick { onClick() }
-    }) {
-        Div({
-            classes("d-flex", "align-items-center")
-            style {
-                gap(8.px)
-                marginBottom(6.px)
-            }
-        }) {
-            I({
-                classes("bi", "bi-arrow-repeat", "as-spin")
-                style {
-                    property("color", "var(--bs-primary)")
-                    fontSize(11.px)
-                    flexShrink(0)
-                }
-            })
-            Div({
-                style {
-                    property("flex", "1")
-                    property("min-width", "0")
-                }
-            }) {
-                Div({
-                    classes("text-truncate")
-                    style {
-                        fontSize(11.px)
-                        fontWeight(600)
-                    }
-                }) {
-                    Text("Scanning ${scan.libraryName ?: scan.libraryId?.value ?: "library"}")
-                }
-                Div({
-                    classes("text-truncate")
-                    style {
-                        fontSize(10.px)
-                        opacity(0.55)
-                        marginTop(1.px)
-                    }
-                }) {
-                    val text = when {
-                        !knowsTotal -> "discovering files…"
-                        finishing -> "finishing up…"
-                        else -> "$done / $total"
-                    }
-                    Text(text)
-                }
-            }
-        }
-        if (knowsTotal && !finishing) {
-            Div({ classes("as-activity-progress-thin") }) {
-                Div({ style { width(pct.percent) } })
-            }
-        } else {
-            Div({ classes("as-activity-progress-shimmer") }) { Div { } }
-        }
+    val active = operationsById.values.sortedByDescending { it.startedAt }
+    anystream.components.activity.ActivitySidebarBlock(active) {
+        router.navigate("/settings/activity")
     }
 }
 

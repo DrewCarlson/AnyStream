@@ -31,9 +31,7 @@ import anystream.library.jobs.JobState
 import anystream.library.jobs.OperationDetailRow
 import anystream.library.jobs.OperationKind
 import anystream.library.jobs.OperationSummaryRow
-import anystream.library.jobs.ScanDetailRow
 import anystream.library.jobs.ScanState
-import anystream.library.jobs.ScanSummaryRow
 import anystream.models.DirectoryId
 import anystream.models.Library
 import anystream.models.LibraryId
@@ -115,43 +113,6 @@ class ActivityQueries(
             LibraryFoldersRow(library = library, folders = folders)
         }
     }
-
-    /**
-     * Cancel an entire Scan: the root DISCOVER plus every descendant that
-     * is still PENDING / RUNNING. Returns the number of jobs we attempted
-     * to cancel (terminal jobs are skipped).
-     */
-    suspend fun cancelScan(rootJobId: JobId): Int {
-        val detail = jobDao.scanDetail(rootJobId) ?: return 0
-        val terminal = setOf(JobState.DONE, JobState.FAILED, JobState.CANCELLED)
-        val targets = detail.tasks.filter { it.state !in terminal }.map { it.id }
-        targets.forEach { jobQueue.cancel(it) }
-        return targets.size
-    }
-
-    /**
-     * Scan list — one row per root DISCOVER job, with descendant rollups.
-     */
-    suspend fun listScans(
-        state: ScanState? = null,
-        libraryId: LibraryId? = null,
-        limit: Int = 50,
-        beforeRootJobId: JobId? = null,
-    ): List<ScanSummaryRow> = jobDao.listScans(state, libraryId, limit, beforeRootJobId)
-
-    suspend fun scanDetail(rootJobId: JobId): ScanDetailRow? = jobDao.scanDetail(rootJobId)
-
-    suspend fun scanTasksPage(
-        rootJobId: JobId,
-        limit: Int,
-        beforeJobId: JobId?,
-    ): List<JobRow> = jobDao.scanTasksPage(rootJobId, limit, beforeJobId)
-
-    /**
-     * Sidebar source: most-recent active scan per library, only those that
-     * have non-terminal work.
-     */
-    suspend fun activeScansPerLibrary(): List<ScanSummaryRow> = jobDao.activeScansPerLibrary()
 
     /** Most-recently-created jobs across all stages, newest first. */
     suspend fun recentJobs(limit: Int = 100): List<JobRow> = jobDao.recentJobs(limit)

@@ -28,9 +28,7 @@ import anystream.library.jobs.JobTrigger
 import anystream.library.jobs.OperationDetailRow
 import anystream.library.jobs.OperationKind
 import anystream.library.jobs.OperationSummaryRow
-import anystream.library.jobs.ScanDetailRow
 import anystream.library.jobs.ScanState
-import anystream.library.jobs.ScanSummaryRow
 import anystream.library.jobs.StageProgress
 import anystream.library.observability.ActivityQueries
 import anystream.library.observability.FolderRow
@@ -40,7 +38,6 @@ import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
 import anystream.models.Permission
-import anystream.models.api.ActiveScansView
 import anystream.models.api.FolderListView
 import anystream.models.api.FolderView
 import anystream.models.api.ItemDetailView
@@ -54,11 +51,6 @@ import anystream.models.api.OperationListView
 import anystream.models.api.OperationStateView
 import anystream.models.api.OperationSummaryView
 import anystream.models.api.OperationTasksPageView
-import anystream.models.api.ScanDetailView
-import anystream.models.api.ScanListView
-import anystream.models.api.ScanStateView
-import anystream.models.api.ScanSummaryView
-import anystream.models.api.ScanTasksPageView
 import anystream.models.api.StageProgressView
 import anystream.models.api.TriggerView
 import dev.zacsweers.metro.ContributesIntoSet
@@ -99,13 +91,6 @@ class ActivityRoutes(
         parent.route("/activity") {
             authenticate {
                 withPermission(Permission.ConfigureSystem) {
-                    get("/sidebar") { sidebar() }
-                    route("/scans") {
-                        get { listScans() }
-                        get("/{rootJobId}") { scanDetail() }
-                        get("/{rootJobId}/tasks") { scanTasks() }
-                        post("/{rootJobId}/cancel") { cancelScan() }
-                    }
                     get("/folders") { listFolders() }
                     route("/operations") {
                         get { listOperations() }
@@ -181,42 +166,6 @@ class ActivityRoutes(
         call.respond(detail.toView(libraryNames))
     }
 
-    private suspend fun RoutingContext.listScans() {
-        val state = call.parameters["state"]
-            ?.let { runCatching { ScanState.valueOf(it) }.getOrNull() }
-        val libraryId = call.parameters["libraryId"]?.takeIf { it.isNotBlank() }?.let(::LibraryId)
-        val limit = call.parameters["limit"]?.toIntOrNull()?.coerceIn(1, 200) ?: 50
-        val before = call.parameters["before"]?.toLongOrNull()?.let(::JobId)
-        val rows = activityQueries.listScans(state, libraryId, limit, before)
-        call.respond(ScanListView(rows.map(ScanSummaryRow::toView)))
-    }
-
-    private suspend fun RoutingContext.scanDetail() {
-        val rootJobId = parseJobIdParam("rootJobId") ?: return
-        val detail = activityQueries.scanDetail(rootJobId) ?: return call.respond(NotFound)
-        call.respond(detail.toView())
-    }
-
-    private suspend fun RoutingContext.scanTasks() {
-        val rootJobId = parseJobIdParam("rootJobId") ?: return
-        val limit = call.parameters["limit"]?.toIntOrNull()?.coerceIn(1, 500) ?: 50
-        val before = call.parameters["before"]?.toLongOrNull()?.let(::JobId)
-        val rows = activityQueries.scanTasksPage(rootJobId, limit, before)
-        val next = if (rows.size < limit) null else rows.last().id.value
-        call.respond(ScanTasksPageView(tasks = rows.map(JobRow::toView), nextBefore = next))
-    }
-
-    private suspend fun RoutingContext.cancelScan() {
-        val rootJobId = parseJobIdParam("rootJobId") ?: return
-        val cancelled = activityQueries.cancelScan(rootJobId)
-        call.respond(CancelScanResponse(cancelledJobs = cancelled))
-    }
-
-    private suspend fun RoutingContext.sidebar() {
-        val rows = activityQueries.activeScansPerLibrary()
-        call.respond(ActiveScansView(rows.map(ScanSummaryRow::toView)))
-    }
-
     private suspend fun RoutingContext.parseJobIdParam(name: String): JobId? {
         val raw = call.parameters[name]?.toLongOrNull()
         if (raw == null) {
@@ -238,7 +187,7 @@ internal fun OperationSummaryRow.toView(): OperationSummaryView =
         libraryName = libraryName,
         directoryId = directoryId,
         targetPath = targetPath,
-        state = state.toOperationView(),
+        state = state.toView(),
         startedAt = startedAt,
         completedAt = completedAt,
         totalDescendants = totalDescendants,
@@ -353,56 +302,11 @@ private data class CancelOperationResponse(
     val cancelledJobs: Int,
 )
 
-internal fun ScanState.toOperationView(): OperationStateView =
+internal fun ScanState.toView(): OperationStateView =
     when (this) {
         ScanState.Running -> OperationStateView.Running
         ScanState.Completed -> OperationStateView.Completed
         ScanState.Failed -> OperationStateView.Failed
         ScanState.Cancelled -> OperationStateView.Cancelled
         ScanState.Partial -> OperationStateView.Partial
-    }
-
-internal fun ScanSummaryRow.toView(): ScanSummaryView =
-    ScanSummaryView(
-        rootJobId = rootJobId.value,
-        libraryId = libraryId,
-        libraryName = libraryName,
-        targetPath = targetPath,
-        state = state.toView(),
-        startedAt = startedAt,
-        completedAt = completedAt,
-        totalDescendants = totalDescendants,
-        pendingCount = pendingCount,
-        runningCount = runningCount,
-        doneCount = doneCount,
-        failedCount = failedCount,
-        cancelledCount = cancelledCount,
-        perStageActiveCounts = perStageActiveCounts,
-        perStageProgress = perStageProgress.mapValues { it.value.toView() },
-        discoveryComplete = discoveryComplete,
-        dominantStage = dominantStage,
-        itemsAdded = itemsAdded,
-        itemsFailed = itemsFailed,
-        itemsSkipped = itemsSkipped,
-    )
-
-internal fun ScanDetailRow.toView(): ScanDetailView =
-    ScanDetailView(
-        summary = summary.toView(),
-        itemIds = itemIds,
-        totalTaskCount = tasks.size,
-    )
-
-@Serializable
-private data class CancelScanResponse(
-    val cancelledJobs: Int,
-)
-
-internal fun ScanState.toView(): ScanStateView =
-    when (this) {
-        ScanState.Running -> ScanStateView.Running
-        ScanState.Completed -> ScanStateView.Completed
-        ScanState.Failed -> ScanStateView.Failed
-        ScanState.Cancelled -> ScanStateView.Cancelled
-        ScanState.Partial -> ScanStateView.Partial
     }

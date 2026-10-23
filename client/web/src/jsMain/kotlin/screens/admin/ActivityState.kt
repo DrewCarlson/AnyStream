@@ -1,171 +1,122 @@
-/*
- * AnyStream
- * Copyright (C) 2026 AnyStream Maintainers
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Affero General Public License for more details.
- *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
- */
 package anystream.screens.admin
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import anystream.client.AnyStreamClient
-import anystream.models.MediaLinkId
-import anystream.models.api.ActivityEventView
 import anystream.models.api.ItemSummaryView
-import anystream.models.api.JobView
-import anystream.models.api.ScanStateView
-import anystream.models.api.ScanSummaryView
+import anystream.models.api.LibraryFoldersView
+import anystream.models.api.Notification
+import anystream.models.api.OperationSummaryView
+import anystream.models.api.StageProgressView
 
 /**
- * Shared, WS-driven cache for the Activity screen.
+ * Shared cache for the redesigned Activity surface.
  *
- * One subscription, one HTTP hydration per list at mount, then live updates
- * land via the activity websocket and upsert into the maps below. Every
- * tab and the sidebar reads from this single source.
- *
- * No size cap on the maps. A scan drilldown seeds the cache with all of
- * its descendant tasks (potentially thousands) so the view can derive
- * stage/task breakdowns without re-fetching; an LRU-style eviction on
- * every push would erase those rows out from under the viewer. If memory
- * pressure ever becomes a real concern we'll evict on navigation away
- * from the Activity screen rather than per-event.
+ * Hydrated once via REST at mount; kept fresh by listening for the
+ * [Notification.FolderActivity] live rollups and the
+ * [Notification.OperationStarted] / [Notification.OperationCompleted]
+ * boundaries.
  */
 class ActivityState {
-    val scansById = mutableStateMapOf<Long, ScanSummaryView>()
-    val itemsById = mutableStateMapOf<MediaLinkId, ItemSummaryView>()
-    val tasksById = mutableStateMapOf<Long, JobView>()
+    /**
+     * Library → folders. Read directly in composition; writes happen through
+     * [replaceFolders] / [applyFolderActivity].
+     */
+    val foldersByLibrary = mutableStateListOf<LibraryFoldersView>()
 
-    /** Sorted newest-first by `startedAt`. */
-    val scans: List<ScanSummaryView>
-        @Composable get() {
-            val derived = remember { derivedStateOf { scansById.values.sortedByDescending { it.startedAt } } }
-            return derived.value
-        }
+    /** Newest-first operation list, history audit. */
+    val operations = mutableStateListOf<OperationSummaryView>()
 
-    /** Active scans only, non-terminal. */
-    val activeScans: List<ScanSummaryView>
-        @Composable get() {
-            val derived = remember {
-                derivedStateOf {
-                    scansById.values
-                        .filter { it.state == ScanStateView.Running }
-                        .groupBy { it.libraryId }
-                        .values
-                        .map { perLib -> perLib.maxBy { it.startedAt } }
-                        .sortedByDescending { it.startedAt }
-                }
-            }
-            return derived.value
-        }
+    /** Items list, sorted newest-first by lifecycle update. */
+    val items = mutableStateListOf<ItemSummaryView>()
 
-    /** Sorted newest-first by `lifecycleUpdatedAt`. */
-    val items: List<ItemSummaryView>
-        @Composable get() {
-            val derived = remember { derivedStateOf { itemsById.values.sortedByDescending { it.lifecycleUpdatedAt } } }
-            return derived.value
-        }
+    val foldersTotal: Int get() = foldersByLibrary.sumOf { it.folders.size }
 
-    /** Sorted newest-first by `createdAt`. */
-    val tasks: List<JobView>
-        @Composable get() {
-            val derived = remember { derivedStateOf { tasksById.values.sortedByDescending { it.createdAt } } }
-            return derived.value
-        }
+    val activeFolderCount: Int
+        get() = foldersByLibrary.sumOf { lib -> lib.folders.count { it.activeOperation != null } }
 
-    fun applyEvent(event: ActivityEventView) {
-        when (event) {
-            is ActivityEventView.ScanProgressUpdate -> upsertScans(listOf(event.summary))
-
-            is ActivityEventView.ScanCompleted -> upsertScans(listOf(event.summary))
-
-            is ActivityEventView.ItemUpdated -> upsertItems(listOf(event.summary))
-
-            is ActivityEventView.TaskUpdated -> upsertTasks(listOf(event.task))
-
-            // The other ActivityEventView variants (Lifecycle.*, JobQueue.*)
-            // are subsumed by ItemUpdated / TaskUpdated for our purposes.
-            else -> Unit
-        }
+    fun replaceFolders(rows: List<LibraryFoldersView>) {
+        foldersByLibrary.clear()
+        foldersByLibrary.addAll(rows)
     }
 
-    fun replaceScans(rows: List<ScanSummaryView>) {
-        scansById.clear()
-        rows.forEach { scansById[it.rootJobId] = it }
+    fun replaceOperations(rows: List<OperationSummaryView>) {
+        operations.clear()
+        operations.addAll(rows.sortedByDescending { it.startedAt })
     }
 
     fun replaceItems(rows: List<ItemSummaryView>) {
-        itemsById.clear()
-        rows.forEach { itemsById[it.mediaLinkId] = it }
+        items.clear()
+        items.addAll(rows.sortedByDescending { it.lifecycleUpdatedAt })
     }
 
-    fun replaceTasks(rows: List<JobView>) {
-        tasksById.clear()
-        rows.forEach { tasksById[it.id] = it }
-    }
-
-    /**
-     * Upsert without clearing, used when a drilldown loads its detail
-     * payload at mount time and we want to seed the cache with rows that
-     * may not have been in the initial list. Prefers the fresher version
-     * so a slow HTTP hydration can't clobber a WS push that landed first.
-     */
-    fun upsertScans(rows: List<ScanSummaryView>) {
-        rows.forEach { row ->
-            val existing = scansById[row.rootJobId]
-            if (existing == null || row.startedAt >= existing.startedAt) {
-                scansById[row.rootJobId] = row
-            }
-        }
-    }
-
-    fun upsertItems(rows: List<ItemSummaryView>) {
-        rows.forEach { row ->
-            val existing = itemsById[row.mediaLinkId]
-            if (existing == null || row.lifecycleUpdatedAt >= existing.lifecycleUpdatedAt) {
-                itemsById[row.mediaLinkId] = row
-            }
-        }
-    }
-
-    fun upsertTasks(rows: List<JobView>) {
-        rows.forEach { row ->
-            val existing = tasksById[row.id]
-            if (existing == null || row.updatedAt >= existing.updatedAt) {
-                tasksById[row.id] = row
-            }
-        }
+    fun applyFolderActivity(notification: Notification.FolderActivity) {
+        val libIdx = foldersByLibrary.indexOfFirst { it.libraryId == notification.libraryId }
+        if (libIdx < 0) return
+        val lib = foldersByLibrary[libIdx]
+        val folderIdx = lib.folders.indexOfFirst { it.directoryId == notification.directoryId }
+        if (folderIdx < 0) return
+        val folder = lib.folders[folderIdx]
+        // Propagate live counts onto the active operation so the folder
+        // card's progress bar updates without a refetch. The notification
+        // already carries dominantStage + per-stage progress + state-bucket
+        // counts; stamp those onto the existing OperationSummaryView slot.
+        val updatedActiveOp = folder.activeOperation
+            ?.takeIf { notification.active }
+            ?.copy(
+                totalDescendants = notification.totalJobs,
+                pendingCount = notification.pendingCount,
+                runningCount = notification.runningCount,
+                doneCount = notification.doneCount,
+                failedCount = notification.failedCount,
+                cancelledCount = notification.cancelledCount,
+                dominantStage = notification.dominantStage,
+                perStageProgress = notification.perStageProgress.mapValues { (_, p) ->
+                    StageProgressView(total = p.total, done = p.done, running = p.running)
+                },
+            )
+        val updated = folder.copy(
+            itemsCount = notification.itemsCount,
+            unmatchedCount = notification.unmatchedCount,
+            brokenCount = notification.brokenCount,
+            lastScanCompletedAt = notification.lastScanCompletedAt ?: folder.lastScanCompletedAt,
+            activeOperation = if (notification.active) updatedActiveOp else null,
+        )
+        val newFolders = lib.folders.toMutableList().also { it[folderIdx] = updated }
+        foldersByLibrary[libIdx] = lib.copy(folders = newFolders)
     }
 }
 
-/**
- * Build (or look up) a per-screen [ActivityState], hydrate it once via HTTP,
- * and keep it live by applying WS events
- */
 @Composable
 fun rememberActivityState(client: AnyStreamClient): ActivityState {
     val state = remember { ActivityState() }
     LaunchedEffect(Unit) {
-        runCatching { client.activity.listScans().scans }.onSuccess { state.replaceScans(it) }
-        runCatching { client.activity.listItems().items }.onSuccess { state.replaceItems(it) }
-        runCatching { client.jobs.recentJobs(150) }.onSuccess { state.replaceTasks(it) }
+        runCatching { client.activity.listFolders().libraries }.onSuccess { state.replaceFolders(it) }
+        runCatching { client.activity.listOperations(limit = 200).operations }.onSuccess { state.replaceOperations(it) }
+        runCatching { client.activity.listItems(limit = 500).items }.onSuccess { state.replaceItems(it) }
     }
     LaunchedEffect(Unit) {
-        client.activity.events.collect { event -> state.applyEvent(event) }
+        client.notifications.notifications.collect { notification ->
+            when (notification) {
+                is Notification.FolderActivity -> state.applyFolderActivity(notification)
+
+                is Notification.OperationStarted, is Notification.OperationCompleted -> {
+                    runCatching { client.activity.listOperations(limit = 200).operations }
+                        .onSuccess { state.replaceOperations(it) }
+                    runCatching { client.activity.listFolders().libraries }
+                        .onSuccess { state.replaceFolders(it) }
+                }
+
+                is Notification.MediaChanged -> {
+                    runCatching { client.activity.listItems(limit = 500).items }
+                        .onSuccess { state.replaceItems(it) }
+                }
+
+                else -> Unit
+            }
+        }
     }
     return state
 }

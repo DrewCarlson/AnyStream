@@ -72,17 +72,33 @@ html, body, #root, #main-panel {
   width: 36px;
   height: 36px;
   border-radius: 8px;
+  border: 0;
+  background: transparent;
   color: rgba(255, 255, 255, 0.7);
   cursor: pointer;
-  transition: background-color .15s ease, color .15s ease;
+  transition: background-color .15s ease, color .15s ease, opacity .12s ease;
 
   &:hover {
     background-color: rgba(255, 255, 255, 0.06);
     color: white;
   }
 
+  &:focus-visible {
+    outline: 1px solid var(--bs-primary);
+    outline-offset: 1px;
+  }
+
   i {
     font-size: 18px;
+    line-height: 1;
+  }
+
+  // Compact variant for inside cards/rows where 36px is too tall.
+  &.size-sm {
+    width: 28px;
+    height: 28px;
+
+    i { font-size: 14px; }
   }
 }
 
@@ -2377,18 +2393,45 @@ video {
   }
 }
 
+// New shape: wrapper that contains a header row + a list of scan lines.
+// (The old single-row layout is preserved for any callers that still
+// render content directly into .as-activity-sidebar-section.)
 .as-activity-sidebar-section {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.as-activity-sidebar-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-bottom: 8px;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 1.4px;
   color: rgba(255, 255, 255, 0.55);
   text-transform: uppercase;
-  margin-bottom: 8px;
-  padding-left: 14px;
-  padding-right: 14px;
+}
+
+.as-activity-sidebar-view {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.55);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+
+  &:hover { color: white; }
+
+  i { font-size: 9px; margin-left: 2px; }
 }
 
 .as-activity-sidebar-line {
@@ -2459,4 +2502,1154 @@ video {
     color: $primary;
     font-weight: 600;
   }
+}
+
+// ── Activity v2 components ──────────────────────────────────────────────
+// Folder cards, operation rows, sidebar lines, tasks drawer. Designed to
+// drop in alongside the existing .as-activity-* classes; each is scoped
+// under a dedicated prefix.
+
+$tone-broken:    #ff6168;
+$tone-unmatched: #ffb347;
+$tone-inflight:  #5ec8ff;
+$tone-good:      #7cf2a0;
+
+// ── Section titles inside drill-ins ────────────────────────────────────
+.as-activity-section-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.as-activity-section-title-text {
+  font-family: var(--bs-font-sans-serif);
+  font-size: 14px;
+  margin: 0;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.as-activity-section-title-trailing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+// ── Stat tiles ─────────────────────────────────────────────────────────
+.as-activity-stat {
+  padding: 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--bs-border-color);
+}
+
+.as-activity-stat-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.as-activity-stat-value {
+  font-size: 22px;
+  font-weight: 700;
+  margin-top: 6px;
+  letter-spacing: -0.3px;
+
+  &.tone-good { color: $tone-good; }
+  &.tone-warn { color: $tone-unmatched; }
+  &.tone-bad  { color: $tone-broken; }
+  &.tone-dim,
+  &.tone-normal { color: var(--bs-body-color); }
+}
+
+.as-activity-stat-sub {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  margin-top: 2px;
+}
+
+// ── Filter selects + pagination ───────────────────────────────────────
+.as-activity-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.as-activity-filter-select {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--bs-border-color);
+  color: var(--bs-body-color);
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.as-activity-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+
+.as-activity-pagination-controls {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.as-activity-pagination-position {
+  padding: 0 8px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.as-activity-page-btn {
+  background: none;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 6px;
+  width: 28px;
+  height: 26px;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.7);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+    color: rgba(255, 255, 255, 0.3);
+  }
+}
+
+// ── Folder card ────────────────────────────────────────────────────────
+.as-folder-card {
+  position: relative;
+  cursor: pointer;
+  border-radius: 10px;
+  padding: 12px 14px 12px 16px;
+  border: 1px solid var(--bs-border-color);
+  background: rgba(255, 255, 255, 0.012);
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1.4fr) minmax(220px, 1.2fr) auto;
+  align-items: center;
+  gap: 14px;
+  transition: background .12s, border-color .15s;
+
+  &.hover {
+    background: rgba(255, 255, 255, 0.025);
+  }
+
+  &.active {
+    border-color: color-mix(in oklab, $primary 38%, var(--bs-border-color));
+    background: linear-gradient(180deg, color-mix(in oklab, $primary 6%, rgba(255,255,255,0.012)) 0%, rgba(255,255,255,0.012) 80%);
+  }
+}
+
+.as-folder-card-rail {
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  background: $primary;
+}
+
+.as-folder-card-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: color-mix(in oklab, currentColor 18%, transparent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  i { font-size: 13px; }
+}
+
+.as-folder-card-info { min-width: 0; }
+
+.as-folder-card-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.as-folder-card-library {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.as-folder-card-sep,
+.as-folder-card-path {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 11px;
+}
+
+.as-folder-card-path {
+  font-family: ui-monospace, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.as-folder-card-stats {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  gap: 10px;
+
+  .tone-broken    { color: $tone-broken; }
+  .tone-unmatched { color: $tone-unmatched; }
+}
+
+.as-folder-card-right { min-width: 0; }
+
+.as-folder-card-op-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+  min-width: 0;
+}
+
+.as-folder-card-live-tag {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in oklab, $primary 22%, transparent);
+  color: $primary;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.as-folder-card-live-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: $primary;
+  animation: as-pulse 1.4s ease-in-out infinite;
+}
+
+.as-folder-card-stage {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.7);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.as-folder-card-counts {
+  color: rgba(255, 255, 255, 0.45);
+  font-weight: 500;
+}
+
+.as-folder-card-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.as-folder-card-progress {
+  flex: 1;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.as-folder-card-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, $primary, color-mix(in oklab, $primary 70%, white));
+  border-radius: 2px;
+  background-size: 200% 100%;
+  animation: as-shimmer 1.6s linear infinite;
+}
+
+.as-folder-card-pct {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: $primary;
+  white-space: nowrap;
+}
+
+.as-folder-card-idle-time {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  text-align: right;
+}
+
+.as-folder-card-actions {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+  min-width: 60px;
+
+  .as-iconbtn.on-hover {
+    opacity: 0;
+    transition: opacity .12s;
+  }
+}
+
+.as-folder-card.hover .as-iconbtn.on-hover { opacity: 1; }
+
+// ── Operation row + table ──────────────────────────────────────────────
+.as-operation-table {
+  border-radius: 10px;
+  border: 1px solid var(--bs-border-color);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.012);
+}
+
+.as-operation-thead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px minmax(160px, 0.9fr) minmax(0, 1fr) 90px;
+  gap: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: rgba(255, 255, 255, 0.5);
+  text-transform: uppercase;
+  padding: 0 14px 10px;
+
+  &.with-folder {
+    grid-template-columns: minmax(0, 1.4fr) 100px minmax(160px, 1fr) minmax(0, 1.2fr) 90px;
+  }
+}
+
+.as-operation-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px minmax(160px, 0.9fr) minmax(0, 1fr) 90px;
+  gap: 0;
+  padding: 12px 14px;
+  align-items: center;
+  transition: background .12s;
+
+  &.with-folder {
+    grid-template-columns: minmax(0, 1.4fr) 100px minmax(160px, 1fr) minmax(0, 1.2fr) 90px;
+  }
+
+  &.with-divider {
+    border-bottom: 1px solid var(--bs-border-color);
+  }
+
+  &.clickable {
+    cursor: pointer;
+    &:hover { background: rgba(255, 255, 255, 0.025); }
+  }
+}
+
+.as-operation-col-label { min-width: 0; }
+
+.as-operation-label-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.as-operation-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.as-operation-col-folder {
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.as-operation-col-started {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.as-operation-col-duration {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+.as-operation-col-result { font-size: 12px; min-width: 0; }
+
+.as-operation-result-row {
+  display: flex;
+  gap: 12px;
+  color: rgba(255, 255, 255, 0.7);
+  flex-wrap: wrap;
+
+  .tone-good  { color: $tone-good; }
+  .tone-bad   { color: $tone-broken; }
+  .tone-faint { color: rgba(255, 255, 255, 0.45); }
+}
+
+.as-operation-col-error {
+  font-size: 11px;
+  color: $tone-broken;
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.as-operation-col-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.as-operation-empty {
+  padding: 28px;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+}
+
+.as-activity-manual-badge {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.5);
+}
+
+// ── Lifecycle pill ─────────────────────────────────────────────────────
+.as-lifecycle-pill {
+  display: inline-flex;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+
+  &.tone-discovered { color: rgba(255, 255, 255, 0.7); background: rgba(255, 255, 255, 0.06); }
+  &.tone-identified { color: $tone-inflight;  background: color-mix(in oklab, $tone-inflight 14%, transparent); }
+  &.tone-analyzed   { color: #a78bfa;        background: color-mix(in oklab, #a78bfa 14%, transparent); }
+  &.tone-enriched   { color: $tone-good;     background: color-mix(in oklab, $tone-good 14%, transparent); }
+  &.tone-failed     { color: $tone-broken;   background: color-mix(in oklab, $tone-broken 14%, transparent); }
+}
+
+// ── Sidebar v2 (overrides earlier sidebar-section styles where present) ─
+.as-activity-sidebar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.as-activity-sidebar-empty {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--bs-border-color);
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.as-activity-sidebar-empty-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.as-activity-sidebar-line-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.as-activity-sidebar-spinner {
+  display: inline-flex;
+  color: $primary;
+  animation: as-spin 1.4s linear infinite;
+
+  i { font-size: 11px; }
+}
+
+.as-activity-sidebar-line-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.as-activity-sidebar-line-title {
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.as-activity-sidebar-line-status {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.5);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+// ── Tasks drawer ───────────────────────────────────────────────────────
+.as-tasks-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.as-tasks-drawer {
+  width: min(640px, 92vw);
+  height: 100%;
+  background: var(--bs-body-bg);
+  border-left: 1px solid var(--bs-border-color);
+  display: flex;
+  flex-direction: column;
+  box-shadow: -30px 0 80px rgba(0, 0, 0, 0.5);
+}
+
+.as-tasks-drawer-header {
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--bs-border-color);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.as-tasks-drawer-header-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.as-tasks-drawer-eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.5);
+  margin-bottom: 4px;
+}
+
+.as-tasks-drawer-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.as-tasks-drawer-title-label {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.as-tasks-drawer-target {
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.as-tasks-drawer-body {
+  flex: 1;
+  overflow: auto;
+  padding: 18px;
+}
+
+.as-tasks-drawer-count {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.as-tasks-drawer-empty {
+  padding: 30px;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 13px;
+}
+
+// ── Task table ─────────────────────────────────────────────────────────
+.as-task-table {
+  border-radius: 10px;
+  border: 1px solid var(--bs-border-color);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.as-task-thead,
+.as-task-row {
+  display: grid;
+  grid-template-columns: 140px 110px 1fr 80px 70px;
+  gap: 14px;
+  padding: 10px 14px;
+  align-items: center;
+}
+
+.as-task-thead {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: rgba(255, 255, 255, 0.5);
+  text-transform: uppercase;
+  background: rgba(0, 0, 0, 0.2);
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.as-task-row {
+  font-size: 12px;
+
+  &.with-divider { border-bottom: 1px solid var(--bs-border-color); }
+}
+
+.as-task-stage { font-weight: 600; }
+.as-task-target {
+  font-family: ui-monospace, monospace;
+  color: rgba(255, 255, 255, 0.7);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.as-task-error {
+  font-size: 11px;
+  color: $tone-broken;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// ── Folder activity tab grouping ───────────────────────────────────────
+.as-folders-group {
+  margin-bottom: 26px;
+}
+
+.as-folders-group-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.as-folders-group-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.as-folders-group-count {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+
+  .accent { color: $primary; }
+}
+
+.as-folders-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+// ── Items verb chips ───────────────────────────────────────────────────
+.as-items-verb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--bs-border-color);
+  background: rgba(255, 255, 255, 0.02);
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 12px;
+  cursor: pointer;
+  font-weight: 500;
+
+  &.active {
+    color: #0a0a0c;
+    font-weight: 600;
+    &.tone-broken    { background: $tone-broken; }
+    &.tone-unmatched { background: $tone-unmatched; }
+    &.tone-inflight  { background: $tone-inflight; }
+    &.tone-ok        { background: $tone-good; }
+    &.tone-all       { background: $primary; color: white; }
+  }
+}
+
+.as-items-verb-count {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.5);
+  font-variant-numeric: tabular-nums;
+
+  .as-items-verb-chip.active & {
+    background: rgba(0, 0, 0, 0.18);
+    color: inherit;
+  }
+}
+
+// ── Item table ─────────────────────────────────────────────────────────
+.as-item-table {
+  border-radius: 10px;
+  border: 1px solid var(--bs-border-color);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.012);
+}
+
+.as-item-row {
+  display: grid;
+  grid-template-columns: 1fr 130px 100px 120px;
+  gap: 14px;
+  padding: 12px 14px;
+  align-items: center;
+
+  &.with-divider { border-bottom: 1px solid var(--bs-border-color); }
+
+  &.clickable {
+    cursor: pointer;
+    &:hover { background: rgba(255, 255, 255, 0.025); }
+  }
+}
+
+.as-item-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.as-item-title-unknown {
+  color: rgba(255, 255, 255, 0.45);
+  font-style: italic;
+}
+
+.as-item-path {
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.as-item-error {
+  font-size: 11px;
+  color: $tone-broken;
+  margin-top: 4px;
+}
+
+// ── Activity v2: screen chrome ──────────────────────────────────────────
+.as-screen-title {
+  font-size: 24px;
+  margin: 0 0 6px;
+  letter-spacing: -0.4px;
+  font-weight: 700;
+}
+
+.as-screen-subtitle {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 13px;
+  margin: 0 0 22px;
+}
+
+.as-screen-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+// Back button at the top of drill-ins.
+.as-back-btn {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.7);
+  font: inherit;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+
+  &:hover { color: white; }
+}
+
+// Tab strip accent dot — pulses next to a tab when there's live work
+// the user can't see from the current tab.
+.as-activity-tab-accent-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--bs-primary);
+  margin-left: 6px;
+  animation: as-pulse 1.4s ease-in-out infinite;
+}
+
+// Toolbar above paginated tables (filters + count).
+.as-activity-toolbar {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.as-activity-toolbar-spacer { flex: 1; }
+
+.as-activity-toolbar-count {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+// Empty-shell card used when there are no libraries / nothing to render.
+.as-activity-empty-shell {
+  padding: 60px 30px;
+  text-align: center;
+  border: 1px dashed var(--bs-border-color);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.012);
+
+  i {
+    font-size: 32px;
+    color: rgba(255, 255, 255, 0.35);
+  }
+}
+
+.as-activity-empty-title {
+  font-size: 18px;
+  font-weight: 600;
+  margin-top: 14px;
+}
+
+.as-activity-empty-body {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.45);
+  margin-top: 6px;
+  margin-bottom: 18px;
+}
+
+// Tbody wrapper for the operation table — provides the rounded inner
+// border that matches the existing design language.
+.as-operation-tbody {
+  border-radius: 10px;
+  border: 1px solid var(--bs-border-color);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.012);
+}
+
+// ── Activity v2: folder drill-in ────────────────────────────────────────
+.as-folder-drill-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.as-folder-drill-sep {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 16px;
+}
+
+.as-folder-drill-path {
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.as-folder-drill-summary {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.5);
+  margin-bottom: 22px;
+
+  .tone-broken    { color: $tone-broken; }
+  .tone-unmatched { color: $tone-unmatched; }
+}
+
+.as-folder-drill-history-count {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+// Now section — idle state.
+.as-folder-now-idle {
+  padding: 28px;
+  border-radius: 10px;
+  border: 1px dashed var(--bs-border-color);
+  background: rgba(255, 255, 255, 0.012);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 26px;
+
+  > i {
+    font-size: 16px;
+    color: $tone-good;
+  }
+}
+
+.as-folder-now-idle-text { flex: 1; }
+
+.as-folder-now-idle-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.as-folder-now-idle-sub {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.5);
+  margin-top: 2px;
+}
+
+// Now section — active state.
+.as-folder-now-active {
+  padding: 18px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in oklab, $primary 38%, var(--bs-border-color));
+  background: linear-gradient(180deg, color-mix(in oklab, $primary 6%, rgba(255,255,255,0.012)) 0%, rgba(255,255,255,0.012) 70%);
+  margin-bottom: 26px;
+}
+
+.as-folder-now-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.as-folder-now-label {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.as-folder-now-progress-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.as-folder-now-counts {
+  color: rgba(255, 255, 255, 0.7);
+  font-variant-numeric: tabular-nums;
+}
+
+.as-folder-now-pct {
+  color: $primary;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.as-folder-now-stages {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.as-folder-now-stage-row {
+  display: grid;
+  grid-template-columns: 160px 1fr 100px;
+  gap: 12px;
+  align-items: center;
+  padding: 6px 0;
+  font-size: 12px;
+}
+
+.as-folder-now-stage-name {
+  color: rgba(255, 255, 255, 0.7);
+  font-weight: 500;
+}
+
+.as-folder-now-stage-counts {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.as-folder-now-spacer { flex: 1; }
+
+.as-folder-now-cancel {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--bs-border-color);
+  color: var(--bs-body-color);
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+}
+
+.as-folder-drill-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.as-folder-drill-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.as-folder-drill-stat {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--bs-border-color);
+  background: rgba(255, 255, 255, 0.012);
+}
+
+.as-folder-drill-stat-num {
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+
+  .tone-broken & { color: $tone-broken; }
+  .tone-unmatched & { color: $tone-unmatched; }
+  .tone-inflight & { color: $tone-inflight; }
+  .tone-ok & { color: $tone-good; }
+}
+
+.as-folder-drill-stat-label {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  margin-top: 2px;
+}
+
+.as-item-library {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+// ── Activity v2: items tab ──────────────────────────────────────────────
+.as-items-verb-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.as-items-verb-descr {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  margin: 4px 0 14px;
+}
+
+.as-item-trailing {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  text-align: right;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+
+// ── Activity v2: item drill-in ──────────────────────────────────────────
+.as-item-drill-path {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.5);
+  margin-bottom: 4px;
+}
+
+.as-item-drill-error {
+  padding: 12px;
+  border-radius: 8px;
+  margin: 14px 0 22px;
+  background: color-mix(in oklab, $tone-broken 8%, transparent);
+  border: 1px solid color-mix(in oklab, $tone-broken 40%, transparent);
+  color: $tone-broken;
+  font-size: 12px;
+}
+
+// Item timeline (drill-in).
+.as-item-timeline {
+  border-radius: 10px;
+  border: 1px solid var(--bs-border-color);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.012);
+}
+
+.as-item-timeline-row {
+  display: grid;
+  grid-template-columns: 140px 110px 1fr 110px;
+  gap: 12px;
+  padding: 10px 14px;
+  align-items: center;
+  font-size: 12px;
+  border-bottom: 1px solid var(--bs-border-color);
+
+  &:last-child { border-bottom: 0; }
+}
+
+.as-item-timeline-stage {
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.as-item-timeline-event {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.as-item-timeline-detail {
+  color: rgba(255, 255, 255, 0.7);
+  font-family: ui-monospace, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.as-item-timeline-at {
+  text-align: right;
+  font-family: ui-monospace, monospace;
+  color: rgba(255, 255, 255, 0.45);
 }

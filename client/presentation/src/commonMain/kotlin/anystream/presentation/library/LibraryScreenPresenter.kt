@@ -18,22 +18,32 @@
 package anystream.presentation.library
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.models.LibraryId
 import anystream.models.MediaKind
+import anystream.models.api.Notification
 import anystream.models.toMediaItems
 import anystream.presentation.core.Presenter
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filter
 
 data class LibraryScreenProps(
     val libraryId: LibraryId,
 )
+
+private const val REFETCH_DEBOUNCE_MS = 500L
 
 @SingleIn(AppScope::class)
 @Inject
@@ -46,7 +56,16 @@ class LibraryScreenPresenter(
         val library = libraries.firstOrNull { it.id == props.libraryId }
             ?: return LibraryScreenModel.NotFound
 
-        val state by produceState<LibraryScreenModel>(LibraryScreenModel.Loading, library) {
+        var refetchTick by remember(library) { mutableStateOf(0) }
+        @OptIn(FlowPreview::class)
+        LaunchedEffect(library) {
+            client.notifications.notifications
+                .filter { it is Notification.MediaChanged && it.libraryId == library.id }
+                .debounce(REFETCH_DEBOUNCE_MS)
+                .collect { refetchTick += 1 }
+        }
+
+        val state by produceState<LibraryScreenModel>(LibraryScreenModel.Loading, library, refetchTick) {
             value = try {
                 val items = when (library.mediaKind) {
                     MediaKind.MOVIE -> client.library.getMovies(library.id).toMediaItems()
