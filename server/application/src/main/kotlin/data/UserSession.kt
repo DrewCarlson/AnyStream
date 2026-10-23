@@ -29,6 +29,6 @@ data class UserSession(
     val sessionStarted: Long = Clock.System.now().epochSeconds,
 ) {
     companion object {
-        const val KEY = "as_user_session"
+        const val KEY = "as-user-session"
     }
 }

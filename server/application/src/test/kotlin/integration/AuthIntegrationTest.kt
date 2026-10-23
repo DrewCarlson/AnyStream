@@ -29,8 +29,11 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.call.body
+import io.ktor.client.plugins.HttpSend
+import io.ktor.client.plugins.plugin
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -59,6 +62,44 @@ class AuthIntegrationTest :
                 body.user.username shouldBe "admin"
                 response.headers[SESSION_HEADER] shouldBe response.headers[SESSION_HEADER]
                 checkNotNull(response.headers[SESSION_HEADER]) { "expected session header" }
+            }
+        }
+
+        test("signup and login remain authenticated through a proxy that drops underscore headers") {
+            integrationTest {
+                val proxied = client.config { }
+                proxied.plugin(HttpSend).intercept { request ->
+                    request.headers
+                        .names()
+                        .filter { '_' in it }
+                        .forEach(request.headers::remove)
+                    execute(request)
+                }
+                try {
+                    val signup = proxied.post("/api/users") {
+                        contentType(ContentType.Application.Json)
+                        setBody(CreateUserBody("admin", "supersecret", null))
+                    }
+                    val signupToken = checkNotNull(signup.headers["as-user-session"])
+                    proxied
+                        .get("/api/home") {
+                            header("as-user-session", signupToken)
+                        }.status shouldBe HttpStatusCode.OK
+
+                    val login = proxied.post("/api/users/session") {
+                        contentType(ContentType.Application.Json)
+                        setBody(CreateSessionBody("admin", "supersecret"))
+                    }
+                    val loginToken = checkNotNull(login.headers["as-user-session"])
+                    repeat(3) {
+                        proxied
+                            .get("/api/library") {
+                                header("as-user-session", loginToken)
+                            }.status shouldBe HttpStatusCode.OK
+                    }
+                } finally {
+                    proxied.close()
+                }
             }
         }
 

@@ -78,7 +78,7 @@ class AnyStreamApiCore(
     internal val sessionManager: SessionManager,
 ) {
     companion object {
-        const val SESSION_KEY = "as_user_session"
+        const val SESSION_KEY = "as-user-session"
     }
 
     internal val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())

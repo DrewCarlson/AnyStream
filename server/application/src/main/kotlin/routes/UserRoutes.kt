@@ -266,7 +266,7 @@ class UserRoutes(
     }
 
     suspend fun RoutingContext.getAdoptSession() {
-        val sessionToken = call.request.queryParameters["as_user_session"]
+        val sessionToken = call.request.queryParameters[UserSession.KEY]
             ?.let(::SessionId)
             ?: return call.respond(Unauthorized)
         val redirectLocation = call.request.queryParameters["redirect"]

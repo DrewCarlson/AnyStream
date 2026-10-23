@@ -236,7 +236,7 @@ class IntegrationTestScope(
     }
 
     companion object {
-        const val SESSION_HEADER: String = "as_user_session"
+        const val SESSION_HEADER: String = "as-user-session"
     }
 }
 

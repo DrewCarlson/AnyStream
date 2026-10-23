@@ -1,0 +1,48 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.client.api
+
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.headersOf
+import kotlinx.coroutines.cancel
+
+class SessionHeaderTest :
+    FunSpec({
+        test("session tokens use a proxy-safe header in both directions") {
+            var requests = 0
+            val (core, engine) = fakeCore { request ->
+                request.headers["as-user-session"] shouldBe if (requests++ == 0) "test-token" else "new-token"
+                request.headers["as_user_session"] shouldBe null
+                respond("", headers = headersOf("as-user-session", "new-token"))
+            }
+            try {
+                core.http.get("/api/users/session").bodyAsText()
+                core.sessionManager.fetchToken() shouldBe "new-token"
+                core.http.get("/api/home").bodyAsText()
+                requests shouldBe 2
+            } finally {
+                core.http.close()
+                core.scope.cancel()
+                engine.close()
+            }
+        }
+    })
