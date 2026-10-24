@@ -48,7 +48,6 @@ internal fun MediaHero(
         playback?.let { it.position > kotlin.time.Duration.ZERO && it.position < it.runtime && it.mediaLinkId == playable?.id } == true
     val streams = details.response.streamEncodings[playable?.id].orEmpty()
     Section({ classes("as-media-hero") }) {
-        Div({ classes("as-media-backdrop") }) { MediaArtwork(details.rootId, "backdrop", "", 1920) }
         Button({
             classes("as-media-back")
             attr("aria-label", "Back")
@@ -74,7 +73,6 @@ internal fun MediaHero(
                 }
                 H1 { Text(details.title) }
                 details.subtitle?.let { P({ classes("as-media-subtitle") }) { Text(it) } }
-                details.tagline?.let { P({ classes("as-media-tagline", "as-media-desktop-tagline") }) { Text(it) } }
                 Div({ classes("as-media-meta") }) { details.facts.forEach { Span { Text(it) } } }
                 Div({ classes("as-media-actions") }) {
                     Button({

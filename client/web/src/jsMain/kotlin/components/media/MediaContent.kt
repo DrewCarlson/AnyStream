@@ -24,12 +24,42 @@ import anystream.models.api.*
 import anystream.playerMediaLinkId
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLElement
+import web.resize.ResizeObserver
 
 @Composable
 internal fun MediaOverview(details: MediaDetails) {
+    var expanded by remember(details.item.mediaId) { mutableStateOf(false) }
+    var canExpand by remember(details.item.mediaId) { mutableStateOf(false) }
     Div({ classes("as-media-overview") }) {
         details.tagline?.let { P({ classes("as-media-tagline") }) { Text(it) } }
-        P { Text(details.item.overview.ifBlank { "No overview available." }) }
+        P({
+            id("media-summary")
+            classes("as-media-summary")
+            if (!expanded) classes("is-collapsed")
+            ref { element ->
+                val observer = ResizeObserver { _, _ ->
+                    val lineHeight = kotlinx.browser.window
+                        .getComputedStyle(element)
+                        .lineHeight
+                        .removeSuffix("px")
+                        .toDoubleOrNull() ?: 0.0
+                    canExpand = element.scrollHeight > lineHeight * 3 + 1
+                }
+                observer.observe(element.unsafeCast<web.dom.Element>())
+                onDispose { observer.disconnect() }
+            }
+        }) { Text(details.item.overview.ifBlank { "No overview available." }) }
+        if (canExpand) {
+            Button({
+                classes("as-media-summary-toggle")
+                attr("aria-expanded", expanded.toString())
+                attr("aria-controls", "media-summary")
+                onClick { expanded = !expanded }
+            }) {
+                Text(if (expanded) "Show less" else "Read more")
+                MediaIcon(if (expanded) "chevron-up" else "chevron-down")
+            }
+        }
     }
 }
 

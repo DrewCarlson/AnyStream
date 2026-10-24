@@ -87,7 +87,7 @@ private fun MediaDetailsPage(
         }
     }
     val hasEpisodes = details.response is TvShowResponse || details.response is SeasonResponse
-    val tabs = listOfNotNull(if (hasEpisodes) "Episodes" else null, "Overview", "Cast", "Files")
+    val tabs = listOfNotNull(if (hasEpisodes) "Episodes" else null, "Cast", "Files")
     var tab by remember { mutableStateOf(tabs.first()) }
     var panel by remember { mutableStateOf<HTMLElement?>(null) }
 
@@ -103,6 +103,12 @@ private fun MediaDetailsPage(
             ?.sortedBy { it.number }
             ?.firstNotNullOfOrNull { season?.mediaLinkMap?.get(it.id)?.takeIf(MediaLink::canPlay) }
     Div({ classes("as-media-page") }) {
+        Div({
+            classes("as-media-backdrop")
+            attr("aria-hidden", "true")
+        }) {
+            MediaArtwork(details.rootId, "backdrop", "", 1920)
+        }
         MediaHero(details, playable, playback, model.menuOptions, onFiles = ::openFiles)
         Div({ classes("as-media-body") }) {
             Div({
@@ -112,6 +118,7 @@ private fun MediaDetailsPage(
                     onDispose { panel = null }
                 }
             }) {
+                MediaOverview(details)
                 Div({
                     classes("as-media-tabs")
                     attr("role", "tablist")
@@ -174,8 +181,6 @@ private fun MediaDetailsPage(
                         }
                     }
                     when (tab) {
-                        "Overview" -> MediaOverview(details)
-
                         "Cast" -> MediaCast(details.item.cast)
 
                         else -> when {
