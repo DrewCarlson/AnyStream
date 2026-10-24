@@ -35,7 +35,7 @@ button.as-settings-nav-item {
 }
 .as-folder-drill-path, .as-item-drill-path, .as-item-drill-error { overflow-wrap: anywhere; min-width: 0; }
 .as-activity-toolbar, .as-activity-section-title, .as-folder-drill-header,
-.as-folder-now-header, .as-folder-drill-actions, .as-activity-pagination { flex-wrap: wrap; }
+.as-folder-drill-actions, .as-activity-pagination { flex-wrap: wrap; }
 .as-activity-tabs { flex-shrink: 0; flex-wrap: wrap; overflow: visible; }
 .as-activity-tab { white-space: nowrap; flex-shrink: 0; margin-bottom: 0; }
 @media (max-width: 575px) {
@@ -49,18 +49,6 @@ button.as-settings-nav-item {
 }
 
 @media (max-width: 991px) {
-  .as-folder-card { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; }
-  .as-folder-card-right { grid-column: 2 / -1; grid-row: 2; }
-  .as-folder-card-actions { grid-column: 3; grid-row: 1; }
-  .as-folder-card-idle-time { text-align: left; }
-  .as-folder-card-stats { flex-wrap: wrap; gap: 4px 10px; }
-  .as-operation-thead { display: none; }
-  .as-operation-row, .as-operation-row.with-folder { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
-  .as-operation-col-label { grid-column: 1 / -1; }
-  .as-operation-label-row { flex-wrap: wrap; }
-  .as-operation-col-started { text-align: right; }
-  .as-operation-col-result { grid-column: 1; }
-  .as-operation-col-actions { grid-column: 2; }
   .as-item-row { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
   .as-item-row > :first-child { grid-column: 1 / -1; min-width: 0; }
   .as-item-trailing { grid-column: 1 / -1; }
@@ -119,16 +107,13 @@ button.as-settings-nav-item {
   .as-settings-page { padding: 12px 16px max(28px, env(safe-area-inset-bottom)) !important; }
   .as-settings-title { font-size: 30px !important; margin-bottom: 20px !important; }
   .as-settings-nav-item { min-height: 44px; }
-  .as-activity-tab, .as-items-verb-chip, .as-folder-now-cancel, .as-back-btn { min-height: 44px; }
+  .as-activity-tab, .as-items-verb-chip, .as-back-btn { min-height: 44px; }
   .as-activity-pagination { gap: 12px; }
   .as-activity-pagination-controls { flex-wrap: wrap; gap: 4px; }
   .as-activity-page-btn { width: 40px; height: 44px; }
   .as-activity-filter { flex-wrap: wrap; }
   .as-activity-filter-select { min-height: 44px; max-width: 100%; }
   .as-folder-drill-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .as-folder-now-idle { flex-wrap: wrap; padding: 16px; }
-  .as-folder-now-stage-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .as-folder-now-stage-row .as-folder-card-progress { grid-column: 1 / -1; grid-row: 2; }
   .as-folder-drill-header { gap: 6px; }
   .as-folder-drill-path { flex-basis: 100%; }
   .as-folder-drill-sep { display: none; }
@@ -162,16 +147,10 @@ button.as-settings-nav-item {
 @media (max-width: 374px) {
   .as-settings-page { padding-left: 12px !important; padding-right: 12px !important; }
   .as-settings-stat-grid { grid-template-columns: minmax(0, 1fr) !important; }
-  .as-folder-card { padding: 12px; gap: 8px; }
-  .as-folder-card-icon { display: none; }
-  .as-folder-card { grid-template-columns: minmax(0, 1fr) auto; }
-  .as-folder-card-right { grid-column: 1 / -1; }
-  .as-folder-card-actions { grid-column: 2; }
   .as-auth-brand-host { display: none; }
 }
 
 @media (hover: none) {
-  .as-folder-card-actions .as-iconbtn.on-hover { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .as-navigation-panel { transition: none; }

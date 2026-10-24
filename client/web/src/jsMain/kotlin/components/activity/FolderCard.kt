@@ -18,91 +18,153 @@
 package anystream.components.activity
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import anystream.models.api.FolderView
 import anystream.models.api.OperationStateView
 import anystream.models.api.OperationSummaryView
 import anystream.util.relativeTimeAgo
-import org.jetbrains.compose.web.dom.Button
-import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.Span
-import org.jetbrains.compose.web.dom.Text
+import org.jetbrains.compose.web.dom.*
 
 @Composable
 fun FolderCard(
     folder: FolderView,
-    onOpen: () -> Unit,
-    onRescan: () -> Unit = {},
-    onCancel: () -> Unit = {},
+    onOpen: (() -> Unit)? = null,
+    onRescan: () -> Unit,
+    onCancel: () -> Unit,
+    onOpenTasks: (OperationSummaryView) -> Unit = {},
 ) {
-    var hover by remember { mutableStateOf(false) }
-    val activeOp = folder.activeOperation
-    val active = activeOp != null && (activeOp.state == OperationStateView.Running || activeOp.backgroundTasks > 0)
-
-    Div({
-        classes("as-folder-card")
-        if (active) classes("active")
-        if (hover) classes("hover")
-        onMouseEnter { hover = true }
-        onMouseLeave { hover = false }
-        onClick { onOpen() }
-    }) {
-        if (active) {
-            Div({ classes("as-folder-card-rail") })
-        }
-        Div({
-            classes("as-folder-card-icon")
-        }) {
-            BiIcon("bi-folder")
-        }
-
-        Div({ classes("as-folder-card-info") }) {
-            Div({ classes("as-folder-card-title-line") }) {
-                Span({ classes("as-folder-card-path") }) { Text(folder.path) }
+    val active = folder.activeOperation
+    val scan = folder.latestScan
+    val needsAttention = folder.brokenCount + folder.unmatchedCount
+    val (status, tone, icon) = when {
+        active != null -> Triple(active.kind.label(), "active", "bi-arrow-repeat")
+        needsAttention > 0 -> Triple("Needs attention", "warning", "bi-exclamation-circle")
+        scan?.state == OperationStateView.Failed -> Triple("Scan failed", "error", "bi-exclamation-circle")
+        scan?.state == OperationStateView.Cancelled -> Triple("Scan cancelled", "muted", "bi-dash-circle")
+        folder.lastScanCompletedAt == null -> Triple("Not scanned", "muted", "bi-clock")
+        else -> Triple("Checked", "success", "bi-check2-circle")
+    }
+    Div({ classes("as-folder-status", "tone-$tone") }) {
+        Div({ classes("as-folder-status-heading") }) {
+            Div({ classes("as-folder-status-icon") }) { BiIcon("bi-folder2") }
+            Div({ classes("as-folder-status-location") }) {
+                if (onOpen != null) {
+                    Button({
+                        classes("as-folder-status-name")
+                        onClick { onOpen() }
+                    }) {
+                        Text(folder.path.trimEnd('/').substringAfterLast('/'))
+                        BiIcon("bi-chevron-right")
+                    }
+                } else {
+                    Div({ classes("as-folder-status-name") }) { Text(folder.path.trimEnd('/').substringAfterLast('/')) }
+                }
+                Div({ classes("as-folder-status-path") }) { Text(folder.path) }
             }
-            Div({ classes("as-folder-card-stats") }) {
-                Span { Text("${folder.readyCount.formatted()} ready") }
-                if (folder.brokenCount > 0) {
-                    Span {
-                        Span({ classes("tone-broken") }) { Text(folder.brokenCount.toString()) }
-                        Text(" broken")
+            Span({ classes("as-scan-status", "tone-$tone") }) {
+                BiIcon(icon)
+                Text(status)
+            }
+        }
+        Div({ classes("as-folder-status-metrics") }) {
+            Span { Text("${folder.readyCount} of ${folder.itemsCount} files ready") }
+            if (folder.unmatchedCount > 0) Span({ classes("tone-unmatched") }) { Text("${folder.unmatchedCount} unmatched") }
+            if (folder.brokenCount > 0) Span({ classes("tone-broken") }) { Text("${folder.brokenCount} errors") }
+        }
+        if (active != null) {
+            Div({
+                classes("as-folder-status-progress")
+                attr("role", "status")
+            }) { ActiveOperationDetail(active) }
+        } else {
+            Div({ classes("as-folder-status-result") }) {
+                val result = buildList {
+                    if (scan != null) {
+                        if (scan.itemsAdded > 0) add("${scan.itemsAdded} added")
+                        if (scan.itemsUpdated > 0) add("${scan.itemsUpdated} updated")
+                        if (scan.itemsRemoved > 0) add("${scan.itemsRemoved} removed")
+                        if (scan.itemsSkipped > 0) add("${scan.itemsSkipped} unchanged")
                     }
                 }
-                if (folder.unmatchedCount > 0) {
-                    Span {
-                        Span({ classes("tone-unmatched") }) { Text(folder.unmatchedCount.toString()) }
-                        Text(" unmatched")
-                    }
+                Text(folder.lastScanCompletedAt?.let { "Checked ${relativeTimeAgo(it)}" } ?: "Scan this folder to find media files.")
+                if (result.isNotEmpty()) Text(" · " + result.joinToString(" · "))
+            }
+            scan?.lastError?.let { error -> Div({ classes("as-folder-status-error") }) { Text(error) } }
+        }
+        folder.operationErrors.forEach { operation ->
+            Div({ classes("as-folder-status-error") }) { Text("${operation.kind.label()}: ${operation.lastError}") }
+        }
+        Div({ classes("as-folder-status-actions") }) {
+            if (active != null) {
+                Button({
+                    classes("as-btn-secondary")
+                    onClick { onOpenTasks(active) }
+                }) { Text("Task details") }
+                Button({
+                    classes("as-btn-secondary")
+                    attr("title", "Cancel")
+                    onClick { onCancel() }
+                }) { Text("Cancel") }
+            } else {
+                Button({
+                    classes("as-btn-secondary")
+                    attr("title", "Rescan")
+                    onClick { onRescan() }
+                }) {
+                    BiIcon("bi-arrow-clockwise")
+                    Text("Scan folder")
                 }
             }
         }
+    }
+}
 
-        Div({ classes("as-folder-card-right") }) {
-            if (active) {
-                ActiveOperationDetail(activeOp)
-            } else {
-                Div({ classes("as-folder-card-idle-time") }) {
-                    val text = folder.lastScanCompletedAt
-                        ?.let { "Last scan ${relativeTimeAgo(it)}" }
-                        ?: "Never scanned"
-                    Text(text)
-                }
+@Composable
+fun LibraryReadiness(folders: List<FolderView>) {
+    val total = folders.sumOf { it.itemsCount }
+    val ready = folders.sumOf { it.readyCount }
+    val issues = folders.sumOf { it.unmatchedCount + it.brokenCount }
+    val active = folders.count { it.activeOperation != null }
+    val checked = folders.count {
+        it.lastScanCompletedAt != null && it.latestScan?.state !in setOf(OperationStateView.Failed, OperationStateView.Cancelled)
+    }
+    val failed = folders.count { it.latestScan?.state == OperationStateView.Failed || it.latestScan?.lastError != null }
+    val cancelled = folders.count { it.latestScan?.state == OperationStateView.Cancelled }
+    val pending = (total - ready - issues).coerceAtLeast(0)
+    val title = when {
+        folders.isEmpty() -> "Add a folder to start"
+        active > 0 -> "Working in $active of ${folders.size} folders"
+        issues > 0 -> "$issues files need attention"
+        failed > 0 -> "$failed folders need a rescan"
+        cancelled > 0 -> "Scan cancelled · some folders still need checking"
+        checked < folders.size -> "Waiting for a scan"
+        pending > 0 -> "$pending files are not ready"
+        total == 0 -> "No media files found"
+        else -> "Library ready"
+    }
+    Div({ classes("as-library-readiness") }) {
+        Div({ classes("as-library-readiness-heading") }) {
+            Span({ classes("as-library-readiness-title") }) { Text(title) }
+            Span { Text("$ready of $total files ready") }
+        }
+        if (total > 0) {
+            Div({
+                classes("as-library-readiness-bar")
+                attr("aria-label", "$ready of $total files ready")
+            }) {
+                Div({
+                    classes("ready")
+                    attr("style", "width: ${ready * 100.0 / total}%")
+                })
+                Div({
+                    classes("issues")
+                    attr("style", "width: ${issues * 100.0 / total}%")
+                })
             }
         }
-
-        Div({
-            classes("as-folder-card-actions")
-            onClick { it.stopPropagation() }
-        }) {
-            if (active) {
-                IconBtn("bi-x", "Cancel") { onCancel() }
-            } else {
-                IconBtn("bi-arrow-clockwise", "Rescan", visibleOnHover = !hover) { onRescan() }
-            }
-            IconBtn("bi-chevron-right", "Open") { onOpen() }
+        Div({ classes("as-library-readiness-caption") }) {
+            Text("$checked of ${folders.size} folders checked")
+            if (issues > 0) Text(" · $issues need attention")
+            if (pending > 0) Text(" · $pending not ready")
         }
     }
 }
@@ -120,31 +182,6 @@ fun ActiveOperationDetail(op: OperationSummaryView) {
         }
     }
 }
-
-@Composable
-private fun IconBtn(
-    icon: String,
-    title: String,
-    visibleOnHover: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Button({
-        classes("as-iconbtn", "size-sm")
-        if (visibleOnHover) classes("on-hover")
-        attr("title", title)
-        onClick { onClick() }
-    }) {
-        BiIcon(icon)
-    }
-}
-
-private fun Int.formatted(): String =
-    this
-        .toString()
-        .reversed()
-        .chunked(3)
-        .joinToString(",")
-        .reversed()
 
 fun progressText(op: OperationSummaryView): String =
     when {

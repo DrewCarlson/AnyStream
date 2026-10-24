@@ -27,17 +27,13 @@ import anystream.components.ToastLevel
 import anystream.components.show
 import anystream.components.submit
 import anystream.models.Library
-import anystream.models.api.LibraryFolderList
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
-import kotlin.time.Duration.Companion.seconds
 
 @Composable
-fun LibrariesScreen() {
+fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> Unit = {}) {
     val client = LocalAnyStreamClient.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
@@ -52,6 +48,25 @@ fun LibrariesScreen() {
     var editing by remember { mutableStateOf<Library?>(null) }
     var creating by remember { mutableStateOf(false) }
 
+    if (activity.loading && activity.foldersByLibrary.isEmpty()) {
+        Div({
+            classes("as-item-loading")
+            attr("role", "status")
+            attr("aria-label", "Loading library status")
+        }) {
+            repeat(3) { Div({ classes("as-skeleton-line") }) }
+        }
+        return
+    }
+    if (activity.failed && activity.foldersByLibrary.isEmpty()) {
+        P { Text("Could not load library status.") }
+        Button({
+            classes("as-btn-secondary")
+            onClick { scope.launch { activity.refresh(client) } }
+        }) { Text("Retry") }
+        return
+    }
+
     val stats = LibrariesOverview(
         totalItems = activity.foldersByLibrary.sumOf { lib -> lib.folders.sumOf { it.readyCount } },
         totalUnknown = activity.foldersByLibrary.sumOf { lib -> lib.folders.sumOf { it.brokenCount + it.unmatchedCount } },
@@ -60,7 +75,6 @@ fun LibrariesScreen() {
                 items = lib.folders.sumOf { it.readyCount },
                 unknown = lib.folders.sumOf { it.brokenCount + it.unmatchedCount },
                 folderCount = lib.folders.size,
-                paths = lib.folders.map { it.path },
             )
         },
     )
@@ -105,8 +119,6 @@ fun LibrariesScreen() {
                     val summary = stats.perLibrary[library.id.value] ?: LibrarySummary()
                     LibraryCard(
                         library = library,
-                        items = summary.items,
-                        unknown = summary.unknown,
                         folderCount = summary.folderCount,
                         onRescan = {
                             scope.launch {
@@ -131,17 +143,13 @@ fun LibrariesScreen() {
                         .firstOrNull { it.libraryId == library.id }
                         ?.folders
                         .orEmpty()
-                    folders.mapNotNull { it.activeOperation }.distinctBy { it.rootJobId }.forEach { op ->
-                        Div({ classes("as-library-status") }) { Text(anystream.components.activity.progressText(op)) }
-                    }
-                    folders.mapNotNull { it.lastScanCompletedAt }.maxOrNull()?.let { at ->
-                        Div({ classes("as-library-status") }) { Text("Last checked ${anystream.util.relativeTimeAgo(at)}") }
-                    }
-                    anystream.components.activity.Disclosure("Folders and scan details") {
+                    anystream.components.activity.LibraryReadiness(folders)
+                    Div({ classes("as-library-folder-list") }) {
                         if (folders.isEmpty()) P { Text("Use Manage folders to add a folder.") }
                         folders.forEach { folder ->
                             anystream.components.activity.FolderCard(
                                 folder,
+                                onOpenTasks = onOpenTasks,
                                 onOpen = { router.navigate("/settings/library/folders/${folder.directoryId.value}") },
                                 onRescan = {
                                     scope.launch {
@@ -286,115 +294,33 @@ private fun LibrariesHeader(
 @Composable
 private fun LibraryCard(
     library: Library,
-    items: Int,
-    unknown: Int,
     folderCount: Int,
     onRescan: () -> Unit,
     onEdit: () -> Unit,
 ) {
-    val typeInfo = libraryTypeOf(library.mediaKind)
-    Div(
-        {
-            classes("as-library-card", "border", "rounded-3", "align-items-center")
-            style {
-                display(DisplayStyle.Grid)
-                gridTemplateColumns("auto 1fr auto")
-                gap(18.px)
-                padding(16.px, 20.px)
-                backgroundColor(rgba(255, 255, 255, 0.03))
-            }
-        },
-    ) {
-        LibraryTypeBadge(library.mediaKind, size = 48)
-
-        Div({ style { minWidth(0.px) } }) {
-            Div(
-                {
-                    classes("d-flex", "align-items-center", "flex-wrap")
-                    style { gap(10.px) }
-                },
-            ) {
-                Div(
-                    {
-                        style {
-                            fontSize(17.px)
-                            fontWeight(600)
-                            letterSpacing((-0.2).px)
-                            lineHeight(1.2.px)
-                        }
-                    },
-                ) { Text(library.name) }
-                Span(
-                    {
-                        classes("as-type-tag")
-                    },
-                ) { Text(typeInfo.label) }
-            }
-            Div(
-                {
-                    classes("d-flex", "flex-wrap", "align-items-center")
-                    style {
-                        fontSize(12.px)
-                        marginTop(5.px)
-                        gap(14.px)
-                        opacity(0.78)
-                    }
-                },
-            ) {
-                MetricSpan(label = "${formatCount(items)} ready", emphasized = true)
-                if (unknown > 0) {
-                    MetricSpan(
-                        label = "${formatCount(unknown)} need attention",
-                        emphasized = true,
-                        color = "#ffb347",
-                    )
-                }
-                MetricSpan(label = "$folderCount folder${if (folderCount == 1) "" else "s"}")
-            }
+    Div({ classes("as-library-heading") }) {
+        LibraryTypeBadge(library.mediaKind, size = 44)
+        Div({ classes("as-library-heading-info") }) {
+            H3 { Text(library.name) }
+            Span { Text("${libraryTypeOf(library.mediaKind).label} · $folderCount folder${if (folderCount == 1) "" else "s"}") }
         }
-
-        Div(
-            {
-                classes("d-flex")
-                style { gap(8.px) }
-            },
-        ) {
-            Button(
-                attrs = {
-                    classes("as-iconbtn")
-                    title("Scan library")
-                    onClick { onRescan() }
-                },
-            ) {
+        Div({ classes("as-library-heading-actions") }) {
+            Button({
+                classes("as-iconbtn")
+                title("Scan library")
+                onClick { onRescan() }
+            }) {
                 I({ classes("bi", "bi-arrow-clockwise") })
             }
-            Button(
-                attrs = {
-                    classes("as-iconbtn")
-                    attr("title", "Manage folders")
-                    onClick { onEdit() }
-                },
-            ) { I({ classes("bi", "bi-pencil") }) }
+            Button({
+                classes("as-iconbtn")
+                title("Manage folders")
+                onClick { onEdit() }
+            }) {
+                I({ classes("bi", "bi-pencil") })
+            }
         }
     }
-}
-
-@Composable
-private fun MetricSpan(
-    label: String,
-    emphasized: Boolean = false,
-    faint: Boolean = false,
-    color: String? = null,
-) {
-    Span(
-        {
-            style {
-                if (emphasized) fontWeight(600)
-                if (faint) opacity(0.4)
-                if (color != null) color(Color(color))
-            }
-        },
-    ) { Text(label) }
 }
 
 @Composable
@@ -415,7 +341,6 @@ private data class LibrarySummary(
     val items: Int = 0,
     val unknown: Int = 0,
     val folderCount: Int = 0,
-    val paths: List<String> = emptyList(),
 )
 
 private data class LibrariesOverview(
