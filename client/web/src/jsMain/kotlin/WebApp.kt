@@ -77,29 +77,6 @@ fun webApp(appGraph: JsAppGraph) =
                 classes("d-flex", "flex-column", "h-100", "w-100")
             },
         ) {
-            val backgroundUrl by backdropImageUrl.collectAsState(null)
-            var visible by remember { mutableStateOf(false) }
-            val actualBackgroundUrl by produceState(backgroundUrl, backgroundUrl) {
-                visible = backgroundUrl != null
-                value = backgroundUrl ?: value
-            }
-
-            Div(
-                {
-                    classes("position-absolute", "h-100", "w-100", "fade-in")
-                    style {
-                        opacity(if (visible) 0.1 else 0)
-                        if (actualBackgroundUrl != null) {
-                            backgroundImage("url('$actualBackgroundUrl')")
-                        }
-                        backgroundPosition("center center")
-                        backgroundSize("cover")
-                        backgroundRepeat("no-repeat")
-                        property("pointer-events", "none")
-                    }
-                },
-            )
-
             val toaster = remember { Toaster() }
             val imageVersions = remember { MediaImageVersions() }
             imageVersions.Bind(appGraph.client)

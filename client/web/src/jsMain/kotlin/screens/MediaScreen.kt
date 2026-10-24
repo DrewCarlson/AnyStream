@@ -19,652 +19,187 @@ package anystream.screens
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
-import anystream.components.*
-import anystream.libs.PopperElement
-import anystream.libs.popperOptions
+import anystream.components.media.*
 import anystream.models.*
-import anystream.models.MediaItem
 import anystream.models.api.*
-import anystream.models.toMediaItem
-import anystream.playerMediaLinkId
 import anystream.presentation.media.MediaScreenModel
-import anystream.presentation.model.MenuOptionModel
-import anystream.util.ExternalClickMask
-import anystream.util.tooltip
-import app.softwork.routingcompose.Router
-import kotlinx.coroutines.flow.*
-import org.jetbrains.compose.web.css.*
+import kotlinx.coroutines.CancellationException
+import org.jetbrains.compose.web.attributes.selected
 import org.jetbrains.compose.web.dom.*
-import org.w3c.dom.HTMLDivElement
 import org.w3c.dom.HTMLElement
-
-val backdropImageUrl = MutableStateFlow<String?>(null)
 
 @Composable
 fun MediaScreen(screenModel: MediaScreenModel) {
-    Div({
-        classes("d-flex", "flex-column")
-    }) {
-        when (screenModel) {
-            MediaScreenModel.Loading -> {
-                FullSizeCenteredLoader()
-            }
+    when (screenModel) {
+        MediaScreenModel.Loading -> {
+            MediaLoading("Loading media details")
+        }
 
-            MediaScreenModel.LoadingFailed -> {
-                Text("Failed to load media")
+        MediaScreenModel.LoadingFailed -> {
+            Div({
+                classes("as-media-empty")
+                attr("role", "alert")
+            }) {
+                H1 { Text("Couldn't load this title") }
+                P { Text("Check your connection and try again.") }
+                Button({
+                    classes("as-btn-secondary")
+                    onClick {
+                        kotlinx.browser.window.location
+                            .reload()
+                    }
+                }) { Text("Try again") }
             }
+        }
 
-            is MediaScreenModel.Loaded -> {
-                MediaScreenBody(
-                    mediaResponse = screenModel.response,
-                    menuOptions = screenModel.menuOptions,
-                )
-            }
+        is MediaScreenModel.Loaded -> {
+            val details = remember(screenModel.response) { MediaDetails(screenModel.response) }
+            key(details.item.mediaId) { MediaDetailsPage(details, screenModel) }
         }
     }
 }
 
 @Composable
-private fun MediaScreenBody(
-    mediaResponse: MediaLookupResponse,
-    menuOptions: List<MenuOptionModel>,
+private fun MediaDetailsPage(
+    details: MediaDetails,
+    model: MediaScreenModel.Loaded,
 ) {
-    DisposableEffect(mediaResponse) {
-        onDispose { backdropImageUrl.value = null }
-    }
-    when (mediaResponse) {
-        is MovieResponse -> {
-            val mediaItem = remember(mediaResponse) { mediaResponse.toMediaItem() }
-            LaunchedEffect(Unit) {
-                backdropImageUrl.value = "/api/image/${mediaItem.mediaId}/backdrop.jpg?width=1280"
-            }
-            BaseDetailsView(
-                mediaItem = mediaItem,
-                rootMetadataId = mediaItem.mediaId,
-                menuOptions = menuOptions,
-            )
-
-            CastAndCrewView(mediaItem.cast)
-        }
-
-        is TvShowResponse -> {
-            val mediaItem = remember(mediaResponse) { mediaResponse.toMediaItem() }
-            LaunchedEffect(Unit) {
-                backdropImageUrl.value = "/api/image/${mediaItem.mediaId}/backdrop.jpg?width=1280"
-            }
-            BaseDetailsView(
-                mediaItem = mediaItem,
-                rootMetadataId = mediaItem.mediaId,
-                menuOptions = menuOptions,
-            )
-
-            if (mediaResponse.seasons.isNotEmpty()) {
-                SeasonRow(mediaResponse.seasons)
-            }
-
-            CastAndCrewView(mediaItem.cast)
-        }
-
-        is SeasonResponse -> {
-            val mediaItem = remember(mediaResponse) { mediaResponse.toMediaItem() }
-            LaunchedEffect(Unit) {
-                backdropImageUrl.value = "/api/image/${mediaItem.parentMetadataId}/backdrop.jpg?width=1280"
-            }
-            BaseDetailsView(
-                mediaItem = mediaItem,
-                rootMetadataId = mediaResponse.show.id,
-                menuOptions = menuOptions,
-            )
-
-            if (mediaResponse.episodes.isNotEmpty()) {
-                EpisodeGrid(
-                    mediaResponse.episodes,
-                    mediaResponse.mediaLinkMap,
-                )
-            }
-        }
-
-        is EpisodeResponse -> {
-            val mediaItem = remember(mediaResponse) { mediaResponse.toMediaItem() }
-            LaunchedEffect(Unit) {
-                backdropImageUrl.value = "/api/image/${mediaItem.rootMetadataId}/backdrop.jpg?width=1280"
-            }
-            BaseDetailsView(
-                mediaItem = mediaItem,
-                rootMetadataId = mediaResponse.show.id,
-                parentMetadatId = mediaResponse.episode.seasonId,
-                menuOptions = menuOptions,
-            )
-
-            CastAndCrewView(mediaItem.cast)
+    val client = LocalAnyStreamClient.current
+    val seasons = (details.response as? TvShowResponse)?.seasons.orEmpty().sortedBy { it.seasonNumber }
+    var selectedSeason by remember { mutableStateOf(seasons.firstOrNull { it.seasonNumber > 0 }?.id ?: seasons.firstOrNull()?.id) }
+    var season by remember { mutableStateOf(details.response as? SeasonResponse) }
+    var seasonLoading by remember { mutableStateOf(false) }
+    var seasonFailed by remember { mutableStateOf(false) }
+    var retry by remember { mutableStateOf(0) }
+    LaunchedEffect(selectedSeason, retry) {
+        val id = selectedSeason ?: return@LaunchedEffect
+        season = null
+        seasonLoading = true
+        seasonFailed = false
+        try {
+            season = client.library.lookupMedia(id) as SeasonResponse
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            seasonFailed = true
+        } finally {
+            seasonLoading = false
         }
     }
-}
+    val hasEpisodes = details.response is TvShowResponse || details.response is SeasonResponse
+    val tabs = listOfNotNull(if (hasEpisodes) "Episodes" else null, "Overview", "Cast", "Files")
+    var tab by remember { mutableStateOf(tabs.first()) }
+    var panel by remember { mutableStateOf<HTMLElement?>(null) }
 
-@Composable
-private fun CastAndCrewView(credits: List<CastCredit>) {
-    if (credits.isNotEmpty()) {
-        val client = LocalAnyStreamClient.current
-        Div({ classes("px-4", "py-2", "fs-4") }) { Text("Cast & Crew") }
-        Div({
-            classes("d-flex", "flex-row", "gap-4", "px-4")
-            style {
-                overflowX("scroll")
-            }
-        }) {
-            credits.forEach { credit ->
-                PersonCard(
-                    imageUrl = client.images.buildImageUrl("people", credit.person.id),
-                    mainText = credit.person.name,
-                    secondaryText = credit.character,
-                )
-            }
-        }
+    fun openFiles() {
+        tab = "Files"
+        panel?.scrollIntoView()
     }
-}
-
-@Composable
-private fun BaseDetailsView(
-    mediaItem: MediaItem,
-    rootMetadataId: MetadataId,
-    parentMetadatId: MetadataId? = null,
-    menuOptions: List<MenuOptionModel>,
-) {
-    Div({ classes("as-media-details", "d-flex") }) {
-        Div({ classes("as-media-details-poster", "d-flex", "flex-column", "align-items-center", "flex-shrink-0") }) {
-            PosterCard(
-                title = null,
-                metadataId = mediaItem.mediaId,
-                wide = mediaItem.wide,
-                heightAndWidth = if (mediaItem.wide) {
-                    168.px to 300.px
-                } else {
-                    375.px to 250.px
-                },
-                completedPercent = mediaItem.playbackState?.completedPercent,
-                onPlayClicked = {
-                    playerMediaLinkId.value = mediaItem.playableMediaLink?.id
-                }.takeUnless { mediaItem.playableMediaLink == null },
-            )
-
-            mediaItem.playbackState?.run {
-                Div {
-                    val remaining = remember(runtime, position) {
-                        val remaining = runtime - position
-                        "${remaining.asFriendlyString()} left"
-                    }
-                    Text(remaining)
+    val filesResponse = if (hasEpisodes) season else details.response
+    val playback = details.item.playbackState ?: season?.playbackState
+    val playable = details.playable ?: season?.mediaLinks?.firstOrNull { it.id == playback?.mediaLinkId && it.canPlay() }
+        ?: season
+            ?.episodes
+            ?.sortedBy { it.number }
+            ?.firstNotNullOfOrNull { season?.mediaLinkMap?.get(it.id)?.takeIf(MediaLink::canPlay) }
+    Div({ classes("as-media-page") }) {
+        MediaHero(details, playable, playback, model.menuOptions, onFiles = ::openFiles)
+        Div({ classes("as-media-body") }) {
+            Div({
+                classes("as-media-primary")
+                ref {
+                    panel = it
+                    onDispose { panel = null }
                 }
-            }
-        }
-        Div({ classes("as-media-details-info", "d-flex", "flex-column", "flex-grow-1", "p-4") }) {
-            Div({ classes("d-flex", "align-items-center") }) {
-                Div({ classes("fs-3") }) {
-                    LinkedText("/media/$rootMetadataId") {
-                        Text(mediaItem.contentTitle)
-                    }
-                }
-            }
-            mediaItem.subtitle1?.also { subtitle1 ->
-                Div({ classes("fs-5") }) {
-                    if (parentMetadatId == null) {
-                        Text(subtitle1)
-                    } else {
-                        LinkedText("/media/$parentMetadatId") {
-                            Text(subtitle1)
-                        }
+            }) {
+                Div({
+                    classes("as-media-tabs")
+                    attr("role", "tablist")
+                    attr("aria-label", "Media details")
+                }) {
+                    tabs.forEachIndexed { index, label ->
+                        Button({
+                            id("media-tab-$index")
+                            classes("as-media-tab")
+                            if (tab == label) classes("active")
+                            attr("role", "tab")
+                            attr("aria-selected", (tab == label).toString())
+                            attr("aria-controls", "media-panel")
+                            attr("tabindex", if (tab == label) "0" else "-1")
+                            onClick { tab = label }
+                            onKeyDown { event ->
+                                val target = when (event.key) {
+                                    "ArrowRight" -> (index + 1) % tabs.size
+                                    "ArrowLeft" -> (index + tabs.size - 1) % tabs.size
+                                    "Home" -> 0
+                                    "End" -> tabs.lastIndex
+                                    else -> null
+                                }
+                                target?.let {
+                                    event.preventDefault()
+                                    tab = tabs[it]
+                                    (kotlinx.browser.document.getElementById("media-tab-$it") as? HTMLElement)?.focus()
+                                }
+                            }
+                        }) { Text(label) }
                     }
                 }
-            }
-            mediaItem.subtitle2?.also { subtitle2 ->
-                Div({ classes("fs-5") }) { Text(subtitle2) }
-            }
-
-            Div({ classes("d-flex", "flex-row", "align-items-center", "gap-3", "py-1") }) {
-                mediaItem.releaseYear?.also { releaseYear ->
-                    Div({ classes("fs-6") }) { Text(releaseYear) }
-                }
-                mediaItem.runtime?.also { runtime ->
-                    val runtimeString = remember(runtime) {
-                        runtime.asFriendlyString()
-                    }
-                    Div({ style { fontSize(13.px) } }) { Text(runtimeString) }
-                }
-            }
-
-            Div({ classes("d-flex", "gap-2") }) {
-                mediaItem.contentRating?.also { contentRating ->
-                    BadgeContainer { Text(contentRating) }
-                }
-                mediaItem.tmdbRating?.also { tmdbRating ->
-                    BadgeContainer {
-                        Img("/images/tmdb-small.svg") {
-                            style {
-                                width(21.px)
-                                height(21.px)
+                Div({
+                    id("media-panel")
+                    attr("role", "tabpanel")
+                    attr("aria-labelledby", "media-tab-${tabs.indexOf(tab)}")
+                    attr("tabindex", "0")
+                }) {
+                    if (hasEpisodes && (tab == "Episodes" || tab == "Files")) {
+                        Div({ classes("as-media-season-picker") }) {
+                            if (seasons.isNotEmpty()) {
+                                Select({
+                                    attr("aria-label", "Season")
+                                    onChange { selectedSeason = MetadataId(it.value!!) }
+                                }) {
+                                    seasons.forEach { s ->
+                                        Option(s.id.value, { if (s.id == selectedSeason) selected() }) { Text(s.name) }
+                                    }
+                                }
+                            }
+                            season?.let { s ->
+                                val missing = s.episodes.count { s.mediaLinkMap[it.id]?.canPlay() != true }
+                                Span {
+                                    Text(
+                                        "${s.episodes.size} episodes" +
+                                            if (missing > 0) " · $missing unavailable in library" else " · All available",
+                                    )
+                                }
                             }
                         }
-                        Div { Text("$tmdbRating%") }
                     }
-                }
-            }
+                    when (tab) {
+                        "Overview" -> MediaOverview(details)
 
-            Div({ classes("d-flex", "flex-row", "py-3", "gap-2") }) {
-                val mediaLink = mediaItem.playableMediaLink
-                if (mediaLink != null) {
-                    Button({
-                        classes("btn", "btn-sm", "btn-primary")
-                        onClick {
-                            playerMediaLinkId.value = mediaLink.id
-                        }
-                    }) {
-                        I({
-                            classes("bi", "bi-play-fill", "pe-1")
-                            style { property("pointer-events", "none") }
-                        })
-                        Text(if (mediaItem.playbackState == null) "Play" else "Resume")
-                    }
-                }
+                        "Cast" -> MediaCast(details.item.cast)
 
-                val overflowMenu = rememberContextMenuState()
-                var overflowMenuButtonElement by remember { mutableStateOf<HTMLElement?>(null) }
+                        else -> when {
+                            seasonLoading -> MediaLoading("Loading season")
 
-                fun overflowItems(): List<ContextMenuItem> =
-                    buildList {
-                        add(ContextMenuItem.header(mediaItem.contentTitle))
-                        menuOptions.forEach { option ->
-                            add(ContextMenuItem.action(option.label, onClick = option.onClick))
-                        }
-                    }
+                            seasonFailed -> Div({
+                                classes("as-media-empty")
+                                attr("role", "alert")
+                            }) {
+                                P { Text("Couldn't load this season.") }
+                                Button({
+                                    classes("as-btn-secondary")
+                                    onClick { retry++ }
+                                }) { Text("Try again") }
+                            }
 
-                Button({
-                    classes("btn", "btn-sm", "btn-dark")
-                    tooltip("More", "top")
-                    ref { element ->
-                        overflowMenuButtonElement = element
-                        onDispose { overflowMenuButtonElement = null }
-                    }
-                    onClick { event ->
-                        event.stopPropagation()
-                        overflowMenuButtonElement?.let { el ->
-                            overflowMenu.openFrom(el, overflowItems())
-                        }
-                    }
-                }) {
-                    I({
-                        classes("bi", "bi-three-dots")
-                        style { property("pointer-events", "none") }
-                    })
-                }
-                overflowMenu.Render()
-            }
+                            tab == "Episodes" -> MediaEpisodes(season)
 
-            Div({
-                classes("pt-2", "pb-4")
-            }) { Text(mediaItem.overview) }
-
-            Div({ classes("d-flex", "flex-row", "gap-2") }) {
-                mediaItem.genres.forEach { genre ->
-                    Div({
-                        classes("rounded-2", "p-2", "bg-dark-translucent")
-                        style {
-                            fontSize(14.px)
-                        }
-                    }) {
-                        Text(genre.name)
-                    }
-                }
-            }
-
-            if (mediaItem.hasStreamEncodings) {
-                StreamDetails(mediaItem)
-            }
-        }
-    }
-}
-
-@Composable
-private fun PersonCard(
-    imageUrl: String,
-    mainText: String,
-    secondaryText: String,
-) {
-    Div({
-        style {
-            width(150.px)
-            property("z-index", "1") // place above backdrop image layer
-        }
-    }) {
-        Div({
-            style {
-                width(150.px)
-                height(150.px)
-                borderRadius(50.percent)
-                overflow("hidden")
-                display(DisplayStyle.InlineBlock)
-            }
-        }) {
-            Img(src = imageUrl) {
-                classes("shadow")
-                attr("loading", "lazy")
-                style {
-                    width(100.percent)
-                    height(100.percent)
-                    property("object-fit", "cover")
-                    property("object-position", "position")
-                    display(DisplayStyle.Block)
-                }
-            }
-        }
-        Div({
-            style {
-                textAlign("center")
-            }
-        }) {
-            Div({
-                style {
-                    overflow("clip")
-                    whiteSpace("nowrap")
-                    property("text-overflow", "ellipsis")
-                }
-            }) {
-                Text(mainText)
-            }
-            Div({
-                style {
-                    color(Color("#b5b5b5"))
-                    overflow("clip")
-                    whiteSpace("nowrap")
-                    property("text-overflow", "ellipsis")
-                }
-            }) {
-                Text(secondaryText)
-            }
-        }
-    }
-}
-
-@Composable
-private fun BadgeContainer(content: ContentBuilder<HTMLDivElement>) {
-    Div({
-        classes(
-            "d-flex",
-            "align-items-center",
-            "gap-2",
-            "py-1",
-            "px-2",
-            "rounded-2",
-            "bg-dark-translucent",
-        )
-        style {
-            fontSize(14.px)
-        }
-    }) {
-        content()
-    }
-}
-
-@Composable
-private fun StreamDetails(mediaItem: MediaItem) {
-    val defaultMediaLink = remember(mediaItem) {
-        mediaItem.mediaLinks.first()
-    }
-    val streams = remember(defaultMediaLink) {
-        mediaItem.streamEncodings[defaultMediaLink.id]
-            ?.map { it.typed() } ?: emptyList()
-    }
-    val videoStreams = remember(mediaItem.mediaLinks) {
-        streams.filterIsInstance<VideoStreamEncoding>()
-    }
-    val audioStreams = remember(mediaItem.mediaLinks) {
-        streams.filterIsInstance<AudioStreamEncoding>()
-    }
-    val subtitlesStreams = remember(mediaItem.mediaLinks) {
-        streams.filterIsInstance<SubtitleStreamEncoding>()
-    }
-
-    Div({ classes("d-flex", "flex-column") }) {
-        val selectedVideoStream = remember(videoStreams) {
-            mutableStateOf(videoStreams.firstOrNull { it.default } ?: videoStreams.firstOrNull())
-        }
-        val selectedAudioStream = remember(audioStreams) {
-            mutableStateOf(audioStreams.firstOrNull { it.default } ?: audioStreams.firstOrNull())
-        }
-        val selectedSubsStream = remember(subtitlesStreams) {
-            mutableStateOf(subtitlesStreams.firstOrNull { it.default })
-        }
-
-        EncodingDetailsItem(
-            selectedItem = selectedVideoStream,
-            title = { Text("Video") },
-            value = { stream -> Text("${stream.width}x${stream.height} (${stream.codecName})") },
-            items = videoStreams,
-        )
-
-        EncodingDetailsItem(
-            selectedItem = selectedAudioStream,
-            title = { Text("Audio") },
-            value = { stream ->
-                Text("${stream.languageName} (${stream.codecName} ${stream.channelLayout})")
-            },
-            items = audioStreams,
-        )
-
-        EncodingDetailsItem(
-            selectedItem = selectedSubsStream,
-            title = { Text("Subtitles") },
-            value = { stream -> Text("${stream.languageName} (${stream.codecName})") },
-            items = subtitlesStreams,
-            allowDisable = true,
-        )
-    }
-}
-
-@Composable
-private fun <T : StreamEncodingTyped> EncodingDetailsItem(
-    selectedItem: MutableState<T?>,
-    title: @Composable (stream: T?) -> Unit,
-    value: @Composable (stream: T) -> Unit,
-    items: List<T>,
-    allowDisable: Boolean = false,
-) {
-    var isListVisible by remember { mutableStateOf(false) }
-    var element by remember { mutableStateOf<HTMLElement?>(null) }
-    val menuClickMask = remember { mutableStateOf<ExternalClickMask?>(null) }
-    val canSelectStream = items.size > 1 || (allowDisable && items.isNotEmpty())
-    Div({ classes("d-flex", "flex-row", "align-items-center", "py-1") }) {
-        val item = selectedItem.value
-        Div({
-            classes("pe-2")
-            style { fontSize(20.px) }
-        }) { title(item) }
-        Div({
-            classes("d-flex", "flex-row", "align-items-center")
-            onClick { event ->
-                event.stopImmediatePropagation()
-                isListVisible = !isListVisible
-            }
-            style { if (canSelectStream) cursor("pointer") }
-        }) {
-            DisposableEffect(Unit) {
-                element = scopeElement
-                onDispose { element = null }
-            }
-            Span {
-                when {
-                    items.isEmpty() -> Text("None")
-                    item == null -> Text("Off")
-                    else -> value(item)
-                }
-            }
-            if (canSelectStream) {
-                I({
-                    val menuIconDirection = if (isListVisible) "up" else "down"
-                    classes("px-1", "bi", "bi-caret-$menuIconDirection-fill")
-                    style { fontSize(10.px) }
-                })
-            }
-        }
-
-        if (canSelectStream) {
-            element?.let { element ->
-                StreamSelectionMenu(
-                    element = element,
-                    isVisible = isListVisible,
-                    closeMenu = { isListVisible = false },
-                    setSelectedItem = {
-                        selectedItem.value = it
-                        isListVisible = false
-                    },
-                    menuClickMask = menuClickMask,
-                    items = items,
-                    value = value,
-                    allowDisable = allowDisable,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun <T : StreamEncodingTyped> StreamSelectionMenu(
-    element: HTMLElement,
-    isVisible: Boolean,
-    closeMenu: () -> Unit,
-    setSelectedItem: (T?) -> Unit,
-    menuClickMask: MutableState<ExternalClickMask?>,
-    items: List<T>,
-    allowDisable: Boolean,
-    value: @Composable (stream: T) -> Unit,
-) {
-    if (isVisible) {
-        PopperElement(
-            element,
-            popperOptions("bottom-start"),
-            attrs = { style { property("z-index", 100) } },
-        ) { popper ->
-            Div({ classes("rounded", "shadow", "animate-popup") }) {
-                DisposableEffect(isVisible) {
-                    popper.update()
-                    menuClickMask.value = ExternalClickMask(scopeElement) { remove ->
-                        closeMenu()
-                        remove()
-                    }.apply { attachListener() }
-                    onDispose {
-                        menuClickMask.value?.dispose()
-                        menuClickMask.value = null
-                    }
-                }
-                Ul({ classes("dropdown-menu", "dropdown-menu-dark", "show") }) {
-                    if (allowDisable && items.isNotEmpty()) {
-                        Li {
-                            A(null, {
-                                classes("dropdown-item")
-                                style { cursor("pointer") }
-                                onClick { setSelectedItem(null) }
-                            }) { Text("Off") }
-                        }
-                    }
-                    items.forEach { stream ->
-                        Li {
-                            A(null, {
-                                classes("dropdown-item")
-                                style { cursor("pointer") }
-                                onClick { setSelectedItem(stream) }
-                            }) { value(stream) }
+                            else -> MediaFiles(filesResponse, model.menuOptions.isNotEmpty())
                         }
                     }
                 }
             }
+            MediaFacts(details, filesResponse)
         }
-    }
-}
-
-@Composable
-private fun SeasonRow(seasons: List<TvSeason>) {
-    val router = Router.current
-    BaseRow(
-        title = { Text("${seasons.size} Seasons") },
-        wrap = true,
-    ) {
-        seasons.forEach { season ->
-            PosterCard(
-                title = {
-                    LinkedText("/media/${season.id}") {
-                        Text(season.name)
-                    }
-                },
-                metadataId = season.id,
-                onBodyClicked = {
-                    router.navigate("/media/${season.id}")
-                },
-            )
-        }
-    }
-}
-
-@Composable
-private fun EpisodeGrid(
-    episodes: List<Episode>,
-    mediaLinks: Map<MetadataId, MediaLink>,
-) {
-    val router = Router.current
-    BaseRow(
-        title = { Text("${episodes.size} Episodes") },
-        wrap = true,
-    ) {
-        episodes.forEach { episode ->
-            val link = mediaLinks[episode.id]
-            PosterCard(
-                title = {
-                    LinkedText("/media/${episode.id}") {
-                        Text(episode.name)
-                    }
-                },
-                subtitle1 = {
-                    LinkedText("/media/${episode.id}") {
-                        Text("Episode ${episode.number}")
-                    }
-                },
-                metadataId = episode.id,
-                heightAndWidth = 178.px to 318.px,
-                onPlayClicked = if (link == null) {
-                    null
-                } else {
-                    { playerMediaLinkId.value = link.id }
-                },
-                onBodyClicked = {
-                    router.navigate("/media/${episode.id}")
-                },
-            )
-        }
-    }
-}
-
-@Composable
-private fun BaseRow(
-    title: @Composable () -> Unit,
-    wrap: Boolean = false,
-    buildItems: @Composable () -> Unit,
-) {
-    Div {
-        H4({
-            classes("px-3", "pt-3", "pb-1")
-        }) {
-            title()
-        }
-    }
-    Div({
-        classes("d-flex", "flex-row")
-        style {
-            if (wrap) {
-                flexWrap(FlexWrap.Wrap)
-            } else {
-                property("overflow-x", "auto")
-                property("scrollbar-width", "none")
-            }
-        }
-    }) {
-        buildItems()
     }
 }
