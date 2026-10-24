@@ -219,11 +219,12 @@ fun ItemDrillIn(mediaLinkId: MediaLinkId) {
             Div({ classes("as-item-diagnostics") }) {
                 H3 { Text("File location") }
                 P({ classes("as-diagnostic-path") }) { Text(item.filePath) }
-                H3 { Text("Recent diagnostics") }
-                P { Text("Errors and retries from the last 7 days.") }
-                if (view.timeline.isEmpty()) {
-                    P { Text("No recent diagnostic events.") }
-                } else {
+                item.lifecycleError?.let { error ->
+                    H3 { Text("Current issue") }
+                    P { Text(error) }
+                }
+                if (view.timeline.isNotEmpty()) {
+                    H3 { Text("Current processing errors") }
                     Div({ classes("as-item-timeline") }) { view.timeline.forEach { TimelineEntry(it) } }
                 }
             }

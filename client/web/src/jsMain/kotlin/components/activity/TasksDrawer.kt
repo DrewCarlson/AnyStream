@@ -104,9 +104,9 @@ fun TasksDrawer(
             }
 
             Div({ classes("as-tasks-drawer-body") }) {
-                Div { Text("Detailed tasks are kept for up to 7 days; run summaries for up to 90 days (100 per library).") }
+                Div { Text("Tasks are temporary while work is running. Only the latest run summary and current file issues are kept.") }
                 if (!currentOperation.diagnosticsAvailable) {
-                    Div({ classes("as-tasks-drawer-empty") }) { Text("Task diagnostics have expired. The run summary is still available.") }
+                    Div({ classes("as-tasks-drawer-empty") }) { Text("Work has finished. The result is saved in the latest run summary.") }
                 }
                 SectionTitle(
                     label = "Worker tasks",
@@ -119,7 +119,7 @@ fun TasksDrawer(
                 when {
                     page.loading && tasks.isEmpty() -> Div { Text("Loading tasks…") }
                     page.failed && tasks.isEmpty() -> Unit
-                    tasks.isEmpty() -> Div({ classes("as-tasks-drawer-empty") }) { Text("No tasks recorded.") }
+                    tasks.isEmpty() -> Div({ classes("as-tasks-drawer-empty") }) { Text("No active tasks.") }
                     else -> TaskTable(tasks)
                 }
                 PageControls(pager, page)

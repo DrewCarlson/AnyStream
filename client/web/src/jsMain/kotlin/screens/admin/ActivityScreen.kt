@@ -58,7 +58,7 @@ import org.jetbrains.compose.web.dom.Text
  * Routed entry-point for `/settings/library`. Tabs:
  *   /settings/library[/folders]    → Activity tab (folder cards)
  *   /settings/library/folders/{id} → folder drill-in
- *   /settings/library/history      → operation audit
+ *   /settings/library/history      → latest operation state
  *   /settings/library/items        → triage queue
  *   /settings/library/items/{id}   → item drill-in
  */
@@ -105,7 +105,7 @@ private fun ActivityHome(
         ActivityTab("activity", "Overview", activeFolders.takeIf { it > 0 }, activeTab, accent = activeFolders > 0) {
             router.navigate("/settings/library/folders")
         }
-        ActivityTab("history", "History", null, activeTab) {
+        ActivityTab("history", "Latest runs", null, activeTab) {
             router.navigate("/settings/library/history")
         }
         ActivityTab("items", "Needs attention", null, activeTab) {
@@ -120,7 +120,7 @@ private fun ActivityHome(
         }
 
         "history" -> {
-            HistoryTab(state.foldersByLibrary, onOpenTasks)
+            LatestRunsTab(state.foldersByLibrary, onOpenTasks)
         }
 
         "items" -> {
@@ -152,7 +152,7 @@ fun ActivityTab(
 }
 
 @Composable
-fun HistoryTab(
+fun LatestRunsTab(
     libraries: List<LibraryFoldersView>,
     onOpenTasks: (OperationSummaryView) -> Unit,
 ) {
@@ -193,7 +193,7 @@ fun HistoryTab(
         )
         Div({ classes("as-activity-toolbar-spacer") })
         Span({ classes("as-activity-toolbar-count") }) {
-            Text("Recent runs · up to 90 days")
+            Text("Latest state per library, folder and operation")
         }
     }
 

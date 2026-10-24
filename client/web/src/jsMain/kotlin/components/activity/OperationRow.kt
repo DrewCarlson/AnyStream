@@ -28,10 +28,6 @@ import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 
-/**
- * One History audit row. Same layout shared by the global History tab and
- * the per-folder drill-in. Click anywhere to open the tasks drawer.
- */
 @Composable
 fun OperationRow(
     op: OperationSummaryView,
@@ -43,7 +39,7 @@ fun OperationRow(
         classes("as-operation-row")
         if (showFolder) classes("with-folder")
         if (divider) classes("with-divider")
-        if (onOpen != null) {
+        if (onOpen != null && op.diagnosticsAvailable) {
             classes("clickable")
             onClick { onOpen(op.rootJobId) }
         }
@@ -116,7 +112,7 @@ fun OperationRow(
             classes("as-operation-col-actions")
             onClick { it.stopPropagation() }
         }) {
-            if (onOpen != null) {
+            if (onOpen != null && op.diagnosticsAvailable) {
                 Button({
                     classes("as-iconbtn")
                     attr("title", "Inspect tasks")

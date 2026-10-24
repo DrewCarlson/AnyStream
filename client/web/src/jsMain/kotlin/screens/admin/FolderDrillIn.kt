@@ -164,7 +164,7 @@ fun FolderDrillIn(
     }
 
     SectionTitle(
-        label = "History",
+        label = "Latest runs",
         trailing = {
             Span({ classes("as-folder-drill-history-count") }) {
                 Text("${folderOps.size} operations")

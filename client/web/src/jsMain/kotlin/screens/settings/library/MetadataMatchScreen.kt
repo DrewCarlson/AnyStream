@@ -100,7 +100,7 @@ fun MetadataMatchScreen(
                                 toaster.submit(
                                     CommandAction.RefreshMetadata,
                                     match.displayTitle(),
-                                    ToastAction("View history", "/settings/library/history"),
+                                    ToastAction("View latest runs", "/settings/library/history"),
                                 ) { client.metadataRefresh.refresh(target, RefreshDepth.SELF_ONLY) }
                             }
                         },
@@ -110,7 +110,7 @@ fun MetadataMatchScreen(
                                 toaster.submit(
                                     CommandAction.RefreshImages,
                                     match.displayTitle(),
-                                    ToastAction("View history", "/settings/library/history"),
+                                    ToastAction("View latest runs", "/settings/library/history"),
                                 ) { client.metadataRefresh.refetchImages(target) }
                             }
                         },
