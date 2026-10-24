@@ -93,13 +93,6 @@ internal fun MediaHero(
                             },
                         )
                     }
-                    Button({
-                        classes("as-media-action")
-                        onClick { onFiles() }
-                    }) {
-                        MediaIcon("file-earmark-play")
-                        Span { Text("Files") }
-                    }
                     if (options.isNotEmpty()) {
                         Button({
                             classes("as-media-action")
