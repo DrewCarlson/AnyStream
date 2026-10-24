@@ -88,28 +88,34 @@ interface JobQueue {
  */
 sealed interface JobQueueEvent {
     val jobId: JobId
+    val job: JobRow?
 
     data class Enqueued(
         override val jobId: JobId,
         val stage: Stage,
+        override val job: JobRow? = null,
     ) : JobQueueEvent
 
     data class Claimed(
         override val jobId: JobId,
         val workerId: String,
+        override val job: JobRow? = null,
     ) : JobQueueEvent
 
     data class Completed(
         override val jobId: JobId,
+        override val job: JobRow? = null,
     ) : JobQueueEvent
 
     data class Failed(
         override val jobId: JobId,
         val error: String,
+        override val job: JobRow? = null,
     ) : JobQueueEvent
 
     data class Cancelled(
         override val jobId: JobId,
+        override val job: JobRow? = null,
     ) : JobQueueEvent
 }
 
@@ -138,7 +144,7 @@ class SqliteJobQueue(
 
     override suspend fun submit(row: NewJobRow): JobId {
         val id = dao.enqueue(row)
-        _events.emit(JobQueueEvent.Enqueued(id, row.stage))
+        _events.emit(JobQueueEvent.Enqueued(id, row.stage, dao.get(id)))
         return id
     }
 
@@ -148,13 +154,14 @@ class SqliteJobQueue(
         scanInflightCap: Int,
     ): ClaimedJob? {
         val claimed = dao.claim(stage, workerId, System.currentTimeMillis(), scanInflightCap) ?: return null
-        _events.emit(JobQueueEvent.Claimed(claimed.row.id, workerId))
+        _events.emit(JobQueueEvent.Claimed(claimed.row.id, workerId, claimed.row))
         return claimed
     }
 
     override suspend fun complete(jobId: JobId) {
+        val row = dao.get(jobId)
         dao.complete(jobId, System.currentTimeMillis())
-        _events.emit(JobQueueEvent.Completed(jobId))
+        _events.emit(JobQueueEvent.Completed(jobId, row))
     }
 
     override suspend fun fail(
@@ -162,13 +169,15 @@ class SqliteJobQueue(
         error: String,
         terminal: Boolean,
     ) {
+        val row = dao.get(jobId)
         dao.fail(jobId, error, System.currentTimeMillis(), terminal = terminal)
-        _events.emit(JobQueueEvent.Failed(jobId, error))
+        _events.emit(JobQueueEvent.Failed(jobId, error, row))
     }
 
     override suspend fun cancel(jobId: JobId) {
+        val row = dao.get(jobId)
         dao.cancel(jobId, System.currentTimeMillis())
-        _events.emit(JobQueueEvent.Cancelled(jobId))
+        _events.emit(JobQueueEvent.Cancelled(jobId, row))
     }
 
     override suspend fun shouldCancel(jobId: JobId): Boolean = dao.shouldCancel(jobId)

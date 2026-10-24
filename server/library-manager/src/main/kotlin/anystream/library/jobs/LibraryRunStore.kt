@@ -98,6 +98,7 @@ internal class LibraryRunStore(
             root.value,
         )
         refresh(root.value, row.nextAttemptAt)
+        if (row.rootJobId == null) compact()
     }
 
     suspend fun recordFiles(
@@ -235,7 +236,7 @@ internal class LibraryRunStore(
         val libraryName = rows("SELECT name FROM library WHERE id = ?", libraryId.value).firstOrNull()?.get("name", String::class.java)
         val error = rows(
             """SELECT last_error FROM job WHERE root_job_id = ? AND state = 'FAILED'
-            AND stage != 'FETCH_IMAGE' ORDER BY id DESC LIMIT 1""",
+            ORDER BY CASE WHEN stage = 'FETCH_IMAGE' THEN 1 ELSE 0 END, updated_at DESC, id DESC LIMIT 1""",
             id,
         ).firstOrNull()?.get("last_error", String::class.java)
         val summary = OperationSummaryView(
@@ -273,13 +274,14 @@ internal class LibraryRunStore(
             itemsAdded = frozen?.itemsAdded ?: (outcomes["ADDED"] ?: 0),
             itemsFailed = issues,
             itemsSkipped = frozen?.itemsSkipped ?: (outcomes["UNCHANGED"] ?: 0),
-            lastError = frozen?.lastError ?: error,
+            lastError = error ?: frozen?.lastError,
             filesTotal = totalFiles,
             filesProcessed = processed,
             itemsUpdated = frozen?.itemsUpdated ?: (outcomes["UPDATED"] ?: 0),
             itemsRemoved = frozen?.itemsRemoved ?: (outcomes["REMOVED"] ?: 0),
             discoveryComplete = discoveryComplete,
             backgroundTasks = background,
+            diagnosticsAvailable = active > 0,
         )
         execute(
             "UPDATE library_run SET summary = ?, state = ?, completed_at = ?, settled_at = ? WHERE id = ?",
@@ -301,6 +303,7 @@ internal class LibraryRunStore(
                 kind.name,
             )
         }
+        if (active == 0) compact()
     }
 
     suspend fun list(
@@ -399,40 +402,37 @@ internal class LibraryRunStore(
                 now,
                 id.value,
             )
+        settleDependencies(now)
         refresh(id.value, now)
         return changed
     }
 
-    suspend fun maintain(now: Long) {
+    suspend fun reconcile(now: Long) {
         settleDependencies(now)
         rows("SELECT id FROM library_run WHERE settled_at IS NULL").forEach { refresh(it.long("id")!!, now) }
-        val diagnosticsCutoff = now - 7L * 24 * 60 * 60 * 1000
-        val expired =
-            rows(
-                """SELECT id, summary FROM library_run WHERE settled_at IS NOT NULL AND (settled_at < ? OR id IN (SELECT id FROM (
-                SELECT id, row_number() OVER (PARTITION BY library_id ORDER BY id DESC) AS position
-                FROM library_run WHERE settled_at IS NOT NULL) WHERE position > 100))
+        compact()
+    }
+
+    private suspend fun compact() {
+        val settled = rows(
+            """SELECT id, summary FROM library_run WHERE settled_at IS NOT NULL
             AND EXISTS (SELECT 1 FROM job WHERE root_job_id = library_run.id)
             AND NOT EXISTS (SELECT 1 FROM job child JOIN job parent ON child.parent_job_id = parent.id
                 WHERE parent.root_job_id = library_run.id AND child.state IN ('PENDING','RUNNING'))""",
-                diagnosticsCutoff,
-            )
-        for (run in expired) {
+        )
+        for (run in settled) {
             val id = run.long("id")!!
-            execute("DELETE FROM job_log WHERE job_id IN (SELECT id FROM job WHERE root_job_id = ?)", id)
-            execute("UPDATE job SET parent_job_id = NULL WHERE parent_job_id IN (SELECT id FROM job WHERE root_job_id = ?)", id)
             execute("DELETE FROM job WHERE id IN (SELECT id FROM job WHERE root_job_id = ?)", id)
+            execute("DELETE FROM library_run_item WHERE run_id = ?", id)
             val summary = json.decodeFromString<OperationSummaryView>(run.get("summary", String::class.java))
             execute("UPDATE library_run SET summary = ? WHERE id = ?", json.encodeToString(summary.copy(diagnosticsAvailable = false)), id)
         }
         execute(
             """DELETE FROM library_run WHERE settled_at IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM job WHERE root_job_id = library_run.id)
-            AND (completed_at < ? OR id IN (SELECT id FROM (
-                SELECT id, row_number() OVER (PARTITION BY library_id ORDER BY id DESC) AS position
-                FROM library_run WHERE settled_at IS NOT NULL) WHERE position > 100))""",
-            now - 90L * 24 * 60 * 60 * 1000,
+            AND EXISTS (SELECT 1 FROM library_run newer WHERE newer.library_id = library_run.library_id
+                AND newer.directory_id IS library_run.directory_id AND newer.kind = library_run.kind
+                AND newer.id > library_run.id)""",
         )
-        execute("DELETE FROM library_run_item WHERE run_id NOT IN (SELECT id FROM library_run)")
     }
 }

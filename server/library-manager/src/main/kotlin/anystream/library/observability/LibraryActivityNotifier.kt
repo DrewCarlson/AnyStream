@@ -47,7 +47,7 @@ class LibraryActivityNotifier(
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             queue.events.collect { event ->
-                dao.get(event.jobId)?.let { row ->
+                (event.job ?: dao.get(event.jobId))?.let { row ->
                     mutex.withLock { pending.add(row.libraryId) }
                     wakeup.trySend(Unit)
                 }

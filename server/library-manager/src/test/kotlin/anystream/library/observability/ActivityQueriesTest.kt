@@ -25,12 +25,11 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.pojos.toMediaLink
 import anystream.db.tables.references.JOB
-import anystream.db.tables.references.JOB_LOG
 import anystream.library.jobs.JobState
-import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
+import anystream.library.jobs.testNewJobRow
 import anystream.models.Descriptor
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
@@ -155,34 +154,19 @@ class ActivityQueriesTest :
                 rows.map { it.id } shouldContainExactly listOf(ids[6], ids[5], ids[4], ids[3], ids[2])
             }
 
-        test("jobLog returns log entries ordered by at")
-            .config(timeout = Duration.parse("10s")) {
-                val dao = SqliteJobDao(db)
-                val id = dao.enqueue(newRow(Stage.DISCOVER, "logtest"))
-                // Insert 3 log entries out-of-order by `at` to verify sorting.
-                // job_log.event has a CHECK constraint restricting values to:
-                // CLAIMED, HEARTBEAT, SUCCEEDED, FAILED, CANCELLED, RETRY.
-                db
-                    .insertInto(JOB_LOG)
-                    .columns(JOB_LOG.JOB_ID, JOB_LOG.AT, JOB_LOG.EVENT, JOB_LOG.DETAIL)
-                    .values(id.value.toInt(), 300L, "SUCCEEDED", "third")
-                    .execute()
-                db
-                    .insertInto(JOB_LOG)
-                    .columns(JOB_LOG.JOB_ID, JOB_LOG.AT, JOB_LOG.EVENT, JOB_LOG.DETAIL)
-                    .values(id.value.toInt(), 100L, "CLAIMED", "first")
-                    .execute()
-                db
-                    .insertInto(JOB_LOG)
-                    .columns(JOB_LOG.JOB_ID, JOB_LOG.AT, JOB_LOG.EVENT, JOB_LOG.DETAIL)
-                    .values(id.value.toInt(), 200L, "HEARTBEAT", "second")
-                    .execute()
-
-                val queries = ActivityQueries(dao, SqliteJobQueue(dao), LibraryDao(db))
-                val log = queries.jobLog(id)
-                log.map { it.event } shouldContainExactly listOf("CLAIMED", "HEARTBEAT", "SUCCEEDED")
-                log.map { it.at } shouldContainExactly listOf(100L, 200L, 300L)
-            }
+        test("job diagnostics expose only the latest retry error") {
+            val dao = SqliteJobDao(db)
+            val id = dao.enqueue(newRow(Stage.DISCOVER, "retry"))
+            dao.claim(Stage.DISCOVER, "worker", 100)
+            dao.fail(id, "First failure", 200)
+            dao.fail(id, "Latest failure", 300)
+            val queries = ActivityQueries(dao, SqliteJobQueue(dao), LibraryDao(db))
+            val log = queries.jobLog(id)
+            log.map { it.detail } shouldContainExactly listOf("Latest failure")
+            log.map { it.at } shouldContainExactly listOf(300L)
+            dao.complete(id, 400)
+            queries.jobLog(id) shouldBe emptyList()
+        }
 
         test("snapshot aggregates counts and recent completions")
             .config(timeout = Duration.parse("10s")) {

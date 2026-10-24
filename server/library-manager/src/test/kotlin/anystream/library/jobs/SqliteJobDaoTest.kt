@@ -18,7 +18,6 @@
 package anystream.library.jobs
 
 import anystream.db.bindTestDatabase
-import anystream.db.tables.references.JOB_LOG
 import anystream.models.MediaLinkId
 import anystream.models.Stage
 import io.kotest.core.spec.style.FunSpec
@@ -56,13 +55,6 @@ class SqliteJobDaoTest :
                 nextAttemptAt = nextAt,
                 maxAttempts = maxAttempts,
             )
-
-        fun jobLogCount(jobIdValue: Long): Int =
-            db
-                .selectCount()
-                .from(JOB_LOG)
-                .where(JOB_LOG.JOB_ID.eq(jobIdValue.toInt()))
-                .fetchOne(0, Int::class.java) ?: 0
 
         test("enqueue + get round-trip") {
             val id = dao.enqueue(newRow(path = "/lib_a", targetId = "t1"))
@@ -113,15 +105,14 @@ class SqliteJobDaoTest :
             setOf(first.row.id, second.row.id) shouldBe setOf(a, b)
         }
 
-        test("complete retains status without a success log") {
+        test("complete keeps only the run summary") {
             val id = dao.enqueue(newRow())
             dao.claim(Stage.DISCOVER, "w", 100).shouldNotBeNull()
-            val before = jobLogCount(id.value)
             dao.complete(id, 200)
-            val row = dao.get(id).shouldNotBeNull()
-            row.state shouldBe JobState.DONE
-            row.completedAt shouldBe 200L
-            jobLogCount(id.value) shouldBe before
+            dao.get(id).shouldBeNull()
+            dao.operationSummary(id)!!.state shouldBe ScanState.Completed
+            dao.operationSummary(id)!!.completedAt shouldBe 200L
+            dao.jobLog(id) shouldBe emptyList()
         }
 
         test("fail with retries remaining re-queues to PENDING with backoff") {
@@ -143,10 +134,11 @@ class SqliteJobDaoTest :
             dao.claim(Stage.DISCOVER, "w", 100).shouldNotBeNull()
             // attempt_count is now 1; max=1 so the next fail is terminal
             dao.fail(id, "fatal", now = 500)
-            val row = dao.get(id).shouldNotBeNull()
-            row.state shouldBe JobState.FAILED
-            row.lastError shouldBe "fatal"
-            row.completedAt shouldBe 500L
+            dao.get(id).shouldBeNull()
+            val summary = dao.operationSummary(id).shouldNotBeNull()
+            summary.state shouldBe ScanState.Failed
+            summary.lastError shouldBe "fatal"
+            summary.completedAt shouldBe 500L
         }
 
         test("fail with terminal=true skips the retry budget and marks FAILED on first hit") {
@@ -155,18 +147,19 @@ class SqliteJobDaoTest :
             val id = dao.enqueue(newRow(maxAttempts = 5))
             dao.claim(Stage.DISCOVER, "w", 100).shouldNotBeNull()
             dao.fail(id, "no match", now = 500, terminal = true)
-            val row = dao.get(id).shouldNotBeNull()
-            row.state shouldBe JobState.FAILED
-            row.lastError shouldBe "no match"
-            row.completedAt shouldBe 500L
+            dao.get(id).shouldBeNull()
+            val summary = dao.operationSummary(id).shouldNotBeNull()
+            summary.state shouldBe ScanState.Failed
+            summary.lastError shouldBe "no match"
+            summary.completedAt shouldBe 500L
         }
 
         test("cancel on PENDING marks CANCELLED") {
             val id = dao.enqueue(newRow())
             dao.cancel(id, 500)
-            val row = dao.get(id).shouldNotBeNull()
-            row.state shouldBe JobState.CANCELLED
-            row.completedAt shouldBe 500L
+            dao.get(id).shouldBeNull()
+            dao.operationSummary(id)!!.state shouldBe ScanState.Cancelled
+            dao.operationSummary(id)!!.completedAt shouldBe 500L
         }
 
         test("cancel on RUNNING flips should_cancel") {
@@ -202,11 +195,11 @@ class SqliteJobDaoTest :
         test("heartbeat updates status without growing the log") {
             val id = dao.enqueue(newRow())
             dao.claim(Stage.DISCOVER, "w", 100).shouldNotBeNull()
-            val logsBefore = jobLogCount(id.value)
+            val logsBefore = dao.jobLog(id)
             dao.heartbeat(id, 250)
             val row = dao.get(id).shouldNotBeNull()
             row.updatedAt shouldBe 250L
-            jobLogCount(id.value) shouldBe logsBefore
+            dao.jobLog(id) shouldBe logsBefore
         }
 
         test("markShouldCancel sets the flag without changing state") {
@@ -291,9 +284,7 @@ class SqliteJobDaoTest :
             rowA.claimedAt shouldBe null
             rowA.claimedBy shouldBe null
 
-            // Each recovery writes a RECOVERED log entry.
-            val logsA = dao.jobLog(a).map { it.event }
-            logsA shouldContain "RECOVERED"
+            dao.jobLog(a).single().detail shouldBe rowA.lastError
 
             // Recovered rows are immediately claimable on the next pass.
             val reclaimed = dao.claim(Stage.DISCOVER, "w3", now = 6_000L)
@@ -310,9 +301,8 @@ class SqliteJobDaoTest :
             val recovered = dao.recoverStaleClaims(now = 2_000L)
             recovered shouldBe 1
 
-            val row = dao.get(id).shouldNotBeNull()
-            row.state shouldBe JobState.FAILED
-            dao.jobLog(id).map { it.event } shouldContain "RECOVERED_FAILED"
+            dao.get(id).shouldBeNull()
+            dao.operationSummary(id)!!.state shouldBe ScanState.Failed
         }
 
         test("recoverStaleClaims is a no-op when no RUNNING rows exist") {
@@ -331,8 +321,8 @@ class SqliteJobDaoTest :
 
             dao.recoverStaleClaims(now = 5_000L) shouldBe 0
 
-            dao.get(done).shouldNotBeNull().state shouldBe JobState.DONE
-            dao.get(cancelled).shouldNotBeNull().state shouldBe JobState.CANCELLED
+            dao.get(done).shouldBeNull()
+            dao.get(cancelled).shouldBeNull()
         }
 
         test("concurrency: many workers calling claimNext each get a distinct row") {

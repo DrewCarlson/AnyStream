@@ -27,13 +27,13 @@ import io.kotest.matchers.shouldBe
 import org.jooq.DSLContext
 import kotlin.io.path.createFile
 
-class LibraryRunRetentionTest :
+class LibraryRunStorageTest :
     FunSpec({
         val db: DSLContext by bindTestDatabase()
         val fs by bindFileSystem()
         val day = 24L * 60 * 60 * 1000
 
-        test("diagnostics expire without deleting summaries or latest item errors") {
+        test("settled tasks disappear immediately while current file errors survive") {
             val libraries = LibraryDao(db)
             libraries.insertDefaultLibraries()
             val library = libraries.fetchLibraries().first()
@@ -71,7 +71,6 @@ class LibraryRunRetentionTest :
             val summary = dao.operationSummary(root)!!
             summary.itemsAdded shouldBe 0
             summary.itemsFailed shouldBe 1
-            dao.maintainHistory(8 * day)
             dao.get(root).shouldBeNull()
             dao.get(child).shouldBeNull()
             dao.jobLog(child).size shouldBe 0
@@ -90,13 +89,13 @@ class LibraryRunRetentionTest :
                 ),
             )
             (next.value > child.value) shouldBe true
-            dao.maintainHistory(100 * day)
+            dao.reconcileRuns(100 * day)
             dao.operationSummary(root).shouldBeNull()
             dao.get(next).shouldNotBeNull()
             libraries.fetchDirectory(directory.id)!!.lastScannedAt shouldBe 2L
         }
 
-        test("artwork does not hold file completion open and active diagnostics survive retention") {
+        test("artwork keeps its live dependencies until it settles") {
             val dao = SqliteJobDao(db)
             val root = dao.enqueue(testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, "folder", "/movies", 0))
             val image = dao.enqueue(
@@ -112,11 +111,10 @@ class LibraryRunRetentionTest :
             dao.complete(root, 10)
             dao.operationSummary(root)!!.state shouldBe ScanState.Completed
             dao.operationSummary(root)!!.backgroundTasks shouldBe 1
-            dao.maintainHistory(100 * day)
+            dao.reconcileRuns(100 * day)
             dao.get(root).shouldNotBeNull()
             dao.get(image).shouldNotBeNull()
             dao.complete(image, 100 * day)
-            dao.maintainHistory(108 * day)
             dao.get(image).shouldBeNull()
         }
 
@@ -128,18 +126,26 @@ class LibraryRunRetentionTest :
             val late = dao.enqueue(testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, "late", "/movies/late", 3, rootJobId = root))
             dao.get(late)!!.state shouldBe JobState.CANCELLED
             dao.complete(root, 4)
-            dao.get(root)!!.state shouldBe JobState.CANCELLED
+            dao.get(root).shouldBeNull()
             dao.operationSummary(root)!!.state shouldBe ScanState.Cancelled
         }
 
-        test("completed run retention is capped per library") {
+        test("repeated scans replace the previous state without accumulating records") {
             val dao = SqliteJobDao(db)
             repeat(105) {
                 val root = dao.enqueue(testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, "folder", "/movies", it.toLong()))
                 dao.complete(root, it + 1L)
             }
-            dao.maintainHistory(200)
-            dao.listOperations(limit = 200).size shouldBe 100
+            dao.listOperations(limit = 200).size shouldBe 1
+            db.fetchCount(anystream.db.tables.references.JOB) shouldBe 0
+            db.fetchCount(
+                org.jooq.impl.DSL
+                    .table("library_run_item"),
+            ) shouldBe 0
+            db.fetchCount(
+                org.jooq.impl.DSL
+                    .table("library_run"),
+            ) shouldBe 1
         }
 
         test("whole library work has no arbitrary first folder scope") {
@@ -201,7 +207,6 @@ class LibraryRunRetentionTest :
             dao.complete(root, 3)
             dao.operationSummary(root)!!.itemsAdded shouldBe 1
             dao.operationSummary(root)!!.filesTotal shouldBe 1
-            dao.maintainHistory(8 * day)
             dao.operationSummary(root)!!.itemsAdded shouldBe 1
             val second = dao.enqueue(
                 testNewJobRow(
@@ -227,7 +232,7 @@ class LibraryRunRetentionTest :
                 testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, "episode", "/episode", 0, parentJobId = root, rootJobId = root),
             )
             dao.fail(root, "Provider unavailable", 1, terminal = true)
-            dao.get(waiting)!!.state shouldBe JobState.FAILED
+            dao.get(waiting).shouldBeNull()
             dao.operationSummary(root)!!.state shouldBe ScanState.Failed
         }
         test("completion preserves millisecond timestamps beyond the integer range") {
@@ -237,8 +242,131 @@ class LibraryRunRetentionTest :
             dao.complete(root, startedAt + 15_000)
             dao.operationSummary(root)!!.startedAt shouldBe startedAt
             dao.operationSummary(root)!!.completedAt shouldBe startedAt + 15_000
-            dao.maintainHistory(startedAt + 8 * day)
+            dao.reconcileRuns(startedAt + 8 * day)
             dao.operationSummary(root)!!.completedAt shouldBe startedAt + 15_000
         }
 
+        test("an older run finishing late cannot replace the latest state") {
+            val dao = SqliteJobDao(db)
+            val row = testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, "folder", "/movies", 0)
+            val older = dao.enqueue(row)
+            val newer = dao.enqueue(row.copy(nextAttemptAt = 1))
+            dao.complete(newer, 10)
+            dao.listOperations().size shouldBe 2
+            dao.complete(older, 20)
+            dao.listOperations().map { it.rootJobId } shouldBe listOf(newer)
+            dao.operationSummary(newer)!!.completedAt shouldBe 10L
+            dao.get(older).shouldBeNull()
+        }
+
+        test("latest state is separate for each library folder and operation type") {
+            val dao = SqliteJobDao(db)
+            val row = testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, "folder", "/movies", 0)
+            val scopes = listOf(
+                row,
+                row.copy(directoryId = DirectoryId("another-folder")),
+                row.copy(libraryId = LibraryId("another-library")),
+                row.copy(stage = Stage.REFRESH_METADATA),
+                row.copy(targetKind = TargetKind.LIBRARY),
+            )
+            repeat(3) {
+                scopes.forEach { dao.complete(dao.enqueue(it), 10) }
+            }
+            dao.listOperations().size shouldBe scopes.size
+            db.fetchCount(anystream.db.tables.references.JOB) shouldBe 0
+        }
+
+        test("a completed dependency survives until another run releases it") {
+            val dao = SqliteJobDao(db)
+            val parent = dao.enqueue(testNewJobRow(Stage.REFRESH_METADATA, TargetKind.METADATA, "show", "/show", 0))
+            val child = dao.enqueue(testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, "episode", "/episode", 0, parentJobId = parent))
+            dao.complete(parent, 1)
+            dao.get(parent).shouldNotBeNull()
+            dao
+                .claim(Stage.IDENTIFY, "worker", 2)
+                .shouldNotBeNull()
+                .row.id shouldBe child
+            dao.complete(child, 3)
+            dao.get(parent).shouldBeNull()
+            dao.get(child).shouldBeNull()
+            dao.operationSummary(parent)!!.state shouldBe ScanState.Completed
+        }
+
+        test("background failures survive task compaction in the latest summary") {
+            val dao = SqliteJobDao(db)
+            val root = dao.enqueue(testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, "folder", "/movies", 0))
+            val image = dao.enqueue(testNewJobRow(Stage.FETCH_IMAGE, TargetKind.IMAGE, "poster", "/poster", 0, rootJobId = root))
+            dao.complete(root, 1)
+            dao.fail(image, "Image service unavailable", 2, terminal = true)
+            dao.get(image).shouldBeNull()
+            val summary = dao.operationSummary(root)!!
+            summary.state shouldBe ScanState.Completed
+            summary.failedCount shouldBe 1
+            summary.lastError shouldBe "Image service unavailable"
+        }
+
+        test("startup compacts old settled task history without a retention clock") {
+            val dao = SqliteJobDao(db)
+            val root = dao.enqueue(testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, "folder", "/movies", 0))
+            db.execute("UPDATE job SET state = 'DONE', completed_at = 1, updated_at = 1 WHERE id = ?", root.value)
+            dao.reconcileRuns(2)
+            dao.get(root).shouldBeNull()
+            dao.operationSummary(root)!!.completedAt shouldBe 1L
+            dao.reconcileRuns(1000 * day)
+            dao.operationSummary(root)!!.completedAt shouldBe 1L
+            db.fetchCount(
+                org.jooq.impl.DSL
+                    .table("library_run"),
+            ) shouldBe 1
+        }
+
+        test("removing a folder also removes its latest run state") {
+            val libraries = LibraryDao(db)
+            libraries.insertDefaultLibraries()
+            val library = libraries.fetchLibraries().first()
+            val directory = libraries.insertDirectory(null, library.id, "/movies")
+            val dao = SqliteJobDao(db)
+            val root = dao.enqueue(
+                testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, directory.id.value, "/movies", 0, library.id, directory.id),
+            )
+            dao.complete(root, 1)
+            db.execute("DELETE FROM directory WHERE id = ?", directory.id.value)
+            dao.operationSummary(root).shouldBeNull()
+        }
+
+        test("cancellation settles dependent runs without a scheduled sweep") {
+            val dao = SqliteJobDao(db)
+            val parent = dao.enqueue(testNewJobRow(Stage.REFRESH_METADATA, TargetKind.METADATA, "show", "/show", 0))
+            val child = dao.enqueue(testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, "episode", "/episode", 0, parentJobId = parent))
+            dao.cancelRun(parent, 1)
+            dao.get(parent).shouldBeNull()
+            dao.get(child).shouldBeNull()
+            dao.operationSummary(parent)!!.state shouldBe ScanState.Cancelled
+            dao.operationSummary(child)!!.state shouldBe ScanState.Failed
+        }
+
+        test("resolving an unmatched file replaces its issue rather than retaining error history") {
+            val libraries = LibraryDao(db)
+            libraries.insertDefaultLibraries()
+            val library = libraries.fetchLibraries().first()
+            val directory = libraries.insertDirectory(null, library.id, "/movies")
+            val links = MediaLinkDao(db)
+            val item = fs.getPath("/unmatched.mp4").createFile().toMediaLink(MediaKind.MOVIE, Descriptor.VIDEO, directory.id)
+            links.insertLink(item)
+            val dao = SqliteJobDao(db)
+            val row = testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, item.id.value, "/unmatched.mp4", 0, library.id, directory.id)
+            val unmatched = dao.enqueue(row)
+            links.setLifecycleState(item.id, LifecycleState.SCANNED, "Choose a match")
+            dao.complete(unmatched, 1)
+            dao.get(unmatched).shouldBeNull()
+            dao.listItems(verbState = anystream.models.api.ItemVerbState.UNMATCHED).single().lifecycleError shouldBe "Choose a match"
+            val retry = dao.enqueue(row.copy(nextAttemptAt = 2))
+            links.setLifecycleState(item.id, LifecycleState.READY)
+            dao.complete(retry, 3)
+            dao.findItemSummary(item.id)!!.lifecycleError.shouldBeNull()
+            dao.itemDetail(item.id)!!.timeline.size shouldBe 0
+            dao.listOperations().single().rootJobId shouldBe retry
+            dao.listOperations().single().itemsFailed shouldBe 0
+            db.fetchCount(anystream.db.tables.references.JOB) shouldBe 0
+        }
     })

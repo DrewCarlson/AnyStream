@@ -36,7 +36,7 @@ import anystream.models.Stage
  * See `docs/development/library-and-metadata-architecture-plan.md` §2.4.
  */
 interface JobDao {
-    suspend fun maintainHistory(now: Long) {}
+    suspend fun reconcileRuns(now: Long) {}
 
     suspend fun recordScanFiles(
         rootJobId: JobId,
@@ -131,21 +131,7 @@ interface JobDao {
         now: Long,
     )
 
-    /**
-     * Recover jobs left in [JobState.RUNNING] from a previous process. Used
-     * on supervisor startup: if the process died mid-claim, the row is stuck
-     * in RUNNING and `claim()` (which only picks PENDING rows) will never
-     * touch it again.
-     *
-     * For each recovered row:
-     *  - increments `attempt_count` (the partial run counts against retries)
-     *  - if `attempt_count >= max_attempts`, marks the row FAILED and writes
-     *    a `RECOVERED_FAILED` job_log entry
-     *  - otherwise resets state to PENDING with `next_attempt_at = now` and
-     *    writes a `RECOVERED` job_log entry
-     *
-     * Returns the number of rows touched.
-     */
+    /** Recover interrupted claims, counting the attempt and retaining the latest error. */
     suspend fun recoverStaleClaims(now: Long): Int
 
     /** Fetch all jobs for `(target_kind, target_id)`. */
@@ -183,9 +169,7 @@ interface JobDao {
     /** All currently-RUNNING jobs, oldest claim first. */
     suspend fun runningJobs(): List<JobRow>
 
-    /**
-     * Append-only `job_log` rows for [jobId], ordered by `at` ascending.
-     */
+    /** Latest error for a job still in the execution queue. */
     suspend fun jobLog(jobId: JobId): List<JobLogEntry>
 
     /**
@@ -227,7 +211,7 @@ interface JobDao {
 
     /**
      * Lean variant of [itemDetail] that returns just the [ItemSummaryRow]
-     * without joining `job_log` for the timeline. Used by the item update
+     * without querying current worker errors. Used by the item update
      * broadcaster so each lifecycle event costs one indexed row read.
      */
     suspend fun findItemSummary(mediaLinkId: MediaLinkId): ItemSummaryRow?
@@ -264,17 +248,14 @@ interface JobDao {
         directoryId: anystream.models.DirectoryId? = null,
     ): List<ItemSummaryRow>
 
-    /**
-     * Detail view for a single media link: the row's lifecycle plus a derived
-     * timeline of events (lifecycle state + per-target job_log entries).
-     */
+    /** Current file state and latest worker errors. */
     suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow?
 
     /**
      * Page of operations matching the filters, newest-first by `started_at`.
      * An "operation" is a top-level command — a root job (id == root_job_id)
      * regardless of whether it's a scan, manual refresh, or image refetch.
-     * Drives the unified history audit.
+     * Provides the latest state for each operation scope.
      */
     suspend fun listOperations(
         libraryId: LibraryId? = null,
@@ -316,7 +297,7 @@ interface JobDao {
 
 /**
  * The user-visible kind of an operation, derived from the root job's
- * [Stage]. Drives icon/label selection and the History tab's kind filter.
+ * [Stage]. Drives icon/label selection and the Latest runs filter.
  */
 enum class OperationKind {
     /** DISCOVER root: a directory walk + downstream pipeline. */
@@ -345,7 +326,7 @@ fun Stage.toOperationKind(): OperationKind =
     }
 
 /**
- * Rollup row for the History audit. One per root job (a top-level
+ * Latest operation summary. One per root job (a top-level
  * command), regardless of the command's kind. Counts cover every
  * descendant of the root.
  */
@@ -502,13 +483,6 @@ data class ItemSummaryRow(
     val processing: Boolean = false,
 )
 
-/**
- * Detail row for one item: its current lifecycle plus a derived timeline.
- * Timeline entries come from `job_log` rows of jobs whose target was this
- * media link, ordered ascending. We do not persist a separate
- * `lifecycle_event` table; timeline is derived from job log + lifecycle
- * state for the reasons documented in the design plan.
- */
 data class ItemDetailRow(
     val summary: ItemSummaryRow,
     val timeline: List<ItemTimelineEntryRow>,
@@ -706,10 +680,6 @@ data class ClaimedJob(
         get() = row.rootJobId ?: row.id
 }
 
-/**
- * A single row from `job_log`. Append-only history backing per-job
- * "show details" views.
- */
 data class JobLogEntry(
     val at: Long,
     val event: String,

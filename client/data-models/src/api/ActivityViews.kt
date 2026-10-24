@@ -100,13 +100,6 @@ data class ItemSummaryView(
     val verbState: ItemVerbState,
 )
 
-/**
- * Drill-in detail for one item: current lifecycle plus a derived timeline.
- *
- * The timeline is derived from `job_log` rows of jobs whose target was this
- * media link, ordered ascending. We do not persist a separate
- * `lifecycle_event` table.
- */
 @Serializable
 data class ItemDetailView(
     val summary: ItemSummaryView,
@@ -129,12 +122,11 @@ data class ItemListView(
     val nextBeforeId: MediaLinkId? = null,
 )
 
-// ── Operation views (unified history) ──────────────────────────────────────
+// ── Operation views ───────────────────────────────────────────────────────
 
 /**
  * One-row summary of any top-level operation — scans, manual metadata
- * refreshes, image refetches, rematches. Drives the History audit and
- * the per-folder History list.
+ * refreshes, image refetches, rematches. Used by Latest runs and folder status.
  */
 @Serializable
 data class OperationSummaryView(

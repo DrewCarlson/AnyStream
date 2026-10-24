@@ -41,7 +41,7 @@ class ItemProcessingTracker(
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val active = mutableSetOf<MetadataId>()
             jobQueue.events.collect { event ->
-                val row = jobDao.get(event.jobId) ?: return@collect
+                val row = event.job ?: jobDao.get(event.jobId) ?: return@collect
                 if (row.targetKind != TargetKind.METADATA) return@collect
                 val id = MetadataId(row.targetId)
                 val running = jobDao.runningJobs().any { it.targetKind == TargetKind.METADATA && it.targetId == row.targetId }

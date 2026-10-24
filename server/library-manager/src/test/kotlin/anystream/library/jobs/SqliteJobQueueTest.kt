@@ -92,6 +92,8 @@ class SqliteJobQueueTest :
                 val events = collector.await()
                 events[0].shouldBeInstanceOf<JobQueueEvent.Claimed>()
                 events[1].shouldBeInstanceOf<JobQueueEvent.Completed>()
+                events[1].job.shouldNotBeNull().id shouldBe id
+                SqliteJobDao(db).get(id) shouldBe null
             }
         }
 

@@ -94,6 +94,7 @@ class ActivityRegressionTest :
                         "$index",
                         "/$index",
                         index + 1L,
+                        directoryId = DirectoryId("folder-$index"),
                     ),
                 )
                 dao.complete(id, 100)

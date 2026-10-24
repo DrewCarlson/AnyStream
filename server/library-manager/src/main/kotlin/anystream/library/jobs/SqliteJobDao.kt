@@ -18,11 +18,9 @@
 package anystream.library.jobs
 
 import anystream.commands.JobId
-import anystream.db.tables.records.JobLogRecord
 import anystream.db.tables.records.JobRecord
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.JOB
-import anystream.db.tables.references.JOB_LOG
 import anystream.db.tables.references.LIBRARY
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
@@ -90,7 +88,7 @@ class SqliteJobDao(
 
     private val runs = LibraryRunStore(db)
 
-    override suspend fun maintainHistory(now: Long) = runs.maintain(now)
+    override suspend fun reconcileRuns(now: Long) = db.transactionCoroutine { runs.reconcile(now) }
 
     override suspend fun recordScanFiles(
         rootJobId: JobId,
@@ -228,7 +226,7 @@ class SqliteJobDao(
                     .where(JOB.ID.eq(id))
                     .awaitFirst()
                     .toJobRow()
-                appendLog(row.id, now, "CLAIMED", claimedBy)
+                updateRun(row.id, now)
                 row
             }
             if (claimed != null) return ClaimedJob(claimed)
@@ -257,9 +255,10 @@ class SqliteJobDao(
                 .set(JOB.STATE, DSL.`when`(JOB.SHOULD_CANCEL.eq(1), JobState.CANCELLED.name).otherwise(JobState.DONE.name))
                 .set(JOB.UPDATED_AT, now)
                 .set(JOB.COMPLETED_AT, now)
+                .setNull(JOB.LAST_ERROR)
                 .where(JOB.ID.eq(jobId.value.toInt()))
                 .awaitFirstOrNull()
-            appendLog(jobId, now, "SUCCEEDED", null)
+            updateRun(jobId, now)
         }
     }
 
@@ -291,7 +290,7 @@ class SqliteJobDao(
                     .set(JOB.UPDATED_AT, now)
                     .where(JOB.ID.eq(jobId.value.toInt()))
                     .awaitFirstOrNull()
-                appendLog(jobId, now, "RETRY", error)
+                updateRun(jobId, now)
             } else {
                 db
                     .update(JOB)
@@ -301,7 +300,7 @@ class SqliteJobDao(
                     .set(JOB.COMPLETED_AT, now)
                     .where(JOB.ID.eq(jobId.value.toInt()))
                     .awaitFirstOrNull()
-                appendLog(jobId, now, "FAILED", error)
+                updateRun(jobId, now)
             }
         }
     }
@@ -323,7 +322,7 @@ class SqliteJobDao(
                         .set(JOB.UPDATED_AT, now)
                         .where(JOB.ID.eq(jobId.value.toInt()))
                         .awaitFirstOrNull()
-                    appendLog(jobId, now, "CANCELLED", "should_cancel=1")
+                    updateRun(jobId, now)
                 }
 
                 JobState.PENDING.name, JobState.FAILED.name -> {
@@ -334,7 +333,7 @@ class SqliteJobDao(
                         .set(JOB.COMPLETED_AT, now)
                         .where(JOB.ID.eq(jobId.value.toInt()))
                         .awaitFirstOrNull()
-                    appendLog(jobId, now, "CANCELLED", null)
+                    updateRun(jobId, now)
                 }
 
                 else -> {
@@ -367,7 +366,7 @@ class SqliteJobDao(
                 .set(JOB.UPDATED_AT, now)
                 .where(JOB.ID.eq(jobId.value.toInt()))
                 .awaitFirstOrNull()
-            appendLog(jobId, now, "CANCELLED", "should_cancel=1 (markShouldCancel)")
+            updateRun(jobId, now)
         }
     }
 
@@ -381,16 +380,11 @@ class SqliteJobDao(
                 .set(JOB.UPDATED_AT, now)
                 .where(JOB.ID.eq(jobId.value.toInt()))
                 .awaitFirstOrNull()
-            appendLog(jobId, now, "HEARTBEAT", null)
         }
     }
 
     override suspend fun recoverStaleClaims(now: Long): Int {
         return db.transactionCoroutine {
-            // Snapshot every RUNNING row so we can decide per-row whether
-            // it's exhausted retries (mark FAILED) or has budget left (reset
-            // to PENDING). Doing this row-by-row keeps the per-row job_log
-            // entries accurate.
             val stale = db
                 .select(JOB.ID, JOB.ATTEMPT_COUNT, JOB.MAX_ATTEMPTS, JOB.CLAIMED_BY)
                 .from(JOB)
@@ -416,10 +410,15 @@ class SqliteJobDao(
                     .set(JOB.UPDATED_AT, now)
                     .where(JOB.ID.eq(id))
                     .awaitFirstOrNull()
-                val logKind = if (exhausted) "RECOVERED_FAILED" else "RECOVERED"
                 val message = "stale RUNNING claim from ${claimedBy ?: "<unknown>"}; " +
                     "attempt=$nextAttempts/$maxAttempts"
-                appendLog(JobId(id.toLong()), now, logKind, message)
+                db
+                    .update(JOB)
+                    .set(JOB.LAST_ERROR, message)
+                    .set(JOB.COMPLETED_AT, now.takeIf { exhausted })
+                    .where(JOB.ID.eq(id))
+                    .awaitFirstOrNull()
+                updateRun(JobId(id.toLong()), now)
             }
             stale.size
         }
@@ -512,14 +511,11 @@ class SqliteJobDao(
     }
 
     override suspend fun jobLog(jobId: JobId): List<JobLogEntry> {
-        return db
-            .select(JOB_LOG.AT, JOB_LOG.EVENT, JOB_LOG.DETAIL)
-            .from(JOB_LOG)
-            .where(JOB_LOG.JOB_ID.eq(jobId.value.toInt()))
-            .orderBy(JOB_LOG.AT.asc(), JOB_LOG.ID.asc())
-            .fetchAsync()
-            .await()
-            .map { JobLogEntry(at = it.value1()!!, event = it.value2()!!, detail = it.value3()) }
+        val row = get(jobId) ?: return emptyList()
+        return row.lastError
+            ?.let {
+                listOf(JobLogEntry(row.updatedAt, if (row.state == JobState.FAILED) "FAILED" else "RETRY", it))
+            }.orEmpty()
     }
 
     override suspend fun lifecycleStateCounts(): Map<LifecycleState, Int> {
@@ -792,28 +788,15 @@ class SqliteJobDao(
 
     override suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow? {
         val summary = findItemSummary(mediaLinkId) ?: return null
-        // Derived timeline: every job_log row for jobs targeting this media
-        // link, ordered ascending. Stage comes from the parent job.
-        val timeline = db
-            .select(JOB_LOG.AT, JOB_LOG.EVENT, JOB_LOG.DETAIL, JOB_LOG.JOB_ID, JOB.STAGE)
-            .from(JOB_LOG)
-            .join(JOB)
-            .on(JOB.ID.eq(JOB_LOG.JOB_ID))
-            .where(JOB.TARGET_KIND.eq(TargetKind.MEDIA_LINK.name))
-            .and(JOB.TARGET_ID.eq(mediaLinkId.value))
-            .orderBy(JOB_LOG.AT.desc(), JOB_LOG.ID.desc())
-            .limit(100)
-            .fetchAsync()
-            .await()
-            .mapNotNull { row ->
-                val stage = runCatching { Stage.valueOf(row.value5()!!) }.getOrNull()
-                    ?: return@mapNotNull null
+        val timeline = listByTarget(TargetKind.MEDIA_LINK.name, mediaLinkId.value)
+            .filter { it.lastError != null && it.state in setOf(JobState.PENDING, JobState.RUNNING, JobState.FAILED) }
+            .map {
                 ItemTimelineEntryRow(
-                    at = row.value1()!!,
-                    stage = stage,
-                    event = row.value2()!!,
-                    detail = row.value3(),
-                    jobId = JobId(row.value4()!!.toLong()),
+                    it.updatedAt,
+                    it.stage,
+                    if (it.state == JobState.FAILED) "FAILED" else "RETRY",
+                    it.lastError,
+                    it.id,
                 )
             }
         return ItemDetailRow(summary = summary, timeline = timeline)
@@ -892,30 +875,16 @@ class SqliteJobDao(
         return "$dirPath/${record.value2()!!.value}"
     }
 
-    private suspend fun appendLog(
+    private suspend fun updateRun(
         jobId: JobId,
         at: Long,
-        event: String,
-        detail: String?,
     ) {
-        val record = JobLogRecord(
-            id = null,
-            jobId = jobId.value.toInt(),
-            at = at,
-            event = event,
-            detail = detail,
-        )
-        if (event !in setOf("HEARTBEAT", "CLAIMED", "SUCCEEDED")) {
-            db.insertInto(JOB_LOG).set(record).awaitFirst()
+        val job = get(jobId) ?: return
+        if (job.state == JobState.FAILED && job.targetKind == TargetKind.MEDIA_LINK) {
+            mediaLinkDao.setLifecycleState(MediaLinkId(job.targetId), LifecycleState.FAILED, job.lastError)
         }
-        if (event in setOf("FAILED", "RECOVERED_FAILED")) {
-            val job = get(jobId)
-            if (job?.targetKind == TargetKind.MEDIA_LINK) {
-                mediaLinkDao.setLifecycleState(MediaLinkId(job.targetId), LifecycleState.FAILED, detail)
-            }
-        }
-        if (event in setOf("FAILED", "RECOVERED_FAILED", "CANCELLED")) runs.settleDependencies(at)
-        if (event != "HEARTBEAT") runs.refreshJob(jobId, at)
+        if (job.state == JobState.FAILED || job.state == JobState.CANCELLED) runs.settleDependencies(at)
+        runs.refresh((job.rootJobId ?: jobId).value, at)
     }
 
     private suspend fun computeBackoffMs(attempt: Int): Long {

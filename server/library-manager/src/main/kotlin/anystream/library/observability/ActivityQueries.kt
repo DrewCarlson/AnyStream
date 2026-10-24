@@ -111,7 +111,7 @@ class ActivityQueries(
      */
     suspend fun lifecycleStateCounts(): Map<LifecycleState, Int> = jobDao.lifecycleStateCounts()
 
-    /** Append-only `job_log` for [jobId], oldest first. */
+    /** Latest error for work still in the queue. */
     suspend fun jobLog(jobId: JobId): List<JobLogEntry> = jobDao.jobLog(jobId)
 
     /** All RUNNING jobs, oldest claim first. */
