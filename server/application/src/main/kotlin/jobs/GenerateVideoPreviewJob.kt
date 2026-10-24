@@ -18,12 +18,14 @@
 package anystream.jobs
 
 import anystream.config.AnyStreamConfig
+import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.di.ServerScope
 import anystream.metadata.core.pathBucketFor
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaLinkType
+import anystream.models.api.PreviewActivityView
 import anystream.util.BifFileBuilder
 import com.github.kokorin.jaffree.JaffreeException
 import com.github.kokorin.jaffree.ffmpeg.FFmpeg
@@ -52,6 +54,8 @@ class GenerateVideoPreviewJob(
     private val ffmpeg: () -> FFmpeg,
     config: AnyStreamConfig,
     private val mediaLinkDao: MediaLinkDao,
+    private val libraryDao: LibraryDao,
+    private val activity: PreviewActivityTracker,
 ) {
     private val logger = LoggerFactory.getLogger(GenerateVideoPreviewJob::class.java)
 
@@ -64,9 +68,26 @@ class GenerateVideoPreviewJob(
     suspend fun execute(mediaLinkId: MediaLinkId) {
         val mediaLink = mediaLinkDao.findById(mediaLinkId)
         when (mediaLink?.type) {
-            null -> logger.error("No mediaLink found for id: $mediaLinkId")
-            MediaLinkType.DOWNLOAD -> logger.error("Generating video previews for DownloadMediaLink is unsupported: $mediaLinkId")
-            MediaLinkType.LOCAL -> generatePreview(mediaLink)
+            null -> {
+                logger.error("No mediaLink found for id: $mediaLinkId")
+            }
+
+            MediaLinkType.DOWNLOAD -> {
+                logger.error("Generating video previews for DownloadMediaLink is unsupported: $mediaLinkId")
+            }
+
+            MediaLinkType.LOCAL -> {
+                val library = libraryDao.fetchLibraryForDirectory(mediaLink.directoryId) ?: return
+                activity.track(
+                    PreviewActivityView(
+                        mediaLink.id,
+                        library.id,
+                        library.name,
+                        mediaLink.filePath?.substringAfterLast('/')?.substringAfterLast('\\') ?: "Video",
+                        System.currentTimeMillis(),
+                    ),
+                ) { generatePreview(mediaLink) }
+            }
         }
     }
 

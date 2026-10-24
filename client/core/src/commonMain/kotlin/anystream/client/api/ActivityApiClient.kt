@@ -21,6 +21,7 @@ import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
+import anystream.models.api.ActiveActivityView
 import anystream.models.api.FolderListView
 import anystream.models.api.ItemDetailView
 import anystream.models.api.ItemListView
@@ -39,6 +40,8 @@ import io.ktor.http.contentType
 class ActivityApiClient(
     private val core: AnyStreamApiCore,
 ) {
+    suspend fun active(): ActiveActivityView = core.http.get("/api/activity/active").bodyOrThrow()
+
     suspend fun retryItem(id: MediaLinkId): anystream.commands.CommandAcceptance =
         core.http.post("/api/activity/items/${id.value}/retry").bodyOrThrow()
 

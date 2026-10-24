@@ -168,6 +168,8 @@ class InMemoryJobDao : JobDao {
         beforeJobId: anystream.commands.JobId?,
     ): List<anystream.library.jobs.OperationSummaryRow> = emptyList()
 
+    override suspend fun activeOperations(): List<anystream.library.jobs.OperationSummaryRow> = emptyList()
+
     override suspend fun operationDetail(rootJobId: anystream.commands.JobId): anystream.library.jobs.OperationDetailRow? = null
 
     override suspend fun operationSummary(rootJobId: anystream.commands.JobId): anystream.library.jobs.OperationSummaryRow? = null

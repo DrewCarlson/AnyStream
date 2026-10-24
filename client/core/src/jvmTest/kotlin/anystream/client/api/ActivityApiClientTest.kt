@@ -27,6 +27,24 @@ import kotlinx.coroutines.cancel
 
 class ActivityApiClientTest :
     FunSpec({
+        test("active activity includes previews without paging through history") {
+            val (core, _) = fakeCore { request ->
+                request.url.encodedPath shouldBe "/api/activity/active"
+                respondJson(
+                    """{"operations":[],"previews":[{"mediaLinkId":"video","libraryId":"library",
+"libraryName":"Movies","fileName":"Movie.mp4","startedAt":1}]}""",
+                )
+            }
+            try {
+                val activity = ActivityApiClient(core).active()
+                activity.operations shouldBe emptyList()
+                activity.previews.single().fileName shouldBe "Movie.mp4"
+            } finally {
+                core.http.close()
+                core.scope.cancel()
+            }
+        }
+
         test("item pages send category, folder, and both cursor fields") {
             val (core, _) = fakeCore { request ->
                 request.url.encodedPath shouldBe "/api/activity/items"

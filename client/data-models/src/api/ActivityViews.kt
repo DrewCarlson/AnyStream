@@ -220,3 +220,18 @@ data class ItemMatchCandidate(
 data class ItemMatchRequest(
     val remoteId: String,
 )
+
+@Serializable
+data class ActiveActivityView(
+    val operations: List<OperationSummaryView> = emptyList(),
+    val previews: List<PreviewActivityView> = emptyList(),
+)
+
+@Serializable
+data class PreviewActivityView(
+    val mediaLinkId: MediaLinkId,
+    val libraryId: LibraryId,
+    val libraryName: String,
+    val fileName: String,
+    val startedAt: Long,
+)

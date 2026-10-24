@@ -68,6 +68,43 @@ class OperationQueriesTest :
             return library.id to rootPath
         }
 
+        test("live activity includes concurrent nested operations and unfinished artwork but excludes settled runs") {
+            val (libraryId, rootPath) = seedLibraryAndRoot()
+            val root = libraryDao.insertDirectory(null, libraryId, rootPath)
+            val nested = libraryDao.insertDirectory(root.id, libraryId, "$rootPath/nested")
+            val dao = SqliteJobDao(db)
+            val queries = anystream.library.observability.ActivityQueries(dao, SqliteJobQueue(dao), libraryDao)
+
+            suspend fun enqueue(
+                stage: anystream.models.Stage,
+                parent: anystream.commands.JobId? = null,
+            ) = dao.enqueue(
+                testNewJobRow(
+                    stage,
+                    TargetKind.DIRECTORY,
+                    nested.id.value,
+                    "$rootPath/nested",
+                    0,
+                    libraryId,
+                    nested.id,
+                    parentJobId = parent,
+                    rootJobId = parent,
+                ),
+            )
+            val scan = enqueue(anystream.models.Stage.DISCOVER)
+            val images = enqueue(anystream.models.Stage.FETCH_IMAGE, scan)
+            val refresh = enqueue(anystream.models.Stage.REFRESH_METADATA)
+            queries.activeOperations().map { it.rootJobId }.toSet() shouldBe setOf(scan, refresh)
+            dao.complete(scan, System.currentTimeMillis())
+            dao.operationSummary(scan)!!.state shouldBe ScanState.Completed
+            queries.activeOperations().map { it.rootJobId }.toSet() shouldBe setOf(scan, refresh)
+            dao.complete(images, System.currentTimeMillis())
+            queries.activeOperations().map { it.rootJobId } shouldBe listOf(refresh)
+            dao.complete(refresh, System.currentTimeMillis())
+            queries.activeOperations() shouldBe emptyList()
+            dao.recentJobs() shouldBe emptyList()
+        }
+
         test("listOperations returns scan roots with their kind and trigger")
             .config(timeout = testTimeout) {
                 val (libraryId, rootPath) = seedLibraryAndRoot()

@@ -811,6 +811,8 @@ class SqliteJobDao(
         beforeJobId: JobId?,
     ): List<OperationSummaryRow> = runs.list(libraryId, directoryId, kind, status, limit, beforeJobId)
 
+    override suspend fun activeOperations(): List<OperationSummaryRow> = runs.active()
+
     override suspend fun operationSummary(rootJobId: JobId): OperationSummaryRow? = runs.summary(rootJobId)
 
     override suspend fun operationDetail(rootJobId: JobId): OperationDetailRow? {

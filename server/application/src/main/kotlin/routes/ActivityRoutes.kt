@@ -20,6 +20,7 @@ package anystream.routes
 import anystream.commands.JobId
 import anystream.db.LibraryDao
 import anystream.di.ServerScope
+import anystream.jobs.PreviewActivityTracker
 import anystream.library.jobs.ItemDetailRow
 import anystream.library.jobs.ItemSummaryRow
 import anystream.library.jobs.ItemTimelineEntryRow
@@ -38,6 +39,7 @@ import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
 import anystream.models.Permission
+import anystream.models.api.ActiveActivityView
 import anystream.models.api.FolderListView
 import anystream.models.api.FolderView
 import anystream.models.api.ItemDetailView
@@ -88,6 +90,7 @@ import org.drewcarlson.ktor.permissions.withPermission
 @Inject
 class ActivityRoutes(
     private val activityQueries: ActivityQueries,
+    private val previewActivity: PreviewActivityTracker,
     private val libraryDao: LibraryDao,
     private val mediaLinkDao: anystream.db.MediaLinkDao,
     private val coordinator: anystream.library.LibraryCoordinator,
@@ -97,6 +100,9 @@ class ActivityRoutes(
         parent.route("/activity") {
             authenticate {
                 withPermission(Permission.ConfigureSystem) {
+                    get("/active") {
+                        call.respond(ActiveActivityView(activityQueries.activeOperations().map { it.toView() }, previewActivity.snapshot()))
+                    }
                     get("/folders") { listFolders() }
                     route("/operations") {
                         get { listOperations() }

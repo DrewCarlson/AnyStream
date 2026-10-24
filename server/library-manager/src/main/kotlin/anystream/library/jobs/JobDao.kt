@@ -277,6 +277,8 @@ interface JobDao {
      */
     suspend fun operationSummary(rootJobId: JobId): OperationSummaryRow?
 
+    suspend fun activeOperations(): List<OperationSummaryRow>
+
     /**
      * Rollup over every job that has touched this (library, directory)
      * bucket. Used as the unit of UI grouping in the activity surface, and

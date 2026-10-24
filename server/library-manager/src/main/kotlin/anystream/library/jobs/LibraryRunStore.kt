@@ -344,6 +344,10 @@ internal class LibraryRunStore(
         ).map { decode(it.get("summary", String::class.java)) }
     }
 
+    suspend fun active(): List<OperationSummaryRow> =
+        rows("SELECT summary FROM library_run WHERE settled_at IS NULL AND summary IS NOT NULL ORDER BY started_at DESC, id DESC")
+            .map { decode(it.get("summary", String::class.java)) }
+
     suspend fun summary(id: JobId): OperationSummaryRow? =
         rows("SELECT summary FROM library_run WHERE id = ?", id.value)
             .firstOrNull()

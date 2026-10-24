@@ -62,6 +62,8 @@ class ActivityQueries(
         beforeJobId: JobId? = null,
     ): List<OperationSummaryRow> = jobDao.listOperations(libraryId, directoryId, kind, status, limit, beforeJobId)
 
+    suspend fun activeOperations(): List<OperationSummaryRow> = jobDao.activeOperations()
+
     suspend fun operationDetail(rootJobId: JobId): OperationDetailRow? =
         jobDao.operationSummary(rootJobId)?.let {
             OperationDetailRow(it, emptyList(), emptyList())
