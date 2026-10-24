@@ -230,4 +230,15 @@ class LibraryRunRetentionTest :
             dao.get(waiting)!!.state shouldBe JobState.FAILED
             dao.operationSummary(root)!!.state shouldBe ScanState.Failed
         }
+        test("completion preserves millisecond timestamps beyond the integer range") {
+            val dao = SqliteJobDao(db)
+            val startedAt = 1_792_806_409_847L
+            val root = dao.enqueue(testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, "folder", "/movies", startedAt))
+            dao.complete(root, startedAt + 15_000)
+            dao.operationSummary(root)!!.startedAt shouldBe startedAt
+            dao.operationSummary(root)!!.completedAt shouldBe startedAt + 15_000
+            dao.maintainHistory(startedAt + 8 * day)
+            dao.operationSummary(root)!!.completedAt shouldBe startedAt + 15_000
+        }
+
     })

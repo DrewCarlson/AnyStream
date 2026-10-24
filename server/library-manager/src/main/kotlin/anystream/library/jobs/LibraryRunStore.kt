@@ -226,7 +226,7 @@ internal class LibraryRunStore(
             else -> OperationStateView.Completed
         }
         val lastTaskAt = rows(
-            "SELECT MAX(updated_at) AS at FROM job WHERE root_job_id = ? AND (? = 0 OR stage != 'FETCH_IMAGE')",
+            "SELECT CAST(MAX(updated_at) AS TEXT) AS at FROM job WHERE root_job_id = ? AND (? = 0 OR stage != 'FETCH_IMAGE')",
             id,
             if (fileRun) 1 else 0,
         ).firstOrNull()?.long("at") ?: now
