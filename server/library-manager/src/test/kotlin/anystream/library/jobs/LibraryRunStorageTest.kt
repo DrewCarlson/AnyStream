@@ -267,7 +267,7 @@ class LibraryRunStorageTest :
                 row.copy(directoryId = DirectoryId("another-folder")),
                 row.copy(libraryId = LibraryId("another-library")),
                 row.copy(stage = Stage.REFRESH_METADATA),
-                row.copy(targetKind = TargetKind.LIBRARY),
+                row.copy(stage = Stage.IDENTIFY, targetKind = TargetKind.LIBRARY),
             )
             repeat(3) {
                 scopes.forEach { dao.complete(dao.enqueue(it), 10) }
@@ -368,5 +368,67 @@ class LibraryRunStorageTest :
             dao.listOperations().single().rootJobId shouldBe retry
             dao.listOperations().single().itemsFailed shouldBe 0
             db.fetchCount(anystream.db.tables.references.JOB) shouldBe 0
+        }
+
+        test("library rescans replace each folder scan without a separate library history") {
+            val libraries = LibraryDao(db)
+            libraries.insertDefaultLibraries()
+            val library = libraries.fetchLibraries().first()
+            val folders = listOf("/movies", "/more-movies").map { libraries.insertDirectory(null, library.id, it) }
+            val dao = SqliteJobDao(db)
+            val coordinator = anystream.library.LibraryCoordinator(
+                anystream.library.CommandCoordinator(
+                    dao,
+                    anystream.library.NoOpPolicyResolver(),
+                    DaoJobScopeResolver(libraries, MediaLinkDao(db), MetadataDao(db)),
+                ),
+                libraries,
+            )
+            repeat(3) { round ->
+                val acceptances = coordinator.rescanLibrary(library.id)
+                acceptances.size shouldBe 2
+                acceptances.forEach { acceptance ->
+                    val id = (acceptance as anystream.commands.CommandAcceptance.Accepted).jobId
+                    val job = dao.get(id)!!
+                    job.targetKind shouldBe TargetKind.DIRECTORY
+                    job.trigger shouldBe JobTrigger.MANUAL
+                    dao.folderActivity(library.id, job.directoryId)!!.latestScan!!.rootJobId shouldBe id
+                    dao.complete(id, System.currentTimeMillis())
+                }
+                dao.listOperations().size shouldBe 2
+                folders.forEach { folder ->
+                    val status = dao.folderActivity(library.id, folder.id)!!
+                    status.activeOperation.shouldBeNull()
+                    status.latestScan!!.directoryId shouldBe folder.id
+                    status.latestScan!!.state shouldBe ScanState.Completed
+                }
+                db.fetchCount(anystream.db.tables.references.JOB) shouldBe 0
+            }
+            val legacy = dao.enqueue(
+                testNewJobRow(Stage.DISCOVER, TargetKind.LIBRARY, library.id.value, "/library", 0, library.id, folders.first().id),
+            )
+            dao.complete(legacy, 10)
+            dao.operationSummary(legacy).shouldBeNull()
+            dao.listOperations().size shouldBe 2
+        }
+
+        test("folder status retains current non-scan errors until that operation succeeds") {
+            val libraries = LibraryDao(db)
+            libraries.insertDefaultLibraries()
+            val library = libraries.fetchLibraries().first()
+            val folder = libraries.insertDirectory(null, library.id, "/movies")
+            val dao = SqliteJobDao(db)
+            val row = testNewJobRow(Stage.FETCH_IMAGE, TargetKind.IMAGE, "poster", "/poster", 0, library.id, folder.id)
+            val failed = dao.enqueue(row)
+            dao.fail(failed, "Image provider unavailable", 1, terminal = true)
+            dao
+                .folderActivity(library.id, folder.id)!!
+                .operationErrors
+                .single()
+                .lastError shouldBe "Image provider unavailable"
+            dao.get(failed).shouldBeNull()
+            val retry = dao.enqueue(row.copy(nextAttemptAt = 2))
+            dao.complete(retry, 3)
+            dao.folderActivity(library.id, folder.id)!!.operationErrors.size shouldBe 0
         }
     })

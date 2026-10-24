@@ -315,6 +315,8 @@ internal fun FolderRow.toView(): FolderView =
         lastScanCompletedAt = rollup?.lastScanCompletedAt,
         activeOperation = activeOperation?.toView(),
         readyCount = rollup?.readyCount ?: 0,
+        latestScan = rollup?.latestScan?.toView(),
+        operationErrors = rollup?.operationErrors.orEmpty().map { it.toView() },
     )
 
 internal fun LibraryFoldersRow.toView(): LibraryFoldersView =

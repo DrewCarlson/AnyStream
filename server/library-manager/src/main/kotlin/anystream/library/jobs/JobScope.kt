@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.library.jobs
 
 import anystream.db.LibraryDao
@@ -42,8 +59,7 @@ class DaoJobScopeResolver(
     private val mediaLinkDao: MediaLinkDao,
     private val metadataDao: MetadataDao,
 ) : JobScopeResolver {
-    override suspend fun resolve(target: CommandTarget): JobScope? =
-        target.resolveScope(libraryDao, mediaLinkDao, metadataDao)
+    override suspend fun resolve(target: CommandTarget): JobScope? = target.resolveScope(libraryDao, mediaLinkDao, metadataDao)
 }
 
 /**
@@ -62,31 +78,34 @@ suspend fun CommandTarget.resolveScope(
     libraryDao: LibraryDao,
     mediaLinkDao: MediaLinkDao,
     metadataDao: MetadataDao,
-): JobScope? = when (this) {
-    is CommandTarget.Library -> resolveLibraryScope(libraryDao, libraryId, path)
+): JobScope? =
+    when (this) {
+        is CommandTarget.Library -> {
+            resolveLibraryScope(libraryDao, libraryId, path)
+        }
 
-    is CommandTarget.Directory -> {
-        val directory = libraryDao.fetchDirectory(directoryId) ?: return null
-        JobScope(directory.libraryId, directory.id)
-    }
+        is CommandTarget.Directory -> {
+            val directory = libraryDao.fetchDirectory(directoryId) ?: return null
+            JobScope(directory.libraryId, directory.id)
+        }
 
-    is CommandTarget.MediaLink -> {
-        val link = mediaLinkDao.findById(mediaLinkId) ?: return null
-        val directory = libraryDao.fetchDirectory(link.directoryId) ?: return null
-        JobScope(directory.libraryId, directory.id)
-    }
+        is CommandTarget.MediaLink -> {
+            val link = mediaLinkDao.findById(mediaLinkId) ?: return null
+            val directory = libraryDao.fetchDirectory(link.directoryId) ?: return null
+            JobScope(directory.libraryId, directory.id)
+        }
 
-    is CommandTarget.Metadata -> {
-        // Manual refresh on an existing local metadata row: trace through any
-        // media link to its directory. First-time imports (RemoteId form)
-        // don't reach here from a route; they're enqueued by a worker that
-        // already knows its own scope and threads it through directly.
-        val links = mediaLinkDao.findByMetadataId(metadataId)
-        val link = links.firstOrNull() ?: return null
-        val directory = libraryDao.fetchDirectory(link.directoryId) ?: return null
-        JobScope(directory.libraryId, directory.id)
+        is CommandTarget.Metadata -> {
+            // Manual refresh on an existing local metadata row: trace through any
+            // media link to its directory. First-time imports (RemoteId form)
+            // don't reach here from a route; they're enqueued by a worker that
+            // already knows its own scope and threads it through directly.
+            val links = mediaLinkDao.findByMetadataId(metadataId)
+            val link = links.firstOrNull() ?: return null
+            val directory = libraryDao.fetchDirectory(link.directoryId) ?: return null
+            JobScope(directory.libraryId, directory.id)
+        }
     }
-}
 
 private suspend fun resolveLibraryScope(
     libraryDao: LibraryDao,
@@ -106,7 +125,7 @@ private suspend fun resolveLibraryScope(
         val created = libraryDao.insertDirectory(parentId = null, libraryId = libraryId, path = path)
         return JobScope(libraryId, created.id)
     }
-    // Library-wide commands (RescanLibrary): pin to the first configured root
+    // Library-wide targets: pin to the first configured root
     // directory of the library so the work appears under a stable folder in
     // the activity UI.
     val firstRoot = libraryDao

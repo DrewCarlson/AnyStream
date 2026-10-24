@@ -434,5 +434,9 @@ internal class LibraryRunStore(
                 AND newer.directory_id IS library_run.directory_id AND newer.kind = library_run.kind
                 AND newer.id > library_run.id)""",
         )
+        execute(
+            """DELETE FROM library_run WHERE kind = 'SCAN' AND directory_id IS NULL AND settled_at IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM job WHERE root_job_id = library_run.id)""",
+        )
     }
 }

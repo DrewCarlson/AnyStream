@@ -22,12 +22,12 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.tables.references.SETTING
 import anystream.library.CommandCoordinator
-import anystream.library.jobs.stubJobScopeResolver
 import anystream.library.InMemoryJobDao
 import anystream.library.LibraryCoordinator
 import anystream.library.NoOpPolicyResolver
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
+import anystream.library.jobs.stubJobScopeResolver
 import anystream.models.DirectoryId
 import anystream.models.MediaKind
 import io.kotest.core.spec.style.FunSpec
@@ -109,7 +109,7 @@ class FileSystemWatcherTest :
             scope: CoroutineScope,
         ): FileSystemWatcher {
             val cmdCoord = CommandCoordinator(jobDao, NoOpPolicyResolver(), stubJobScopeResolver())
-            val coordinator = LibraryCoordinator(cmdCoord)
+            val coordinator = LibraryCoordinator(cmdCoord, io.mockk.mockk())
             return FileSystemWatcher(realFs, coordinator, libraryDao, db, scope)
         }
 

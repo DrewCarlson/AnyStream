@@ -49,7 +49,7 @@ class SqliteJobDaoTest :
         ): NewJobRow =
             testNewJobRow(
                 stage = stage,
-                targetKind = TargetKind.LIBRARY,
+                targetKind = TargetKind.DIRECTORY,
                 targetId = targetId,
                 targetPath = path,
                 nextAttemptAt = nextAt,
@@ -61,7 +61,7 @@ class SqliteJobDaoTest :
             val row = dao.get(id)
             row.shouldNotBeNull()
             row.stage shouldBe Stage.DISCOVER
-            row.targetKind shouldBe TargetKind.LIBRARY
+            row.targetKind shouldBe TargetKind.DIRECTORY
             row.targetId shouldBe "t1"
             row.targetPath shouldBe "/lib_a"
             row.state shouldBe JobState.PENDING
@@ -188,7 +188,7 @@ class SqliteJobDaoTest :
             dao.enqueue(newRow(targetId = "different"))
             val b = dao.enqueue(newRow(targetId = "same"))
 
-            val rows = dao.listByTarget("LIBRARY", "same")
+            val rows = dao.listByTarget("DIRECTORY", "same")
             rows.map { it.id }.toSet() shouldBe setOf(a, b)
         }
 

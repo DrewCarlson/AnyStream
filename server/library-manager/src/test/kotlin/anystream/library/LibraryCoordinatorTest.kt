@@ -42,7 +42,7 @@ class LibraryCoordinatorTest :
     FunSpec({
         val jobDao by bindForTest({ InMemoryJobDao() })
         val coordinator by bindForTest({
-            LibraryCoordinator(CommandCoordinator(jobDao, NoOpPolicyResolver(), stubJobScopeResolver()))
+            LibraryCoordinator(CommandCoordinator(jobDao, NoOpPolicyResolver(), stubJobScopeResolver()), io.mockk.mockk())
         })
 
         test("addLibraryRoot enqueues DISCOVER job") {

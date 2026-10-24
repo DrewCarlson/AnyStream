@@ -1,13 +1,16 @@
 # Library activity storage
 
-The Libraries overview, Needs attention, and Latest runs views use the same activity
+The Libraries overview, folder status, and Needs attention views use the same activity
 API and shared client store. Library change notifications invalidate snapshots;
 they do not carry another independently calculated progress model.
 
 A `library_run` records one requested operation. Its ID is allocated alongside
-the root queue job, but the summary survives deletion of that job. Library-wide
-runs have no directory scope. Runs targeting a nested folder belong to its root
-folder. The target path still identifies the requested location.
+the root queue job, but the summary survives deletion of that job. Scanning a
+library submits one directory scan per configured root, using the same scope as
+a folder rescan. Library readiness is derived from current file counts across
+those roots; there is no separately stored library scan summary. Runs targeting
+a nested folder belong to its root folder. The target path identifies the
+requested location.
 
 File outcomes are tracked once per run and media link in `library_run_item`.
 Discovery registers existing and removed files, and processing registers new
@@ -23,8 +26,8 @@ job is terminal, allowing dependencies and cancellation to remain safe.
 
 Storage is current state, not an audit trail:
 
-- One summary remains per library, root folder (or whole-library scope), and
-  operation type. Starting another run replaces the previous settled summary.
+- One scan summary remains per root folder, shared by startup, library-wide and
+  individual folder scans. Other operation types keep one summary per scope. Starting another run replaces the previous settled summary.
   Concurrent active runs remain visible until they settle; an older run finishing
   late cannot replace a newer run. File-targeted commands share their folder's
   operation slot, rather than creating permanent history per file.
@@ -53,3 +56,8 @@ Cancellation marks the run before cancelling its queued tasks. Late children
 inherit cancellation. Running workers acknowledge cancellation at completion.
 Failed dependencies settle waiting tasks and preserve the current file error,
 rather than leaving unclaimable work indefinitely active.
+
+The overview and folder page use the same status card for active and completed
+work. Each folder response includes its latest scan, active work, current file
+counts, and latest non-scan operation errors. Library totals sum folder counts,
+not overlapping operation summaries. There is no separate history list.

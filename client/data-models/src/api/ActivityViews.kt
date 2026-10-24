@@ -189,6 +189,8 @@ data class FolderView(
     val lastScanCompletedAt: Long?,
     val activeOperation: OperationSummaryView? = null,
     val readyCount: Int = 0,
+    val latestScan: OperationSummaryView? = null,
+    val operationErrors: List<OperationSummaryView> = emptyList(),
 )
 
 @Serializable

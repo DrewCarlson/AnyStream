@@ -187,7 +187,6 @@ class CommandCoordinator(
                 is LibraryCommand.AddLibraryRoot -> Stage.DISCOVER
                 is LibraryCommand.RemoveLibraryRoot -> Stage.DISCOVER
                 is LibraryCommand.RescanDirectory -> Stage.DISCOVER
-                is LibraryCommand.RescanLibrary -> Stage.DISCOVER
                 is LibraryCommand.CancelDirectory -> Stage.DISCOVER
                 is LibraryCommand.IdentifyTarget -> Stage.IDENTIFY
                 is LibraryCommand.RematchMediaLink -> Stage.IDENTIFY
@@ -204,7 +203,6 @@ class CommandCoordinator(
                 is LibraryCommand.AddLibraryRoot -> CommandTarget.Library(command.libraryId, command.path)
                 is LibraryCommand.RemoveLibraryRoot -> CommandTarget.Directory(command.directoryId)
                 is LibraryCommand.RescanDirectory -> CommandTarget.Directory(command.directoryId)
-                is LibraryCommand.RescanLibrary -> CommandTarget.Library(command.libraryId, path = null)
                 is LibraryCommand.CancelDirectory -> CommandTarget.Directory(command.directoryId)
                 is LibraryCommand.IdentifyTarget -> targetFor(command.target)
                 is LibraryCommand.RematchMediaLink -> CommandTarget.MediaLink(command.mediaLinkId)

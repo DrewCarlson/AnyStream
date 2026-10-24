@@ -399,6 +399,8 @@ data class FolderActivitySnapshot(
     val lastScanCompletedAt: Long?,
     val readyCount: Int = 0,
     val activeOperation: OperationSummaryRow? = null,
+    val latestScan: OperationSummaryRow? = null,
+    val operationErrors: List<OperationSummaryRow> = emptyList(),
 )
 
 /**

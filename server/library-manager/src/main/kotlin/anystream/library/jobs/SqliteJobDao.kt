@@ -833,8 +833,9 @@ class SqliteJobDao(
     ): FolderActivitySnapshot? {
         val directory = libraryDao.fetchDirectory(directoryId) ?: return null
         val counts = mediaLinkDao.countsByBasePath(directory.filePath)
-        val active = listOperations(libraryId, directoryId, status = ScanState.Running, limit = 1).firstOrNull()
-            ?: listOperations(libraryId, directoryId, status = ScanState.Completed, limit = 100).firstOrNull { it.backgroundTasks > 0 }
+        val operations = listOperations(libraryId, directoryId, limit = Int.MAX_VALUE)
+        val active = operations.firstOrNull { it.pendingCount + it.runningCount > 0 }
+        val scan = operations.firstOrNull { it.kind == OperationKind.SCAN }
         return FolderActivitySnapshot(
             libraryId,
             directoryId,
@@ -854,6 +855,8 @@ class SqliteJobDao(
             directory.lastScannedAt,
             counts.ready,
             active,
+            scan,
+            operations.filter { it.kind != OperationKind.SCAN && it.lastError != null },
         )
     }
 
