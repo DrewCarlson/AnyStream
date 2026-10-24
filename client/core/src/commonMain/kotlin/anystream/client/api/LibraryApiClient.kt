@@ -244,14 +244,15 @@ class LibraryApiClient(
     suspend fun matchFor(
         mediaLinkId: MediaLinkId,
         remoteId: String,
-    ) {
+    ): CommandAcceptance {
         val body = buildJsonObject {
             put("remoteId", remoteId)
         }
-        core.http.put("/api/medialink/${mediaLinkId.value}/matches") {
-            contentType(ContentType.Application.Json)
-            setBody(body)
-        }
+        return core.http
+            .put("/api/medialink/${mediaLinkId.value}/matches") {
+                contentType(ContentType.Application.Json)
+                setBody(body)
+            }.bodyOrThrow()
     }
 
     suspend fun getMediaLinks(parentId: LibraryId? = null): List<MediaLink> {

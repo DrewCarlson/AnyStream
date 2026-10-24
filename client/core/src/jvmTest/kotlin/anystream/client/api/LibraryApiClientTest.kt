@@ -41,7 +41,7 @@ private const val ACCEPTED_JSON =
 
 class LibraryApiClientTest :
     FunSpec({
-        test("scanDirectory parses CommandAcceptance response") {
+        test("scan and match requests parse command acceptance responses") {
             val engine = MockEngine { _ ->
                 respond(
                     content = ByteReadChannel(ACCEPTED_JSON),
@@ -81,6 +81,10 @@ class LibraryApiClientTest :
 
             acceptance.shouldBeInstanceOf<CommandAcceptance.Accepted>()
             engine.requestHistory[0].url.fullPath shouldBe "/api/library/directory/d-1/scan"
+            library
+                .matchFor(anystream.models.MediaLinkId("file-1"), "wire:movie:1")
+                .shouldBeInstanceOf<CommandAcceptance.Accepted>()
+            engine.requestHistory[1].url.fullPath shouldBe "/api/medialink/file-1/matches"
         }
     })
 
