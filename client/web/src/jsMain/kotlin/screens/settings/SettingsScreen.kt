@@ -29,15 +29,14 @@ import app.softwork.routingcompose.RouteBuilder
 
 @Composable
 fun RouteBuilder.SettingsScreen(subscreen: String) {
-    SettingsPage(activeKey = subscreen) {
+    SettingsPage(activeKey = if (subscreen == "activity") "library" else subscreen) {
         when (subscreen) {
             "server" -> {
                 ServerSection()
             }
 
             "library" -> {
-                string { id -> MediaLinkListScreen(libraryId = LibraryId(id)) }
-                noMatch { LibrariesScreen() }
+                ActivityRoutes()
             }
 
             "activity" -> {

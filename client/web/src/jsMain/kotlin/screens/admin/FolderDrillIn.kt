@@ -73,15 +73,16 @@ fun FolderDrillIn(
         } ?: (null to null)
     }
 
-    val operationsPager = rememberActivityPager<OperationSummaryView, Long>(directoryId) { cursor ->
+    val operationsPager = rememberActivityPager<OperationSummaryView, Long>("operations", directoryId) { cursor ->
         val page = client.activity.listOperations(directoryId = directoryId, limit = 25, before = cursor)
         CursorPage(page.operations, page.nextBefore)
     }
     val operationsPage by operationsPager.state.collectAsState()
     val folderOps = operationsPage.items
-    val itemsPager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>(directoryId) { cursor ->
+    val itemsPager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>("items", directoryId) { cursor ->
         val page = client.activity.listItems(
             directoryId = directoryId,
+            verbState = ItemVerbState.ATTENTION,
             limit = 25,
             beforeUpdatedAt = cursor?.first,
             beforeMediaLinkId = cursor?.second,
@@ -93,8 +94,8 @@ fun FolderDrillIn(
 
     Button({
         classes("as-back-btn")
-        onClick { router.navigate("/settings/activity/folders") }
-    }) { Text("← Back to Activity") }
+        onClick { router.navigate("/settings/library/folders") }
+    }) { Text("← Back to Libraries") }
 
     if (lib == null || folder == null) {
         when {
@@ -120,7 +121,7 @@ fun FolderDrillIn(
         Span({ classes("as-folder-drill-path") }) { Text(folder.path) }
     }
     Div({ classes("as-folder-drill-summary") }) {
-        Text("${folder.itemsCount} items")
+        Text("${folder.readyCount} ready")
         if (folder.unmatchedCount > 0) {
             Text(" · ")
             Span({ classes("tone-unmatched") }) { Text("${folder.unmatchedCount} unmatched") }
@@ -169,9 +170,9 @@ fun FolderDrillIn(
 
     PageControls(operationsPager, operationsPage)
 
-    SectionTitle("Items in this folder")
+    SectionTitle("Needs attention")
     ItemsInFolderSection(folderItems) { mediaLinkId ->
-        router.navigate("/settings/activity/items/${mediaLinkId.value}")
+        router.navigate("/settings/library/items/${mediaLinkId.value}")
     }
     PageControls(itemsPager, itemsPage)
 }
@@ -182,11 +183,11 @@ private fun NowSection(
     onCancelAll: () -> Unit,
 ) {
     val op = folder.activeOperation
-    if (op == null || op.state != OperationStateView.Running) {
+    if (op == null || (op.state != OperationStateView.Running && op.backgroundTasks == 0)) {
         Div({ classes("as-folder-now-idle") }) {
             BiIcon("bi-check2-circle")
             Div({ classes("as-folder-now-idle-text") }) {
-                Div({ classes("as-folder-now-idle-title") }) { Text("Idle") }
+                Div({ classes("as-folder-now-idle-title") }) { Text("Ready") }
                 Div({ classes("as-folder-now-idle-sub") }) {
                     val text = folder.lastScanCompletedAt
                         ?.let { "Last scan ${relativeTimeAgo(it)}. Nothing running on this folder." }
@@ -198,55 +199,9 @@ private fun NowSection(
         return
     }
 
-    val total = op.totalDescendants.coerceAtLeast(1)
-    val done = op.doneCount + op.failedCount + op.cancelledCount
-    val pct = (done.toDouble() / total.toDouble() * 100.0).coerceIn(0.0, 100.0)
-
     Div({ classes("as-folder-now-active") }) {
-        Div({ classes("as-folder-now-header") }) {
-            Span({ classes("as-folder-card-live-tag") }) {
-                Span({ classes("as-folder-card-live-dot") })
-                Text("Live")
-            }
-            Span({ classes("as-folder-now-label") }) { Text(op.kind.label()) }
-            Div({ classes("as-folder-now-spacer") })
-            Button({
-                classes("as-folder-now-cancel")
-                onClick { onCancelAll() }
-            }) {
-                BiIcon("bi-x")
-                Text(" Cancel")
-            }
-        }
-        Div({ classes("as-folder-now-progress-row") }) {
-            Span({ classes("as-folder-now-counts") }) { Text("$done / ${op.totalDescendants}") }
-            Span({ classes("as-folder-now-pct") }) { Text("${pct.toInt()}%") }
-        }
-        Div({ classes("as-folder-card-progress") }) {
-            Div({
-                classes("as-folder-card-progress-fill")
-                attr("style", "width: ${pct.toInt()}%;")
-            })
-        }
-        Div({ classes("as-folder-now-stages") }) {
-            op.perStageProgress.entries
-                .sortedBy { it.key.ordinal }
-                .forEach { (stage, p) ->
-                    Div({ classes("as-folder-now-stage-row") }) {
-                        Span({ classes("as-folder-now-stage-name") }) { Text(stage.name) }
-                        Div({ classes("as-folder-card-progress") }) {
-                            val sPct = if (p.total > 0) p.done.toDouble() / p.total.toDouble() * 100.0 else 0.0
-                            Div({
-                                classes("as-folder-card-progress-fill")
-                                attr("style", "width: ${sPct.toInt()}%;")
-                            })
-                        }
-                        Span({ classes("as-folder-now-stage-counts") }) {
-                            Text("${p.done} / ${p.total}")
-                        }
-                    }
-                }
-        }
+        anystream.components.activity.ActiveOperationDetail(op)
+        Button({ onClick { onCancelAll() } }) { Text("Cancel scan") }
     }
 }
 
@@ -255,29 +210,12 @@ private fun ItemsInFolderSection(
     items: List<ItemSummaryView>,
     onOpen: (MediaLinkId) -> Unit,
 ) {
-    val groups = listOf(
-        Triple("broken", "Broken", ItemVerbState.BROKEN),
-        Triple("unmatched", "Unmatched", ItemVerbState.UNMATCHED),
-        Triple("inflight", "In flight", ItemVerbState.IN_FLIGHT),
-        Triple("ok", "Healthy", ItemVerbState.HEALTHY),
-    )
-
-    Div({ classes("as-folder-drill-stats") }) {
-        groups.forEach { (key, label, state) ->
-            val count = items.count { it.verbState == state }
-            Div({ classes("as-folder-drill-stat", "tone-$key") }) {
-                Div({ classes("as-folder-drill-stat-num") }) { Text(count.toString()) }
-                Div({ classes("as-folder-drill-stat-label") }) { Text(label) }
-            }
-        }
-    }
-
     if (items.isEmpty()) {
         Div({ classes("as-activity-empty-shell") }) {
             BiIcon("bi-folder")
-            Div({ classes("as-activity-empty-title") }) { Text("No items in this folder yet") }
+            Div({ classes("as-activity-empty-title") }) { Text("No files need attention") }
             Div({ classes("as-activity-empty-body") }) {
-                Text("Items will appear here once a scan discovers files.")
+                Text("Any files that need a match or a retry will appear here.")
             }
         }
         return

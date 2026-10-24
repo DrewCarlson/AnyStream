@@ -33,26 +33,17 @@ import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Text
 
-fun Notification.changesActivity(): Boolean =
-    this is Notification.LibraryActivityChanged ||
-        this is Notification.MediaChanged || this is Notification.ItemChanged || this is Notification.SessionReady
-
 @Composable
 fun <T, C> rememberActivityPager(
+    resource: String,
     vararg keys: Any?,
+    libraryId: anystream.models.LibraryId? = null,
     fetch: suspend (C?) -> CursorPage<T, C>,
 ): CursorPager<T, C> {
     val client = LocalAnyStreamClient.current
-    val pager = remember(client, *keys) { CursorPager(fetch) }
-    LaunchedEffect(pager) {
-        client.notifications.notifications
-            .onSubscription { pager.refresh() }
-            .filter { it.changesActivity() }
-            .conflate()
-            .collect {
-                pager.refresh()
-                delay(500)
-            }
+    var pager by remember(client, resource, *keys) { mutableStateOf(CursorPager(fetch)) }
+    LaunchedEffect(client, resource, *keys) {
+        client.activityStore.observe(listOf(resource) + keys.toList(), libraryId, fetch) { pager = it }
     }
     return pager
 }

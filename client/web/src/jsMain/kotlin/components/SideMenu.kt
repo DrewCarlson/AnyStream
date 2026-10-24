@@ -280,39 +280,12 @@ private fun SideNavItem(
 private fun ActivitySidebarBlock() {
     val client = LocalAnyStreamClient.current
     val router = Router.current
-    val operationsById = remember { mutableStateMapOf<Long, anystream.models.api.OperationSummaryView>() }
-
-    suspend fun refresh() {
-        runCatching {
-            client.activity.listOperations(state = "Running", limit = 25).operations
-        }.onSuccess { rows ->
-            operationsById.clear()
-            // Most-recent in-flight operation per library wins; covers every
-            // kind (scan, refresh-metadata, refetch-images, identify).
-            rows
-                .groupBy { it.libraryId }
-                .values
-                .map { perLib -> perLib.maxBy { it.startedAt } }
-                .forEach { operationsById[it.rootJobId] = it }
-        }
-    }
-
-    LaunchedEffect(Unit) { refresh() }
-    LaunchedEffect(Unit) {
-        client.notifications.notifications.collect { notification ->
-            when (notification) {
-                is Notification.SessionReady,
-                is Notification.LibraryActivityChanged,
-                -> refresh()
-
-                else -> Unit
-            }
-        }
-    }
-    val active = operationsById.values.sortedByDescending { it.startedAt }
-    anystream.components.activity.ActivitySidebarBlock(active) {
-        router.navigate("/settings/activity")
-    }
+    val state = anystream.screens.admin.rememberActivityState(client)
+    val active = state.foldersByLibrary
+        .flatMap { it.folders }
+        .mapNotNull { it.activeOperation }
+        .distinctBy { it.rootJobId }
+    anystream.components.activity.ActivitySidebarBlock(active) { router.navigate("/settings/library") }
 }
 
 @Composable

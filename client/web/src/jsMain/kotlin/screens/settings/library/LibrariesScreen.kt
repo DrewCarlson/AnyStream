@@ -39,30 +39,26 @@ fun LibrariesScreen() {
 
     val libraries by client.library.libraries.collectAsState()
 
+    val activity = anystream.screens.admin.rememberActivityState(client)
+    val router = app.softwork.routingcompose.Router.current
     var refreshToken by remember { mutableStateOf(0) }
-
-    // Periodic poll keeps folder counts current while jobs run.
-    LaunchedEffect(Unit) {
-        while (isActive) {
-            delay(5.seconds)
-            refreshToken += 1
-        }
-    }
-
-    val folderList by produceState<LibraryFolderList?>(
-        initialValue = null,
-        key1 = refreshToken,
-        key2 = libraries.size,
-    ) {
-        value = runCatching { client.library.getLibraryFolderList() }.getOrNull()
-    }
+    LaunchedEffect(refreshToken, libraries.size) { client.activityStore.invalidate() }
 
     var editing by remember { mutableStateOf<Library?>(null) }
     var creating by remember { mutableStateOf(false) }
 
-    val stats = remember(libraries, folderList) {
-        summarize(libraries, folderList)
-    }
+    val stats = LibrariesOverview(
+        totalItems = activity.foldersByLibrary.sumOf { lib -> lib.folders.sumOf { it.readyCount } },
+        totalUnknown = activity.foldersByLibrary.sumOf { lib -> lib.folders.sumOf { it.brokenCount + it.unmatchedCount } },
+        perLibrary = activity.foldersByLibrary.associate { lib ->
+            lib.libraryId.value to LibrarySummary(
+                items = lib.folders.sumOf { it.readyCount },
+                unknown = lib.folders.sumOf { it.brokenCount + it.unmatchedCount },
+                folderCount = lib.folders.size,
+                paths = lib.folders.map { it.path },
+            )
+        },
+    )
 
     Div {
         LibrariesHeader(
@@ -96,21 +92,56 @@ fun LibrariesScreen() {
             },
         ) {
             libraries.forEach { library ->
-                val summary = stats.perLibrary[library.id.value] ?: LibrarySummary()
-                LibraryCard(
-                    library = library,
-                    items = summary.items,
-                    unknown = summary.unknown,
-                    folderCount = summary.folderCount,
-                    onRescan = {
-                        scope.launch {
-                            runCatching { client.library.scanLibrary(library.id) }
-                                .onSuccess { it.forEach { acc -> toaster.show(acc) } }
-                            refreshToken += 1
+                Div({ classes("as-library-entry") }) {
+                    val summary = stats.perLibrary[library.id.value] ?: LibrarySummary()
+                    LibraryCard(
+                        library = library,
+                        items = summary.items,
+                        unknown = summary.unknown,
+                        folderCount = summary.folderCount,
+                        onRescan = {
+                            scope.launch {
+                                runCatching { client.library.scanLibrary(library.id) }
+                                    .onSuccess { it.forEach { acc -> toaster.show(acc) } }
+                                refreshToken += 1
+                            }
+                        },
+                        onEdit = { editing = library },
+                    )
+                    val folders = activity.foldersByLibrary
+                        .firstOrNull { it.libraryId == library.id }
+                        ?.folders
+                        .orEmpty()
+                    folders.mapNotNull { it.activeOperation }.distinctBy { it.rootJobId }.forEach { op ->
+                        Div({ classes("as-library-status") }) { Text(anystream.components.activity.progressText(op)) }
+                    }
+                    folders.mapNotNull { it.lastScanCompletedAt }.maxOrNull()?.let { at ->
+                        Div({ classes("as-library-status") }) { Text("Last checked ${anystream.util.relativeTimeAgo(at)}") }
+                    }
+                    anystream.components.activity.Disclosure("Folders and scan details") {
+                        if (folders.isEmpty()) P { Text("Use Manage folders to add a folder.") }
+                        folders.forEach { folder ->
+                            anystream.components.activity.FolderCard(
+                                folder,
+                                library.name,
+                                library.mediaKind,
+                                onOpen = { router.navigate("/settings/library/folders/${folder.directoryId.value}") },
+                                onRescan = {
+                                    scope.launch {
+                                        client.library.scanDirectory(folder.directoryId)
+                                        client.activityStore.invalidate()
+                                    }
+                                },
+                                onCancel = {
+                                    scope.launch {
+                                        folder.activeOperation?.let { client.activity.cancelOperation(it.rootJobId) }
+                                        client.activityStore.invalidate()
+                                    }
+                                },
+                            )
                         }
-                    },
-                    onEdit = { editing = library },
-                )
+                    }
+                }
             }
             if (libraries.isEmpty()) {
                 EmptyState()
@@ -151,17 +182,6 @@ private fun LibrariesHeader(
         },
     ) {
         Div({ classes("flex-grow-1") }) {
-            H2(
-                {
-                    style {
-                        fontSize(24.px)
-                        marginTop(0.px)
-                        marginBottom(6.px)
-                        letterSpacing((-0.4).px)
-                        fontWeight(600)
-                    }
-                },
-            ) { Text("Libraries") }
             Div(
                 {
                     style {
@@ -181,7 +201,7 @@ private fun LibrariesHeader(
                         }
                         append(" ")
                         append(formatCount(totalItems))
-                        append(" items indexed")
+                        append(" ready")
                     }
                 }
                 Text(libraryString)
@@ -194,7 +214,7 @@ private fun LibrariesHeader(
                             }
                         },
                     ) {
-                        Text("· ${formatCount(totalUnknown)} unknown")
+                        Text("· ${formatCount(totalUnknown)} need attention")
                     }
                 }
             }
@@ -287,10 +307,10 @@ private fun LibraryCard(
                     }
                 },
             ) {
-                MetricSpan(label = "${formatCount(items)} items", emphasized = true)
+                MetricSpan(label = "${formatCount(items)} ready", emphasized = true)
                 if (unknown > 0) {
                     MetricSpan(
-                        label = "${formatCount(unknown)} unknown",
+                        label = "${formatCount(unknown)} need attention",
                         emphasized = true,
                         color = "#ffb347",
                     )
@@ -305,19 +325,19 @@ private fun LibraryCard(
                 style { gap(8.px) }
             },
         ) {
-            A(
+            Button(
                 attrs = {
                     classes("as-iconbtn")
-                    title("Rescan library")
+                    title("Scan library")
                     onClick { onRescan() }
                 },
             ) {
                 I({ classes("bi", "bi-arrow-clockwise") })
             }
-            A(
+            Button(
                 attrs = {
                     classes("as-iconbtn")
-                    attr("title", "Edit folders")
+                    attr("title", "Manage folders")
                     onClick { onEdit() }
                 },
             ) { I({ classes("bi", "bi-pencil") }) }
@@ -370,34 +390,10 @@ private data class LibrariesOverview(
     val perLibrary: Map<String, LibrarySummary>,
 )
 
-private fun summarize(
-    libraries: List<Library>,
-    folderList: LibraryFolderList?,
-): LibrariesOverview {
-    val folders = folderList?.folders.orEmpty()
-    val byLibrary = folders.groupBy { it.libraryId }
-    val perLibrary = libraries.associate { library ->
-        val libraryFolders = byLibrary[library.id.value].orEmpty()
-        library.id.value to LibrarySummary(
-            items = libraryFolders.sumOf { it.mediaMatchCount },
-            unknown = libraryFolders.sumOf { it.unmatchedCount },
-            folderCount = libraryFolders.size,
-            paths = libraryFolders.map { it.path },
-        )
-    }
-    return LibrariesOverview(
-        totalItems = perLibrary.values.sumOf { it.items },
-        totalUnknown = perLibrary.values.sumOf { it.unknown },
-        perLibrary = perLibrary,
-    )
-}
-
-private fun formatCount(count: Int): String {
-    if (count < 1000) return count.toString()
-    return count
+private fun formatCount(count: Int): String =
+    count
         .toString()
         .reversed()
         .chunked(3)
         .joinToString(",")
         .reversed()
-}

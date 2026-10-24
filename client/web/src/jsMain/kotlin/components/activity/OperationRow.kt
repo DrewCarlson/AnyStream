@@ -1,8 +1,25 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.components.activity
 
 import androidx.compose.runtime.Composable
-import anystream.models.api.OperationSummaryView
 import anystream.models.api.OperationStateView
+import anystream.models.api.OperationSummaryView
 import anystream.models.api.TriggerView
 import anystream.util.friendlyDuration
 import anystream.util.relativeTimeAgo
@@ -40,7 +57,7 @@ fun OperationRow(
             }
             if (showFolder) {
                 Div({ classes("as-operation-col-folder") }) {
-                    Text("${op.libraryName ?: op.libraryId.value} · ${op.targetPath}")
+                    Text("${op.libraryName ?: op.libraryId.value} · ${op.targetPath.substringAfterLast('/')}")
                 }
             }
         }
@@ -71,16 +88,21 @@ fun OperationRow(
                         Text(" added")
                     }
                 }
+                if (op.itemsUpdated > 0) Span { Text("${op.itemsUpdated} updated") }
+                if (op.itemsRemoved > 0) Span { Text("${op.itemsRemoved} removed") }
+                if (op.state == OperationStateView.Running || op.backgroundTasks > 0) Span { Text(progressText(op)) }
                 if (op.itemsFailed > 0) {
                     Span {
                         Span({ classes("tone-bad") }) { Text(op.itemsFailed.toString()) }
-                        Text(" failed")
+                        Text(" need attention")
                     }
                 }
                 if (op.itemsSkipped > 0) {
-                    Span({ classes("tone-faint") }) { Text("${op.itemsSkipped} skipped") }
+                    Span({ classes("tone-faint") }) { Text("${op.itemsSkipped} unchanged") }
                 }
-                if (op.itemsAdded == 0 && op.itemsFailed == 0 && op.itemsSkipped == 0 && op.lastError == null) {
+                if (op.itemsAdded == 0 && op.itemsFailed == 0 && op.itemsSkipped == 0 && op.itemsUpdated == 0 && op.itemsRemoved == 0 &&
+                    op.lastError == null
+                ) {
                     Span({ classes("tone-faint") }) { Text("—") }
                 }
             }
@@ -94,13 +116,6 @@ fun OperationRow(
             classes("as-operation-col-actions")
             onClick { it.stopPropagation() }
         }) {
-            if (op.state == OperationStateView.Running) {
-                Button({
-                    classes("as-iconbtn")
-                    attr("title", "Cancel")
-                    onClick { /* hooked up at table level */ }
-                }) { BiIcon("bi-x") }
-            }
             if (onOpen != null) {
                 Button({
                     classes("as-iconbtn")

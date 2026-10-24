@@ -169,7 +169,7 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                     ScreenContainer(client) { SystemSettingsScreen() }
                 }
             }
-            noMatch { redirect("/settings/activity") }
+            noMatch { redirect("/settings/library") }
         }
         route("media") {
             isWebExclusiveRoute = false

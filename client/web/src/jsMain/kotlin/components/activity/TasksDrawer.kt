@@ -54,7 +54,7 @@ fun TasksDrawer(
 ) {
     val client = LocalAnyStreamClient.current
     var currentOperation by remember(operation.rootJobId) { mutableStateOf(operation) }
-    val pager = rememberActivityPager<JobView, Long>(operation.rootJobId) { cursor ->
+    val pager = rememberActivityPager<JobView, Long>("tasks", operation.rootJobId, libraryId = operation.libraryId) { cursor ->
         if (cursor == null) currentOperation = client.activity.operationDetail(operation.rootJobId).summary
         val page = client.activity.operationTasks(operation.rootJobId, limit = 50, before = cursor)
         CursorPage(page.tasks, page.nextBefore)
@@ -104,6 +104,10 @@ fun TasksDrawer(
             }
 
             Div({ classes("as-tasks-drawer-body") }) {
+                Div { Text("Detailed tasks are kept for up to 7 days; run summaries for up to 90 days (100 per library).") }
+                if (!currentOperation.diagnosticsAvailable) {
+                    Div({ classes("as-tasks-drawer-empty") }) { Text("Task diagnostics have expired. The run summary is still available.") }
+                }
                 SectionTitle(
                     label = "Worker tasks",
                     trailing = {

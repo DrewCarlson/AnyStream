@@ -55,12 +55,12 @@ import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 
 /**
- * Routed entry-point for `/settings/activity`. Tabs:
- *   /settings/activity[/folders]    → Activity tab (folder cards)
- *   /settings/activity/folders/{id} → folder drill-in
- *   /settings/activity/history      → operation audit
- *   /settings/activity/items        → triage queue
- *   /settings/activity/items/{id}   → item drill-in
+ * Routed entry-point for `/settings/library`. Tabs:
+ *   /settings/library[/folders]    → Activity tab (folder cards)
+ *   /settings/library/folders/{id} → folder drill-in
+ *   /settings/library/history      → operation audit
+ *   /settings/library/items        → triage queue
+ *   /settings/library/items/{id}   → item drill-in
  */
 @Composable
 fun RouteBuilder.ActivityRoutes() {
@@ -100,40 +100,23 @@ private fun ActivityHome(
     val router = Router.current
     val activeFolders = state.activeFolderCount
 
-    H2({ classes("as-screen-title") }) { Text("Activity") }
-    P({ classes("as-screen-subtitle") }) {
-        Text(
-            "Per-folder live state, audit history, and the triage queue. Discover, " +
-                "Identify, Analyze, Enrich, plus background image and metadata refreshes — " +
-                "every scope of work lands here.",
-        )
-    }
-
+    H2({ classes("as-screen-title") }) { Text("Libraries") }
     Div({ classes("as-activity-tabs") }) {
-        ActivityTab("activity", "Activity", state.foldersTotal, activeTab, accent = activeFolders > 0) {
-            router.navigate("/settings/activity/folders")
+        ActivityTab("activity", "Overview", activeFolders.takeIf { it > 0 }, activeTab, accent = activeFolders > 0) {
+            router.navigate("/settings/library/folders")
         }
         ActivityTab("history", "History", null, activeTab) {
-            router.navigate("/settings/activity/history")
+            router.navigate("/settings/library/history")
         }
-        ActivityTab("items", "Items", null, activeTab) {
-            router.navigate("/settings/activity/items")
+        ActivityTab("items", "Needs attention", null, activeTab) {
+            router.navigate("/settings/library/items")
         }
     }
 
     when (activeTab) {
         "activity" -> {
-            val client = LocalAnyStreamClient.current
-            val scope = rememberCoroutineScope()
-            if (state.failed) {
-                P { Text("Could not refresh folders.") }
-                Button({ onClick { scope.launch { state.refresh(client) } } }) { Text("Retry") }
-            }
-            if (state.loading && state.foldersByLibrary.isEmpty()) {
-                P { Text("Loading…") }
-            } else {
-                FolderActivityTab(state.foldersByLibrary)
-            }
+            anystream.screens.settings.library
+                .LibrariesScreen()
         }
 
         "history" -> {
@@ -147,7 +130,7 @@ private fun ActivityHome(
 }
 
 @Composable
-private fun ActivityTab(
+fun ActivityTab(
     key: String,
     label: String,
     count: Int?,
@@ -169,69 +152,19 @@ private fun ActivityTab(
 }
 
 @Composable
-private fun FolderActivityTab(libraries: List<LibraryFoldersView>) {
-    val router = Router.current
-    val client = LocalAnyStreamClient.current
-    val toaster = LocalToaster.current
-    val scope = rememberCoroutineScope()
-
-    if (libraries.isEmpty()) {
-        EmptyShell("No libraries configured", "Add a library to start importing media.")
-        return
-    }
-
-    libraries.forEach { lib ->
-        val activeCount = lib.folders.count { it.activeOperation != null }
-        val folderCount = lib.folders.size
-        Div({ classes("as-folders-group") }) {
-            Div({ classes("as-folders-group-header") }) {
-                Span({ classes("as-folders-group-name") }) { Text(lib.libraryName) }
-                Span({ classes("as-folders-group-count") }) {
-                    Text("$folderCount folder${if (folderCount == 1) "" else "s"}")
-                    if (activeCount > 0) {
-                        Text(" · ")
-                        Span({ classes("accent") }) { Text("$activeCount active") }
-                    }
-                }
-            }
-            Div({ classes("as-folders-group-list") }) {
-                lib.folders.forEach { folder ->
-                    FolderCard(
-                        folder = folder,
-                        libraryName = lib.libraryName,
-                        mediaKind = lib.mediaKind,
-                        onOpen = { router.navigate("/settings/activity/folders/${folder.directoryId.value}") },
-                        onRescan = {
-                            scope.launch {
-                                runCatching { client.library.scanDirectory(folder.directoryId) }
-                                    .onSuccess { toaster.show("Rescan queued for ${folder.path}", ToastLevel.Success) }
-                                    .onFailure { toaster.show("Rescan failed: ${it.message}", ToastLevel.Error) }
-                            }
-                        },
-                        onCancel = {
-                            val opId = folder.activeOperation?.rootJobId ?: return@FolderCard
-                            scope.launch {
-                                runCatching { client.activity.cancelOperation(opId) }
-                                    .onSuccess { toaster.show("Operation cancel requested", ToastLevel.Success) }
-                                    .onFailure { toaster.show("Cancel failed: ${it.message}", ToastLevel.Error) }
-                            }
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HistoryTab(
+fun HistoryTab(
     libraries: List<LibraryFoldersView>,
     onOpenTasks: (OperationSummaryView) -> Unit,
 ) {
     val client = LocalAnyStreamClient.current
     var libraryFilter by remember { mutableStateOf("all") }
     var kindFilter by remember { mutableStateOf("all") }
-    val pager = rememberActivityPager<OperationSummaryView, Long>(libraryFilter, kindFilter) { cursor ->
+    val pager = rememberActivityPager<OperationSummaryView, Long>(
+        "operations",
+        libraryFilter,
+        kindFilter,
+        libraryId = libraryFilter.takeUnless { it == "all" }?.let(::LibraryId),
+    ) { cursor ->
         val page = client.activity.listOperations(
             libraryId = libraryFilter.takeUnless { it == "all" }?.let(::LibraryId),
             kind = kindFilter.takeUnless { it == "all" },
@@ -241,7 +174,6 @@ private fun HistoryTab(
         CursorPage(page.operations, page.nextBefore)
     }
     val page by pager.state.collectAsState()
-    val paged = usePaged(page.items, 25, pager)
     Div({ classes("as-activity-toolbar") }) {
         FilterSelect(
             label = "Library",
@@ -261,19 +193,18 @@ private fun HistoryTab(
         )
         Div({ classes("as-activity-toolbar-spacer") })
         Span({ classes("as-activity-toolbar-count") }) {
-            Text("${page.items.size} operations loaded")
+            Text("Recent runs · up to 90 days")
         }
     }
 
     if (page.items.isNotEmpty() || (!page.loading && !page.failed)) {
-        OperationTable(operations = paged.slice, showFolder = true, onOpen = { id ->
+        OperationTable(operations = page.items, showFolder = true, onOpen = { id ->
             page.items
                 .firstOrNull {
                     it.rootJobId == id
                 }?.let(onOpenTasks)
         })
     }
-    Pagination(page = paged.page, perPage = 25, total = paged.total, onPage = paged.setPage)
     PageControls(pager, page)
 }
 

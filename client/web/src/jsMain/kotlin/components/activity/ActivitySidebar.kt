@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.components.activity
 
 import androidx.compose.runtime.Composable
@@ -46,10 +63,10 @@ fun ActivitySidebarBlock(
 /** Single in-progress scan line in the sidebar. Spinner + label + progress bar. */
 @Composable
 fun ActivityScanLine(op: OperationSummaryView) {
-    val total = op.totalDescendants
-    val done = op.doneCount + op.failedCount + op.cancelledCount
+    val total = op.filesTotal
+    val done = op.filesProcessed
     val running = op.state == OperationStateView.Running
-    val knowsTotal = total > 0
+    val knowsTotal = total > 0 && op.discoveryComplete
     val pct = if (knowsTotal) (done.toDouble() / total.toDouble() * 100.0).coerceIn(0.0, 100.0) else null
     val finishing = running && knowsTotal && done >= total
 
@@ -66,11 +83,7 @@ fun ActivityScanLine(op: OperationSummaryView) {
                     Text("${op.kind.label()} · ${op.libraryName ?: op.libraryId.value}")
                 }
                 Div({ classes("as-activity-sidebar-line-status") }) {
-                    val text = when {
-                        !knowsTotal -> "discovering files…"
-                        finishing -> "finishing up…"
-                        else -> "$done / $total"
-                    }
+                    val text = progressText(op)
                     Text(text)
                 }
             }

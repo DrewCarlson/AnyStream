@@ -66,3 +66,51 @@ $font-family-base: Open Sans,Open Sans Regular,$font-family-base;
 @import "bootstrap/scss/helpers";
 
 @import "bootstrap/scss/utilities/api";
+
+.as-disclosure {
+  margin: 12px 0;
+  > button { margin-bottom: 12px; }
+}
+
+.as-disclosure > button,
+.as-item-actions button,
+.as-match-search button,
+.as-folder-now-active > button {
+  border: 1px solid rgba(255, 255, 255, .15);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .04);
+  color: inherit;
+  padding: 10px 14px;
+  min-height: 44px;
+  &:focus-visible { outline: 2px solid #ff334b; outline-offset: 2px; }
+  &:disabled { opacity: .5; }
+}
+
+.as-item-actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 16px 0; }
+.as-library-status { font-size: 13px; color: #aaa; }
+.as-match-search {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 560px;
+  input {
+    border: 1px solid rgba(255, 255, 255, .2);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .04);
+    color: inherit;
+    padding: 10px;
+    min-width: 0;
+    font-size: 16px;
+  }
+  .as-match-candidate { text-align: left; }
+}
+
+.as-library-entry {
+  border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 10px;
+  padding-bottom: 8px;
+  > .as-library-card { border: 0 !important; background: transparent !important; }
+  > .as-library-status { padding: 0 20px 6px; }
+  > .as-disclosure { margin: 0 20px; }
+  > .as-disclosure > button { padding: 6px 0; border: 0; background: none; font-size: 13px; }
+}

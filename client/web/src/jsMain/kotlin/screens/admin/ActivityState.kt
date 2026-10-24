@@ -19,7 +19,9 @@ package anystream.screens.admin
 
 import androidx.compose.runtime.*
 import anystream.client.AnyStreamClient
-import anystream.components.activity.changesActivity
+import anystream.client.util.CursorPage
+import anystream.components.activity.rememberActivityPager
+import anystream.models.api.FolderListView
 import anystream.models.api.LibraryFoldersView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -54,11 +56,18 @@ class ActivityState {
 @Composable
 fun rememberActivityState(client: AnyStreamClient): ActivityState {
     val state = remember(client) { ActivityState() }
-    LaunchedEffect(client, state) {
-        client.notifications.notifications.onSubscription { state.refresh(client) }.filter { it.changesActivity() }.conflate().collect {
-            state.refresh(client)
-            delay(500)
-        }
+    val pager = rememberActivityPager<FolderListView, Unit>("folders") { CursorPage(listOf(client.activity.listFolders()), null) }
+    val page by pager.state.collectAsState()
+    LaunchedEffect(page) {
+        state.foldersByLibrary.clear()
+        state.foldersByLibrary.addAll(
+            page.items
+                .firstOrNull()
+                ?.libraries
+                .orEmpty(),
+        )
+        state.loading = page.loading
+        state.failed = page.failed
     }
     return state
 }

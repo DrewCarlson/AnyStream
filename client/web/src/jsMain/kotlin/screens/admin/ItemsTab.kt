@@ -53,7 +53,8 @@ private data class VerbCategory(
 )
 
 private val VERB_CATEGORIES = listOf(
-    VerbCategory("all", "All", "all", "Everything tracked"),
+    VerbCategory("attention", "Needs attention", "broken", "Files that need a match or a retry"),
+    VerbCategory("all", "All files", "all", "Everything tracked"),
     VerbCategory("broken", "Broken", "broken", "Failed — retry or rematch"),
     VerbCategory("unmatched", "Unmatched", "unmatched", "Scanned but no candidate"),
     VerbCategory("inflight", "In flight", "inflight", "Currently moving through pipeline"),
@@ -64,16 +65,17 @@ private val VERB_CATEGORIES = listOf(
 fun ItemsTab() {
     val client = LocalAnyStreamClient.current
     val router = Router.current
-    var filter by remember { mutableStateOf("broken") }
+    var filter by remember { mutableStateOf("attention") }
 
     val category = when (filter) {
+        "attention" -> ItemVerbState.ATTENTION
         "broken" -> ItemVerbState.BROKEN
         "unmatched" -> ItemVerbState.UNMATCHED
         "inflight" -> ItemVerbState.IN_FLIGHT
         "ok" -> ItemVerbState.HEALTHY
         else -> null
     }
-    val pager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>(category) { cursor ->
+    val pager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>("items", category) { cursor ->
         val page = client.activity.listItems(
             verbState = category,
             limit = 25,
@@ -85,7 +87,6 @@ fun ItemsTab() {
     val page by pager.state.collectAsState()
     val active = VERB_CATEGORIES.first { it.key == filter }
     val perPage = 25
-    val paged = usePaged(page.items, perPage, pager)
 
     Div({ classes("as-activity-toolbar") }) {
         Div({ classes("as-items-verb-chips") }) {
@@ -106,11 +107,10 @@ fun ItemsTab() {
     P({ classes("as-items-verb-descr") }) { Text(active.descr) }
 
     if (page.items.isNotEmpty() || (!page.loading && !page.failed)) {
-        ItemTable(paged.slice) { mediaLinkId ->
-            router.navigate("/settings/activity/items/${mediaLinkId.value}")
+        ItemTable(page.items) { mediaLinkId ->
+            router.navigate("/settings/library/items/${mediaLinkId.value}")
         }
     }
-    Pagination(page = paged.page, perPage = perPage, total = paged.total, onPage = paged.setPage)
     PageControls(pager, page)
 }
 
@@ -138,9 +138,9 @@ fun ItemTable(
                         classes("as-item-title")
                         if (item.metadataTitle == null) classes("as-item-title-unknown")
                     }) {
-                        Text(item.metadataTitle ?: "Unknown title")
+                        Text(item.metadataTitle ?: item.filePath.substringAfterLast('/'))
                     }
-                    Div({ classes("as-item-path") }) { Text(item.filePath) }
+                    Div({ classes("as-item-path") }) { Text(item.filePath.substringAfterLast('/')) }
                     item.lifecycleError?.let { err ->
                         Div({ classes("as-item-error") }) { Text(err) }
                     }
@@ -159,15 +159,15 @@ fun ItemTable(
 fun ItemDrillIn(mediaLinkId: MediaLinkId) {
     val client = LocalAnyStreamClient.current
     val router = Router.current
-    val pager = rememberActivityPager<ItemDetailView, Unit>(mediaLinkId) {
+    val pager = rememberActivityPager<ItemDetailView, Unit>("item", mediaLinkId) {
         CursorPage(listOf(client.activity.itemDetail(mediaLinkId)), null)
     }
     val page by pager.state.collectAsState()
 
     Button({
         classes("as-back-btn")
-        onClick { router.navigate("/settings/activity/items") }
-    }) { Text("← Back to Items") }
+        onClick { router.navigate("/settings/library/items") }
+    }) { Text("← Back to Needs attention") }
 
     PageControls(pager, page)
     val view = page.items.firstOrNull() ?: return
@@ -175,21 +175,23 @@ fun ItemDrillIn(mediaLinkId: MediaLinkId) {
 
     Div({ classes("as-screen-title-row") }) {
         H2({ classes("as-screen-title") }) {
-            Text(item.metadataTitle ?: "Unknown title")
+            Text(item.metadataTitle ?: item.filePath.substringAfterLast('/'))
         }
         LifecyclePill(item.lifecycleState)
     }
-    Div({ classes("as-item-drill-path") }) { Text(item.filePath) }
+    Div({ classes("as-item-drill-path") }) { Text(item.filePath.substringAfterLast('/')) }
     item.lifecycleError?.let { err ->
         Div({ classes("as-item-drill-error") }) { Text(err) }
     }
 
-    SectionTitle("Timeline")
-    if (view.timeline.isEmpty()) {
-        Div({ classes("as-tasks-drawer-empty") }) { Text("No recorded events yet.") }
-    } else {
-        Div({ classes("as-item-timeline") }) {
-            view.timeline.forEach { entry -> TimelineEntry(entry) }
+    ItemActions(item) { client.activityStore.invalidate(item.libraryId) }
+    anystream.components.activity.Disclosure("Technical details") {
+        P { Text(item.filePath) }
+        P { Text("Recent errors and retries are kept for up to 7 days. Current file status is retained.") }
+        if (view.timeline.isEmpty()) {
+            P { Text("No recent diagnostic events.") }
+        } else {
+            Div({ classes("as-item-timeline") }) { view.timeline.forEach { TimelineEntry(it) } }
         }
     }
 }
