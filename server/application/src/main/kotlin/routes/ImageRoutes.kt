@@ -21,9 +21,11 @@ import anystream.db.MetadataDao
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
 import anystream.metadata.core.MetadataImageStore
+import anystream.metadata.core.PersonImageStore
 import anystream.metadata.core.pathBucketFor
 import anystream.models.ImageType
 import anystream.models.MetadataId
+import anystream.models.TagId
 import anystream.util.isRemoteId
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -51,6 +53,7 @@ class ImageRoutes(
     val dataPath: Path,
     val imageStore: MetadataImageStore,
     val metadataDao: MetadataDao,
+    val personImages: PersonImageStore,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/image") {
@@ -85,11 +88,9 @@ class ImageRoutes(
         @Suppress("UNUSED_VARIABLE")
         val width = call.parameters["width"]?.toIntOrNull() ?: 0
 
-        // Person image cache lived only in the legacy provider's on-disk layout.
-        // The new MetadataImageStore is content-hash addressed and metadata-only,
-        // so cast/crew avatars are no longer served from this endpoint.
         if (imageTypeRaw == "people") {
-            return call.respond(NotFound)
+            val imagePath = personImages.get(TagId(imageKey)) ?: return call.respond(NotFound)
+            return call.respondPath(imagePath)
         }
         val imageType = ImageType.fromLegacyString(imageTypeRaw)
             ?: return call.respond(UnprocessableEntity, "unknown imageType '$imageTypeRaw'")

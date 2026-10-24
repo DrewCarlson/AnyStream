@@ -23,6 +23,7 @@ import anystream.db.MetadataDao
 import anystream.di.ServerScope
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
+import anystream.models.MediaType
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -101,7 +102,20 @@ suspend fun CommandTarget.resolveScope(
             // don't reach here from a route; they're enqueued by a worker that
             // already knows its own scope and threads it through directly.
             val links = mediaLinkDao.findByMetadataId(metadataId)
-            val link = links.firstOrNull() ?: return null
+            val link = links.firstOrNull() ?: when (metadataDao.findType(metadataId)) {
+                MediaType.TV_SHOW -> {
+                    mediaLinkDao.findByRootMetadataIds(listOf(metadataId)).minByOrNull { it.id.value }
+                }
+
+                MediaType.TV_SEASON -> {
+                    val episodes = metadataDao.findAllByParentIdAndType(metadataId, MediaType.TV_EPISODE)
+                    mediaLinkDao.findByMetadataIds(episodes.map { it.id }).minByOrNull { it.id.value }
+                }
+
+                else -> {
+                    null
+                }
+            } ?: return null
             val directory = libraryDao.fetchDirectory(link.directoryId) ?: return null
             JobScope(directory.libraryId, directory.id)
         }

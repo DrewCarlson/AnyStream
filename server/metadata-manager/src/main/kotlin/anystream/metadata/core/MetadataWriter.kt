@@ -84,6 +84,7 @@ class MetadataWriter(
     private val refreshCadence: RefreshCadence? = null,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
+    private val creditsWriter = MetadataCreditsWriter(db)
 
     suspend fun write(
         record: ProviderRecord,
@@ -157,6 +158,8 @@ class MetadataWriter(
             fields = movieScalarFields(record),
         )
 
+        creditsWriter.replace(metadataId, record.credits)
+
         val pending = record.images.distinctBy { it.imageType }.map { source ->
             PendingImageDownload(
                 metadataId = metadataId,
@@ -218,6 +221,8 @@ class MetadataWriter(
             ),
         )
 
+        creditsWriter.replace(showId, record.credits)
+
         val seasonIds = mutableListOf<MetadataId>()
         val episodeIds = mutableListOf<MetadataId>()
         val pending = mutableListOf<PendingImageDownload>()
@@ -276,6 +281,7 @@ class MetadataWriter(
                     insert = episodeExisting == null,
                     nextRefreshAt = nextRefreshFor(episode, now),
                 )
+                creditsWriter.replace(episodeId, episode.credits)
                 episodeIds += episodeId
                 episode.images.distinctBy { it.imageType }.forEach { src ->
                     pending += PendingImageDownload(episodeId, src)

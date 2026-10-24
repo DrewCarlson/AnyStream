@@ -56,7 +56,7 @@ class TagsDao(
         tmdbId: Int?,
     ): TagId {
         val id = TagId(ObjectId.next())
-        val record = TagRecord(id, name, tmdbId, type)
+        val record = TagRecord(id, name, tmdbId, type, null)
         val newTag: Tag = db.newRecordAsync(TAG, record)
         return newTag.id
     }
@@ -169,7 +169,7 @@ class TagsDao(
                 }
             }.await()
 
-        return Pair(cast, crew)
+        return Pair(cast.distinctBy { it.person.id to it.character }, crew.distinctBy { it.person.id to it.job })
     }
 
     suspend fun findPersonByTmdbId(tmdbId: Int): Person? = findByTmdbId(tmdbId, TagType.PERSON)

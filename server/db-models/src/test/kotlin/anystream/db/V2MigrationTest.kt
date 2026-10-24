@@ -19,6 +19,7 @@ package anystream.db
 
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainAll
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotBeEmpty
@@ -55,11 +56,20 @@ class V2MigrationTest :
             names shouldContainAll setOf(
                 "setting",
                 "job",
-                "job_log",
                 "command_policy",
                 "metadata_image",
                 "metadata_field_source",
             )
+        }
+
+        test("completed task logs are removed") {
+            tablesNamed() shouldNotContain "job_log"
+        }
+
+        test("person profiles have a source URL and lookup indexes") {
+            columnsOf("tag") shouldContainAll setOf("profile_image_url")
+            indexesOf("tag") shouldContainAll setOf("idx_tag_identity")
+            indexesOf("metadata_credit") shouldContainAll setOf("idx_metadata_credit_metadata")
         }
 
         test("new views are created") {

@@ -198,8 +198,11 @@ class MetadataDbQueries(
                     .findByUserIdAndMetadataIds(userId, episodeRecords.map(Metadata::id))
                     .maxByOrNull(PlaybackState::updatedAt)
             }
+        val (cast, crew) = tagsDao.findCastAndCrewForMetadata(tvShowId)
         return SeasonResponse(
             season = seasonRecord.toTvSeasonModel(),
+            cast = cast,
+            crew = crew,
             show = tvShowRecord.toTvShowModel(),
             episodes = episodeRecords.map(Metadata::toTvEpisodeModel),
             mediaLinkMap = mediaLinks,

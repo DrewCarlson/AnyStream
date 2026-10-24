@@ -22,6 +22,7 @@ dependencies {
     implementation(libsServer.anystreamWire)
 
     testImplementation(projects.server.dbModels.testing)
+    testImplementation(libsCommon.ktor.client.mock)
     testImplementation(libsCommon.ktor.client.cio)
     testImplementation(libsCommon.ktor.client.logging)
     testImplementation(kotlin("reflect"))

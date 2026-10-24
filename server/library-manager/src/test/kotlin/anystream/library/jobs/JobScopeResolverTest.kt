@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.library.jobs
 
 import anystream.db.LibraryDao
@@ -35,10 +52,11 @@ class JobScopeResolverTest :
         val metadataDao by bindForTest({ MetadataDao(db) })
         val fs by bindFileSystem()
 
-        suspend fun firstMovieLibrary() = run {
-            libraryDao.insertDefaultLibraries().shouldBeTrue()
-            libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
-        }
+        suspend fun firstMovieLibrary() =
+            run {
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+            }
 
         // ── Library ──────────────────────────────────────────────────────────
 
@@ -48,7 +66,8 @@ class JobScopeResolverTest :
                 val rootPath = fs.getPath("/movies").createDirectory().absolutePathString()
 
                 val target = CommandTarget.Library(library.id, rootPath)
-                val scope = target.resolveScope(libraryDao, mediaLinkDao, metadataDao)
+                val scope = target
+                    .resolveScope(libraryDao, mediaLinkDao, metadataDao)
                     .shouldNotBeNull()
 
                 scope.libraryId shouldBe library.id
@@ -65,7 +84,8 @@ class JobScopeResolverTest :
                 val seeded = libraryDao.insertDirectory(parentId = null, libraryId = library.id, path = rootPath)
 
                 val target = CommandTarget.Library(library.id, rootPath)
-                val scope = target.resolveScope(libraryDao, mediaLinkDao, metadataDao)
+                val scope = target
+                    .resolveScope(libraryDao, mediaLinkDao, metadataDao)
                     .shouldNotBeNull()
 
                 scope.directoryId shouldBe seeded.id
@@ -101,7 +121,8 @@ class JobScopeResolverTest :
                 val second = libraryDao.insertDirectory(parentId = null, libraryId = library.id, path = secondPath)
 
                 val target = CommandTarget.Library(library.id, path = null)
-                val scope = target.resolveScope(libraryDao, mediaLinkDao, metadataDao)
+                val scope = target
+                    .resolveScope(libraryDao, mediaLinkDao, metadataDao)
                     .shouldNotBeNull()
                 // Smaller id wins so the bucket is stable across calls.
                 scope.directoryId shouldBe minOf(first.id.value, second.id.value).let { id ->
@@ -118,7 +139,8 @@ class JobScopeResolverTest :
                 val directory = libraryDao.insertDirectory(parentId = null, libraryId = library.id, path = rootPath)
 
                 val target = CommandTarget.Directory(directory.id)
-                val scope = target.resolveScope(libraryDao, mediaLinkDao, metadataDao)
+                val scope = target
+                    .resolveScope(libraryDao, mediaLinkDao, metadataDao)
                     .shouldNotBeNull()
 
                 scope.libraryId shouldBe library.id
@@ -143,7 +165,8 @@ class JobScopeResolverTest :
                 mediaLinkDao.insertLink(link).shouldBeTrue()
 
                 val target = CommandTarget.MediaLink(link.id)
-                val scope = target.resolveScope(libraryDao, mediaLinkDao, metadataDao)
+                val scope = target
+                    .resolveScope(libraryDao, mediaLinkDao, metadataDao)
                     .shouldNotBeNull()
 
                 scope.libraryId shouldBe library.id
@@ -176,17 +199,58 @@ class JobScopeResolverTest :
                     ),
                 )
                 val videoPath = fs.getPath("/movies/v.mkv").createFile()
-                val link = videoPath.toMediaLink(MediaKind.MOVIE, Descriptor.VIDEO, directory.id)
+                val link = videoPath
+                    .toMediaLink(MediaKind.MOVIE, Descriptor.VIDEO, directory.id)
                     .copy(metadataId = metadataId)
                 mediaLinkDao.insertLink(link).shouldBeTrue()
 
                 val target = CommandTarget.Metadata(metadataId)
-                val scope = target.resolveScope(libraryDao, mediaLinkDao, metadataDao)
+                val scope = target
+                    .resolveScope(libraryDao, mediaLinkDao, metadataDao)
                     .shouldNotBeNull()
 
                 scope.libraryId shouldBe library.id
                 scope.directoryId shouldBe directory.id
             }
+
+        test("Show and season targets resolve through their episode files") {
+            libraryDao.insertDefaultLibraries()
+            val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.TV }
+            val rootPath = fs.getPath("/tv").createDirectory().absolutePathString()
+            val directory = libraryDao.insertDirectory(parentId = null, libraryId = library.id, path = rootPath)
+            val now = Clock.System.now()
+            val show = Metadata(
+                id = MetadataId(ObjectId.next()),
+                title = "Show",
+                mediaKind = MediaKind.TV,
+                mediaType = MediaType.TV_SHOW,
+                createdAt = now,
+                updatedAt = now,
+            )
+            val season = show.copy(
+                id = MetadataId(ObjectId.next()),
+                parentId = show.id,
+                rootId = show.id,
+                mediaType = MediaType.TV_SEASON,
+            )
+            val episode = show.copy(
+                id = MetadataId(ObjectId.next()),
+                parentId = season.id,
+                rootId = show.id,
+                mediaType = MediaType.TV_EPISODE,
+            )
+            listOf(show, season, episode).forEach { metadataDao.insertMetadata(it) }
+            val link = fs
+                .getPath("/tv/episode.mkv")
+                .createFile()
+                .toMediaLink(MediaKind.TV, Descriptor.VIDEO, directory.id)
+                .copy(metadataId = episode.id, rootMetadataId = show.id)
+            mediaLinkDao.insertLink(link).shouldBeTrue()
+            for (id in listOf(show.id, season.id, episode.id)) {
+                CommandTarget.Metadata(id).resolveScope(libraryDao, mediaLinkDao, metadataDao) shouldBe
+                    JobScope(library.id, directory.id)
+            }
+        }
 
         test("Metadata target with no media link returns null")
             .config(timeout = Duration.parse("10s")) {
