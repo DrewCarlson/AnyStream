@@ -24,16 +24,39 @@ import anystream.models.MediaLinkId
 import anystream.models.api.FolderListView
 import anystream.models.api.ItemDetailView
 import anystream.models.api.ItemListView
+import anystream.models.api.ItemMatchCandidate
+import anystream.models.api.ItemMatchRequest
 import anystream.models.api.OperationDetailView
 import anystream.models.api.OperationListView
 import anystream.models.api.OperationTasksPageView
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
 
 class ActivityApiClient(
     private val core: AnyStreamApiCore,
 ) {
+    suspend fun retryItem(id: MediaLinkId): anystream.commands.CommandAcceptance =
+        core.http.post("/api/activity/items/${id.value}/retry").bodyOrThrow()
+
+    suspend fun matches(
+        id: MediaLinkId,
+        query: String,
+    ): List<ItemMatchCandidate> = core.http.get("/api/activity/items/${id.value}/matches") { parameter("query", query) }.bodyOrThrow()
+
+    suspend fun matchItem(
+        id: MediaLinkId,
+        remoteId: String,
+    ): anystream.commands.CommandAcceptance =
+        core.http
+            .post("/api/activity/items/${id.value}/match") {
+                contentType(ContentType.Application.Json)
+                setBody(ItemMatchRequest(remoteId))
+            }.bodyOrThrow()
+
     /** Library → folders tree with rollups + active operations. */
     suspend fun listFolders(): FolderListView = core.http.get("/api/activity/folders").bodyOrThrow()
 

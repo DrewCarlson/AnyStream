@@ -120,9 +120,43 @@ class Identifier(
             return WorkerOutcome.Success(Unit)
         }
 
+        jobRow.payload.decodeJobPayload<JobPayload.ManualMatch>()?.let { chosen ->
+            val remote = chosen.remoteId
+            if (remote.kind != link.mediaKind) return matchFailed(link.id, "Selected match has the wrong media type")
+            val episode = if (link.mediaKind == MediaKind.TV) {
+                link.filePath?.let {
+                    tvParser.parseFileName(fs.getPath(it)) as? ParsedFileNameResult.Tv.EpisodeFile
+                }
+            } else {
+                null
+            }
+            val extras = remote.extras as? anystream.models.RemoteIdExtras.TvShowExtras
+            val season = extras?.seasonNumber ?: episode?.seasonNumber
+            val number = extras?.episodeNumber ?: episode?.episodeNumber
+            if (link.mediaKind == MediaKind.TV && (season == null || number == null)) {
+                return matchFailed(link.id, "Choose a season and episode for this file")
+            }
+            val rootRemote = if (link.mediaKind == MediaKind.TV) anystream.models.RemoteId("${remote.provider}:tv:${remote.id}") else remote
+            val resume = JobPayload.Identify(rootRemote, season, number, force = true)
+            if (metadataDao.findByRemoteId(rootRemote.canonical) != null) {
+                return resumeAfterRefresh(link, resume, rootJobId, scope, trigger)
+            }
+            val target = if (link.mediaKind == MediaKind.TV) {
+                MetadataTarget.Show(MetadataId(rootRemote.canonical))
+            } else {
+                MetadataTarget.Movie(MetadataId(rootRemote.canonical))
+            }
+            val refreshJob = enqueueRefresh(LibraryCommand.RefreshMetadata(target, RefreshDepth.SELF_ONLY), rootJobId, scope, trigger)
+                ?: return matchFailed(link.id, "Metadata refresh was rejected")
+            reEnqueueWithParent(link, refreshJob, resume, rootJobId, scope, trigger)
+            return WorkerOutcome.Success(Unit)
+        }
+
         // Already identified by a prior pass (e.g. recovered after restart
         // or a stale resume) — skip the search/link/analyze chain.
-        if (link.metadataId != null && link.lifecycleState in IDENTIFIED_LIFECYCLE_STATES) {
+        if (jobRow.payload.decodeJobPayload<JobPayload.Identify>()?.force != true && link.metadataId != null &&
+            link.lifecycleState in IDENTIFIED_LIFECYCLE_STATES
+        ) {
             return WorkerOutcome.Success(Unit)
         }
 
@@ -181,7 +215,14 @@ class Identifier(
         // IDENTIFY job re-runs and re-resolves the row.
         val existing = metadataDao.findByRemoteId(match.remoteId.canonical)
         if (existing != null) {
-            return linkAndAnalyze(link, targetId = existing.id, rootId = existing.id, rootJobId = rootJobId, scope = scope, trigger = trigger)
+            return linkAndAnalyze(
+                link,
+                targetId = existing.id,
+                rootId = existing.id,
+                rootJobId = rootJobId,
+                scope = scope,
+                trigger = trigger,
+            )
         }
         val refreshJob = enqueueRefresh(
             LibraryCommand.RefreshMetadata(

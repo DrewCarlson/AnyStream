@@ -27,13 +27,13 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.pojos.toMediaLink
 import anystream.library.CommandCoordinator
-import anystream.library.jobs.stubJobScopeResolver
 import anystream.library.jobs.JobPayload
-import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.encode
+import anystream.library.jobs.stubJobScopeResolver
+import anystream.library.jobs.testNewJobRow
 import anystream.library.policy.PolicyResolver
 import anystream.library.policy.SqliteCommandPolicyDao
 import anystream.metadata.core.CoreMetadataService
@@ -258,6 +258,45 @@ class IdentifierTest :
                         targetId = link.id.value,
                         targetPath = "/${link.directoryId.value}/${link.id.value}",
                         payload = JobPayload.Identify(rootRemoteId = remoteId).encode(),
+                        nextAttemptAt = 0,
+                    ),
+                )
+                val claimed = queue.claimNext(Stage.IDENTIFY, "test")!!
+                identifier.run(claimed).shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+
+                mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.MATCHED
+                jobDao
+                    .listByTarget(TargetKind.MEDIA_LINK.name, link.id.value)
+                    .filter { it.stage == Stage.ANALYZE }
+                    .shouldHaveSize(1)
+            }
+
+        test("manual match uses the selected metadata without provider search")
+            .config(timeout = testTimeout) {
+                val (link, _) = seedScannedMovie()
+                val remoteId = RemoteId.parseOrThrow("wire:movie:7")
+                val now = Clock.System.now()
+                metadataDao.insertMetadata(
+                    Metadata(
+                        id = MetadataId(ObjectId.next()),
+                        remoteId = remoteId.canonical,
+                        title = "My Movie",
+                        mediaKind = MediaKind.MOVIE,
+                        mediaType = MediaType.MOVIE,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+                val provider = SearchOnlyProvider(matches = emptyList())
+                val (identifier, jobDao, queue) = makeIdentifier(provider)
+
+                queue.submit(
+                    testNewJobRow(
+                        stage = Stage.IDENTIFY,
+                        targetKind = TargetKind.MEDIA_LINK,
+                        targetId = link.id.value,
+                        targetPath = "/${link.directoryId.value}/${link.id.value}",
+                        payload = JobPayload.ManualMatch(remoteId).encode(),
                         nextAttemptAt = 0,
                     ),
                 )

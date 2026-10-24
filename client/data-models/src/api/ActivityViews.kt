@@ -211,3 +211,15 @@ data class LibraryFoldersView(
 data class FolderListView(
     val libraries: List<LibraryFoldersView>,
 )
+
+@Serializable
+data class ItemMatchCandidate(
+    val remoteId: String,
+    val title: String,
+    val year: Int? = null,
+)
+
+@Serializable
+data class ItemMatchRequest(
+    val remoteId: String,
+)

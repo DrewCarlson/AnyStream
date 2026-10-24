@@ -33,6 +33,11 @@ import kotlinx.serialization.json.Json
  */
 @Serializable
 sealed interface JobPayload {
+    @Serializable
+    data class ManualMatch(
+        val remoteId: RemoteId,
+    ) : JobPayload
+
     /** DISCOVER: the initial root path for an `AddLibraryRoot` command. */
     @Serializable
     data class AddLibraryRoot(
@@ -61,6 +66,7 @@ sealed interface JobPayload {
         val rootRemoteId: RemoteId,
         val seasonNumber: Int? = null,
         val episodeNumber: Int? = null,
+        val force: Boolean = false,
     ) : JobPayload
 }
 

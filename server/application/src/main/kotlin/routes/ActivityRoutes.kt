@@ -42,6 +42,8 @@ import anystream.models.api.FolderListView
 import anystream.models.api.FolderView
 import anystream.models.api.ItemDetailView
 import anystream.models.api.ItemListView
+import anystream.models.api.ItemMatchCandidate
+import anystream.models.api.ItemMatchRequest
 import anystream.models.api.ItemSummaryView
 import anystream.models.api.ItemTimelineEntryView
 import anystream.models.api.LibraryFoldersView
@@ -60,6 +62,7 @@ import dev.zacsweers.metro.binding
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.server.auth.authenticate
+import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
@@ -86,6 +89,9 @@ import org.drewcarlson.ktor.permissions.withPermission
 class ActivityRoutes(
     private val activityQueries: ActivityQueries,
     private val libraryDao: LibraryDao,
+    private val mediaLinkDao: anystream.db.MediaLinkDao,
+    private val coordinator: anystream.library.LibraryCoordinator,
+    private val metadata: anystream.metadata.core.CoreMetadataService,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/activity") {
@@ -101,6 +107,39 @@ class ActivityRoutes(
                     route("/items") {
                         get { listItems() }
                         get("/{mediaLinkId}") { itemDetail() }
+                        post("/{mediaLinkId}/retry") {
+                            val id = call.parameters["mediaLinkId"]?.let(::MediaLinkId) ?: return@post call.respond(UnprocessableEntity)
+                            if (mediaLinkDao.findById(id) == null) return@post call.respond(NotFound)
+                            call.respond(coordinator.identify(anystream.models.LibraryTarget.MediaLink(id)))
+                        }
+                        get("/{mediaLinkId}/matches") {
+                            val id = call.parameters["mediaLinkId"]?.let(::MediaLinkId) ?: return@get call.respond(UnprocessableEntity)
+                            val item = mediaLinkDao.findById(id) ?: return@get call.respond(NotFound)
+                            val query =
+                                call.parameters["query"]?.trim()?.takeIf { it.isNotEmpty() } ?: return@get call.respond(UnprocessableEntity)
+                            when (
+                                val result = metadata.search(
+                                    anystream.metadata.core.api
+                                        .ProviderQuery(item.mediaKind, text = query),
+                                )
+                            ) {
+                                is anystream.commands.WorkerOutcome.Success -> call.respond(
+                                    result.value.take(20).map {
+                                        ItemMatchCandidate(it.remoteId.canonical, it.title, it.year)
+                                    },
+                                )
+
+                                else -> call.respond(io.ktor.http.HttpStatusCode.BadGateway)
+                            }
+                        }
+                        post("/{mediaLinkId}/match") {
+                            val id = call.parameters["mediaLinkId"]?.let(::MediaLinkId) ?: return@post call.respond(UnprocessableEntity)
+                            val item = mediaLinkDao.findById(id) ?: return@post call.respond(NotFound)
+                            val remoteId = anystream.models.RemoteId
+                                .parse(call.receive<ItemMatchRequest>().remoteId)
+                                ?.takeIf { it.kind == item.mediaKind } ?: return@post call.respond(UnprocessableEntity)
+                            call.respond(coordinator.rematch(id, remoteId))
+                        }
                     }
                 }
             }

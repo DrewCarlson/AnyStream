@@ -171,6 +171,7 @@ class CommandCoordinator(
 
     private fun payloadFor(command: LibraryCommand): String? =
         when (command) {
+            is LibraryCommand.RematchMediaLink -> JobPayload.ManualMatch(command.remoteId).encode()
             is LibraryCommand.RefreshMetadata -> JobPayload.RefreshMetadata(command.depth).encode()
             is LibraryCommand.AddLibraryRoot -> JobPayload.AddLibraryRoot(command.path).encode()
             else -> null
