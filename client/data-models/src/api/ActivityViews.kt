@@ -217,6 +217,9 @@ data class ItemMatchCandidate(
     val remoteId: String,
     val title: String,
     val year: Int? = null,
+    val overview: String? = null,
+    val posterUrl: String? = null,
+    val mediaKind: anystream.models.MediaKind = anystream.models.MediaKind.MOVIE,
 )
 
 @Serializable

@@ -52,10 +52,17 @@ fun <T, C> rememberActivityPager(
 fun <T, C> PageControls(
     pager: CursorPager<T, C>,
     state: PagingState<T>,
+    showLoading: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     Div({ classes("as-activity-toolbar") }) {
-        if (state.loading) Text("Loading…")
+        if (state.loading && showLoading) {
+            Div({
+                classes("spinner-border", "spinner-border-sm")
+                attr("role", "status")
+                attr("aria-label", "Loading")
+            })
+        }
         if (state.failed) {
             Text("Could not load records. ")
             Button({

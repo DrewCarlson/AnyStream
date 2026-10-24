@@ -3198,13 +3198,10 @@ $tone-good:      #7cf2a0;
   font-weight: 500;
 
   &.active {
-    color: #0a0a0c;
+    color: white;
     font-weight: 600;
-    &.tone-broken    { background: $tone-broken; }
-    &.tone-unmatched { background: $tone-unmatched; }
-    &.tone-inflight  { background: $tone-inflight; }
-    &.tone-ok        { background: $tone-good; }
-    &.tone-all       { background: $primary; color: white; }
+    background: rgba(255, 255, 255, .1);
+    border-color: rgba(255, 255, 255, .3);
   }
 }
 
@@ -3233,10 +3230,12 @@ $tone-good:      #7cf2a0;
 
 .as-item-row {
   display: grid;
-  grid-template-columns: 1fr 130px 100px 120px;
+  grid-template-columns: minmax(0, 1fr) 110px 100px 110px;
   gap: 14px;
-  padding: 12px 14px;
+  padding: 18px;
   align-items: center;
+  > :first-child { min-width: 0; }
+  &:focus-visible { outline: 2px solid $primary; outline-offset: -2px; }
 
   &.with-divider { border-bottom: 1px solid var(--bs-border-color); }
 
@@ -3247,13 +3246,13 @@ $tone-good:      #7cf2a0;
 }
 
 .as-item-title {
-  font-size: 13px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
   font-weight: 600;
 }
 
 .as-item-title-unknown {
-  color: rgba(255, 255, 255, 0.45);
-  font-style: italic;
+  color: rgba(255, 255, 255, 0.85);
 }
 
 .as-item-path {
@@ -3573,10 +3572,12 @@ $tone-good:      #7cf2a0;
   flex-wrap: wrap;
 }
 
+.as-attention-title { font-size: 18px; margin: 6px 0 10px; }
+
 .as-items-verb-descr {
-  font-size: 11px;
+  font-size: 13px;
   color: rgba(255, 255, 255, 0.5);
-  margin: 4px 0 14px;
+  margin: 4px 0 20px;
 }
 
 .as-item-trailing {

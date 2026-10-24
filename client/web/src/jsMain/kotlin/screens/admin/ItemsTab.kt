@@ -25,12 +25,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.client.util.CursorPage
-import anystream.components.activity.LifecyclePill
+import anystream.components.activity.ItemStatePill
 import anystream.components.activity.PageControls
-import anystream.components.activity.Pagination
-import anystream.components.activity.SectionTitle
 import anystream.components.activity.rememberActivityPager
-import anystream.components.activity.usePaged
 import anystream.models.MediaLinkId
 import anystream.models.api.ItemDetailView
 import anystream.models.api.ItemSummaryView
@@ -41,6 +38,7 @@ import app.softwork.routingcompose.Router
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.H2
+import org.jetbrains.compose.web.dom.H3
 import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
@@ -53,12 +51,12 @@ private data class VerbCategory(
 )
 
 private val VERB_CATEGORIES = listOf(
-    VerbCategory("attention", "Needs attention", "broken", "Files that need a match or a retry"),
+    VerbCategory("attention", "Needs attention", "broken", "Choose a match for unidentified files, or review processing errors and retry."),
     VerbCategory("all", "All files", "all", "Everything tracked"),
-    VerbCategory("broken", "Broken", "broken", "Failed — retry or rematch"),
-    VerbCategory("unmatched", "Unmatched", "unmatched", "Scanned but no candidate"),
-    VerbCategory("inflight", "In flight", "inflight", "Currently moving through pipeline"),
-    VerbCategory("ok", "Healthy", "ok", "Finished cleanly"),
+    VerbCategory("broken", "Broken", "broken", "Files with processing errors. Check the details, fix the cause, then retry."),
+    VerbCategory("unmatched", "Unmatched", "unmatched", "Files without a matching title. Choose a movie or series to continue."),
+    VerbCategory("inflight", "In flight", "inflight", "Files currently being processed"),
+    VerbCategory("ok", "Healthy", "ok", "Files ready to watch"),
 )
 
 @Composable
@@ -86,14 +84,16 @@ fun ItemsTab() {
     }
     val page by pager.state.collectAsState()
     val active = VERB_CATEGORIES.first { it.key == filter }
-    val perPage = 25
 
+    H3({ classes("as-attention-title") }) { Text("Review library files") }
+    P({ classes("as-items-verb-descr") }) { Text(active.descr) }
     Div({ classes("as-activity-toolbar") }) {
         Div({ classes("as-items-verb-chips") }) {
             VERB_CATEGORIES.forEach { c ->
                 Button({
                     classes("as-items-verb-chip", "tone-${c.tone}")
                     if (filter == c.key) classes("active")
+                    attr("aria-pressed", (filter == c.key).toString())
                     onClick { filter = c.key }
                 }) {
                     Text(c.label)
@@ -104,14 +104,13 @@ fun ItemsTab() {
         Span({ classes("as-activity-toolbar-count") }) { Text("${page.items.size} items loaded") }
     }
 
-    P({ classes("as-items-verb-descr") }) { Text(active.descr) }
-
+    if (page.loading && page.items.isEmpty()) ItemLoading()
     if (page.items.isNotEmpty() || (!page.loading && !page.failed)) {
         ItemTable(page.items) { mediaLinkId ->
             router.navigate("/settings/library/items/${mediaLinkId.value}")
         }
     }
-    PageControls(pager, page)
+    PageControls(pager, page, showLoading = page.items.isNotEmpty())
 }
 
 @Composable
@@ -121,7 +120,11 @@ fun ItemTable(
 ) {
     Div({ classes("as-item-table") }) {
         if (items.isEmpty()) {
-            Div({ classes("as-tasks-drawer-empty") }) { Text("Nothing matches.") }
+            Div({ classes("as-attention-empty") }) {
+                anystream.components.activity.BiIcon("bi-check2-circle")
+                H3 { Text("No files to show") }
+                P { Text("Files in this category will appear here after a library scan.") }
+            }
             return@Div
         }
         items.forEachIndexed { i, item ->
@@ -129,6 +132,11 @@ fun ItemTable(
                 classes("as-item-row")
                 if (i < items.size - 1) classes("with-divider")
                 if (onOpen != null) {
+                    attr("role", "link")
+                    attr("tabindex", "0")
+                    onKeyDown {
+                        if (it.key == "Enter") onOpen(item.mediaLinkId)
+                    }
                     classes("clickable")
                     onClick { onOpen(item.mediaLinkId) }
                 }
@@ -140,12 +148,21 @@ fun ItemTable(
                     }) {
                         Text(item.metadataTitle ?: item.filePath.substringAfterLast('/'))
                     }
-                    Div({ classes("as-item-path") }) { Text(item.filePath.substringAfterLast('/')) }
-                    item.lifecycleError?.let { err ->
-                        Div({ classes("as-item-error") }) { Text(err) }
+                    if (item.metadataTitle != null) {
+                        Div({ classes("as-item-path") }) { Text(item.filePath.substringAfterLast('/')) }
+                    }
+                    Div({ classes("as-item-hint") }) {
+                        Text(
+                            when (item.verbState) {
+                                ItemVerbState.UNMATCHED -> "Choose a matching title"
+                                ItemVerbState.BROKEN -> item.lifecycleError ?: "Review the error and retry processing"
+                                ItemVerbState.IN_FLIGHT -> "Processing this file…"
+                                else -> "Ready to watch"
+                            },
+                        )
                     }
                 }
-                Div { LifecyclePill(item.lifecycleState) }
+                Div { ItemStatePill(item.verbState) }
                 Div({ classes("as-item-library") }) { Text(item.libraryName.orEmpty()) }
                 Div({ classes("as-item-trailing") }) {
                     Text(relativeTimeAgo(item.lifecycleUpdatedAt))
@@ -169,30 +186,49 @@ fun ItemDrillIn(mediaLinkId: MediaLinkId) {
         onClick { router.navigate("/settings/library/items") }
     }) { Text("← Back to Needs attention") }
 
-    PageControls(pager, page)
-    val view = page.items.firstOrNull() ?: return
+    val view = page.items.firstOrNull()
+    if (view == null) {
+        if (!page.failed) ItemLoading()
+        PageControls(pager, page, showLoading = false)
+        return
+    }
     val item = view.summary
-
-    Div({ classes("as-screen-title-row") }) {
-        H2({ classes("as-screen-title") }) {
-            Text(item.metadataTitle ?: item.filePath.substringAfterLast('/'))
+    Div({
+        classes("as-item-detail")
+        attr("aria-busy", page.loading.toString())
+    }) {
+        Div({ classes("as-item-overview") }) {
+            Div({ classes("as-item-detail-meta") }) {
+                Span { Text(item.libraryName.orEmpty()) }
+                ItemStatePill(item.verbState)
+            }
+            H2({ classes("as-screen-title") }) {
+                Text(item.metadataTitle ?: item.filePath.substringAfterLast('/'))
+            }
+            if (item.metadataTitle != null) {
+                Div({ classes("as-item-drill-path") }) { Text(item.filePath.substringAfterLast('/')) }
+            }
+            if (item.verbState == ItemVerbState.BROKEN) {
+                item.lifecycleError?.let { err ->
+                    Div({ classes("as-item-drill-error") }) { Text(err) }
+                }
+            }
+            ItemActions(item) { client.activityStore.invalidate(item.libraryId) }
         }
-        LifecyclePill(item.lifecycleState)
-    }
-    Div({ classes("as-item-drill-path") }) { Text(item.filePath.substringAfterLast('/')) }
-    item.lifecycleError?.let { err ->
-        Div({ classes("as-item-drill-error") }) { Text(err) }
-    }
-
-    ItemActions(item) { client.activityStore.invalidate(item.libraryId) }
-    anystream.components.activity.Disclosure("Technical details") {
-        P { Text(item.filePath) }
-        P { Text("Recent errors and retries are kept for up to 7 days. Current file status is retained.") }
-        if (view.timeline.isEmpty()) {
-            P { Text("No recent diagnostic events.") }
-        } else {
-            Div({ classes("as-item-timeline") }) { view.timeline.forEach { TimelineEntry(it) } }
+        anystream.components.activity.Disclosure("Technical details") {
+            Div({ classes("as-item-diagnostics") }) {
+                H3 { Text("File location") }
+                P({ classes("as-diagnostic-path") }) { Text(item.filePath) }
+                H3 { Text("Recent diagnostics") }
+                P { Text("Errors and retries from the last 7 days.") }
+                if (view.timeline.isEmpty()) {
+                    P { Text("No recent diagnostic events.") }
+                } else {
+                    Div({ classes("as-item-timeline") }) { view.timeline.forEach { TimelineEntry(it) } }
+                }
+            }
         }
+        PageControls(pager, page, showLoading = false)
     }
 }
 
@@ -205,5 +241,16 @@ private fun TimelineEntry(entry: ItemTimelineEntryView) {
             Text(entry.detail ?: "")
         }
         Span({ classes("as-item-timeline-at") }) { Text(relativeTimeAgo(entry.at)) }
+    }
+}
+
+@Composable
+private fun ItemLoading() {
+    Div({
+        classes("as-item-loading")
+        attr("role", "status")
+        attr("aria-label", "Loading file details")
+    }) {
+        repeat(3) { Div({ classes("as-skeleton-line") }) }
     }
 }

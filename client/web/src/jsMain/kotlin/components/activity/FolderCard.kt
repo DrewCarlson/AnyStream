@@ -22,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import anystream.models.MediaKind
 import anystream.models.api.FolderView
 import anystream.models.api.OperationStateView
 import anystream.models.api.OperationSummaryView
@@ -32,15 +31,9 @@ import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 
-/**
- * Unified per-folder row. Same layout for active and idle; only the right
- * side and accent change. Tone comes from the library's MediaKind.
- */
 @Composable
 fun FolderCard(
     folder: FolderView,
-    libraryName: String,
-    mediaKind: MediaKind,
     onOpen: () -> Unit,
     onRescan: () -> Unit = {},
     onCancel: () -> Unit = {},
@@ -48,7 +41,6 @@ fun FolderCard(
     var hover by remember { mutableStateOf(false) }
     val activeOp = folder.activeOperation
     val active = activeOp != null && (activeOp.state == OperationStateView.Running || activeOp.backgroundTasks > 0)
-    val typeMeta = libraryTypeMeta(mediaKind)
 
     Div({
         classes("as-folder-card")
@@ -61,19 +53,14 @@ fun FolderCard(
         if (active) {
             Div({ classes("as-folder-card-rail") })
         }
-        // Library type icon
         Div({
             classes("as-folder-card-icon")
-            attr("style", "color: ${typeMeta.tone};")
         }) {
-            BiIcon(typeMeta.icon)
+            BiIcon("bi-folder")
         }
 
-        // Left block — name + path + secondary stats
         Div({ classes("as-folder-card-info") }) {
             Div({ classes("as-folder-card-title-line") }) {
-                Span({ classes("as-folder-card-library") }) { Text(libraryName) }
-                Span({ classes("as-folder-card-sep") }) { Text("·") }
                 Span({ classes("as-folder-card-path") }) { Text(folder.path) }
             }
             Div({ classes("as-folder-card-stats") }) {
@@ -93,7 +80,6 @@ fun FolderCard(
             }
         }
 
-        // Right block — active progress or last-scan timestamp
         Div({ classes("as-folder-card-right") }) {
             if (active) {
                 ActiveOperationDetail(activeOp)
@@ -107,7 +93,6 @@ fun FolderCard(
             }
         }
 
-        // Actions
         Div({
             classes("as-folder-card-actions")
             onClick { it.stopPropagation() }

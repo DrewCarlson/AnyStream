@@ -125,7 +125,17 @@ class ActivityRoutes(
                             ) {
                                 is anystream.commands.WorkerOutcome.Success -> call.respond(
                                     result.value.take(20).map {
-                                        ItemMatchCandidate(it.remoteId.canonical, it.title, it.year)
+                                        ItemMatchCandidate(
+                                            remoteId = it.remoteId.canonical,
+                                            title = it.title,
+                                            year = it.year,
+                                            overview = it.overview?.take(500),
+                                            posterUrl = it.images
+                                                .firstOrNull { image ->
+                                                    image.imageType == anystream.models.ImageType.POSTER
+                                                }?.remoteUrl,
+                                            mediaKind = it.mediaKind,
+                                        )
                                     },
                                 )
 
@@ -336,32 +346,6 @@ internal fun ItemSummaryRow.toView(libraryNames: Map<LibraryId, String>): ItemSu
             anystream.models.api.ItemVerbState.BROKEN
         },
     )
-
-/**
- * Map an internal [LifecycleState] to the user-facing triage category.
- * Centralised here so every surface (item list, folder drill-in, item
- * detail) agrees on which bucket an item lands in.
- */
-internal fun anystream.models.LifecycleState.toVerbState(metadataId: anystream.models.MetadataId?): anystream.models.api.ItemVerbState =
-    when (this) {
-        anystream.models.LifecycleState.FAILED -> anystream.models.api.ItemVerbState.BROKEN
-
-        anystream.models.LifecycleState.READY -> anystream.models.api.ItemVerbState.HEALTHY
-
-        anystream.models.LifecycleState.SCANNED -> if (metadataId == null) {
-            anystream.models.api.ItemVerbState.UNMATCHED
-        } else {
-            anystream.models.api.ItemVerbState.IN_FLIGHT
-        }
-
-        anystream.models.LifecycleState.NEW,
-        anystream.models.LifecycleState.MATCHED,
-        anystream.models.LifecycleState.ANALYZED,
-        anystream.models.LifecycleState.ENRICHED,
-        anystream.models.LifecycleState.SKIPPED,
-        anystream.models.LifecycleState.STALE,
-        -> anystream.models.api.ItemVerbState.IN_FLIGHT
-    }
 
 internal fun ItemDetailRow.toView(libraryNames: Map<LibraryId, String>): ItemDetailView =
     ItemDetailView(

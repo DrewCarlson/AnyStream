@@ -33,8 +33,11 @@ fun Disclosure(
             attr("aria-expanded", expanded.toString())
             onClick { expanded = !expanded }
         }) {
-            Text(if (expanded) "− $label" else "+ $label")
+            BiIcon("bi-chevron-right", listOf("as-disclosure-chevron"))
+            Text(label)
         }
-        if (expanded) content()
+        if (expanded) {
+            Div({ classes("as-disclosure-content") }) { content() }
+        }
     }
 }

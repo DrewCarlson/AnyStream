@@ -36,8 +36,11 @@ button.as-settings-nav-item {
 .as-folder-drill-path, .as-item-drill-path, .as-item-drill-error { overflow-wrap: anywhere; min-width: 0; }
 .as-activity-toolbar, .as-activity-section-title, .as-folder-drill-header,
 .as-folder-now-header, .as-folder-drill-actions, .as-activity-pagination { flex-wrap: wrap; }
-.as-activity-tabs { overflow-x: auto; flex-shrink: 0; }
-.as-activity-tab { white-space: nowrap; flex-shrink: 0; }
+.as-activity-tabs { flex-shrink: 0; flex-wrap: wrap; overflow: visible; }
+.as-activity-tab { white-space: nowrap; flex-shrink: 0; margin-bottom: 0; }
+@media (max-width: 575px) {
+  .as-activity-tab { padding-inline: 8px; gap: 4px; font-size: 12px; }
+}
 
 @media (max-width: 1199px) {
   .as-settings-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }

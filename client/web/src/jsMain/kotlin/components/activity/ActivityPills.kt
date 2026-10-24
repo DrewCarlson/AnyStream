@@ -1,3 +1,20 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.components.activity
 
 import androidx.compose.runtime.Composable
@@ -12,7 +29,10 @@ import org.jetbrains.compose.web.dom.Text
  * Tone styling lives in the `as-activity-pill.tone-*` SCSS classes.
  */
 @Composable
-fun StatusPill(state: OperationStateView, sizeMd: Boolean = false) {
+fun StatusPill(
+    state: OperationStateView,
+    sizeMd: Boolean = false,
+) {
     val (label, tone) = when (state) {
         OperationStateView.Running -> "Running" to "running"
         OperationStateView.Completed -> "Completed" to "completed"
@@ -44,22 +64,24 @@ fun LifecyclePill(state: anystream.models.LifecycleState) {
 }
 
 /** Bootstrap-icon class for an operation kind. */
-fun OperationKindView.bootstrapIcon(): String = when (this) {
-    OperationKindView.SCAN -> "bi-arrow-repeat"
-    OperationKindView.REFRESH_METADATA -> "bi-stars"
-    OperationKindView.REFETCH_IMAGES -> "bi-images"
-    OperationKindView.IDENTIFY -> "bi-search"
-    OperationKindView.OTHER -> "bi-three-dots"
-}
+fun OperationKindView.bootstrapIcon(): String =
+    when (this) {
+        OperationKindView.SCAN -> "bi-arrow-repeat"
+        OperationKindView.REFRESH_METADATA -> "bi-stars"
+        OperationKindView.REFETCH_IMAGES -> "bi-images"
+        OperationKindView.IDENTIFY -> "bi-search"
+        OperationKindView.OTHER -> "bi-three-dots"
+    }
 
 /** Human label for an operation kind. */
-fun OperationKindView.label(): String = when (this) {
-    OperationKindView.SCAN -> "Scan"
-    OperationKindView.REFRESH_METADATA -> "Refresh metadata"
-    OperationKindView.REFETCH_IMAGES -> "Refetch images"
-    OperationKindView.IDENTIFY -> "Identify"
-    OperationKindView.OTHER -> "Operation"
-}
+fun OperationKindView.label(): String =
+    when (this) {
+        OperationKindView.SCAN -> "Scan"
+        OperationKindView.REFRESH_METADATA -> "Refresh metadata"
+        OperationKindView.REFETCH_IMAGES -> "Refetch images"
+        OperationKindView.IDENTIFY -> "Identify"
+        OperationKindView.OTHER -> "Operation"
+    }
 
 /** Small "Manual" tag rendered next to operation labels when applicable. */
 @Composable
@@ -69,9 +91,25 @@ fun ManualBadge() {
 
 /** Small inline icon helper. */
 @Composable
-fun BiIcon(icon: String, extraClasses: List<String> = emptyList()) {
+fun BiIcon(
+    icon: String,
+    extraClasses: List<String> = emptyList(),
+) {
     I({
+        attr("aria-hidden", "true")
         classes("bi", icon)
         extraClasses.forEach { classes(it) }
     })
+}
+
+@Composable
+fun ItemStatePill(state: anystream.models.api.ItemVerbState) {
+    val (label, tone) = when (state) {
+        anystream.models.api.ItemVerbState.ATTENTION -> "Needs attention" to "partial"
+        anystream.models.api.ItemVerbState.UNMATCHED -> "Unmatched" to "partial"
+        anystream.models.api.ItemVerbState.BROKEN -> "Broken" to "failed"
+        anystream.models.api.ItemVerbState.IN_FLIGHT -> "Processing" to "running"
+        anystream.models.api.ItemVerbState.HEALTHY -> "Ready" to "completed"
+    }
+    Span({ classes("as-activity-pill", "tone-$tone") }) { Text(label) }
 }

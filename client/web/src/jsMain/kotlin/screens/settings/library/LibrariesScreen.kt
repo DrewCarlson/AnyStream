@@ -123,8 +123,6 @@ fun LibrariesScreen() {
                         folders.forEach { folder ->
                             anystream.components.activity.FolderCard(
                                 folder,
-                                library.name,
-                                library.mediaKind,
                                 onOpen = { router.navigate("/settings/library/folders/${folder.directoryId.value}") },
                                 onRescan = {
                                     scope.launch {
