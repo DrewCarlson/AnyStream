@@ -54,70 +54,10 @@ sealed interface Notification {
         override val scope: NotificationScope get() = NotificationScope.Global
     }
 
-    // ---- activity ----------------------------------------------------------
-
-    /**
-     * Per-folder rollup of jobs touching a (library, directory). Replaces
-     * the per-job event stream; the activity surface re-renders from this
-     * snapshot.
-     */
     @Serializable
-    @SerialName("activity.folder")
-    data class FolderActivity(
+    @SerialName("activity.changed")
+    data class LibraryActivityChanged(
         val libraryId: LibraryId,
-        val directoryId: DirectoryId,
-        val totalJobs: Int,
-        val pendingCount: Int,
-        val runningCount: Int,
-        val doneCount: Int,
-        val failedCount: Int,
-        val cancelledCount: Int,
-        val perStageProgress: Map<Stage, StageProgressUpdate>,
-        val dominantStage: Stage?,
-        val active: Boolean,
-        val lastActivityAt: Long,
-        /** Total media-link rows under this folder. */
-        val itemsCount: Int = 0,
-        /** Items that scanned but didn't match a metadata candidate. */
-        val unmatchedCount: Int = 0,
-        /** Items in FAILED state — the "broken" verb-bucket. */
-        val brokenCount: Int = 0,
-        /** `completed_at` of the most recent terminal SCAN root, if any. */
-        val lastScanCompletedAt: Long? = null,
-    ) : Notification {
-        override val scope: NotificationScope get() = NotificationScope.Global
-    }
-
-    /**
-     * A new top-level operation (any kind: scan, refresh-meta, refetch-images,
-     * etc.) has begun. Replaces the previous scan-specific event.
-     */
-    @Serializable
-    @SerialName("activity.operation_started")
-    data class OperationStarted(
-        val libraryId: LibraryId,
-        val directoryId: DirectoryId,
-        val rootJobId: Long,
-        val kind: OperationKindView,
-        val trigger: TriggerView,
-        val startedAt: Long,
-    ) : Notification {
-        override val scope: NotificationScope get() = NotificationScope.Global
-    }
-
-    /** A top-level operation reached a terminal state (completed/failed/cancelled). */
-    @Serializable
-    @SerialName("activity.operation_completed")
-    data class OperationCompleted(
-        val libraryId: LibraryId,
-        val directoryId: DirectoryId,
-        val rootJobId: Long,
-        val kind: OperationKindView,
-        val trigger: TriggerView,
-        val completedAt: Long,
-        val itemsAdded: Int,
-        val itemsFailed: Int,
-        val itemsSkipped: Int,
     ) : Notification {
         override val scope: NotificationScope get() = NotificationScope.Global
     }
@@ -212,19 +152,6 @@ sealed interface Notification {
         override val scope: NotificationScope get() = NotificationScope.Global
     }
 }
-
-/**
- * Per-stage progress payload carried on the wire for the admin activity
- * folder card. Mirrors [StageProgressView] but kept separate so the
- * notifications wire surface can evolve independently of the per-scan
- * summary view.
- */
-@Serializable
-data class StageProgressUpdate(
-    val total: Int,
-    val done: Int,
-    val running: Int,
-)
 
 /**
  * Wire mirror of the server's `OperationKind`. Drives the History view's

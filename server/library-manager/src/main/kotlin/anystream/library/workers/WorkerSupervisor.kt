@@ -28,7 +28,9 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.future.await
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -72,6 +74,21 @@ class WorkerSupervisor(
             val recovered = jobDao.recoverStaleClaims(System.currentTimeMillis())
             if (recovered > 0) {
                 logger.info("WorkerSupervisor recovered $recovered stale RUNNING jobs")
+            }
+            jobDao.maintainHistory(System.currentTimeMillis())
+            launched += scope.launch(Dispatchers.IO) {
+                while (isActive) {
+                    delay(60 * 60 * 1000L)
+                    try {
+                        jobDao.maintainHistory(System.currentTimeMillis())
+                    } catch (
+                        e: kotlinx.coroutines.CancellationException,
+                    ) {
+                        throw e
+                    } catch (e: Exception) {
+                        logger.error("Library history maintenance failed", e)
+                    }
+                }
             }
             val poolSizes = readPoolSizes()
             val scanInflightCap = readSettingInt("jobs.scan_inflight_cap", DEFAULT_SCAN_INFLIGHT_CAP)

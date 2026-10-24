@@ -41,6 +41,12 @@ interface JobQueue {
     /** Live event stream for observability. */
     val events: SharedFlow<JobQueueEvent>
 
+    suspend fun recordScanFiles(
+        rootJobId: JobId,
+        before: List<anystream.models.MediaLinkId>,
+        current: List<anystream.models.MediaLinkId>,
+    ) {}
+
     suspend fun submit(row: NewJobRow): JobId
 
     /**
@@ -123,6 +129,12 @@ class SqliteJobQueue(
     )
 
     override val events: SharedFlow<JobQueueEvent> = _events.asSharedFlow()
+
+    override suspend fun recordScanFiles(
+        rootJobId: JobId,
+        before: List<anystream.models.MediaLinkId>,
+        current: List<anystream.models.MediaLinkId>,
+    ) = dao.recordScanFiles(rootJobId, before, current)
 
     override suspend fun submit(row: NewJobRow): JobId {
         val id = dao.enqueue(row)

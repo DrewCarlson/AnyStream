@@ -45,6 +45,7 @@ data class MediaLinkBaseCounts(
     val total: Int,
     val unmatched: Int,
     val broken: Int,
+    val ready: Int = 0,
 )
 
 // @Poko
@@ -270,7 +271,7 @@ class MediaLinkDao(
      * - `broken`: lifecycle_state = FAILED.
      */
     suspend fun countsByBasePath(basePath: String): MediaLinkBaseCounts {
-        val pathPredicate = MEDIA_LINK.FILE_PATH.like("$basePath%")
+        val pathPredicate = MEDIA_LINK.FILE_PATH.startsWith(basePath.trimEnd('/') + "/")
         val total = db.fetchCountAsync(MEDIA_LINK, pathPredicate)
         val unmatched = db.fetchCountAsync(
             MEDIA_LINK,
@@ -283,7 +284,12 @@ class MediaLinkDao(
             MEDIA_LINK,
             pathPredicate.and(MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.FAILED.name)),
         )
-        return MediaLinkBaseCounts(total = total, unmatched = unmatched, broken = broken)
+        return MediaLinkBaseCounts(
+            total = total,
+            unmatched = unmatched,
+            broken = broken,
+            ready = db.fetchCountAsync(MEDIA_LINK, pathPredicate.and(MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.READY.name))),
+        )
     }
 
     suspend fun findAllFilePaths(): List<String> {

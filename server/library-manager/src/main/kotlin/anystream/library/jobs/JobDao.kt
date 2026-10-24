@@ -36,6 +36,23 @@ import anystream.models.Stage
  * See `docs/development/library-and-metadata-architecture-plan.md` §2.4.
  */
 interface JobDao {
+    suspend fun maintainHistory(now: Long) {}
+
+    suspend fun recordScanFiles(
+        rootJobId: JobId,
+        before: List<MediaLinkId>,
+        current: List<MediaLinkId>,
+    ) {}
+
+    suspend fun cancelRun(
+        rootJobId: JobId,
+        now: Long,
+    ): Int {
+        val targets = operationDetail(rootJobId)?.tasks.orEmpty().filter { it.state == JobState.PENDING || it.state == JobState.RUNNING }
+        targets.forEach { cancel(it.id, now) }
+        return targets.size
+    }
+
     /**
      * Insert a new PENDING job row and return the generated [JobId].
      */
@@ -44,7 +61,7 @@ interface JobDao {
     /**
      * Atomically pick the next eligible PENDING row for [stage], set it
      * RUNNING, stamp `claimed_at` / `claimed_by`, increment `attempt_count`,
-     * append a `CLAIMED` job_log entry, and return the row.
+     * and return the row.
      *
      * Pickup ordering is `(priority asc, next_attempt_at asc, root_job_id asc,
      * id asc)`. Lower priority numbers run first so visible work (primary
@@ -67,7 +84,7 @@ interface JobDao {
     ): ClaimedJob?
 
     /**
-     * Mark [jobId] as DONE and append a `SUCCEEDED` log entry.
+     * Mark [jobId] as DONE, or CANCELLED when cancellation was requested.
      */
     suspend fun complete(
         jobId: JobId,
@@ -108,7 +125,7 @@ interface JobDao {
         now: Long,
     )
 
-    /** Touch a RUNNING row and append a `HEARTBEAT` log entry. */
+    /** Touch a RUNNING row without appending an event. */
     suspend fun heartbeat(
         jobId: JobId,
         now: Long,
@@ -338,7 +355,7 @@ data class OperationSummaryRow(
     val trigger: JobTrigger,
     val libraryId: LibraryId,
     val libraryName: String?,
-    val directoryId: DirectoryId,
+    val directoryId: DirectoryId?,
     val targetPath: String,
     val state: ScanState,
     val startedAt: Long,
@@ -355,6 +372,13 @@ data class OperationSummaryRow(
     val itemsFailed: Int,
     val itemsSkipped: Int,
     val lastError: String?,
+    val filesTotal: Int = 0,
+    val filesProcessed: Int = 0,
+    val itemsUpdated: Int = 0,
+    val itemsRemoved: Int = 0,
+    val discoveryComplete: Boolean = false,
+    val backgroundTasks: Int = 0,
+    val diagnosticsAvailable: Boolean = true,
 )
 
 /** Detail view: summary plus every descendant task. */
@@ -364,15 +388,7 @@ data class OperationDetailRow(
     val itemIds: List<MediaLinkId>,
 )
 
-/**
- * Rollup of all jobs scoped to a single (library, directory) bucket.
- * Replaces the per-scan [ScanSummaryRow] as the primary UI grouping.
- *
- * Counts cover every job that has *ever* run against this folder (DONE +
- * FAILED + CANCELLED roll into [doneCount] / [failedCount] / [cancelledCount]
- * just like the per-scan rollup). [active] is true while any job in the
- * folder is non-terminal.
- */
+/** Current folder counts and its active run. */
 data class FolderActivitySnapshot(
     val libraryId: LibraryId,
     val directoryId: DirectoryId,
@@ -400,6 +416,8 @@ data class FolderActivitySnapshot(
      * folder, or null if no scan has ever finished here.
      */
     val lastScanCompletedAt: Long?,
+    val readyCount: Int = 0,
+    val activeOperation: OperationSummaryRow? = null,
 )
 
 /**
@@ -481,6 +499,7 @@ data class ItemSummaryRow(
     val lifecycleUpdatedAt: Long,
     val metadataId: MetadataId?,
     val metadataTitle: String?,
+    val processing: Boolean = false,
 )
 
 /**

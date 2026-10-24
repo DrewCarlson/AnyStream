@@ -302,9 +302,7 @@ private fun ActivitySidebarBlock() {
         client.notifications.notifications.collect { notification ->
             when (notification) {
                 is Notification.SessionReady,
-                is Notification.OperationStarted,
-                is Notification.OperationCompleted,
-                is Notification.FolderActivity,
+                is Notification.LibraryActivityChanged,
                 -> refresh()
 
                 else -> Unit

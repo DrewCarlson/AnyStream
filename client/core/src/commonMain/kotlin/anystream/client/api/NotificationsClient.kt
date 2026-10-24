@@ -24,7 +24,6 @@ import anystream.models.api.NotificationBatch
 import io.ktor.client.plugins.websocket.WebSocketException
 import io.ktor.client.plugins.websocket.wss
 import io.ktor.websocket.Frame
-import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -41,7 +40,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.time.TimeSource
@@ -91,22 +91,25 @@ class NotificationsClient(
     }
 
     private suspend fun runReconnectLoop() {
+        core.sessionManager.tokenFlow.distinctUntilChanged().collectLatest { token ->
+            processingItems.value = emptySet()
+            if (!token.isNullOrBlank()) {
+                try {
+                    runForToken(token)
+                } finally {
+                    processingItems.value = emptySet()
+                }
+            }
+        }
+    }
+
+    private suspend fun runForToken(token: String) {
         var attempt = 0
         while (currentCoroutineContext().isActive) {
-            val token = core.sessionManager.tokenFlow
-                .first { !it.isNullOrBlank() }
-                .orEmpty()
-
             val started = TimeSource.Monotonic.markNow()
             try {
                 core.http.wss(path = "/api/ws/notifications") {
                     send(Frame.Text(token))
-
-                    val socket = this
-                    val tokenWatcher = launch {
-                        core.sessionManager.tokenFlow.first { it != token }
-                        socket.close()
-                    }
 
                     try {
                         for (frame in incoming) {
@@ -126,8 +129,6 @@ class NotificationsClient(
                         }
                     } catch (_: ClosedReceiveChannelException) {
                         // socket closed; reconnect
-                    } finally {
-                        tokenWatcher.cancel()
                     }
                 }
             } catch (e: CancellationException) {

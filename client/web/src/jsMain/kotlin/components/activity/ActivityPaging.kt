@@ -34,8 +34,7 @@ import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Text
 
 fun Notification.changesActivity(): Boolean =
-    this is Notification.FolderActivity ||
-        this is Notification.OperationStarted || this is Notification.OperationCompleted ||
+    this is Notification.LibraryActivityChanged ||
         this is Notification.MediaChanged || this is Notification.ItemChanged || this is Notification.SessionReady
 
 @Composable

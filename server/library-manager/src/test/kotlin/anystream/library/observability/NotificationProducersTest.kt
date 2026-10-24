@@ -126,12 +126,13 @@ class NotificationProducersTest :
             val queue = io.mockk.mockk<JobQueue>()
             io.mockk.every { queue.events } returns queueEvents
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-            val tracker = FolderActivityTracker(queue, dao, scope)
-            val events = Channel<anystream.library.jobs.FolderActivitySnapshot>(Channel.UNLIMITED)
-            scope.launch(start = CoroutineStart.UNDISPATCHED) { tracker.events.collect { events.send(it) } }
+            val bus = NotificationBus()
+            LibraryActivityNotifier(queue, dao, bus, scope)
+            val events = Channel<Notification>(Channel.UNLIMITED)
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { bus.events.collect { events.send(it) } }
             try {
                 repeat(100) { queueEvents.emit(JobQueueEvent.Enqueued(id, Stage.DISCOVER)) }
-                withTimeout(2_000) { events.receive() } shouldBe snapshot
+                withTimeout(2_000) { events.receive() } shouldBe Notification.LibraryActivityChanged(library.id)
                 delay(600)
                 events.tryReceive().isFailure shouldBe true
             } finally {

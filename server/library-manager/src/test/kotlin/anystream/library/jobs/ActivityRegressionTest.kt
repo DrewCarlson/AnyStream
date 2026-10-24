@@ -175,7 +175,7 @@ class ActivityRegressionTest :
                 .single()
             folder.activeOperation!!.rootJobId shouldBe active
             folder.activeOperation!!.totalDescendants shouldBe 1
-            folder.rollup!!.totalJobs shouldBe 8
+            folder.rollup!!.totalJobs shouldBe 1
         }
 
         test("item cursor retains timestamp ties and applies category and directory filters before paging") {

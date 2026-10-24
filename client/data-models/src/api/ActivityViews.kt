@@ -66,6 +66,8 @@ data class OperationTasksPageView(
  */
 @Serializable
 enum class ItemVerbState {
+    ATTENTION,
+
     /** Failed terminally — needs retry / rematch. */
     BROKEN,
 
@@ -141,7 +143,7 @@ data class OperationSummaryView(
     val trigger: TriggerView,
     val libraryId: anystream.models.LibraryId,
     val libraryName: String?,
-    val directoryId: anystream.models.DirectoryId,
+    val directoryId: anystream.models.DirectoryId?,
     val targetPath: String,
     val state: OperationStateView,
     val startedAt: Long,
@@ -158,6 +160,13 @@ data class OperationSummaryView(
     val itemsFailed: Int,
     val itemsSkipped: Int,
     val lastError: String?,
+    val filesTotal: Int = 0,
+    val filesProcessed: Int = 0,
+    val itemsUpdated: Int = 0,
+    val itemsRemoved: Int = 0,
+    val discoveryComplete: Boolean = false,
+    val backgroundTasks: Int = 0,
+    val diagnosticsAvailable: Boolean = true,
 )
 
 @Serializable
@@ -169,8 +178,6 @@ data class OperationListView(
 @Serializable
 data class OperationDetailView(
     val summary: OperationSummaryView,
-    val itemIds: List<MediaLinkId>,
-    val totalTaskCount: Int,
 )
 
 // ── Folder views ───────────────────────────────────────────────────────────
@@ -189,6 +196,7 @@ data class FolderView(
     val brokenCount: Int,
     val lastScanCompletedAt: Long?,
     val activeOperation: OperationSummaryView? = null,
+    val readyCount: Int = 0,
 )
 
 @Serializable

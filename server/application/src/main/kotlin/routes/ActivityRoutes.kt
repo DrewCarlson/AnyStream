@@ -226,13 +226,18 @@ internal fun OperationSummaryRow.toView(): OperationSummaryView =
         itemsFailed = itemsFailed,
         itemsSkipped = itemsSkipped,
         lastError = lastError,
+        filesTotal = filesTotal,
+        filesProcessed = filesProcessed,
+        itemsUpdated = itemsUpdated,
+        itemsRemoved = itemsRemoved,
+        discoveryComplete = discoveryComplete,
+        backgroundTasks = backgroundTasks,
+        diagnosticsAvailable = diagnosticsAvailable,
     )
 
 internal fun OperationDetailRow.toView(): OperationDetailView =
     OperationDetailView(
         summary = summary.toView(),
-        itemIds = itemIds,
-        totalTaskCount = tasks.size,
     )
 
 internal fun OperationKind.toView(): OperationKindView =
@@ -260,6 +265,7 @@ internal fun FolderRow.toView(): FolderView =
         brokenCount = rollup?.brokenCount ?: 0,
         lastScanCompletedAt = rollup?.lastScanCompletedAt,
         activeOperation = activeOperation?.toView(),
+        readyCount = rollup?.readyCount ?: 0,
     )
 
 internal fun LibraryFoldersRow.toView(): LibraryFoldersView =
@@ -281,7 +287,15 @@ internal fun ItemSummaryRow.toView(libraryNames: Map<LibraryId, String>): ItemSu
         lifecycleUpdatedAt = lifecycleUpdatedAt,
         metadataId = metadataId,
         metadataTitle = metadataTitle,
-        verbState = lifecycleState.toVerbState(metadataId),
+        verbState = if (processing) {
+            anystream.models.api.ItemVerbState.IN_FLIGHT
+        } else if (lifecycleState == LifecycleState.READY) {
+            anystream.models.api.ItemVerbState.HEALTHY
+        } else if (lifecycleState == LifecycleState.SCANNED && metadataId == null) {
+            anystream.models.api.ItemVerbState.UNMATCHED
+        } else {
+            anystream.models.api.ItemVerbState.BROKEN
+        },
     )
 
 /**

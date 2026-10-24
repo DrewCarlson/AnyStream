@@ -44,6 +44,13 @@ class CursorPager<T, C>(
     private var cursor: C? = null
     private var pagesLoaded = 0
 
+    suspend fun clear() =
+        mutex.withLock {
+            cursor = null
+            pagesLoaded = 0
+            mutableState.value = PagingState()
+        }
+
     suspend fun refresh() = load(refresh = true)
 
     suspend fun loadMore() = load(refresh = false)

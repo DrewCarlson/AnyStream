@@ -41,15 +41,6 @@ import anystream.models.Stage
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 
-/**
- * Read-only aggregate queries over `job` / `job_log` / `media_link` for the
- * "Activity" admin panel and home-page dashboard tiles.
- *
- * Not event-driven; every method is a point-in-time read against the
- * database. Live-update UIs hydrate from these snapshots and then
- * subscribe to [Notification.FolderActivity] / [Notification.OperationStarted]
- * / [Notification.OperationCompleted] for deltas.
- */
 @SingleIn(ServerScope::class)
 @Inject
 class ActivityQueries(
@@ -57,17 +48,8 @@ class ActivityQueries(
     private val jobQueue: JobQueue,
     private val libraryDao: LibraryDao,
 ) {
-    /**
-     * Cancel any in-flight operation by root job id. Walks the operation
-     * tree and asks the queue to cancel every non-terminal job under it.
-     * Returns the number of jobs we attempted to cancel.
-     */
     suspend fun cancelOperation(rootJobId: JobId): Int {
-        val detail = jobDao.operationDetail(rootJobId) ?: return 0
-        val terminal = setOf(JobState.DONE, JobState.FAILED, JobState.CANCELLED)
-        val targets = detail.tasks.filter { it.state !in terminal }.map { it.id }
-        targets.forEach { jobQueue.cancel(it) }
-        return targets.size
+        return jobDao.cancelRun(rootJobId, System.currentTimeMillis())
     }
 
     /** Unified operation list — every kind (SCAN / REFRESH_METADATA / …). */
@@ -80,7 +62,10 @@ class ActivityQueries(
         beforeJobId: JobId? = null,
     ): List<OperationSummaryRow> = jobDao.listOperations(libraryId, directoryId, kind, status, limit, beforeJobId)
 
-    suspend fun operationDetail(rootJobId: JobId): OperationDetailRow? = jobDao.operationDetail(rootJobId)
+    suspend fun operationDetail(rootJobId: JobId): OperationDetailRow? =
+        jobDao.operationSummary(rootJobId)?.let {
+            OperationDetailRow(it, emptyList(), emptyList())
+        }
 
     suspend fun operationTasksPage(
         rootJobId: JobId,
@@ -99,15 +84,12 @@ class ActivityQueries(
             val roots = libraryDao.fetchLibraryRootDirectories(library.id)
             val folders = roots.map { directory ->
                 val rollup = jobDao.folderActivity(library.id, directory.id)
-                val activeOp = jobDao
-                    .listOperations(libraryId = library.id, directoryId = directory.id, status = ScanState.Running, limit = 1)
-                    .firstOrNull { it.state == ScanState.Running }
                 FolderRow(
                     directoryId = directory.id,
                     libraryId = library.id,
                     path = directory.filePath,
                     rollup = rollup,
-                    activeOperation = activeOp,
+                    activeOperation = rollup?.activeOperation,
                 )
             }
             LibraryFoldersRow(library = library, folders = folders)

@@ -103,7 +103,8 @@ class WorkerLoop(
                 }
 
                 is WorkerOutcome.Failure.Cancelled -> {
-                    queue.cancel(claimed.row.id)
+                    queue.markShouldCancel(claimed.row.id)
+                    queue.complete(claimed.row.id)
                 }
 
                 is WorkerOutcome.Failure -> {

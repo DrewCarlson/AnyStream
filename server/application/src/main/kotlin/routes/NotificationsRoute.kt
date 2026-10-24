@@ -21,11 +21,10 @@ import anystream.data.UserSession
 import anystream.di.ServerScope
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.TargetKind
-import anystream.library.observability.FolderActivityNotifier
 import anystream.library.observability.ItemActivityNotifier
 import anystream.library.observability.ItemProcessingTracker
+import anystream.library.observability.LibraryActivityNotifier
 import anystream.library.observability.NotificationBus
-import anystream.library.observability.OperationEventsNotifier
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.api.Notification
@@ -82,9 +81,8 @@ class NotificationsRoute(
     @Suppress("unused") private val serverLogNotifier: ServerLogNotifier,
     // Force eager instantiation of notification producers; Metro only
     // creates @SingleIn classes when something depends on them.
-    @Suppress("unused") private val folderActivityNotifier: FolderActivityNotifier,
+    @Suppress("unused") private val libraryActivityNotifier: LibraryActivityNotifier,
     @Suppress("unused") private val itemProcessingTracker: ItemProcessingTracker,
-    @Suppress("unused") private val operationEventsNotifier: OperationEventsNotifier,
     @Suppress("unused") private val serverStatsNotifier: ServerStatsNotifier,
     @Suppress("unused") private val playbackSessionsNotifier: PlaybackSessionsNotifier,
 ) : RoutingController {

@@ -113,7 +113,7 @@ class SqliteJobDaoTest :
             setOf(first.row.id, second.row.id) shouldBe setOf(a, b)
         }
 
-        test("complete moves to DONE and writes a job_log") {
+        test("complete retains status without a success log") {
             val id = dao.enqueue(newRow())
             dao.claim(Stage.DISCOVER, "w", 100).shouldNotBeNull()
             val before = jobLogCount(id.value)
@@ -121,7 +121,7 @@ class SqliteJobDaoTest :
             val row = dao.get(id).shouldNotBeNull()
             row.state shouldBe JobState.DONE
             row.completedAt shouldBe 200L
-            jobLogCount(id.value) shouldBe before + 1
+            jobLogCount(id.value) shouldBe before
         }
 
         test("fail with retries remaining re-queues to PENDING with backoff") {
@@ -199,14 +199,14 @@ class SqliteJobDaoTest :
             rows.map { it.id }.toSet() shouldBe setOf(a, b)
         }
 
-        test("heartbeat updates updated_at and writes a HEARTBEAT log") {
+        test("heartbeat updates status without growing the log") {
             val id = dao.enqueue(newRow())
             dao.claim(Stage.DISCOVER, "w", 100).shouldNotBeNull()
             val logsBefore = jobLogCount(id.value)
             dao.heartbeat(id, 250)
             val row = dao.get(id).shouldNotBeNull()
             row.updatedAt shouldBe 250L
-            jobLogCount(id.value) shouldBe logsBefore + 1
+            jobLogCount(id.value) shouldBe logsBefore
         }
 
         test("markShouldCancel sets the flag without changing state") {
@@ -396,7 +396,7 @@ class SqliteJobDaoTest :
                     nextAttemptAt = 0,
                 ),
             )
-            // Mark one identify as DONE so itemsAdded is non-zero.
+            // Identification alone does not make a file ready.
             dao.claim(Stage.IDENTIFY, "w", now = 100).shouldNotBeNull()
             dao.complete(c1, now = 200)
 
@@ -408,8 +408,8 @@ class SqliteJobDaoTest :
             // it counts root + 2 IDENTIFY children = 3.
             summary.totalDescendants shouldBe 3
             summary.doneCount shouldBe 1
-            summary.itemsAdded shouldBe 1
-            summary.libraryId?.value shouldBe "lib_a"
+            summary.itemsAdded shouldBe 0
+            summary.libraryId?.value shouldBe "test-library"
         }
 
         test("activeScansPerLibrary returns most-recent active root per library") {

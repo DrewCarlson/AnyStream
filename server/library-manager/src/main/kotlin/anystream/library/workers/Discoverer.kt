@@ -184,6 +184,7 @@ class Discoverer(
 
         // Anything in the directory subtree that is not in `before` is new.
         val current = mediaLinkDao.findByBasePath(directory.filePath)
+        queue.recordScanFiles(rootJobId, before.toList(), current.map { it.id })
         val newLinks = current.filter { it.id !in before }
 
         newLinks.forEach { link ->

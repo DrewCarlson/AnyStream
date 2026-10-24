@@ -18,55 +18,46 @@
 package anystream.library.observability
 
 import anystream.di.ServerScope
-import anystream.library.jobs.FolderActivitySnapshot
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.JobQueue
-import anystream.models.DirectoryId
 import anystream.models.LibraryId
+import anystream.models.api.Notification
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 @SingleIn(ServerScope::class)
 @Inject
-class FolderActivityTracker(
-    private val jobQueue: JobQueue,
-    private val jobDao: JobDao,
+class LibraryActivityNotifier(
+    queue: JobQueue,
+    dao: JobDao,
+    bus: NotificationBus,
     scope: CoroutineScope,
 ) {
-    private val updates = MutableSharedFlow<FolderActivitySnapshot>(
-        extraBufferCapacity = 64,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
-    val events = updates.asSharedFlow()
-    private val pending = mutableSetOf<Pair<LibraryId, DirectoryId>>()
+    private val pending = mutableSetOf<LibraryId>()
     private val mutex = Mutex()
     private val wakeup = Channel<Unit>(Channel.CONFLATED)
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            jobQueue.events.collect { event ->
-                val row = jobDao.get(event.jobId) ?: return@collect
-                mutex.withLock { pending.add(row.libraryId to row.directoryId) }
-                wakeup.trySend(Unit)
+            queue.events.collect { event ->
+                dao.get(event.jobId)?.let { row ->
+                    mutex.withLock { pending.add(row.libraryId) }
+                    wakeup.trySend(Unit)
+                }
             }
         }
         scope.launch {
             for (signal in wakeup) {
                 delay(500)
-                val folders = mutex.withLock { pending.toList().also { pending.clear() } }
-                for ((libraryId, directoryId) in folders) {
-                    jobDao.folderActivity(libraryId, directoryId)?.let { updates.emit(it) }
-                }
+                val libraries = mutex.withLock { pending.toList().also { pending.clear() } }
+                libraries.forEach { bus.emit(Notification.LibraryActivityChanged(it)) }
             }
         }
     }
