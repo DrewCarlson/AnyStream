@@ -121,100 +121,96 @@ private fun ContentContainer(appGraph: JsAppGraph) {
     var currentRoute by remember { mutableStateOf<Routes>(Routes.Home) }
     var isWebExclusiveRoute by remember { mutableStateOf(false) }
     BrowserRouter("/") {
-        route("home") {
-            isWebExclusiveRoute = false
-            noMatch { currentRoute = Routes.Home }
-        }
-        route("login") {
-            isWebExclusiveRoute = false
-            noMatch { currentRoute = Routes.Login }
-        }
-        route("signup") {
-            isWebExclusiveRoute = false
-            noMatch { currentRoute = Routes.SignUp }
-        }
-        route("library") {
-            isWebExclusiveRoute = false
-            string { id -> currentRoute = Routes.Library(LibraryId(id)) }
-            noMatch { redirect("/home") }
-        }
-        route("requests") {
-            noMatch {
-                isWebExclusiveRoute = true
-                ScreenContainer(client) { DownloadsScreen() }
+        ScreenContainer(client) {
+            route("home") {
+                isWebExclusiveRoute = false
+                noMatch { currentRoute = Routes.Home }
             }
-        }
-        route("downloads") {
-            noMatch { redirect("/requests") }
-        }
-        route("search") {
-            noMatch {
-                isWebExclusiveRoute = true
-                ScreenContainer(client) { SearchScreen() }
+            route("login") {
+                isWebExclusiveRoute = false
+                noMatch { currentRoute = Routes.Login }
             }
-        }
-        route("settings") {
-            string { subScreen ->
-                isWebExclusiveRoute = true
-                ScreenContainer(client) {
-                    SettingsScreen(subScreen)
-                }
+            route("signup") {
+                isWebExclusiveRoute = false
+                noMatch { currentRoute = Routes.SignUp }
             }
-            noMatch { redirect("/settings/server") }
-        }
-        route("admin") {
-            route("settings") {
+            route("library") {
+                isWebExclusiveRoute = false
+                string { id -> currentRoute = Routes.Library(LibraryId(id)) }
+                noMatch { redirect("/home") }
+            }
+            route("requests") {
                 noMatch {
                     isWebExclusiveRoute = true
-                    ScreenContainer(client) { SystemSettingsScreen() }
+                    DownloadsScreen()
                 }
             }
-            noMatch { redirect("/settings/library") }
-        }
-        route("media") {
-            isWebExclusiveRoute = false
-            string { id -> currentRoute = Routes.Details(MetadataId(id)) }
-            noMatch { redirect("/home") }
-        }
-        noMatch { redirect(if (client.user.isAuthenticated()) "/home" else "/login") }
+            route("downloads") {
+                noMatch { redirect("/requests") }
+            }
+            route("search") {
+                noMatch {
+                    isWebExclusiveRoute = true
+                    SearchScreen()
+                }
+            }
+            route("settings") {
+                string { subScreen ->
+                    isWebExclusiveRoute = true
+                    SettingsScreen(subScreen)
+                }
+                noMatch { redirect("/settings/server") }
+            }
+            route("admin") {
+                route("settings") {
+                    noMatch {
+                        isWebExclusiveRoute = true
+                        SystemSettingsScreen()
+                    }
+                }
+                noMatch { redirect("/settings/library") }
+            }
+            route("media") {
+                isWebExclusiveRoute = false
+                string { id -> currentRoute = Routes.Details(MetadataId(id)) }
+                noMatch { redirect("/home") }
+            }
+            noMatch { redirect(if (client.user.isAuthenticated()) "/home" else "/login") }
 
-        val launchInviteCode = remember { Url(window.location.href).parameters["inviteCode"] }
-        val webRouter = WebRouter(Router.current)
-        val appModel = appGraph.appPresenter.model(
-            AppProps(
-                inviteCode = launchInviteCode,
-                externalRouter = webRouter,
-                externalRoute = currentRoute,
-            ),
-        )
+            val launchInviteCode = remember { Url(window.location.href).parameters["inviteCode"] }
+            val webRouter = WebRouter(Router.current)
+            val appModel = appGraph.appPresenter.model(
+                AppProps(
+                    inviteCode = launchInviteCode,
+                    externalRouter = webRouter,
+                    externalRoute = currentRoute,
+                ),
+            )
 
-        if (!isWebExclusiveRoute) {
-            when (val screenModel = appModel.appUiModel.screen) {
-                is LoginScreenModel -> {
-                    ScreenContainer(client, {}) {
+            if (!isWebExclusiveRoute) {
+                when (val screenModel = appModel.appUiModel.screen) {
+                    is LoginScreenModel -> {
                         LoginScreen(screenModel)
                     }
-                }
 
-                is SignupScreenModel -> {
-                    ScreenContainer(client, {}) {
+                    is SignupScreenModel -> {
                         SignupScreen(screenModel)
                     }
-                }
 
-                is HomeScreenModel -> {
-                    ScreenContainer(client) { HomeScreen(screenModel) }
-                }
+                    is HomeScreenModel -> {
+                        HomeScreen(screenModel)
+                    }
 
-                is MediaScreenModel -> {
-                    ScreenContainer(client) { MediaScreen(screenModel) }
-                }
+                    is MediaScreenModel -> {
+                        MediaScreen(screenModel)
+                    }
 
-                is LibraryScreenModel -> {
-                    ScreenContainer(client) { LibraryScreen(screenModel) }
-                }
+                    is LibraryScreenModel -> {
+                        LibraryScreen(screenModel)
+                    }
 
-                else -> {}
+                    else -> {}
+                }
             }
         }
         val metadataId by playerMediaLinkId.collectAsState()
@@ -225,7 +221,6 @@ private fun ContentContainer(appGraph: JsAppGraph) {
 @Composable
 private fun ScreenContainer(
     client: AnyStreamClient,
-    menu: @Composable () -> Unit = { SideMenu() },
     content: ContentBuilder<HTMLDivElement>,
 ) {
     val authRoutes = remember { listOf("/signup", "/login") }
@@ -233,9 +228,17 @@ private fun ScreenContainer(
     val router = Router.current
     val currentPath by router.getPath("/")
 
-    anystream.components.ResponsiveNavigation(menu) {
+    anystream.components.ResponsiveNavigation(
+        menu = { if (!authRoutes.any { currentPath.startsWith(it) }) SideMenu() },
+    ) {
         Navbar()
-        Div({ classes("as-app-content") }) { content() }
+        Div({ classes("as-app-content") }) {
+            DisposableEffect(currentPath) {
+                scopeElement.scrollTop = 0.0
+                onDispose { }
+            }
+            content()
+        }
     }
 
     remember(isAuthenticated, currentPath) {
