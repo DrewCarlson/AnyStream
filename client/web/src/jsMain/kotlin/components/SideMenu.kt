@@ -19,9 +19,12 @@ package anystream.components
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.client.util.CursorPage
+import anystream.components.activity.rememberActivityPager
 import anystream.libs.PopperElement
 import anystream.libs.popperOptions
 import anystream.models.Permission
+import anystream.models.api.ActiveActivityView
 import anystream.models.api.Notification
 import anystream.util.ExternalClickMask
 import anystream.util.bootstrapIcon
@@ -280,12 +283,18 @@ private fun SideNavItem(
 private fun ActivitySidebarBlock() {
     val client = LocalAnyStreamClient.current
     val router = Router.current
-    val state = anystream.screens.admin.rememberActivityState(client)
-    val active = state.foldersByLibrary
-        .flatMap { it.folders }
-        .mapNotNull { it.activeOperation }
-        .distinctBy { it.rootJobId }
-    anystream.components.activity.ActivitySidebarBlock(active) { router.navigate("/settings/library") }
+    val scope = rememberCoroutineScope()
+    val pager = rememberActivityPager<ActiveActivityView, Unit>("active") {
+        CursorPage(listOf(client.activity.active()), null)
+    }
+    val page by pager.state.collectAsState()
+    anystream.components.activity.ActivitySidebarBlock(
+        activity = page.items.firstOrNull() ?: ActiveActivityView(),
+        loading = page.loading && page.items.isEmpty(),
+        failed = page.failed,
+        onRetry = { scope.launch { pager.refresh() } },
+        onOpen = { router.navigate("/settings/library") },
+    )
 }
 
 @Composable

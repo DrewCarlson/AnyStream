@@ -2689,6 +2689,8 @@ $tone-good:      #7cf2a0;
 
 // ── Sidebar v2 (overrides earlier sidebar-section styles where present) ─
 .as-activity-sidebar-list {
+  max-height: 240px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;

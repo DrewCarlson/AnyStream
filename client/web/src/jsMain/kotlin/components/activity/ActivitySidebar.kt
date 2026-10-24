@@ -18,7 +18,9 @@
 package anystream.components.activity
 
 import androidx.compose.runtime.Composable
-import anystream.models.api.OperationStateView
+import anystream.models.Stage
+import anystream.models.api.ActiveActivityView
+import anystream.models.api.OperationKindView
 import anystream.models.api.OperationSummaryView
 import anystream.util.relativeTimeAgo
 import org.jetbrains.compose.web.dom.Button
@@ -26,14 +28,12 @@ import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 
-/**
- * Sidebar's "Activity" section: header + list of [ActivityScanLine], or a
- * dashed empty state. The header's right-side "View" button navigates to
- * the full activity surface.
- */
 @Composable
 fun ActivitySidebarBlock(
-    operations: List<OperationSummaryView>,
+    activity: ActiveActivityView,
+    loading: Boolean,
+    failed: Boolean,
+    onRetry: () -> Unit,
     onOpen: () -> Unit,
 ) {
     Div({ classes("as-activity-sidebar-section") }) {
@@ -47,53 +47,90 @@ fun ActivitySidebarBlock(
                 BiIcon("bi-chevron-right")
             }
         }
-        if (operations.isEmpty()) {
-            Div({ classes("as-activity-sidebar-empty") }) {
-                Span({ classes("as-activity-sidebar-empty-dot") })
-                Text("Nothing running")
+        when {
+            loading -> {
+                Div({ classes("as-activity-sidebar-empty") }) { Text("Loading activity…") }
             }
-        } else {
-            Div({ classes("as-activity-sidebar-list") }) {
-                operations.forEach { op -> ActivityScanLine(op) }
+
+            failed -> {
+                Div({ classes("as-activity-sidebar-empty") }) {
+                    Text("Activity unavailable")
+                    Button({
+                        classes("as-activity-sidebar-view")
+                        onClick { onRetry() }
+                    }) { Text("Retry") }
+                }
+            }
+
+            activity.operations.isEmpty() && activity.previews.isEmpty() -> {
+                Div({ classes("as-activity-sidebar-empty") }) {
+                    Span({ classes("as-activity-sidebar-empty-dot") })
+                    Text("Nothing running")
+                }
+            }
+
+            else -> {
+                Div({ classes("as-activity-sidebar-list") }) {
+                    activity.operations.forEach { ActivityScanLine(it) }
+                    activity.previews.forEach {
+                        ActivityLine("Generating preview · ${it.libraryName}", it.fileName, it.startedAt, null)
+                    }
+                }
             }
         }
     }
 }
 
-/** Single in-progress scan line in the sidebar. Spinner + label + progress bar. */
 @Composable
 fun ActivityScanLine(op: OperationSummaryView) {
-    val total = op.filesTotal
-    val done = op.filesProcessed
-    val running = op.state == OperationStateView.Running
-    val knowsTotal = total > 0 && op.discoveryComplete
-    val pct = if (knowsTotal) (done.toDouble() / total.toDouble() * 100.0).coerceIn(0.0, 100.0) else null
-    val finishing = running && knowsTotal && done >= total
+    val progress = if (op.discoveryComplete && op.filesTotal > 0 && op.filesProcessed < op.filesTotal) {
+        (op.filesProcessed.toDouble() / op.filesTotal * 100).coerceIn(0.0, 100.0)
+    } else {
+        null
+    }
+    val stages = op.perStageProgress.filterValues { it.running > 0 }.keys.joinToString(" · ") {
+        when (it) {
+            Stage.DISCOVER -> "Checking folders"
+            Stage.IDENTIFY -> "Matching files"
+            Stage.ANALYZE -> "Analyzing files"
+            Stage.ENRICH -> "Updating library"
+            Stage.REFRESH_METADATA -> "Refreshing metadata"
+            Stage.FETCH_IMAGE -> "Updating artwork"
+        }
+    }
+    val status = when {
+        op.runningCount == 0 -> "Queued"
+        progress != null -> "${op.filesProcessed} of ${op.filesTotal} files · ${stages.ifEmpty { "Processing" }}"
+        stages.isNotEmpty() -> stages
+        op.kind == OperationKindView.SCAN && !op.discoveryComplete -> "Checking folders"
+        else -> "Processing"
+    }
+    ActivityLine("${op.kind.label()} · ${op.libraryName ?: op.libraryId.value}", status, op.startedAt, progress)
+}
 
+@Composable
+private fun ActivityLine(
+    title: String,
+    status: String,
+    startedAt: Long,
+    progress: Double?,
+) {
     Div({
         classes("as-activity-sidebar-line")
-        attr("title", "Started ${relativeTimeAgo(op.startedAt)}")
+        attr("title", "$status · Started ${relativeTimeAgo(startedAt)}")
     }) {
         Div({ classes("as-activity-sidebar-line-row") }) {
-            Span({ classes("as-activity-sidebar-spinner") }) {
-                BiIcon("bi-arrow-repeat")
-            }
+            Span({ classes("as-activity-sidebar-spinner") }) { BiIcon("bi-arrow-repeat") }
             Div({ classes("as-activity-sidebar-line-text") }) {
-                Div({ classes("as-activity-sidebar-line-title") }) {
-                    Text("${op.kind.label()} · ${op.libraryName ?: op.libraryId.value}")
-                }
-                Div({ classes("as-activity-sidebar-line-status") }) {
-                    val text = progressText(op)
-                    Text(text)
-                }
+                Div({ classes("as-activity-sidebar-line-title") }) { Text(title) }
+                Div({ classes("as-activity-sidebar-line-status") }) { Text(status) }
             }
         }
-        if (pct != null && !finishing) {
+        if (progress != null) {
             Div({ classes("as-activity-progress-thin") }) {
-                Div({ attr("style", "width: ${pct.toInt()}%;") })
+                Div({ attr("style", "width: ${progress.toInt()}%;") })
             }
         } else {
-            // Indeterminate shimmer when totals aren't known yet.
             Div({ classes("as-activity-progress-shimmer") }) { Div { } }
         }
     }
