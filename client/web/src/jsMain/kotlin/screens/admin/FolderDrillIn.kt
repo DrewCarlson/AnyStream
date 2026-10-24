@@ -26,8 +26,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.client.util.CommandAction
 import anystream.client.util.CursorPage
 import anystream.components.LocalToaster
+import anystream.components.ToastAction
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
 import anystream.components.activity.OperationTable
@@ -35,6 +37,7 @@ import anystream.components.activity.PageControls
 import anystream.components.activity.SectionTitle
 import anystream.components.activity.label
 import anystream.components.activity.rememberActivityPager
+import anystream.components.submit
 import anystream.models.DirectoryId
 import anystream.models.MediaLinkId
 import anystream.models.api.FolderView
@@ -137,9 +140,11 @@ fun FolderDrillIn(
         trailing = {
             IconBtnSm("bi-arrow-clockwise", "Rescan") {
                 scope.launch {
-                    runCatching { client.library.scanDirectory(folder.directoryId) }
-                        .onSuccess { toaster.show("Rescan queued for ${folder.path}", ToastLevel.Success) }
-                        .onFailure { toaster.show("Rescan failed: ${it.message}", ToastLevel.Error) }
+                    toaster.submit(
+                        CommandAction.Scan,
+                        folder.path,
+                        ToastAction("View folder status", "/settings/library/folders/${folder.directoryId.value}"),
+                    ) { client.library.scanDirectory(folder.directoryId) }
                 }
             }
         },
@@ -147,9 +152,14 @@ fun FolderDrillIn(
     NowSection(folder) {
         val opId = folder.activeOperation?.rootJobId ?: return@NowSection
         scope.launch {
-            runCatching { client.activity.cancelOperation(opId) }
-                .onSuccess { toaster.show("Cancel requested", ToastLevel.Success) }
-                .onFailure { toaster.show("Cancel failed: ${it.message}", ToastLevel.Error) }
+            try {
+                client.activity.cancelOperation(opId)
+                toaster.show("Cancellation requested", ToastLevel.Info, folder.path)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                toaster.show("Couldn't request cancellation", ToastLevel.Error, "Check the folder status and try again.")
+            }
         }
     }
 

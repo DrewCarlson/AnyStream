@@ -19,10 +19,11 @@ package anystream.screens.settings.library
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.client.util.CommandAction
 import anystream.components.LoadingIndicator
 import anystream.components.LocalToaster
-import anystream.components.ToastLevel
-import anystream.components.show
+import anystream.components.ToastAction
+import anystream.components.submit
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.MetadataTarget
@@ -78,36 +79,39 @@ fun MetadataMatchScreen(
                         onMatchSelected = { match ->
                             scope.launch {
                                 onLoadingStatChanged(true)
-                                client.library.matchFor(mediaLinkResponse?.mediaLink?.id!!, match.remoteId)
-                                onLoadingStatChanged(false)
-                                closeScreen()
+                                try {
+                                    val id = mediaLinkResponse?.mediaLink?.id ?: return@launch
+                                    if (toaster.submit(
+                                            CommandAction.Match,
+                                            match.displayTitle(),
+                                            ToastAction("View file status", "/settings/library/items/${id.value}"),
+                                        ) { client.library.matchFor(id, match.remoteId) }
+                                    ) {
+                                        closeScreen()
+                                    }
+                                } finally {
+                                    onLoadingStatChanged(false)
+                                }
                             }
                         },
                         onRefreshMetadata = { match ->
                             val target = match.toMetadataTarget() ?: return@MatchResultContainer
                             scope.launch {
-                                runCatching {
-                                    client.metadataRefresh.refresh(target, RefreshDepth.SELF_ONLY)
-                                }.onSuccess { toaster.show(it) }
-                                    .onFailure {
-                                        toaster.show(
-                                            "Refresh failed: ${it.message}",
-                                            ToastLevel.Error,
-                                        )
-                                    }
+                                toaster.submit(
+                                    CommandAction.RefreshMetadata,
+                                    match.displayTitle(),
+                                    ToastAction("View history", "/settings/library/history"),
+                                ) { client.metadataRefresh.refresh(target, RefreshDepth.SELF_ONLY) }
                             }
                         },
                         onRefetchImages = { match ->
                             val target = match.toMetadataTarget() ?: return@MatchResultContainer
                             scope.launch {
-                                runCatching { client.metadataRefresh.refetchImages(target) }
-                                    .onSuccess { toaster.show(it) }
-                                    .onFailure {
-                                        toaster.show(
-                                            "Image refetch failed: ${it.message}",
-                                            ToastLevel.Error,
-                                        )
-                                    }
+                                toaster.submit(
+                                    CommandAction.RefreshImages,
+                                    match.displayTitle(),
+                                    ToastAction("View history", "/settings/library/history"),
+                                ) { client.metadataRefresh.refetchImages(target) }
                             }
                         },
                     )
@@ -311,3 +315,9 @@ private fun MatchResultContainer(
         }
     }
 }
+
+private fun MetadataMatch.displayTitle(): String =
+    when (this) {
+        is MetadataMatch.MovieMatch -> movie.title
+        is MetadataMatch.TvShowMatch -> tvShow.name
+    }

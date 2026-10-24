@@ -17,35 +17,32 @@
  */
 package anystream.components
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.*
+import anystream.client.util.CommandAction
+import anystream.client.util.FeedbackLevel
+import anystream.client.util.commandFeedback
 import anystream.commands.CommandAcceptance
+import anystream.components.activity.BiIcon
 import kotlinx.coroutines.delay
-import org.jetbrains.compose.web.css.DisplayStyle
-import org.jetbrains.compose.web.css.FlexDirection
-import org.jetbrains.compose.web.css.Position
-import org.jetbrains.compose.web.css.display
-import org.jetbrains.compose.web.css.flexDirection
-import org.jetbrains.compose.web.css.gap
-import org.jetbrains.compose.web.css.position
-import org.jetbrains.compose.web.css.px
-import org.jetbrains.compose.web.dom.Button
-import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.Text
+import org.jetbrains.compose.web.dom.*
+import org.w3c.dom.Node
 import kotlin.time.Duration.Companion.seconds
 
 val LocalToaster = compositionLocalOf<Toaster> { error("Toaster not provided") }
 
-enum class ToastLevel { Success, Info, Warning, Error }
+typealias ToastLevel = FeedbackLevel
+
+data class ToastAction(
+    val label: String,
+    val href: String,
+)
 
 data class ToastMessage(
     val id: Long,
     val text: String,
     val level: ToastLevel,
+    val detail: String? = null,
+    val action: ToastAction? = null,
 )
 
 class Toaster {
@@ -56,8 +53,11 @@ class Toaster {
     fun show(
         text: String,
         level: ToastLevel = ToastLevel.Info,
+        detail: String? = null,
+        action: ToastAction? = null,
     ) {
-        _messages.add(ToastMessage(id = ++nextId, text = text, level = level))
+        if (_messages.any { it.text == text && it.level == level && it.detail == detail && it.action == action }) return
+        _messages.add(ToastMessage(++nextId, text, level, detail, action))
     }
 
     fun dismiss(id: Long) {
@@ -65,26 +65,39 @@ class Toaster {
     }
 }
 
-fun Toaster.show(acceptance: CommandAcceptance) {
-    when (acceptance) {
-        is CommandAcceptance.Accepted -> {
-            show("Job ${acceptance.jobId.value} accepted", ToastLevel.Success)
-        }
+fun Toaster.show(
+    acceptance: CommandAcceptance,
+    action: CommandAction,
+    subject: String? = null,
+    link: ToastAction = ToastAction("View library status", "/settings/library"),
+) = show(listOf(acceptance), action, subject, link)
 
-        is CommandAcceptance.Coalesced -> {
-            show("Coalesced into existing job ${acceptance.jobId.value}", ToastLevel.Info)
-        }
+fun Toaster.show(
+    acceptances: List<CommandAcceptance>,
+    action: CommandAction,
+    subject: String? = null,
+    link: ToastAction = ToastAction("View library status", "/settings/library"),
+    failedRequests: Int = 0,
+) {
+    val feedback = commandFeedback(action, acceptances, failedRequests)
+    show(feedback.title, feedback.level, listOfNotNull(subject, feedback.detail).joinToString(" · ").ifBlank { null }, link)
+}
 
-        is CommandAcceptance.Replaced -> {
-            show(
-                "Replaced job ${acceptance.supersededJobId.value} with ${acceptance.jobId.value}",
-                ToastLevel.Warning,
-            )
-        }
-
-        is CommandAcceptance.Rejected -> {
-            show("Rejected: ${acceptance.reason::class.simpleName}", ToastLevel.Error)
-        }
+suspend fun Toaster.submit(
+    action: CommandAction,
+    subject: String? = null,
+    link: ToastAction = ToastAction("View library status", "/settings/library"),
+    request: suspend () -> CommandAcceptance,
+): Boolean {
+    try {
+        val acceptance = request()
+        show(acceptance, action, subject, link)
+        return acceptance !is CommandAcceptance.Rejected
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        show(emptyList(), action, subject, link, failedRequests = 1)
+        return false
     }
 }
 
@@ -96,17 +109,8 @@ fun ToasterContainer(
     CompositionLocalProvider(LocalToaster provides toaster) {
         content()
         Div({
-            style {
-                position(Position.Fixed)
-                property("bottom", "20px")
-                property("right", "20px")
-                property("z-index", "2000")
-                display(DisplayStyle.Flex)
-                flexDirection(FlexDirection.Column)
-                gap(8.px)
-                property("max-width", "360px")
-                property("pointer-events", "none")
-            }
+            classes("as-toast-stack")
+            attr("aria-label", "Notifications")
         }) {
             toaster.messages.forEach { message ->
                 key(message.id) {
@@ -122,33 +126,53 @@ private fun ToastView(
     message: ToastMessage,
     onDismiss: () -> Unit,
 ) {
-    LaunchedEffect(message.id) {
-        delay(5.seconds)
-        onDismiss()
+    var hovered by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(message.id, hovered, focused) {
+        if (!hovered && !focused && message.level != ToastLevel.Error && message.level != ToastLevel.Warning) {
+            delay(if (message.action != null) 10.seconds else 6.seconds)
+            onDismiss()
+        }
     }
     Div({
-        classes("alert", message.level.alertClass, "shadow")
-        style {
-            property("pointer-events", "auto")
-            property("margin", "0")
-            display(DisplayStyle.Flex)
-            property("align-items", "center")
-            gap(12.px)
+        classes("as-toast", "as-toast-${message.level.name.lowercase()}")
+        onMouseEnter { hovered = true }
+        onMouseLeave { hovered = false }
+        onFocusIn { focused = true }
+        onFocusOut { event ->
+            focused = (event.relatedTarget as? Node)?.let { (event.currentTarget as? Node)?.contains(it) } == true
         }
     }) {
-        Div({ style { property("flex-grow", "1") } }) { Text(message.text) }
-        Button(attrs = {
-            classes("btn-close")
-            attr("aria-label", "Close")
+        Div({ classes("as-toast-icon") }) {
+            BiIcon(
+                when (message.level) {
+                    ToastLevel.Success -> "bi-check-circle-fill"
+                    ToastLevel.Info -> "bi-info-circle-fill"
+                    ToastLevel.Warning -> "bi-exclamation-triangle-fill"
+                    ToastLevel.Error -> "bi-x-circle-fill"
+                },
+            )
+        }
+        Div({ classes("as-toast-body") }) {
+            Div({
+                attr("role", if (message.level == ToastLevel.Error) "alert" else "status")
+                attr("aria-atomic", "true")
+            }) {
+                Span({ classes("visually-hidden") }) { Text("${message.level.name}: ") }
+                Div({ classes("as-toast-title") }) { Text(message.text) }
+                message.detail?.let { detail -> Div({ classes("as-toast-detail") }) { Text(detail) } }
+            }
+            message.action?.let { action ->
+                A(href = action.href, attrs = { classes("as-toast-action") }) {
+                    Text(action.label)
+                    BiIcon("bi-arrow-right")
+                }
+            }
+        }
+        Button({
+            classes("as-toast-dismiss")
+            attr("aria-label", "Dismiss notification")
             onClick { onDismiss() }
-        })
+        }) { BiIcon("bi-x-lg") }
     }
 }
-
-private val ToastLevel.alertClass: String
-    get() = when (this) {
-        ToastLevel.Success -> "alert-success"
-        ToastLevel.Info -> "alert-info"
-        ToastLevel.Warning -> "alert-warning"
-        ToastLevel.Error -> "alert-danger"
-    }

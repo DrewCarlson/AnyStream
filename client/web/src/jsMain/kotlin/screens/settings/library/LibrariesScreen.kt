@@ -19,11 +19,16 @@ package anystream.screens.settings.library
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.client.util.CommandAction
+import anystream.commands.CommandAcceptance
 import anystream.components.LocalToaster
+import anystream.components.ToastAction
 import anystream.components.ToastLevel
 import anystream.components.show
+import anystream.components.submit
 import anystream.models.Library
 import anystream.models.api.LibraryFolderList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -67,14 +72,18 @@ fun LibrariesScreen() {
             totalUnknown = stats.totalUnknown,
             onScanAll = {
                 scope.launch {
-                    libraries.forEach { library ->
-                        runCatching { client.library.scanLibrary(library.id) }
-                            .onSuccess { acceptances ->
-                                acceptances.forEach { toaster.show(it) }
-                            }.onFailure {
-                                toaster.show("Scan failed: ${it.message}", ToastLevel.Error)
-                            }
+                    val results = mutableListOf<CommandAcceptance>()
+                    var failures = 0
+                    libraries.filter { stats.perLibrary[it.id.value]?.folderCount != 0 }.forEach { library ->
+                        try {
+                            results += client.library.scanLibrary(library.id)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            failures++
+                        }
                     }
+                    toaster.show(results, CommandAction.Scan, "All libraries", failedRequests = failures)
                     refreshToken += 1
                 }
             },
@@ -101,8 +110,18 @@ fun LibrariesScreen() {
                         folderCount = summary.folderCount,
                         onRescan = {
                             scope.launch {
-                                runCatching { client.library.scanLibrary(library.id) }
-                                    .onSuccess { it.forEach { acc -> toaster.show(acc) } }
+                                try {
+                                    val results = if (stats.perLibrary[library.id.value]?.folderCount == 0) {
+                                        emptyList()
+                                    } else {
+                                        client.library.scanLibrary(library.id)
+                                    }
+                                    toaster.show(results, CommandAction.Scan, library.name)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    toaster.show(emptyList(), CommandAction.Scan, library.name, failedRequests = 1)
+                                }
                                 refreshToken += 1
                             }
                         },
@@ -126,14 +145,31 @@ fun LibrariesScreen() {
                                 onOpen = { router.navigate("/settings/library/folders/${folder.directoryId.value}") },
                                 onRescan = {
                                     scope.launch {
-                                        client.library.scanDirectory(folder.directoryId)
+                                        toaster.submit(
+                                            CommandAction.Scan,
+                                            folder.path,
+                                            ToastAction("View folder status", "/settings/library/folders/${folder.directoryId.value}"),
+                                        ) { client.library.scanDirectory(folder.directoryId) }
                                         client.activityStore.invalidate()
                                     }
                                 },
                                 onCancel = {
                                     scope.launch {
-                                        folder.activeOperation?.let { client.activity.cancelOperation(it.rootJobId) }
-                                        client.activityStore.invalidate()
+                                        folder.activeOperation?.let { operation ->
+                                            try {
+                                                client.activity.cancelOperation(operation.rootJobId)
+                                                toaster.show("Cancellation requested", ToastLevel.Info, folder.path)
+                                                client.activityStore.invalidate()
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (_: Exception) {
+                                                toaster.show(
+                                                    "Couldn't request cancellation",
+                                                    ToastLevel.Error,
+                                                    "Check the folder status and try again.",
+                                                )
+                                            }
+                                        }
                                     }
                                 },
                             )

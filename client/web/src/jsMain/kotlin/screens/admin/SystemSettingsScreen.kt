@@ -123,13 +123,14 @@ fun SystemSettingsScreen() {
                                     runCatching { client.settings.update(setting.key, value) }
                                         .onSuccess {
                                             toaster.show(
-                                                "Saved ${setting.key}",
+                                                "Setting saved",
                                                 ToastLevel.Success,
+                                                setting.title.ifBlank { setting.key },
                                             )
                                             refreshTick += 1
                                         }.onFailure {
                                             toaster.show(
-                                                "Save failed: ${it.message}",
+                                                "Couldn't save the setting. Try again.",
                                                 ToastLevel.Error,
                                             )
                                         }
@@ -140,13 +141,14 @@ fun SystemSettingsScreen() {
                                     runCatching { client.settings.reset(setting.key) }
                                         .onSuccess {
                                             toaster.show(
-                                                "Reset ${setting.key}",
-                                                ToastLevel.Info,
+                                                "Default restored",
+                                                ToastLevel.Success,
+                                                setting.title.ifBlank { setting.key },
                                             )
                                             refreshTick += 1
                                         }.onFailure {
                                             toaster.show(
-                                                "Reset failed: ${it.message}",
+                                                "Couldn't restore the default. Try again.",
                                                 ToastLevel.Error,
                                             )
                                         }

@@ -19,10 +19,11 @@ package anystream.screens.admin
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.client.util.CommandAction
 import anystream.components.LocalToaster
-import anystream.components.ToastLevel
+import anystream.components.ToastAction
 import anystream.components.activity.BiIcon
-import anystream.components.show
+import anystream.components.submit
 import anystream.models.MediaKind
 import anystream.models.api.ItemMatchCandidate
 import anystream.models.api.ItemSummaryView
@@ -59,7 +60,7 @@ fun ItemActions(
             ) {
                 throw e
             } catch (e: Exception) {
-                error = e.message ?: "Request failed. Try again."
+                error = e.message ?: "Couldn't complete the request. Try again."
             } finally {
                 busy = false
             }
@@ -92,7 +93,11 @@ fun ItemActions(
                 if (busy || processing) disabled()
                 onClick {
                     run {
-                        toaster.show(client.activity.retryItem(item.mediaLinkId))
+                        toaster.submit(
+                            CommandAction.RetryProcessing,
+                            item.metadataTitle ?: item.filePath.substringAfterLast('/'),
+                            ToastAction("View file status", "/settings/library/items/${item.mediaLinkId.value}"),
+                        ) { client.activity.retryItem(item.mediaLinkId) }
                         onChanged()
                     }
                 }
@@ -183,8 +188,14 @@ fun ItemActions(
                                     val e = episode.toIntOrNull()?.takeIf { it > 0 } ?: error("Enter a valid episode")
                                     remote += "-$s-$e"
                                 }
-                                toaster.show(client.activity.matchItem(item.mediaLinkId, remote))
-                                matching = false
+                                if (toaster.submit(
+                                        CommandAction.Match,
+                                        candidate.title,
+                                        ToastAction("View file status", "/settings/library/items/${item.mediaLinkId.value}"),
+                                    ) { client.activity.matchItem(item.mediaLinkId, remote) }
+                                ) {
+                                    matching = false
+                                }
                                 onChanged()
                             }
                         }

@@ -19,11 +19,14 @@ package anystream.screens.settings.library
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.client.util.CommandAction
+import anystream.client.util.message
 import anystream.commands.CommandAcceptance
-import anystream.commands.RejectionReason
 import anystream.components.LocalToaster
+import anystream.components.ToastAction
 import anystream.components.ToastLevel
 import anystream.components.show
+import anystream.components.submit
 import anystream.models.Directory
 import anystream.models.Library
 import anystream.models.api.LibraryFolderList
@@ -131,18 +134,17 @@ fun EditLibraryModal(
             emptyMessage = "No folders yet. Click \"Add folder\" to browse the server.",
             onRemove = { dir ->
                 scope.launch {
-                    runCatching { client.library.removeDirectory(dir.id) }
-                        .onSuccess { toaster.show(it) }
+                    toaster.submit(CommandAction.RemoveFolder, dir.filePath) { client.library.removeDirectory(dir.id) }
                     refreshToken += 1
                 }
             },
             onScan = { dir ->
                 scope.launch {
-                    runCatching { client.library.scanDirectory(dir.id) }
-                        .onSuccess { toaster.show(it) }
-                        .onFailure {
-                            toaster.show("Scan failed: ${it.message}", ToastLevel.Error)
-                        }
+                    toaster.submit(
+                        CommandAction.Scan,
+                        dir.filePath,
+                        ToastAction("View folder status", "/settings/library/folders/${dir.id.value}"),
+                    ) { client.library.scanDirectory(dir.id) }
                 }
             },
         )
@@ -163,34 +165,18 @@ fun EditLibraryModal(
                         is CommandAcceptance.Coalesced,
                         is CommandAcceptance.Replaced,
                         -> {
-                            toaster.show(response)
+                            toaster.show(response, CommandAction.Scan, path)
                             null
                         }
 
                         is CommandAcceptance.Rejected -> {
-                            toaster.show(response)
-                            when (val reason = response.reason) {
-                                is RejectionReason.UnsupportedMediaKind -> {
-                                    "Unsupported media kind."
-                                }
-
-                                is RejectionReason.TargetNotFound -> {
-                                    "Library no longer exists."
-                                }
-
-                                is RejectionReason.ConflictsWithRunningJob -> {
-                                    "Conflicts with job ${reason.runningJobId.value}."
-                                }
-
-                                is RejectionReason.InvalidTransition -> {
-                                    "Invalid transition (${reason.state.name})."
-                                }
-                            }
+                            toaster.show(response, CommandAction.Scan, path)
+                            response.reason.message()
                         }
 
                         null -> {
-                            toaster.show("Failed to add folder.", ToastLevel.Error)
-                            "Failed to add folder."
+                            toaster.show("Couldn't add the folder. Check its location and try again.", ToastLevel.Error)
+                            "Couldn't add the folder. Check its location and try again."
                         }
                     }
                     refreshToken += 1
