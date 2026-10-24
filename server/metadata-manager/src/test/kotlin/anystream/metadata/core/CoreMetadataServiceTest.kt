@@ -41,8 +41,9 @@ private class StubProvider(
     override val mediaKinds: Set<MediaKind> = setOf(MediaKind.MOVIE),
     private val record: ProviderRecord? = null,
     private val matches: List<ProviderMatch> = emptyList(),
+    private val searchFailure: WorkerOutcome.Failure? = null,
 ) : MetadataProvider {
-    override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> = WorkerOutcome.Success(matches)
+    override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> = searchFailure ?: WorkerOutcome.Success(matches)
 
     override suspend fun fetch(remoteId: RemoteId): WorkerOutcome<ProviderRecord> =
         record?.let { WorkerOutcome.Success(it) }
@@ -55,6 +56,15 @@ class CoreMetadataServiceTest :
     FunSpec({
         val db by bindTestDatabase()
         val writer by bindForTest({ MetadataWriter(db) })
+
+        test("empty searches and provider failures remain distinct") {
+            val query = ProviderQuery(MediaKind.MOVIE, text = "Unknown title")
+            CoreMetadataService(ProviderChain(setOf(StubProvider())), writer)
+                .search(query) shouldBe WorkerOutcome.Success(emptyList())
+            val failure = WorkerOutcome.Failure.ProviderFailure("stub")
+            CoreMetadataService(ProviderChain(setOf(StubProvider(searchFailure = failure))), writer)
+                .search(query) shouldBe failure
+        }
 
         test("import resolves provider, calls fetch, and persists via writer") {
             val remoteId = RemoteId.parseOrThrow("stub:MOVIE:42")

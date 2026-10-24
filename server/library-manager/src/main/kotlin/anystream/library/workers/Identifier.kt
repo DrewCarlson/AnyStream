@@ -200,14 +200,18 @@ class Identifier(
         val movieFile = parsed as? ParsedFileNameResult.MovieFile
             ?: return parseFailed(link.id, "movie filename parse failed: $parsed")
 
-        val match = firstSearchMatch(
+        val search = core.search(
             ProviderQuery(
                 mediaKind = MediaKind.MOVIE,
                 text = movieFile.name,
                 year = movieFile.year,
                 firstResultOnly = true,
             ),
-        ) ?: return matchFailed(link.id, "no provider match for movie '${movieFile.name}'")
+        )
+        val match = when (search) {
+            is WorkerOutcome.Failure -> return search
+            is WorkerOutcome.Success -> search.value.firstOrNull()
+        } ?: return unmatched(link.id)
 
         // Prefer an existing local row by remote_id; otherwise drive an
         // import via REFRESH_METADATA. The refresh target carries the
@@ -272,14 +276,18 @@ class Identifier(
         val showFolder = tvParser.parseFileName(fs.getPath(showDir.filePath))
             as? ParsedFileNameResult.Tv.ShowFolder
             ?: return parseFailed(link.id, "show folder parse failed for ${showDir.filePath}")
-        val match = firstSearchMatch(
+        val search = core.search(
             ProviderQuery(
                 mediaKind = MediaKind.TV,
                 text = showFolder.name,
                 year = showFolder.year,
                 firstResultOnly = true,
             ),
-        ) ?: return matchFailed(link.id, "no provider match for show '${showFolder.name}'")
+        )
+        val match = when (search) {
+            is WorkerOutcome.Failure -> return search
+            is WorkerOutcome.Success -> search.value.firstOrNull()
+        } ?: return unmatched(link.id)
 
         val existingShow = metadataDao.findByRemoteId(match.remoteId.canonical)
         if (existingShow != null) {
@@ -377,17 +385,11 @@ class Identifier(
         return episodes.firstOrNull { it.index == episodeNumber }?.id
     }
 
-    private suspend fun firstSearchMatch(query: ProviderQuery) =
-        when (val result = core.search(query)) {
-            is WorkerOutcome.Success -> {
-                result.value.firstOrNull()
-            }
-
-            is WorkerOutcome.Failure -> {
-                logger.debug("Provider search failed for ${query.text}: $result")
-                null
-            }
-        }
+    private suspend fun unmatched(linkId: MediaLinkId): WorkerOutcome<Unit> {
+        mediaLinkDao.setLifecycleState(linkId, LifecycleState.SCANNED, "No matching title found. Choose a match to continue.")
+        lifecycle.emit(LifecycleEvent.Discovered(linkId))
+        return WorkerOutcome.Success(Unit)
+    }
 
     private suspend fun enqueueRefresh(
         command: LibraryCommand.RefreshMetadata,

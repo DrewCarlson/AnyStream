@@ -74,12 +74,14 @@ import kotlin.time.Duration
 private class SearchOnlyProvider(
     private val matches: List<ProviderMatch>,
     private val onSearchInvoked: (() -> Unit)? = null,
+    private val searchFailure: WorkerOutcome.Failure? = null,
 ) : MetadataProvider {
     override val id: ProviderId = ProviderId("wire")
     override val mediaKinds: Set<MediaKind> = setOf(MediaKind.MOVIE, MediaKind.TV)
 
     override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> {
         onSearchInvoked?.invoke()
+        searchFailure?.let { return it }
         return WorkerOutcome.Success(matches.filter { it.mediaKind == query.mediaKind })
     }
 
@@ -629,7 +631,7 @@ class IdentifierTest :
                 mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.FAILED
             }
 
-        test("search returns no matches → marks media link FAILED")
+        test("search returns no matches → leaves the file unmatched")
             .config(timeout = testTimeout) {
                 val (link, _) = seedScannedMovie()
                 val (identifier, _, queue) = makeIdentifier(SearchOnlyProvider(emptyList()))
@@ -644,8 +646,29 @@ class IdentifierTest :
                 )
                 identifier
                     .run(queue.claimNext(Stage.IDENTIFY, "test")!!)
-                    .shouldBeInstanceOf<WorkerOutcome.Failure.ParserFailure>()
-                mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.FAILED
+                    .shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+                mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.SCANNED
+            }
+
+        test("provider failure remains retryable instead of becoming an unmatched file")
+            .config(timeout = testTimeout) {
+                val (link, _) = seedScannedMovie()
+                val (identifier, _, queue) = makeIdentifier(
+                    SearchOnlyProvider(emptyList(), searchFailure = WorkerOutcome.Failure.ProviderFailure("wire")),
+                )
+                queue.submit(
+                    testNewJobRow(
+                        stage = Stage.IDENTIFY,
+                        targetKind = TargetKind.MEDIA_LINK,
+                        targetId = link.id.value,
+                        targetPath = "/${link.directoryId.value}/${link.id.value}",
+                        nextAttemptAt = 0,
+                    ),
+                )
+                identifier
+                    .run(queue.claimNext(Stage.IDENTIFY, "test")!!)
+                    .shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
+                mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.SCANNED
             }
 
         test("full round-trip: first claim enqueues refresh + holds; once parent DONE the held job links")

@@ -178,6 +178,65 @@ class ActivityRegressionTest :
             folder.rollup!!.totalJobs shouldBe 1
         }
 
+        test("unmatched and broken categories exclude files being processed") {
+            val libraries = LibraryDao(db)
+            libraries.insertDefaultLibraries()
+            val library = libraries.fetchLibraries().first()
+            val directory = libraries.insertDirectory(null, library.id, "/movies")
+            val links = MediaLinkDao(db)
+            val dao = SqliteJobDao(db)
+            val states = listOf(LifecycleState.SCANNED, LifecycleState.FAILED)
+            val ids = states.mapIndexed { index, state ->
+                val link = fs
+                    .getPath("/status-$index.mkv")
+                    .createFile()
+                    .toMediaLink(MediaKind.MOVIE, Descriptor.VIDEO, directory.id)
+                links.insertLink(link)
+                links.setLifecycleState(link.id, state)
+                link.id
+            }
+            dao.listItems(verbState = ItemVerbState.UNMATCHED).map { it.mediaLinkId } shouldBe listOf(ids[0])
+            dao.listItems(verbState = ItemVerbState.BROKEN).map { it.mediaLinkId } shouldBe listOf(ids[1])
+            ids.forEach { id ->
+                dao.enqueue(testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, id.value, "/${id.value}", 0))
+            }
+            dao.listItems(verbState = ItemVerbState.UNMATCHED).size shouldBe 0
+            dao.listItems(verbState = ItemVerbState.BROKEN).size shouldBe 0
+            dao.listItems(verbState = ItemVerbState.ATTENTION).size shouldBe 0
+            dao.listItems(verbState = ItemVerbState.IN_FLIGHT).size shouldBe 2
+        }
+
+        test("unmatched migration repairs only known no-match failures") {
+            val libraries = LibraryDao(db)
+            libraries.insertDefaultLibraries()
+            val library = libraries.fetchLibraries().first()
+            val directory = libraries.insertDirectory(null, library.id, "/movies")
+            val links = MediaLinkDao(db)
+            val errors = listOf(
+                "no provider match for movie 'Unknown'",
+                "ParserFailure(reason=no provider match for show 'Unknown')",
+                "ProviderFailure(providerId=wire)",
+                "File is corrupt",
+            )
+            val ids = errors.mapIndexed { index, error ->
+                val link = fs
+                    .getPath("/migration-$index.mkv")
+                    .createFile()
+                    .toMediaLink(MediaKind.MOVIE, Descriptor.VIDEO, directory.id)
+                links.insertLink(link)
+                links.setLifecycleState(link.id, LifecycleState.FAILED, error)
+                link.id
+            }
+            val migration = checkNotNull(javaClass.getResource("/db/migration/V7__Unmatched_files.sql")).readText()
+            db.execute(migration)
+            ids.map { links.getLifecycleState(it) } shouldBe listOf(
+                LifecycleState.SCANNED,
+                LifecycleState.SCANNED,
+                LifecycleState.FAILED,
+                LifecycleState.FAILED,
+            )
+        }
+
         test("item cursor retains timestamp ties and applies category and directory filters before paging") {
             val libraries = LibraryDao(db)
             libraries.insertDefaultLibraries()

@@ -55,6 +55,7 @@ class CoreMetadataService(
             return WorkerOutcome.Failure.UnsupportedMediaKind
         }
         val collected = ArrayList<ProviderMatch>()
+        var failure: WorkerOutcome.Failure? = null
         for (provider in providers) {
             val outcome = provider.search(query)
             if (outcome is WorkerOutcome.Success) {
@@ -67,10 +68,11 @@ class CoreMetadataService(
                     }
                 }
             } else {
+                failure = outcome as WorkerOutcome.Failure
                 logger.debug("Provider {} search failed: {}", provider.id, outcome)
             }
         }
-        return WorkerOutcome.Success(collected)
+        return failure ?: WorkerOutcome.Success(collected)
     }
 
     /**

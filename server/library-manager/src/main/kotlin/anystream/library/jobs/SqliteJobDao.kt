@@ -717,9 +717,9 @@ class SqliteJobDao(
         val unmatched = MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.SCANNED.name).and(MEDIA_LINK.METADATA_ID.isNull)
         when (verbState) {
             anystream.models.api.ItemVerbState.ATTENTION -> query = query.and(healthy.not().and(itemProcessing().not()))
-            anystream.models.api.ItemVerbState.BROKEN -> query = query.and(broken)
-            anystream.models.api.ItemVerbState.HEALTHY -> query = query.and(healthy)
-            anystream.models.api.ItemVerbState.UNMATCHED -> query = query.and(unmatched)
+            anystream.models.api.ItemVerbState.BROKEN -> query = query.and(broken.and(itemProcessing().not()))
+            anystream.models.api.ItemVerbState.HEALTHY -> query = query.and(healthy.and(itemProcessing().not()))
+            anystream.models.api.ItemVerbState.UNMATCHED -> query = query.and(unmatched.and(itemProcessing().not()))
             anystream.models.api.ItemVerbState.IN_FLIGHT -> query = query.and(itemProcessing())
             null -> Unit
         }
