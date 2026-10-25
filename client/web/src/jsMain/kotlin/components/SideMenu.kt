@@ -132,8 +132,11 @@ fun SideMenu() {
             }
         }
 
-        if (expanded && showSystemDetails) {
-            Div({ classes("as-sidebar-server") }) { ServerPanel(serverUrl) }
+        if (showSystemDetails) {
+            Div({
+                classes("as-sidebar-server")
+                if (!expanded) classes("d-none")
+            }) { ServerPanel(serverUrl) }
         }
 
         ProfileRow(
@@ -474,8 +477,10 @@ private fun ProfileRow(
             style {
                 paddingTop(12.px)
                 paddingBottom(12.px)
-                paddingLeft(if (expanded) 20.px else 16.px)
+                paddingLeft(16.px)
                 paddingRight(12.px)
+                minHeight(64.px)
+                flexShrink(0)
                 cursor("pointer")
             }
             onClick { menuVisible = !menuVisible }
