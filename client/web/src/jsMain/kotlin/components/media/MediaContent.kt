@@ -19,6 +19,7 @@ package anystream.components.media
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.components.LinkedText
 import anystream.models.*
 import anystream.models.api.*
 import anystream.playerMediaLinkId
@@ -178,14 +179,14 @@ internal fun MediaEpisodes(season: SeasonResponse?) {
             val link = season.mediaLinkMap[episode.id]?.takeIf { it.canPlay() }
             val streams = season.streamEncodings[link?.id].orEmpty()
             Article({ classes("as-media-episode") }) {
-                A("/media/${episode.id}", {
+                LinkedText("/media/${episode.id}", attrs = {
                     classes("as-media-episode-image")
                     attr("aria-label", "Details for ${episode.name}")
                 }) {
                     MediaArtwork(episode.id, "poster", "", 480)
                 }
                 Div({ classes("as-media-episode-copy") }) {
-                    H3 { A("/media/${episode.id}") { Text("${episode.number}. ${episode.name}") } }
+                    H3 { LinkedText("/media/${episode.id}") { Text("${episode.number}. ${episode.name}") } }
                     Div({ classes("as-media-episode-meta") }) {
                         streams
                             .video()
@@ -278,7 +279,11 @@ internal fun MediaFiles(
                                 Text("Play this file")
                             }
                         }
-                        if (canManage) A("/settings/library/items/${link.id}", { classes("as-btn-secondary") }) { Text("Manage file") }
+                        if (canManage) {
+                            LinkedText("/settings/library/items/${link.id}", attrs = { classes("as-btn-secondary") }) {
+                                Text("Manage file")
+                            }
+                        }
                     }
                 }
             }

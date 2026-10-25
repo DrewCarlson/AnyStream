@@ -20,6 +20,7 @@ package anystream.components.media
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.components.ContextMenuItem
+import anystream.components.LinkedText
 import anystream.components.rememberContextMenuState
 import anystream.models.*
 import anystream.models.api.EpisodeResponse
@@ -69,7 +70,7 @@ internal fun MediaHero(
                     details.rating?.takeIf(String::isNotBlank)?.let { Span { Text(it) } }
                 }
                 if (details.response is EpisodeResponse || details.response is SeasonResponse) {
-                    A("/media/${details.rootId}", { classes("as-media-parent") }) { Text(item.contentTitle) }
+                    LinkedText("/media/${details.rootId}", attrs = { classes("as-media-parent") }) { Text(item.contentTitle) }
                 }
                 H1 { Text(details.title) }
                 details.subtitle?.let { P({ classes("as-media-subtitle") }) { Text(it) } }
