@@ -25,6 +25,7 @@ import anystream.db.tables.records.JobRecord
 import anystream.db.tables.records.MediaLinkProblemRecord
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.JOB
+import anystream.db.tables.references.JOB_SEQUENCE
 import anystream.db.tables.references.LIBRARY
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_CHANGE
@@ -69,7 +70,6 @@ import org.jooq.impl.DSL
 import org.jooq.impl.DSL.count
 import org.jooq.impl.DSL.countDistinct
 import org.jooq.impl.DSL.exists
-import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.max
 import org.jooq.impl.DSL.select
 import org.jooq.impl.SQLDataType
@@ -87,11 +87,7 @@ import org.jooq.kotlin.coroutines.transactionCoroutine
  *
  * The guard `state='PENDING'` is what makes the update safe; if another
  * caller claimed the row in between the select and update, the predicate
- * fails and we loop. SQLite's `UPDATE ... RETURNING` (3.35+) would let this
- * happen in a single statement; we keep the select-then-guarded-update form
- * because jOOQ's reactive driver path treats RETURNING as a vendor-specific
- * extension that isn't first-class for SQLite generation. Behaviour is
- * equivalent.
+ * fails and we loop.
  */
 @SingleIn(ServerScope::class)
 @ContributesBinding(
@@ -360,11 +356,14 @@ class SqliteJobDao(
     override suspend fun enqueue(row: NewJobRow): JobId {
         return transaction {
             val allocated = tx
-                .resultQuery("UPDATE job_sequence SET next_id = next_id + 1 WHERE id = 1 RETURNING next_id - 1 AS id")
+                .update(JOB_SEQUENCE)
+                .set(JOB_SEQUENCE.NEXT_ID, JOB_SEQUENCE.NEXT_ID.plus(1))
+                .where(JOB_SEQUENCE.ID.eq(1))
+                .returningResult(JOB_SEQUENCE.NEXT_ID.minus(1))
                 .fetchAsync()
                 .await()
                 .single()
-                .get("id", Int::class.java)
+                .value1()!!
             val cancelled = row.rootJobId?.let { runs.isCancelRequested(it) } == true
             val state = if (cancelled) JobState.CANCELLED else JobState.PENDING
             val record = JobRecord(
@@ -418,12 +417,13 @@ class SqliteJobDao(
     ): ClaimedJob? {
         // HOLD policy enforcement: rows with a non-null parent_job_id are
         // skipped until the parent reaches DONE.
+        val parent = JOB.`as`("p")
         val parentDone = exists(
             db
                 .selectOne()
-                .from(JOB.`as`("p"))
-                .where(field("p.id", Int::class.java).eq(JOB.PARENT_JOB_ID))
-                .and(field("p.state", String::class.java).eq(JobState.DONE.name)),
+                .from(parent)
+                .where(parent.ID.eq(JOB.PARENT_JOB_ID))
+                .and(parent.STATE.eq(JobState.DONE.name)),
         )
         // Per-scan in-flight cap: skip a candidate whose scan already has the
         // cap-many RUNNING jobs across all stages.
@@ -438,11 +438,12 @@ class SqliteJobDao(
                     .and(JOB.NEXT_ATTEMPT_AT.le(now))
                     .and(JOB.PARENT_JOB_ID.isNull.or(parentDone))
                 if (applyCap) {
+                    val running = JOB.`as`("r")
                     val runningCountForRoot = tx
                         .selectCount()
-                        .from(JOB.`as`("r"))
-                        .where(field("r.root_job_id", Int::class.java).eq(JOB.ROOT_JOB_ID))
-                        .and(field("r.state", String::class.java).eq(JobState.RUNNING.name))
+                        .from(running)
+                        .where(running.ROOT_JOB_ID.eq(JOB.ROOT_JOB_ID))
+                        .and(running.STATE.eq(JobState.RUNNING.name))
                         .asField<Int>()
                     query = query.and(
                         JOB.ROOT_JOB_ID.isNull.or(runningCountForRoot.lt(scanInflightCap)),
