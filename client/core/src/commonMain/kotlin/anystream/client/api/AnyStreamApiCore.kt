@@ -57,6 +57,7 @@ import io.ktor.util.AttributeKey
 import io.ktor.util.date.GMTDate
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.InternalAPI
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -128,6 +129,8 @@ class AnyStreamApiCore(
             requestPipeline.intercept(HttpRequestPipeline.State) {
                 try {
                     proceed()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Throwable) {
                     val responseData = HttpResponseData(
                         statusCode = HttpStatusCode(-1, ""),
