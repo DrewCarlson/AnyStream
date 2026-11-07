@@ -19,6 +19,7 @@ package anystream
 
 import anystream.config.AnyStreamConfig
 import anystream.db.converter.JooqConverterProvider
+import anystream.db.createDataSource
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
 import anystream.di.TRANSCODE_PATH
@@ -49,8 +50,6 @@ import org.jooq.ExecutorProvider
 import org.jooq.SQLDialect
 import org.jooq.impl.DSL
 import org.jooq.impl.DefaultConfiguration
-import org.sqlite.SQLiteConfig
-import org.sqlite.javax.SQLiteConnectionPoolDataSource
 import qbittorrent.QBittorrentClient
 import java.nio.file.FileSystem
 import java.nio.file.FileSystems
@@ -104,18 +103,7 @@ interface ServerGraph {
 
     @SingleIn(ServerScope::class)
     @Provides
-    fun provideDataSource(config: AnyStreamConfig): DataSource {
-        return SQLiteConnectionPoolDataSource().apply {
-            url = config.databaseUrl
-            this.config = SQLiteConfig().apply {
-                enforceForeignKeys(true)
-                setJournalMode(SQLiteConfig.JournalMode.WAL)
-                setSynchronous(SQLiteConfig.SynchronousMode.NORMAL)
-                setTransactionMode(SQLiteConfig.TransactionMode.IMMEDIATE)
-                setBusyTimeout(30_000)
-            }
-        }
-    }
+    fun provideDataSource(config: AnyStreamConfig): DataSource = createDataSource(config.databaseUrl)
 
     @SingleIn(ServerScope::class)
     @Provides

@@ -33,6 +33,8 @@ dependencies {
     implementation(libsServer.logback)
 
     implementation(libsServer.flyway.core)
+    implementation(libsServer.jdbc.sqlite)
+    implementation(libsServer.hikari)
 
     testImplementation(projects.server.dbModels.testing)
     testImplementation(libsServer.jdbc.sqlite)
