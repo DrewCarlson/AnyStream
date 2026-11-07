@@ -47,11 +47,13 @@ import io.ktor.http.path
 import io.ktor.http.takeFrom
 import io.ktor.serialization.WebsocketDeserializeException
 import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 class UserApiClient(
     private val core: AnyStreamApiCore,
@@ -168,8 +170,10 @@ class UserApiClient(
         val token = core.sessionManager.fetchToken() ?: return
         core.sessionManager.clear()
         try {
-            core.http.delete("/api/users/session") {
-                header(AnyStreamApiCore.SESSION_KEY, token)
+            withContext(NonCancellable) {
+                core.http.delete("/api/users/session") {
+                    header(AnyStreamApiCore.SESSION_KEY, token)
+                }
             }
         } catch (_: Throwable) {
             // TODO: log failed to terminate session

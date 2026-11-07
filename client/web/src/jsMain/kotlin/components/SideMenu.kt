@@ -533,9 +533,6 @@ private fun ProfileRow(
                 element = element,
                 onLogout = {
                     scope.launch {
-                        if (client.user.isAuthenticated()) {
-                            return@launch
-                        }
                         authMutex.withLock {
                             client.user.logout()
                         }
