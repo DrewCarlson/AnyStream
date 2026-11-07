@@ -20,6 +20,7 @@ package anystream.library.observability
 import anystream.di.ServerScope
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.JobQueue
+import anystream.library.jobs.JobState
 import anystream.library.jobs.TargetKind
 import anystream.models.MetadataId
 import anystream.models.api.Notification
@@ -44,7 +45,7 @@ class ItemProcessingTracker(
                 val row = event.job ?: jobDao.get(event.jobId) ?: return@collect
                 if (row.targetKind != TargetKind.METADATA) return@collect
                 val id = MetadataId(row.targetId)
-                val running = jobDao.runningJobs().any { it.targetKind == TargetKind.METADATA && it.targetId == row.targetId }
+                val running = jobDao.listByTarget(TargetKind.METADATA.name, row.targetId).any { it.state == JobState.RUNNING }
                 if (running && active.add(id)) bus.emit(Notification.MediaProcessingStarted(id))
                 // Emit end even if this tracker started after the claim; clients may
                 // have learned about the running job from their connection snapshot.

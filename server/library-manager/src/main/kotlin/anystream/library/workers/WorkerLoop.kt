@@ -27,8 +27,9 @@ import anystream.models.ProblemCode
 import anystream.models.Stage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
 
 /**
@@ -36,13 +37,13 @@ import org.slf4j.LoggerFactory
  * dispatches `run`, and routes the resulting [WorkerOutcome] back to the
  * queue (`complete` / `fail` / `cancel`).
  *
- * The loop suspends for [idleBackoffMs] when no job is available so an idle
- * pool doesn't busy-spin.
+ * When no job is available the loop waits for [JobQueue.queueVersion] to
+ * change, or [idleBackoffMs] at most so retries scheduled for later are picked up.
  */
 class WorkerLoop(
     private val worker: Worker,
     private val queue: JobQueue,
-    private val idleBackoffMs: Long = 100L,
+    private val idleBackoffMs: Long = 1_000L,
     private val scanInflightCap: Int = Int.MAX_VALUE,
 ) {
     private val logger = LoggerFactory.getLogger("${this::class.java.name}-${worker.workerId}")
@@ -52,6 +53,7 @@ class WorkerLoop(
      */
     suspend fun run() {
         while (currentCoroutineContext().isActive) {
+            val seen = queue.queueVersion.value
             val claimed: ClaimedJob? = try {
                 queue.claimNext(worker.stage, worker.workerId, scanInflightCap)
             } catch (ce: CancellationException) {
@@ -62,7 +64,7 @@ class WorkerLoop(
             }
 
             if (claimed == null) {
-                delay(idleBackoffMs)
+                withTimeoutOrNull(idleBackoffMs) { queue.queueVersion.first { it != seen } }
                 continue
             }
 

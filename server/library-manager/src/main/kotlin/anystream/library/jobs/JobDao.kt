@@ -29,6 +29,9 @@ import anystream.models.RunCause
 import anystream.models.Stage
 import anystream.models.UserId
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 
 /**
@@ -41,9 +44,14 @@ import kotlinx.coroutines.flow.emptyFlow
  *
  * See `docs/development/library-and-metadata-architecture-plan.md` §2.4.
  */
+private val NO_QUEUE_CHANGES = MutableStateFlow(0L).asStateFlow()
+
 interface JobDao {
     /** Runs and files touched by each committed transition, for live updates. */
     val activityChanges: Flow<ActivityTouched> get() = emptyFlow()
+
+    /** Bumped after commits that may make a job claimable, so idle workers can wake. */
+    val queueVersion: StateFlow<Long> get() = NO_QUEUE_CHANGES
 
     suspend fun reconcileRuns(now: Long) {}
 

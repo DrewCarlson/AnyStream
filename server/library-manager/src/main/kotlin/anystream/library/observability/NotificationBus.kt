@@ -22,9 +22,10 @@ import anystream.models.api.Notification
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onSubscription
 
 /**
  * Single fan-out point for [Notification]s pushed over the
@@ -33,22 +34,40 @@ import kotlinx.coroutines.flow.asSharedFlow
  * route filters per connection by [Notification.scope] before sending.
  *
  * Bounded buffer with [BufferOverflow.DROP_OLDEST]: flooded subscribers
- * miss the oldest events first rather than back-pressure producers.
+ * miss the oldest events first rather than back-pressure producers, and
+ * receive [Notification.ResyncRequired] in place of what they missed.
  */
 @SingleIn(ServerScope::class)
 @Inject
 class NotificationBus {
-    private val _events = MutableSharedFlow<Notification>(
+    private class Sequenced(
+        val seq: Long,
+        val notification: Notification,
+    )
+
+    private val _events = MutableSharedFlow<Sequenced>(
         extraBufferCapacity = BUFFER,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
-    val events: SharedFlow<Notification> = _events.asSharedFlow()
+    private var nextSeq = 0L
 
-    suspend fun emit(notification: Notification) {
-        _events.emit(notification)
+    val events: Flow<Notification> = flow {
+        var last = Long.MAX_VALUE
+        _events
+            .onSubscription { last = synchronized(this@NotificationBus) { nextSeq - 1 } }
+            .collect { event ->
+                if (event.seq > last + 1) emit(Notification.ResyncRequired)
+                last = maxOf(last, event.seq)
+                emit(event.notification)
+            }
     }
 
-    fun tryEmit(notification: Notification): Boolean = _events.tryEmit(notification)
+    suspend fun emit(notification: Notification) {
+        tryEmit(notification)
+    }
+
+    // DROP_OLDEST never rejects; the lock keeps sequence numbers in buffer order.
+    fun tryEmit(notification: Notification): Boolean = synchronized(this) { _events.tryEmit(Sequenced(nextSeq++, notification)) }
 
     private companion object {
         const val BUFFER = 256

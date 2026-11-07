@@ -27,6 +27,7 @@ import dev.zacsweers.metro.binding
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
 /**
@@ -40,6 +41,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 interface JobQueue {
     /** Live event stream for observability. */
     val events: SharedFlow<JobQueueEvent>
+
+    /** See [JobDao.queueVersion]. */
+    val queueVersion: StateFlow<Long>
 
     suspend fun recordScanFiles(
         rootJobId: JobId,
@@ -139,6 +143,8 @@ class SqliteJobQueue(
     )
 
     override val events: SharedFlow<JobQueueEvent> = _events.asSharedFlow()
+
+    override val queueVersion: StateFlow<Long> get() = dao.queueVersion
 
     override suspend fun recordScanFiles(
         rootJobId: JobId,

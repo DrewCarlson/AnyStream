@@ -112,7 +112,7 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
     coroutineScope {
         val ingester = launch(start = CoroutineStart.UNDISPATCHED) {
             bus.events.collect { notification ->
-                if (!session.canReceive(notification.scope)) return@collect
+                if (notification != Notification.ResyncRequired && !session.canReceive(notification.scope)) return@collect
                 mutex.withLock {
                     pending.add(notification)
                 }

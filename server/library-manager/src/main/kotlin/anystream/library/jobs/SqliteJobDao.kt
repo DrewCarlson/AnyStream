@@ -55,7 +55,11 @@ import dev.zacsweers.metro.binding
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirst
 import kotlinx.coroutines.reactive.awaitFirstOrNull
@@ -112,13 +116,23 @@ class SqliteJobDao(
 
     override val activityChanges: Flow<ActivityTouched> = changes.asSharedFlow()
 
-    private suspend fun <T> transaction(block: suspend JobTransaction.() -> T): T {
+    private val version = MutableStateFlow(0L)
+
+    override val queueVersion: StateFlow<Long> = version.asStateFlow()
+
+    private suspend fun <T> transaction(
+        wakesWorkers: Boolean = true,
+        block: suspend JobTransaction.() -> T,
+    ): T {
         var touched: ActivityTouched? = null
         val result = db.transactionCoroutine { configuration ->
             val scope = JobTransaction(configuration.dsl())
             scope.block().also { touched = ActivityTouched(scope.touchedRuns.toSet(), scope.touchedFiles.toSet()) }
         }
-        touched?.takeIf { it.runs.isNotEmpty() || it.files.isNotEmpty() }?.let { changes.emit(it) }
+        touched?.takeIf { it.runs.isNotEmpty() || it.files.isNotEmpty() }?.let {
+            if (wakesWorkers && it.runs.isNotEmpty()) version.update { v -> v + 1 }
+            changes.emit(it)
+        }
         return result
     }
 
@@ -415,7 +429,7 @@ class SqliteJobDao(
         // cap-many RUNNING jobs across all stages.
         val applyCap = scanInflightCap < Int.MAX_VALUE
         repeat(MAX_CLAIM_RETRIES) {
-            val claimed: JobRow? = transaction {
+            val claimed: JobRow? = transaction(wakesWorkers = false) {
                 var query = tx
                     .select(JOB.ID, JOB.ATTEMPT_COUNT)
                     .from(JOB)
