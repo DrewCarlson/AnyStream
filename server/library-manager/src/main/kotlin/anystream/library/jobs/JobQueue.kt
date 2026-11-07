@@ -62,7 +62,10 @@ interface JobQueue {
         scanInflightCap: Int = Int.MAX_VALUE,
     ): ClaimedJob?
 
-    suspend fun complete(jobId: JobId)
+    suspend fun complete(
+        jobId: JobId,
+        result: JobResult = JobResult.None,
+    )
 
     /**
      * Record a failure for [jobId]. [terminal] = false follows the retry
@@ -73,6 +76,7 @@ interface JobQueue {
         jobId: JobId,
         error: String,
         terminal: Boolean = false,
+        problem: JobProblem? = null,
     )
 
     suspend fun cancel(jobId: JobId)
@@ -158,9 +162,12 @@ class SqliteJobQueue(
         return claimed
     }
 
-    override suspend fun complete(jobId: JobId) {
+    override suspend fun complete(
+        jobId: JobId,
+        result: JobResult,
+    ) {
         val row = dao.get(jobId)
-        dao.complete(jobId, System.currentTimeMillis())
+        dao.complete(jobId, System.currentTimeMillis(), result)
         _events.emit(JobQueueEvent.Completed(jobId, row))
     }
 
@@ -168,9 +175,10 @@ class SqliteJobQueue(
         jobId: JobId,
         error: String,
         terminal: Boolean,
+        problem: JobProblem?,
     ) {
         val row = dao.get(jobId)
-        dao.fail(jobId, error, System.currentTimeMillis(), terminal = terminal)
+        dao.fail(jobId, error, System.currentTimeMillis(), terminal = terminal, problem = problem)
         _events.emit(JobQueueEvent.Failed(jobId, error, row))
     }
 

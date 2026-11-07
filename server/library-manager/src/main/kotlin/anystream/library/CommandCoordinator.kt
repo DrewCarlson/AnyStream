@@ -35,7 +35,9 @@ import anystream.library.policy.PolicyOutcome
 import anystream.library.policy.PolicyResolver
 import anystream.models.LibraryTarget
 import anystream.models.MetadataTarget
+import anystream.models.RunCause
 import anystream.models.Stage
+import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.sync.Mutex
@@ -76,6 +78,8 @@ class CommandCoordinator(
         rootJobId: JobId? = null,
         scopeOverride: JobScope? = null,
         trigger: JobTrigger = JobTrigger.AUTO,
+        cause: RunCause = if (trigger == JobTrigger.MANUAL) RunCause.USER else RunCause.SYSTEM,
+        requestedBy: UserId? = null,
     ): CommandAcceptance =
         submitLock.withLock {
             val stage = stageFor(command)
@@ -92,7 +96,17 @@ class CommandCoordinator(
             when (outcome) {
                 is PolicyOutcome.ProceedAsNew -> {
                     val jobId = jobDao.enqueue(
-                        buildRow(stage, target, path, scope, trigger, now, parentJobId = null, rootJobId = rootJobId, payload = payload),
+                        buildRow(
+                            stage,
+                            target,
+                            path,
+                            scope,
+                            Origin(trigger, cause, requestedBy),
+                            now,
+                            parentJobId = null,
+                            rootJobId = rootJobId,
+                            payload = payload,
+                        ),
                     )
                     CommandAcceptance.Accepted(jobId)
                 }
@@ -105,7 +119,17 @@ class CommandCoordinator(
                     jobDao.cancel(outcome.existingJobId, now)
                     jobDao.markShouldCancel(outcome.existingJobId, now)
                     val jobId = jobDao.enqueue(
-                        buildRow(stage, target, path, scope, trigger, now, parentJobId = null, rootJobId = rootJobId, payload = payload),
+                        buildRow(
+                            stage,
+                            target,
+                            path,
+                            scope,
+                            Origin(trigger, cause, requestedBy),
+                            now,
+                            parentJobId = null,
+                            rootJobId = rootJobId,
+                            payload = payload,
+                        ),
                     )
                     CommandAcceptance.Replaced(jobId = jobId, supersededJobId = outcome.existingJobId)
                 }
@@ -121,7 +145,7 @@ class CommandCoordinator(
                             target,
                             path,
                             scope,
-                            trigger,
+                            Origin(trigger, cause, requestedBy),
                             now,
                             parentJobId = outcome.parentJobId,
                             rootJobId = rootJobId,
@@ -137,7 +161,17 @@ class CommandCoordinator(
                         jobDao.markShouldCancel(id, now)
                     }
                     val jobId = jobDao.enqueue(
-                        buildRow(stage, target, path, scope, trigger, now, parentJobId = null, rootJobId = rootJobId, payload = payload),
+                        buildRow(
+                            stage,
+                            target,
+                            path,
+                            scope,
+                            Origin(trigger, cause, requestedBy),
+                            now,
+                            parentJobId = null,
+                            rootJobId = rootJobId,
+                            payload = payload,
+                        ),
                     )
                     CommandAcceptance.Accepted(jobId)
                 }
@@ -149,7 +183,7 @@ class CommandCoordinator(
         target: CommandTarget,
         path: String,
         scope: JobScope,
-        trigger: JobTrigger,
+        origin: Origin,
         now: Long,
         parentJobId: JobId?,
         rootJobId: JobId? = null,
@@ -162,12 +196,20 @@ class CommandCoordinator(
             targetPath = path,
             libraryId = scope.libraryId,
             directoryId = scope.directoryId,
-            trigger = trigger,
+            trigger = origin.trigger,
+            cause = origin.cause,
+            requestedBy = origin.requestedBy,
             parentJobId = parentJobId,
             rootJobId = rootJobId,
             nextAttemptAt = now,
             payload = payload,
         )
+
+    private data class Origin(
+        val trigger: JobTrigger,
+        val cause: RunCause,
+        val requestedBy: UserId?,
+    )
 
     private fun payloadFor(command: LibraryCommand): String? =
         when (command) {

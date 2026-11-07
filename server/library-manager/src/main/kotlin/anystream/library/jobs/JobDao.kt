@@ -19,11 +19,17 @@ package anystream.library.jobs
 
 import anystream.commands.JobId
 import anystream.models.DirectoryId
+import anystream.models.ItemChangeKind
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.ProblemCode
+import anystream.models.RunCause
 import anystream.models.Stage
+import anystream.models.UserId
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * Persistence contract for the SQLite-backed job queue. Operations cover the
@@ -36,6 +42,9 @@ import anystream.models.Stage
  * See `docs/development/library-and-metadata-architecture-plan.md` §2.4.
  */
 interface JobDao {
+    /** Runs and files touched by each committed transition, for live updates. */
+    val activityChanges: Flow<ActivityTouched> get() = emptyFlow()
+
     suspend fun reconcileRuns(now: Long) {}
 
     suspend fun recordScanFiles(
@@ -89,6 +98,7 @@ interface JobDao {
     suspend fun complete(
         jobId: JobId,
         now: Long,
+        result: JobResult = JobResult.None,
     )
 
     /**
@@ -103,6 +113,7 @@ interface JobDao {
         now: Long,
         retryAt: Long? = null,
         terminal: Boolean = false,
+        problem: JobProblem? = null,
     )
 
     /**
@@ -246,10 +257,26 @@ interface JobDao {
         beforeMediaLinkId: MediaLinkId? = null,
         verbState: anystream.models.api.ItemVerbState? = null,
         directoryId: anystream.models.DirectoryId? = null,
+        problem: ProblemCode? = null,
     ): List<ItemSummaryRow>
 
-    /** Current file state and latest worker errors. */
+    /** Current file state, open problems and last change. */
     suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow?
+
+    /** Files with open problems per code, limited to a library or folder. */
+    suspend fun problemCounts(
+        libraryId: LibraryId? = null,
+        directoryId: DirectoryId? = null,
+    ): Map<ProblemCode, Int> = emptyMap()
+
+    suspend fun findProblem(id: Long): ItemProblemRow? = null
+
+    /** Accepts a non-blocking problem, such as an uncertain match the user confirmed. */
+    suspend fun dismissProblem(
+        id: Long,
+        userId: UserId?,
+        now: Long,
+    ): Boolean = false
 
     /**
      * Page of operations matching the filters, newest-first by `started_at`.
@@ -362,6 +389,9 @@ data class OperationSummaryRow(
     val discoveryComplete: Boolean = false,
     val backgroundTasks: Int = 0,
     val diagnosticsAvailable: Boolean = true,
+    val cause: RunCause = if (trigger == JobTrigger.MANUAL) RunCause.USER else RunCause.SYSTEM,
+    val requestedBy: UserId? = null,
+    val lastProblemCode: ProblemCode? = null,
 )
 
 /** Detail view: summary plus every descendant task. */
@@ -403,6 +433,7 @@ data class FolderActivitySnapshot(
     val activeOperation: OperationSummaryRow? = null,
     val latestScan: OperationSummaryRow? = null,
     val operationErrors: List<OperationSummaryRow> = emptyList(),
+    val problemCounts: Map<ProblemCode, Int> = emptyMap(),
 )
 
 /**
@@ -480,24 +511,44 @@ data class ItemSummaryRow(
     val libraryId: LibraryId?,
     val filePath: String,
     val lifecycleState: LifecycleState,
-    val lifecycleError: String?,
     val lifecycleUpdatedAt: Long,
     val metadataId: MetadataId?,
     val metadataTitle: String?,
     val processing: Boolean = false,
+    val problems: List<ItemProblemRow> = emptyList(),
 )
 
 data class ItemDetailRow(
     val summary: ItemSummaryRow,
-    val timeline: List<ItemTimelineEntryRow>,
+    val lastChange: ItemChangeRow?,
 )
 
-data class ItemTimelineEntryRow(
-    val at: Long,
+data class ItemProblemRow(
+    val id: Long,
+    val mediaLinkId: MediaLinkId,
     val stage: Stage,
-    val event: String,
-    val detail: String?,
-    val jobId: JobId,
+    val target: String,
+    val code: ProblemCode,
+    val message: String?,
+    val retryAt: Long?,
+    val firstAt: Long,
+    val lastAt: Long,
+    val cause: RunCause,
+    val runId: JobId?,
+)
+
+data class ItemChangeRow(
+    val kind: ItemChangeKind,
+    val at: Long,
+    val cause: RunCause,
+    val userId: UserId?,
+    val runId: JobId?,
+    val title: String?,
+)
+
+data class ActivityTouched(
+    val runs: Set<JobId>,
+    val files: Set<MediaLinkId>,
 )
 
 /**
@@ -629,6 +680,8 @@ data class NewJobRow(
     val priority: Int = DEFAULT_JOB_PRIORITY,
     val maxAttempts: Int = 5,
     val nextAttemptAt: Long,
+    val cause: RunCause = if (trigger == JobTrigger.MANUAL) RunCause.USER else RunCause.SYSTEM,
+    val requestedBy: UserId? = null,
 )
 
 /** Default pickup priority used when a caller doesn't override it. */

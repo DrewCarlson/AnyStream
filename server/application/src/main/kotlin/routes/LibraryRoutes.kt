@@ -138,7 +138,7 @@ class LibraryRoutes(
             return call.respond(NotFound)
         }
 
-        call.respond(coordinator.rescanDirectory(directoryId))
+        call.respond(coordinator.rescanDirectory(directoryId, currentUserId()))
     }
 
     suspend fun RoutingContext.deleteLibraryDirectory() {
@@ -151,7 +151,7 @@ class LibraryRoutes(
             return call.respond(NotFound)
         }
 
-        call.respond(coordinator.removeLibraryRoot(directoryId))
+        call.respond(coordinator.removeLibraryRoot(directoryId, currentUserId()))
     }
 
     suspend fun RoutingContext.addLibraryFolder() {
@@ -167,7 +167,7 @@ class LibraryRoutes(
             return call.respond(AddLibraryFolderResponse.RequestError(e.stackTraceToString()))
         }
 
-        call.respond(coordinator.addLibraryRoot(libraryId, request.path))
+        call.respond(coordinator.addLibraryRoot(libraryId, request.path, currentUserId()))
     }
 
     suspend fun RoutingContext.getScanLibrary() {
@@ -175,6 +175,6 @@ class LibraryRoutes(
             call.parameters["libraryId"]
                 ?.let(::LibraryId)
                 ?: return call.respond(UnprocessableEntity)
-        call.respond(coordinator.rescanLibrary(libraryId))
+        call.respond(coordinator.rescanLibrary(libraryId, currentUserId()))
     }
 }

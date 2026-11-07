@@ -41,7 +41,7 @@ class LibraryRunStorageTest :
             val links = MediaLinkDao(db)
             val item = fs.getPath("/broken.mp4").createFile().toMediaLink(MediaKind.MOVIE, Descriptor.VIDEO, directory.id)
             links.insertLink(item)
-            links.setLifecycleState(item.id, LifecycleState.FAILED, "File unavailable")
+            links.setLifecycleState(item.id, LifecycleState.FAILED)
             val dao = SqliteJobDao(db)
             val root = dao.enqueue(
                 testNewJobRow(
@@ -76,7 +76,11 @@ class LibraryRunStorageTest :
             dao.jobLog(child).size shouldBe 0
             dao.operationSummary(root)!!.itemsFailed shouldBe 1
             dao.operationSummary(root)!!.diagnosticsAvailable shouldBe false
-            dao.findItemSummary(item.id)!!.lifecycleError shouldBe "File unavailable"
+            dao
+                .findItemSummary(item.id)!!
+                .problems
+                .single()
+                .message shouldBe "File unavailable"
             val next = dao.enqueue(
                 testNewJobRow(
                     Stage.DISCOVER,
@@ -356,15 +360,21 @@ class LibraryRunStorageTest :
             val dao = SqliteJobDao(db)
             val row = testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, item.id.value, "/unmatched.mp4", 0, library.id, directory.id)
             val unmatched = dao.enqueue(row)
-            links.setLifecycleState(item.id, LifecycleState.SCANNED, "Choose a match")
-            dao.complete(unmatched, 1)
+            links.setLifecycleState(item.id, LifecycleState.SCANNED)
+            dao.complete(unmatched, 1, JobResult(problem = JobProblem(ProblemCode.NO_MATCH, "Choose a match")))
             dao.get(unmatched).shouldBeNull()
-            dao.listItems(verbState = anystream.models.api.ItemVerbState.UNMATCHED).single().lifecycleError shouldBe "Choose a match"
+            dao
+                .listItems(verbState = anystream.models.api.ItemVerbState.UNMATCHED)
+                .single()
+                .problems
+                .single()
+                .message shouldBe
+                "Choose a match"
             val retry = dao.enqueue(row.copy(nextAttemptAt = 2))
             links.setLifecycleState(item.id, LifecycleState.READY)
             dao.complete(retry, 3)
-            dao.findItemSummary(item.id)!!.lifecycleError.shouldBeNull()
-            dao.itemDetail(item.id)!!.timeline.size shouldBe 0
+            dao.findItemSummary(item.id)!!.problems.size shouldBe 0
+            dao.itemDetail(item.id)!!.lastChange!!.kind shouldBe ItemChangeKind.RESOLVED
             dao.listOperations().single().rootJobId shouldBe retry
             dao.listOperations().single().itemsFailed shouldBe 0
             db.fetchCount(anystream.db.tables.references.JOB) shouldBe 0

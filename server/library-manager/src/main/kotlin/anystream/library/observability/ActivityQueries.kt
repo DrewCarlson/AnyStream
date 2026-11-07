@@ -130,9 +130,22 @@ class ActivityQueries(
         beforeMediaLinkId: MediaLinkId? = null,
         verbState: anystream.models.api.ItemVerbState? = null,
         directoryId: anystream.models.DirectoryId? = null,
-    ): List<ItemSummaryRow> = jobDao.listItems(libraryId, state, limit, beforeUpdatedAt, beforeMediaLinkId, verbState, directoryId)
+        problem: anystream.models.ProblemCode? = null,
+    ): List<ItemSummaryRow> = jobDao.listItems(libraryId, state, limit, beforeUpdatedAt, beforeMediaLinkId, verbState, directoryId, problem)
 
     suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow? = jobDao.itemDetail(mediaLinkId)
+
+    suspend fun problemCounts(
+        libraryId: LibraryId?,
+        directoryId: DirectoryId?,
+    ): Map<anystream.models.ProblemCode, Int> = jobDao.problemCounts(libraryId, directoryId)
+
+    suspend fun findProblem(id: Long): anystream.library.jobs.ItemProblemRow? = jobDao.findProblem(id)
+
+    suspend fun dismissProblem(
+        id: Long,
+        userId: anystream.models.UserId?,
+    ): Boolean = jobDao.dismissProblem(id, userId, System.currentTimeMillis())
 
     suspend fun snapshot(): ProgressSnapshot {
         val counts = jobDao.countByStateAndStage()

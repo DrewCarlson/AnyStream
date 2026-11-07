@@ -20,6 +20,7 @@ package anystream.db
 import anystream.db.tables.records.MediaLinkRecord
 import anystream.db.tables.records.StreamEncodingRecord
 import anystream.db.tables.references.MEDIA_LINK
+import anystream.db.tables.references.MEDIA_LINK_PROBLEM
 import anystream.db.tables.references.STREAM_ENCODING
 import anystream.db.util.*
 import anystream.di.ServerScope
@@ -29,12 +30,14 @@ import anystream.models.LifecycleState
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.ProblemCode
 import anystream.models.StreamEncoding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirst
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import org.jooq.impl.DSL.length
@@ -267,23 +270,14 @@ class MediaLinkDao(
      * every link into memory.
      *
      * - `total`: any media-link whose file_path starts with [basePath].
-     * - `unmatched`: SCANNED with no metadata_id and no root_metadata_id.
-     * - `broken`: lifecycle_state = FAILED.
+     * - `unmatched`: see [isUnmatched].
+     * - `broken`: see [isBroken].
      */
     suspend fun countsByBasePath(basePath: String): MediaLinkBaseCounts {
         val pathPredicate = MEDIA_LINK.FILE_PATH.startsWith(basePath.trimEnd('/') + "/")
         val total = db.fetchCountAsync(MEDIA_LINK, pathPredicate)
-        val unmatched = db.fetchCountAsync(
-            MEDIA_LINK,
-            pathPredicate
-                .and(MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.SCANNED.name))
-                .and(MEDIA_LINK.METADATA_ID.isNull)
-                .and(MEDIA_LINK.ROOT_METADATA_ID.isNull),
-        )
-        val broken = db.fetchCountAsync(
-            MEDIA_LINK,
-            pathPredicate.and(MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.FAILED.name)),
-        )
+        val unmatched = db.fetchCountAsync(MEDIA_LINK, pathPredicate.and(isUnmatched()))
+        val broken = db.fetchCountAsync(MEDIA_LINK, pathPredicate.and(isBroken()))
         return MediaLinkBaseCounts(
             total = total,
             unmatched = unmatched,
@@ -352,13 +346,11 @@ class MediaLinkDao(
     suspend fun setLifecycleState(
         mediaLinkId: MediaLinkId,
         state: LifecycleState,
-        error: String? = null,
     ): Boolean {
         val now = System.currentTimeMillis()
         val rows = db
             .update(MEDIA_LINK)
             .set(MEDIA_LINK.LIFECYCLE_STATE, state.name)
-            .set(MEDIA_LINK.LIFECYCLE_ERROR, error)
             .set(MEDIA_LINK.LIFECYCLE_UPDATED_AT, now)
             .set(MEDIA_LINK.UPDATED_AT, Clock.System.now())
             .where(MEDIA_LINK.ID.eq(mediaLinkId))
@@ -416,3 +408,28 @@ class MediaLinkDao(
             }.awaitInto()
     }
 }
+
+/** True for media links with an open problem of one of [codes]. */
+fun hasProblem(codes: Collection<ProblemCode>): Condition =
+    DSL.exists(
+        DSL
+            .selectOne()
+            .from(MEDIA_LINK_PROBLEM)
+            .where(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.eq(MEDIA_LINK.ID))
+            .and(MEDIA_LINK_PROBLEM.CODE.`in`(codes.map { it.name })),
+    )
+
+/** No title matched: an open NO_MATCH problem, or a scanned file that was never matched. */
+fun isUnmatched(): Condition =
+    hasProblem(listOf(ProblemCode.NO_MATCH)).or(
+        MEDIA_LINK.LIFECYCLE_STATE
+            .eq(LifecycleState.SCANNED.name)
+            .and(MEDIA_LINK.METADATA_ID.isNull)
+            .and(MEDIA_LINK.ROOT_METADATA_ID.isNull),
+    )
+
+/** Stopped by anything other than a missing match. */
+fun isBroken(): Condition =
+    hasProblem(ProblemCode.entries.filter { it.needsAttention && it != ProblemCode.NO_MATCH })
+        .or(MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.FAILED.name))
+        .and(isUnmatched().not())

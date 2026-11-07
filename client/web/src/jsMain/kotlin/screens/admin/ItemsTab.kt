@@ -31,7 +31,6 @@ import anystream.components.activity.rememberActivityPager
 import anystream.models.MediaLinkId
 import anystream.models.api.ItemDetailView
 import anystream.models.api.ItemSummaryView
-import anystream.models.api.ItemTimelineEntryView
 import anystream.models.api.ItemVerbState
 import anystream.util.relativeTimeAgo
 import app.softwork.routingcompose.Router
@@ -155,7 +154,7 @@ fun ItemTable(
                         Text(
                             when (item.verbState) {
                                 ItemVerbState.UNMATCHED -> "Choose a matching title"
-                                ItemVerbState.BROKEN -> item.lifecycleError ?: "Review the error and retry processing"
+                                ItemVerbState.BROKEN -> item.problems.firstOrNull()?.message ?: "Review the error and retry processing"
                                 ItemVerbState.IN_FLIGHT -> "Processing this file…"
                                 else -> "Ready to watch"
                             },
@@ -209,7 +208,7 @@ fun ItemDrillIn(mediaLinkId: MediaLinkId) {
                 Div({ classes("as-item-drill-path") }) { Text(item.filePath.substringAfterLast('/')) }
             }
             if (item.verbState == ItemVerbState.BROKEN) {
-                item.lifecycleError?.let { err ->
+                item.problems.firstOrNull()?.message?.let { err ->
                     Div({ classes("as-item-drill-error") }) { Text(err) }
                 }
             }
@@ -219,29 +218,13 @@ fun ItemDrillIn(mediaLinkId: MediaLinkId) {
             Div({ classes("as-item-diagnostics") }) {
                 H3 { Text("File location") }
                 P({ classes("as-diagnostic-path") }) { Text(item.filePath) }
-                item.lifecycleError?.let { error ->
+                item.problems.forEach { problem ->
                     H3 { Text("Current issue") }
-                    P { Text(error) }
-                }
-                if (view.timeline.isNotEmpty()) {
-                    H3 { Text("Current processing errors") }
-                    Div({ classes("as-item-timeline") }) { view.timeline.forEach { TimelineEntry(it) } }
+                    P { Text(problem.message ?: problem.code.name) }
                 }
             }
         }
         PageControls(pager, page, showLoading = false)
-    }
-}
-
-@Composable
-private fun TimelineEntry(entry: ItemTimelineEntryView) {
-    Div({ classes("as-item-timeline-row") }) {
-        Span({ classes("as-item-timeline-stage") }) { Text(entry.stage.name) }
-        Span({ classes("as-item-timeline-event") }) { Text(entry.event) }
-        Span({ classes("as-item-timeline-detail") }) {
-            Text(entry.detail ?: "")
-        }
-        Span({ classes("as-item-timeline-at") }) { Text(relativeTimeAgo(entry.at)) }
     }
 }
 

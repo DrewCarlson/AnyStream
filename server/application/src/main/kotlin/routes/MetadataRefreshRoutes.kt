@@ -62,12 +62,12 @@ class MetadataRefreshRoutes(
     private suspend fun RoutingContext.refresh() {
         val target = parseTarget() ?: return
         val request = call.receive<RefreshMetadataRequest>()
-        call.respond(coordinator.refreshMetadata(target, request.depth))
+        call.respond(coordinator.refreshMetadata(target, request.depth, currentUserId()))
     }
 
     private suspend fun RoutingContext.refetchImages() {
         val target = parseTarget() ?: return
-        call.respond(coordinator.refetchImages(target))
+        call.respond(coordinator.refetchImages(target, currentUserId()))
     }
 
     private suspend fun RoutingContext.parseTarget(): MetadataTarget? {

@@ -207,37 +207,6 @@ class ActivityRegressionTest :
             dao.listItems(verbState = ItemVerbState.IN_FLIGHT).size shouldBe 2
         }
 
-        test("unmatched migration repairs only known no-match failures") {
-            val libraries = LibraryDao(db)
-            libraries.insertDefaultLibraries()
-            val library = libraries.fetchLibraries().first()
-            val directory = libraries.insertDirectory(null, library.id, "/movies")
-            val links = MediaLinkDao(db)
-            val errors = listOf(
-                "no provider match for movie 'Unknown'",
-                "ParserFailure(reason=no provider match for show 'Unknown')",
-                "ProviderFailure(providerId=wire)",
-                "File is corrupt",
-            )
-            val ids = errors.mapIndexed { index, error ->
-                val link = fs
-                    .getPath("/migration-$index.mkv")
-                    .createFile()
-                    .toMediaLink(MediaKind.MOVIE, Descriptor.VIDEO, directory.id)
-                links.insertLink(link)
-                links.setLifecycleState(link.id, LifecycleState.FAILED, error)
-                link.id
-            }
-            val migration = checkNotNull(javaClass.getResource("/db/migration/V7__Unmatched_files.sql")).readText()
-            db.execute(migration)
-            ids.map { links.getLifecycleState(it) } shouldBe listOf(
-                LifecycleState.SCANNED,
-                LifecycleState.SCANNED,
-                LifecycleState.FAILED,
-                LifecycleState.FAILED,
-            )
-        }
-
         test("item cursor retains timestamp ties and applies category and directory filters before paging") {
             val libraries = LibraryDao(db)
             libraries.insertDefaultLibraries()

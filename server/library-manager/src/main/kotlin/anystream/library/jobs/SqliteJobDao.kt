@@ -18,11 +18,17 @@
 package anystream.library.jobs
 
 import anystream.commands.JobId
+import anystream.db.hasProblem
+import anystream.db.isBroken
+import anystream.db.isUnmatched
 import anystream.db.tables.records.JobRecord
+import anystream.db.tables.records.MediaLinkProblemRecord
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.JOB
 import anystream.db.tables.references.LIBRARY
 import anystream.db.tables.references.MEDIA_LINK
+import anystream.db.tables.references.MEDIA_LINK_CHANGE
+import anystream.db.tables.references.MEDIA_LINK_PROBLEM
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.SETTING
 import anystream.db.util.awaitFirstOrNullInto
@@ -30,16 +36,26 @@ import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
 import anystream.db.util.intoType
 import anystream.di.ServerScope
+import anystream.models.Descriptor
 import anystream.models.DirectoryId
+import anystream.models.ItemChangeKind
 import anystream.models.Job
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.ProblemCode
+import anystream.models.RunCause
 import anystream.models.Stage
+import anystream.models.UserId
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirst
 import kotlinx.coroutines.reactive.awaitFirstOrNull
@@ -51,6 +67,7 @@ import org.jooq.impl.DSL.countDistinct
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.max
+import org.jooq.impl.DSL.select
 import org.jooq.impl.SQLDataType
 import org.jooq.kotlin.coroutines.transactionCoroutine
 
@@ -88,43 +105,243 @@ class SqliteJobDao(
 
     private val runReader = LibraryRunStore(db)
 
-    private suspend fun <T> transaction(block: suspend JobTransaction.() -> T): T =
-        db.transactionCoroutine { configuration -> JobTransaction(configuration.dsl()).block() }
+    private val changes = MutableSharedFlow<ActivityTouched>(
+        extraBufferCapacity = 256,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    override val activityChanges: Flow<ActivityTouched> = changes.asSharedFlow()
+
+    private suspend fun <T> transaction(block: suspend JobTransaction.() -> T): T {
+        var touched: ActivityTouched? = null
+        val result = db.transactionCoroutine { configuration ->
+            val scope = JobTransaction(configuration.dsl())
+            scope.block().also { touched = ActivityTouched(scope.touchedRuns.toSet(), scope.touchedFiles.toSet()) }
+        }
+        touched?.takeIf { it.runs.isNotEmpty() || it.files.isNotEmpty() }?.let { changes.emit(it) }
+        return result
+    }
 
     private inner class JobTransaction(
         val tx: DSLContext,
     ) {
         val runs = LibraryRunStore(tx)
+        val touchedRuns = mutableSetOf<JobId>()
+        val touchedFiles = mutableSetOf<MediaLinkId>()
 
-        suspend fun updateRun(
-            jobId: JobId,
-            at: Long,
-        ) {
-            val job = tx
+        suspend fun job(id: JobId): JobRow? =
+            tx
                 .selectFrom(JOB)
-                .where(JOB.ID.eq(jobId.value.toInt()))
+                .where(JOB.ID.eq(id.value.toInt()))
                 .awaitFirstOrNull()
-                ?.toJobRow() ?: return
-            if (job.state == JobState.FAILED && job.targetKind == TargetKind.MEDIA_LINK) {
-                anystream.db.MediaLinkDao(tx).setLifecycleState(MediaLinkId(job.targetId), LifecycleState.FAILED, job.lastError)
+                ?.toJobRow()
+
+        suspend fun setState(
+            job: JobRow,
+            to: JobState,
+            now: Long,
+            error: String? = job.lastError,
+        ) {
+            tx
+                .update(JOB)
+                .set(JOB.STATE, to.name)
+                .set(JOB.UPDATED_AT, now)
+                .set(JOB.COMPLETED_AT, now.takeIf { to.terminal })
+                .set(JOB.LAST_ERROR, error)
+                .where(JOB.ID.eq(job.id.value.toInt()))
+                .awaitFirstOrNull()
+            count(job, to)
+        }
+
+        suspend fun count(
+            job: JobRow,
+            to: JobState,
+        ) {
+            runs.countJob(job.runId, job.stage, job.state, to)
+            touchedRuns += job.runId
+        }
+
+        suspend fun filesOf(job: JobRow): List<MediaLinkId> =
+            when (job.targetKind) {
+                TargetKind.MEDIA_LINK -> {
+                    listOf(MediaLinkId(job.targetId))
+                }
+
+                TargetKind.METADATA -> {
+                    val metadataId = tx
+                        .select(METADATA.ID)
+                        .from(METADATA)
+                        .where(METADATA.ID.eq(MetadataId(job.targetId)).or(METADATA.REMOTE_ID.eq(job.targetId)))
+                        .awaitFirstOrNull()
+                        ?.value1() ?: return emptyList()
+                    val children = select(METADATA.ID).from(METADATA).where(METADATA.PARENT_ID.eq(metadataId))
+                    tx
+                        .select(MEDIA_LINK.ID)
+                        .from(MEDIA_LINK)
+                        .where(
+                            MEDIA_LINK.METADATA_ID
+                                .eq(metadataId)
+                                .or(MEDIA_LINK.ROOT_METADATA_ID.eq(metadataId))
+                                .or(MEDIA_LINK.METADATA_ID.`in`(children)),
+                        ).and(MEDIA_LINK.DESCRIPTOR.`in`(Descriptor.VIDEO, Descriptor.AUDIO))
+                        .fetchAsync()
+                        .await()
+                        .map { it.value1()!! }
+                }
+
+                else -> {
+                    emptyList()
+                }
             }
-            if (job.state == JobState.FAILED || job.state == JobState.CANCELLED) runs.settleDependencies(at)
-            runs.refresh((job.rootJobId ?: jobId).value, at)
+
+        suspend fun succeeded(
+            job: JobRow,
+            result: JobResult,
+            now: Long,
+        ) {
+            val actor = runs.actor(job.runId)
+            val target = problemTarget(job)
+            for (file in filesOf(job)) {
+                touchedFiles += file
+                val cleared = runs.clearProblem(file, job.stage, target)
+                val change = result.change
+                    ?: ItemChange(ItemChangeKind.RESOLVED).takeIf { cleared && result.problem == null }
+                if (change != null && change.kind in MATCH_CHANGES) runs.clearProblem(file, Stage.IDENTIFY, null)
+                result.problem?.let { runs.raiseProblem(file, job.stage, it.target ?: target, it, null, actor, now) }
+                if (change != null) {
+                    runs.recordChange(file, change, actor, now)
+                    runs.markChanged(job.runId, file)
+                }
+            }
+        }
+
+        suspend fun failed(
+            job: JobRow,
+            problem: JobProblem,
+            retryAt: Long?,
+            now: Long,
+        ) {
+            val actor = runs.actor(job.runId)
+            val target = problemTarget(job)
+            for (file in filesOf(job)) {
+                touchedFiles += file
+                runs.raiseProblem(file, job.stage, problem.target ?: target, problem, retryAt, actor, now)
+                if (retryAt == null && job.targetKind == TargetKind.MEDIA_LINK && problem.code.blocking) {
+                    anystream.db.MediaLinkDao(tx).setLifecycleState(file, LifecycleState.FAILED)
+                }
+            }
+            if (retryAt == null) runs.recordLastProblem(job.runId, problem)
+        }
+
+        /** Fails work held under [parent]; files waiting on another file's job keep only that file's problem. */
+        suspend fun failDependents(
+            parent: JobRow,
+            problem: JobProblem?,
+            now: Long,
+        ) {
+            val children = tx
+                .selectFrom(JOB)
+                .where(JOB.PARENT_JOB_ID.eq(parent.id.value.toInt()))
+                .and(JOB.STATE.eq(JobState.PENDING.name))
+                .fetchAsync()
+                .await()
+                .map { it.toJobRow() }
+            for (child in children) {
+                val sameFile = parent.targetKind == TargetKind.MEDIA_LINK && parent.targetId == child.targetId
+                val inherited = when {
+                    sameFile -> null
+                    problem?.code == ProblemCode.PROVIDER_UNAVAILABLE -> problem.copy(target = null)
+                    else -> JobProblem(ProblemCode.DEPENDENCY_FAILED, problem?.message ?: DEPENDENCY_CANCELLED)
+                }
+                setState(child, JobState.FAILED, now, error = inherited?.message ?: problem?.message ?: DEPENDENCY_CANCELLED)
+                val failedChild = child.copy(state = JobState.FAILED)
+                if (inherited != null) failed(failedChild, inherited, null, now)
+                failDependents(failedChild, inherited ?: problem, now)
+                finish(failedChild, now)
+            }
+        }
+
+        suspend fun finish(
+            job: JobRow,
+            now: Long,
+        ) {
+            if (job.targetKind == TargetKind.MEDIA_LINK) {
+                runs.finishFile(job.runId, MediaLinkId(job.targetId), cancelled = job.state == JobState.CANCELLED)
+            }
+            runs.checkSettle(job.runId, now)
+            touchedRuns += job.runId
         }
     }
 
-    override suspend fun reconcileRuns(now: Long) = transaction { runs.reconcile(now) }
+    override suspend fun reconcileRuns(now: Long) =
+        transaction {
+            val orphanedParents = tx
+                .selectDistinct(JOB.PARENT_JOB_ID)
+                .from(JOB)
+                .where(JOB.STATE.eq(JobState.PENDING.name))
+                .and(
+                    JOB.PARENT_JOB_ID.`in`(
+                        select(JOB.ID).from(JOB).where(JOB.STATE.`in`(JobState.FAILED.name, JobState.CANCELLED.name)),
+                    ),
+                ).fetchAsync()
+                .await()
+                .mapNotNull { it.value1() }
+            orphanedParents.forEach { id -> job(JobId(id.toLong()))?.let { failDependents(it, null, now) } }
+            runs.unsettledRuns().forEach { run ->
+                runs.rebuild(run, now)
+                touchedRuns += run
+            }
+            runs.compact()
+        }
 
     override suspend fun recordScanFiles(
         rootJobId: JobId,
         before: List<MediaLinkId>,
         current: List<MediaLinkId>,
-    ) = transaction { runs.recordFiles(rootJobId, before, current) }
+    ) = transaction {
+        val existing = before.toSet()
+        for (file in current) {
+            runs.addFile(rootJobId, file)
+            if (file in existing) runs.finishFile(rootJobId, file)
+        }
+        for (file in existing - current.toSet()) runs.recordRemoved(rootJobId, file)
+        touchedRuns += rootJobId
+    }
 
     override suspend fun cancelRun(
         rootJobId: JobId,
         now: Long,
-    ): Int = transaction { runs.cancel(rootJobId, now) }
+    ): Int =
+        transaction {
+            runs.requestCancel(rootJobId)
+            val active = tx
+                .selectFrom(JOB)
+                .where(JOB.ROOT_JOB_ID.eq(rootJobId.value.toInt()))
+                .and(JOB.STATE.`in`(JobState.PENDING.name, JobState.RUNNING.name))
+                .fetchAsync()
+                .await()
+                .map { it.toJobRow() }
+            val cancelled = mutableListOf<JobRow>()
+            for (job in active) {
+                tx
+                    .update(JOB)
+                    .set(JOB.SHOULD_CANCEL, 1)
+                    .set(JOB.UPDATED_AT, now)
+                    .where(JOB.ID.eq(job.id.value.toInt()))
+                    .awaitFirstOrNull()
+                if (job.state == JobState.PENDING) {
+                    setState(job, JobState.CANCELLED, now)
+                    cancelled += job.copy(state = JobState.CANCELLED)
+                }
+            }
+            cancelled.forEach {
+                failDependents(it, null, now)
+                finish(it, now)
+            }
+            runs.checkSettle(rootJobId, now)
+            touchedRuns += rootJobId
+            active.size
+        }
 
     override suspend fun enqueue(row: NewJobRow): JobId {
         return transaction {
@@ -134,6 +351,8 @@ class SqliteJobDao(
                 .await()
                 .single()
                 .get("id", Int::class.java)
+            val cancelled = row.rootJobId?.let { runs.isCancelRequested(it) } == true
+            val state = if (cancelled) JobState.CANCELLED else JobState.PENDING
             val record = JobRecord(
                 id = allocated,
                 stage = row.stage.name,
@@ -144,11 +363,11 @@ class SqliteJobDao(
                 directoryId = row.directoryId,
                 trigger = row.trigger.name,
                 payload = row.payload,
-                state = JobState.PENDING.name,
+                state = state.name,
                 parentJobId = row.parentJobId?.value?.toInt(),
-                rootJobId = row.rootJobId?.value?.toInt(),
+                rootJobId = row.rootJobId?.value?.toInt() ?: allocated,
                 priority = row.priority,
-                shouldCancel = 0,
+                shouldCancel = if (cancelled) 1 else 0,
                 attemptCount = 0,
                 maxAttempts = row.maxAttempts,
                 nextAttemptAt = row.nextAttemptAt,
@@ -157,26 +376,23 @@ class SqliteJobDao(
                 lastError = null,
                 createdAt = row.nextAttemptAt,
                 updatedAt = row.nextAttemptAt,
-                completedAt = null,
+                completedAt = row.nextAttemptAt.takeIf { cancelled },
             )
-            val newId = tx
+            tx
                 .insertInto(JOB)
                 .set(record)
-                .returning(JOB.ID)
-                .awaitFirst()
-                .id!!
-
-            // Self-rooted jobs (no rootJobId provided) point at themselves.
-            // Done as a follow-up update because we don't know the assigned id
-            // until after the insert returns.
-            if (row.rootJobId == null) {
-                tx
-                    .update(JOB)
-                    .set(JOB.ROOT_JOB_ID, newId)
-                    .where(JOB.ID.eq(newId))
-                    .awaitFirstOrNull()
+                .awaitFirstOrNull()
+            val id = JobId(allocated.toLong())
+            val runId = row.rootJobId ?: id
+            if (row.rootJobId == null) runs.createRun(id, row)
+            runs.countJob(runId, row.stage, null, state)
+            touchedRuns += runId
+            if (row.targetKind == TargetKind.MEDIA_LINK) runs.addFile(runId, MediaLinkId(row.targetId))
+            if (cancelled) {
+                job(id)?.let { finish(it, row.nextAttemptAt) }
             }
-            JobId(newId.toLong()).also { runs.register(it, row) }
+            if (row.rootJobId == null) runs.compact()
+            id
         }
     }
 
@@ -186,11 +402,8 @@ class SqliteJobDao(
         now: Long,
         scanInflightCap: Int,
     ): ClaimedJob? {
-        // Bounded retry: only retries on lost-race; after a small handful we
-        // assume contention has cleared the queue and there is nothing to do.
         // HOLD policy enforcement: rows with a non-null parent_job_id are
-        // skipped until the parent reaches DONE. The correlated EXISTS
-        // sub-select keeps this in a single statement.
+        // skipped until the parent reaches DONE.
         val parentDone = exists(
             db
                 .selectOne()
@@ -199,9 +412,7 @@ class SqliteJobDao(
                 .and(field("p.state", String::class.java).eq(JobState.DONE.name)),
         )
         // Per-scan in-flight cap: skip a candidate whose scan already has the
-        // cap-many RUNNING jobs across all stages. Built as a correlated
-        // scalar subquery; SQLite resolves it via the (root_job_id, state)
-        // index.
+        // cap-many RUNNING jobs across all stages.
         val applyCap = scanInflightCap < Int.MAX_VALUE
         repeat(MAX_CLAIM_RETRIES) {
             val claimed: JobRow? = transaction {
@@ -246,12 +457,8 @@ class SqliteJobDao(
 
                 if (updated == 0) return@transaction null
 
-                val row = tx
-                    .selectFrom(JOB)
-                    .where(JOB.ID.eq(id))
-                    .awaitFirst()
-                    .toJobRow()
-                updateRun(row.id, now)
+                val row = job(JobId(id.toLong()))!!
+                count(row.copy(state = JobState.PENDING), JobState.RUNNING)
                 row
             }
             if (claimed != null) return ClaimedJob(claimed)
@@ -273,17 +480,15 @@ class SqliteJobDao(
     override suspend fun complete(
         jobId: JobId,
         now: Long,
+        result: JobResult,
     ) {
         transaction {
-            tx
-                .update(JOB)
-                .set(JOB.STATE, DSL.`when`(JOB.SHOULD_CANCEL.eq(1), JobState.CANCELLED.name).otherwise(JobState.DONE.name))
-                .set(JOB.UPDATED_AT, now)
-                .set(JOB.COMPLETED_AT, now)
-                .setNull(JOB.LAST_ERROR)
-                .where(JOB.ID.eq(jobId.value.toInt()))
-                .awaitFirstOrNull()
-            updateRun(jobId, now)
+            val job = job(jobId)?.takeUnless { it.state.terminal } ?: return@transaction
+            val to = if (job.shouldCancel) JobState.CANCELLED else JobState.DONE
+            setState(job, to, now, error = null)
+            val finished = job.copy(state = to)
+            if (to == JobState.DONE) succeeded(finished, result, now) else failDependents(finished, null, now)
+            finish(finished, now)
         }
     }
 
@@ -293,18 +498,15 @@ class SqliteJobDao(
         now: Long,
         retryAt: Long?,
         terminal: Boolean,
+        problem: JobProblem?,
     ) {
+        val reported = problem ?: JobProblem(ProblemCode.INTERNAL, error)
         transaction {
-            val row = tx
-                .selectFrom(JOB)
-                .where(JOB.ID.eq(jobId.value.toInt()))
-                .awaitFirstOrNull() ?: return@transaction
-            val attemptCount = row.attemptCount ?: 0
-            val maxAttempts = row.maxAttempts ?: DEFAULT_MAX_ATTEMPTS
-            if (!terminal && attemptCount < maxAttempts) {
+            val job = job(jobId)?.takeUnless { it.state.terminal } ?: return@transaction
+            if (!terminal && job.attemptCount < job.maxAttempts) {
                 // attemptCount is 1-based (incremented at claim). First retry
                 // uses schedule[0], so index by (attemptCount - 1).
-                val next = retryAt ?: (now + computeBackoffMs((attemptCount - 1).coerceAtLeast(0)))
+                val next = retryAt ?: (now + computeBackoffMs((job.attemptCount - 1).coerceAtLeast(0)))
                 tx
                     .update(JOB)
                     .set(JOB.STATE, JobState.PENDING.name)
@@ -315,17 +517,14 @@ class SqliteJobDao(
                     .set(JOB.UPDATED_AT, now)
                     .where(JOB.ID.eq(jobId.value.toInt()))
                     .awaitFirstOrNull()
-                updateRun(jobId, now)
+                count(job, JobState.PENDING)
+                failed(job, reported, next, now)
             } else {
-                tx
-                    .update(JOB)
-                    .set(JOB.STATE, JobState.FAILED.name)
-                    .set(JOB.LAST_ERROR, error)
-                    .set(JOB.UPDATED_AT, now)
-                    .set(JOB.COMPLETED_AT, now)
-                    .where(JOB.ID.eq(jobId.value.toInt()))
-                    .awaitFirstOrNull()
-                updateRun(jobId, now)
+                setState(job, JobState.FAILED, now, error = error)
+                val failedJob = job.copy(state = JobState.FAILED)
+                failed(failedJob, reported, null, now)
+                failDependents(failedJob, reported, now)
+                finish(failedJob, now)
             }
         }
     }
@@ -335,34 +534,27 @@ class SqliteJobDao(
         now: Long,
     ) {
         transaction {
-            val row = tx
-                .selectFrom(JOB)
-                .where(JOB.ID.eq(jobId.value.toInt()))
-                .awaitFirstOrNull() ?: return@transaction
-            when (row.state) {
-                JobState.RUNNING.name -> {
+            val job = job(jobId) ?: return@transaction
+            when (job.state) {
+                JobState.RUNNING -> {
                     tx
                         .update(JOB)
                         .set(JOB.SHOULD_CANCEL, 1)
                         .set(JOB.UPDATED_AT, now)
                         .where(JOB.ID.eq(jobId.value.toInt()))
                         .awaitFirstOrNull()
-                    updateRun(jobId, now)
+                    touchedRuns += job.runId
                 }
 
-                JobState.PENDING.name, JobState.FAILED.name -> {
-                    tx
-                        .update(JOB)
-                        .set(JOB.STATE, JobState.CANCELLED.name)
-                        .set(JOB.UPDATED_AT, now)
-                        .set(JOB.COMPLETED_AT, now)
-                        .where(JOB.ID.eq(jobId.value.toInt()))
-                        .awaitFirstOrNull()
-                    updateRun(jobId, now)
+                JobState.PENDING, JobState.FAILED -> {
+                    setState(job, JobState.CANCELLED, now)
+                    val cancelled = job.copy(state = JobState.CANCELLED)
+                    failDependents(cancelled, null, now)
+                    finish(cancelled, now)
                 }
 
                 else -> {
-                    // Terminal: nothing to do.
+                    Unit
                 }
             }
         }
@@ -384,66 +576,58 @@ class SqliteJobDao(
         jobId: JobId,
         now: Long,
     ) {
-        transaction {
-            tx
-                .update(JOB)
-                .set(JOB.SHOULD_CANCEL, 1)
-                .set(JOB.UPDATED_AT, now)
-                .where(JOB.ID.eq(jobId.value.toInt()))
-                .awaitFirstOrNull()
-            updateRun(jobId, now)
-        }
+        db
+            .update(JOB)
+            .set(JOB.SHOULD_CANCEL, 1)
+            .set(JOB.UPDATED_AT, now)
+            .where(JOB.ID.eq(jobId.value.toInt()))
+            .awaitFirstOrNull()
     }
 
     override suspend fun heartbeat(
         jobId: JobId,
         now: Long,
     ) {
-        transaction {
-            tx
-                .update(JOB)
-                .set(JOB.UPDATED_AT, now)
-                .where(JOB.ID.eq(jobId.value.toInt()))
-                .awaitFirstOrNull()
-        }
+        db
+            .update(JOB)
+            .set(JOB.UPDATED_AT, now)
+            .where(JOB.ID.eq(jobId.value.toInt()))
+            .awaitFirstOrNull()
     }
 
     override suspend fun recoverStaleClaims(now: Long): Int {
         return transaction {
             val stale = tx
-                .select(JOB.ID, JOB.ATTEMPT_COUNT, JOB.MAX_ATTEMPTS, JOB.CLAIMED_BY)
-                .from(JOB)
+                .selectFrom(JOB)
                 .where(JOB.STATE.eq(JobState.RUNNING.name))
                 .fetchAsync()
                 .await()
-            if (stale.isEmpty()) return@transaction 0
-            for (row in stale) {
-                val id = row.value1()!!
-                val priorAttempts = row.value2() ?: 0
-                val maxAttempts = row.value3() ?: DEFAULT_MAX_ATTEMPTS
-                val claimedBy = row.value4()
-                val nextAttempts = priorAttempts + 1
-                val exhausted = nextAttempts >= maxAttempts
-                val targetState = if (exhausted) JobState.FAILED else JobState.PENDING
+                .map { it.toJobRow() }
+            for (job in stale) {
+                val nextAttempts = job.attemptCount + 1
+                val exhausted = nextAttempts >= job.maxAttempts
+                val message = "stale RUNNING claim from ${job.claimedBy ?: "<unknown>"}; attempt=$nextAttempts/${job.maxAttempts}"
+                val to = if (exhausted) JobState.FAILED else JobState.PENDING
                 tx
                     .update(JOB)
-                    .set(JOB.STATE, targetState.name)
+                    .set(JOB.STATE, to.name)
                     .set(JOB.ATTEMPT_COUNT, nextAttempts)
                     .set(JOB.NEXT_ATTEMPT_AT, now)
-                    .set(JOB.CLAIMED_AT, null as Long?)
-                    .set(JOB.CLAIMED_BY, null as String?)
+                    .setNull(JOB.CLAIMED_AT)
+                    .setNull(JOB.CLAIMED_BY)
                     .set(JOB.UPDATED_AT, now)
-                    .where(JOB.ID.eq(id))
-                    .awaitFirstOrNull()
-                val message = "stale RUNNING claim from ${claimedBy ?: "<unknown>"}; " +
-                    "attempt=$nextAttempts/$maxAttempts"
-                tx
-                    .update(JOB)
                     .set(JOB.LAST_ERROR, message)
                     .set(JOB.COMPLETED_AT, now.takeIf { exhausted })
-                    .where(JOB.ID.eq(id))
+                    .where(JOB.ID.eq(job.id.value.toInt()))
                     .awaitFirstOrNull()
-                updateRun(JobId(id.toLong()), now)
+                count(job, to)
+                if (exhausted) {
+                    val failedJob = job.copy(state = JobState.FAILED)
+                    val problem = JobProblem(ProblemCode.INTERNAL, "Processing was interrupted")
+                    failed(failedJob, problem, null, now)
+                    failDependents(failedJob, problem, now)
+                    finish(failedJob, now)
+                }
             }
             stale.size
         }
@@ -702,86 +886,51 @@ class SqliteJobDao(
         beforeMediaLinkId: MediaLinkId?,
         verbState: anystream.models.api.ItemVerbState?,
         directoryId: anystream.models.DirectoryId?,
+        problem: ProblemCode?,
     ): List<ItemSummaryRow> {
-        var query = db
-            .select(
-                MEDIA_LINK.ID,
-                MEDIA_LINK.DIRECTORY_ID,
-                MEDIA_LINK.FILE_PATH,
-                MEDIA_LINK.LIFECYCLE_STATE,
-                MEDIA_LINK.LIFECYCLE_ERROR,
-                MEDIA_LINK.LIFECYCLE_UPDATED_AT,
-                MEDIA_LINK.METADATA_ID,
-                METADATA.TITLE,
-                DIRECTORY.LIBRARY_ID,
-                itemProcessing().`as`("processing"),
-            ).from(MEDIA_LINK)
-            .leftJoin(METADATA)
-            .on(METADATA.ID.eq(MEDIA_LINK.METADATA_ID))
-            .leftJoin(DIRECTORY)
-            .on(DIRECTORY.ID.eq(MEDIA_LINK.DIRECTORY_ID))
-            .where(MEDIA_LINK.ID.isNotNull)
-        if (libraryId != null) {
-            query = query.and(DIRECTORY.LIBRARY_ID.eq(libraryId))
-        }
-        if (state != null) {
-            query = query.and(MEDIA_LINK.LIFECYCLE_STATE.eq(state.name))
-        }
-        if (directoryId != null) {
-            val directory = libraryDao.fetchDirectory(directoryId) ?: return emptyList()
-            query = query
-                .and(DIRECTORY.LIBRARY_ID.eq(directory.libraryId))
-                .and(MEDIA_LINK.FILE_PATH.startsWith(directory.filePath.trimEnd('/') + "/"))
-        }
-        val broken = MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.FAILED.name)
+        var condition = DSL.noCondition()
+        if (libraryId != null) condition = condition.and(DIRECTORY.LIBRARY_ID.eq(libraryId))
+        if (state != null) condition = condition.and(MEDIA_LINK.LIFECYCLE_STATE.eq(state.name))
+        if (directoryId != null) condition = condition.and(folderCondition(directoryId) ?: return emptyList())
+        if (problem != null) condition = condition.and(hasProblem(listOf(problem)))
         val healthy = MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.READY.name)
-        val unmatched = MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.SCANNED.name).and(MEDIA_LINK.METADATA_ID.isNull)
-        when (verbState) {
-            anystream.models.api.ItemVerbState.ATTENTION -> query = query.and(healthy.not().and(itemProcessing().not()))
-            anystream.models.api.ItemVerbState.BROKEN -> query = query.and(broken.and(itemProcessing().not()))
-            anystream.models.api.ItemVerbState.HEALTHY -> query = query.and(healthy.and(itemProcessing().not()))
-            anystream.models.api.ItemVerbState.UNMATCHED -> query = query.and(unmatched.and(itemProcessing().not()))
-            anystream.models.api.ItemVerbState.IN_FLIGHT -> query = query.and(itemProcessing())
-            null -> Unit
+        val unmatched = isUnmatched()
+        val broken = isBroken()
+        val attention = healthy.not().or(hasProblem(ATTENTION_CODES))
+        condition = when (verbState) {
+            anystream.models.api.ItemVerbState.ATTENTION -> condition.and(attention.and(itemProcessing().not()))
+            anystream.models.api.ItemVerbState.BROKEN -> condition.and(broken.and(itemProcessing().not()))
+            anystream.models.api.ItemVerbState.HEALTHY -> condition.and(attention.not().and(itemProcessing().not()))
+            anystream.models.api.ItemVerbState.UNMATCHED -> condition.and(unmatched.and(itemProcessing().not()))
+            anystream.models.api.ItemVerbState.IN_FLIGHT -> condition.and(itemProcessing())
+            null -> condition
         }
         if (beforeUpdatedAt != null) {
             var older = MEDIA_LINK.LIFECYCLE_UPDATED_AT.lt(beforeUpdatedAt)
             if (beforeMediaLinkId != null) {
                 older = older.or(MEDIA_LINK.LIFECYCLE_UPDATED_AT.eq(beforeUpdatedAt).and(MEDIA_LINK.ID.lt(beforeMediaLinkId)))
             }
-            query = query.and(older)
+            condition = condition.and(older)
         }
-        return query
-            .orderBy(MEDIA_LINK.LIFECYCLE_UPDATED_AT.desc(), MEDIA_LINK.ID.desc())
-            .limit(limit)
-            .fetchAsync()
-            .await()
-            .mapNotNull { row ->
-                val rawState = row.value4() ?: return@mapNotNull null
-                val lifecycleState = runCatching { LifecycleState.valueOf(rawState) }.getOrNull()
-                    ?: return@mapNotNull null
-                ItemSummaryRow(
-                    mediaLinkId = row.value1()!!,
-                    libraryId = row.value9(),
-                    filePath = row.value3() ?: "",
-                    lifecycleState = lifecycleState,
-                    lifecycleError = row.value5(),
-                    lifecycleUpdatedAt = row.value6() ?: 0L,
-                    metadataId = row.value7(),
-                    metadataTitle = row.value8(),
-                    processing = row.value10() == true,
-                )
-            }
+        return itemSummaries(condition, limit)
     }
 
-    override suspend fun findItemSummary(mediaLinkId: MediaLinkId): ItemSummaryRow? {
-        val record = db
+    private suspend fun folderCondition(directoryId: DirectoryId): org.jooq.Condition? {
+        val directory = libraryDao.fetchDirectory(directoryId) ?: return null
+        return DIRECTORY.LIBRARY_ID
+            .eq(directory.libraryId)
+            .and(MEDIA_LINK.FILE_PATH.startsWith(directory.filePath.trimEnd('/') + "/"))
+    }
+
+    private suspend fun itemSummaries(
+        condition: org.jooq.Condition,
+        limit: Int,
+    ): List<ItemSummaryRow> {
+        val rows = db
             .select(
                 MEDIA_LINK.ID,
-                MEDIA_LINK.DIRECTORY_ID,
                 MEDIA_LINK.FILE_PATH,
                 MEDIA_LINK.LIFECYCLE_STATE,
-                MEDIA_LINK.LIFECYCLE_ERROR,
                 MEDIA_LINK.LIFECYCLE_UPDATED_AT,
                 MEDIA_LINK.METADATA_ID,
                 METADATA.TITLE,
@@ -792,40 +941,109 @@ class SqliteJobDao(
             .on(METADATA.ID.eq(MEDIA_LINK.METADATA_ID))
             .leftJoin(DIRECTORY)
             .on(DIRECTORY.ID.eq(MEDIA_LINK.DIRECTORY_ID))
-            .where(MEDIA_LINK.ID.eq(mediaLinkId))
+            .where(condition)
+            .orderBy(MEDIA_LINK.LIFECYCLE_UPDATED_AT.desc(), MEDIA_LINK.ID.desc())
+            .limit(limit)
             .fetchAsync()
             .await()
-            .firstOrNull() ?: return null
-        val rawState = record.value4() ?: return null
-        val lifecycleState = runCatching { LifecycleState.valueOf(rawState) }.getOrNull() ?: return null
-        return ItemSummaryRow(
-            mediaLinkId = record.value1()!!,
-            libraryId = record.value9(),
-            filePath = record.value3() ?: "",
-            lifecycleState = lifecycleState,
-            lifecycleError = record.value5(),
-            lifecycleUpdatedAt = record.value6() ?: 0L,
-            metadataId = record.value7(),
-            metadataTitle = record.value8(),
-            processing = record.value10() == true,
-        )
+        val problems = problemsFor(rows.mapNotNull { it.value1() })
+        return rows.mapNotNull { row ->
+            val lifecycleState = row.value3()?.let { runCatching { LifecycleState.valueOf(it) }.getOrNull() }
+                ?: return@mapNotNull null
+            val id = row.value1()!!
+            ItemSummaryRow(
+                mediaLinkId = id,
+                libraryId = row.value7(),
+                filePath = row.value2() ?: "",
+                lifecycleState = lifecycleState,
+                lifecycleUpdatedAt = row.value4() ?: 0L,
+                metadataId = row.value5(),
+                metadataTitle = row.value6(),
+                processing = row.value8() == true,
+                problems = problems[id].orEmpty(),
+            )
+        }
     }
+
+    private suspend fun problemsFor(ids: List<MediaLinkId>): Map<MediaLinkId, List<ItemProblemRow>> {
+        if (ids.isEmpty()) return emptyMap()
+        return db
+            .selectFrom(MEDIA_LINK_PROBLEM)
+            .where(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.`in`(ids))
+            .orderBy(MEDIA_LINK_PROBLEM.LAST_AT.desc())
+            .fetchAsync()
+            .await()
+            .mapNotNull { it.toProblemRow() }
+            .groupBy { it.mediaLinkId }
+    }
+
+    override suspend fun findItemSummary(mediaLinkId: MediaLinkId): ItemSummaryRow? =
+        itemSummaries(MEDIA_LINK.ID.eq(mediaLinkId), 1).firstOrNull()
 
     override suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow? {
         val summary = findItemSummary(mediaLinkId) ?: return null
-        val timeline = listByTarget(TargetKind.MEDIA_LINK.name, mediaLinkId.value)
-            .filter { it.lastError != null && it.state in setOf(JobState.PENDING, JobState.RUNNING, JobState.FAILED) }
-            .map {
-                ItemTimelineEntryRow(
-                    it.updatedAt,
-                    it.stage,
-                    if (it.state == JobState.FAILED) "FAILED" else "RETRY",
-                    it.lastError,
-                    it.id,
+        val change = db
+            .selectFrom(MEDIA_LINK_CHANGE)
+            .where(MEDIA_LINK_CHANGE.MEDIA_LINK_ID.eq(mediaLinkId))
+            .awaitFirstOrNull()
+            ?.let {
+                ItemChangeRow(
+                    kind = ItemChangeKind.valueOf(it.change!!),
+                    at = it.at!!,
+                    cause = RunCause.valueOf(it.cause!!),
+                    userId = it.userId,
+                    runId = it.runId?.let { id -> JobId(id.toLong()) },
+                    title = it.title,
                 )
             }
-        return ItemDetailRow(summary = summary, timeline = timeline)
+        return ItemDetailRow(summary = summary, lastChange = change)
     }
+
+    override suspend fun problemCounts(
+        libraryId: LibraryId?,
+        directoryId: DirectoryId?,
+    ): Map<ProblemCode, Int> {
+        var condition = DSL.noCondition()
+        if (libraryId != null) condition = condition.and(DIRECTORY.LIBRARY_ID.eq(libraryId))
+        if (directoryId != null) condition = condition.and(folderCondition(directoryId) ?: return emptyMap())
+        return db
+            .select(MEDIA_LINK_PROBLEM.CODE, DSL.countDistinct(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID))
+            .from(MEDIA_LINK_PROBLEM)
+            .join(MEDIA_LINK)
+            .on(MEDIA_LINK.ID.eq(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID))
+            .join(DIRECTORY)
+            .on(DIRECTORY.ID.eq(MEDIA_LINK.DIRECTORY_ID))
+            .where(condition)
+            .groupBy(MEDIA_LINK_PROBLEM.CODE)
+            .fetchAsync()
+            .await()
+            .mapNotNull { row -> runCatching { ProblemCode.valueOf(row.value1()!!) }.getOrNull()?.let { it to row.value2() } }
+            .toMap()
+    }
+
+    override suspend fun findProblem(id: Long): ItemProblemRow? =
+        db
+            .selectFrom(MEDIA_LINK_PROBLEM)
+            .where(MEDIA_LINK_PROBLEM.ID.eq(id.toInt()))
+            .awaitFirstOrNull()
+            ?.toProblemRow()
+
+    override suspend fun dismissProblem(
+        id: Long,
+        userId: UserId?,
+        now: Long,
+    ): Boolean =
+        transaction {
+            val problem = findProblem(id)?.takeUnless { it.code.blocking } ?: return@transaction false
+            tx
+                .deleteFrom(MEDIA_LINK_PROBLEM)
+                .where(MEDIA_LINK_PROBLEM.ID.eq(id.toInt()))
+                .awaitFirstOrNull()
+            val actor = userId?.let { RunActor(problem.runId ?: JobId(0), RunCause.USER, it) }
+            runs.recordChange(problem.mediaLinkId, ItemChange(ItemChangeKind.RESOLVED), actor, now)
+            touchedFiles += problem.mediaLinkId
+            true
+        }
 
     override suspend fun listOperations(
         libraryId: LibraryId?,
@@ -884,6 +1102,7 @@ class SqliteJobDao(
             active,
             scan,
             operations.filter { it.kind != OperationKind.SCAN && it.lastError != null },
+            problemCounts(libraryId, directoryId),
         )
     }
 
@@ -973,8 +1192,43 @@ class SqliteJobDao(
             completedAt = completedAt,
         )
 
+    private fun MediaLinkProblemRecord.toProblemRow(): ItemProblemRow? {
+        val code = runCatching { ProblemCode.valueOf(code!!) }.getOrNull() ?: return null
+        return ItemProblemRow(
+            id = id!!.toLong(),
+            mediaLinkId = mediaLinkId!!,
+            stage = Stage.valueOf(stage!!),
+            target = target.orEmpty(),
+            code = code,
+            message = message,
+            retryAt = retryAt,
+            firstAt = firstAt!!,
+            lastAt = lastAt!!,
+            cause = RunCause.valueOf(cause!!),
+            runId = runId?.let { JobId(it.toLong()) },
+        )
+    }
+
+    /** Distinguishes problems of one stage that works on several things, such as each image type. */
+    private fun problemTarget(job: JobRow): String =
+        if (job.stage == Stage.FETCH_IMAGE) {
+            job.payload
+                .decodeJobPayload<JobPayload.FetchImage>()
+                ?.image
+                ?.source
+                ?.imageType
+                ?.name
+                ?.lowercase()
+                .orEmpty()
+        } else {
+            ""
+        }
+
     companion object {
         private const val DEFAULT_MAX_ATTEMPTS = 5
+        private const val DEPENDENCY_CANCELLED = "Required processing was cancelled"
+        private val ATTENTION_CODES = ProblemCode.entries.filter { it.needsAttention }
+        private val MATCH_CHANGES = setOf(ItemChangeKind.MATCHED, ItemChangeKind.MATCH_CHANGED, ItemChangeKind.MANUALLY_MATCHED)
         private const val MAX_CLAIM_RETRIES = 8
 
         /** Stages that count as the "root" of each user-visible operation kind. */
@@ -996,3 +1250,6 @@ class SqliteJobDao(
         )
     }
 }
+
+private val JobRow.runId: JobId
+    get() = rootJobId ?: id

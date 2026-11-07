@@ -85,9 +85,9 @@ class V2MigrationTest :
             val cols = columnsOf("media_link")
             cols shouldContainAll setOf(
                 "lifecycle_state",
-                "lifecycle_error",
                 "lifecycle_updated_at",
             )
+            cols shouldNotContain "lifecycle_error"
         }
 
         test("metadata gains refresh tracking columns") {

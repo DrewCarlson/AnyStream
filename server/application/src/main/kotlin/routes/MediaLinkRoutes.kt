@@ -139,12 +139,12 @@ class MediaLinkRoutes(
             ?.contentOrNull
             ?.let(RemoteId::parse)
             ?: return call.respond(UnprocessableEntity)
-        call.respond(coordinator.rematch(mediaLink.id, remoteId))
+        call.respond(coordinator.rematch(mediaLink.id, remoteId, currentUserId()))
     }
 
     suspend fun RoutingContext.deleteMediaLink() {
         val mediaLink = mediaLink() ?: return call.respond(NotFound)
-        call.respond(coordinator.removeMediaLink(mediaLink.id))
+        call.respond(coordinator.removeMediaLink(mediaLink.id, currentUserId()))
     }
 
     suspend fun RoutingContext.getMediaLink() {

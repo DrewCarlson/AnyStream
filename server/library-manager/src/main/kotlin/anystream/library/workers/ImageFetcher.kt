@@ -21,13 +21,16 @@ import anystream.commands.WorkerOutcome
 import anystream.commands.flatMap
 import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
+import anystream.library.jobs.ItemChange
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobQueue
+import anystream.library.jobs.JobResult
 import anystream.library.jobs.decodeJobPayload
 import anystream.library.observability.NotificationBus
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.PendingImageDownload
 import anystream.metadata.core.ProviderChain
+import anystream.models.ItemChangeKind
 import anystream.models.Stage
 import anystream.models.api.Notification
 import dev.zacsweers.metro.ContributesIntoSet
@@ -59,7 +62,7 @@ class ImageFetcher(
     override val stage: Stage = Stage.FETCH_IMAGE
     override val workerId: String = "image-fetcher-1"
 
-    override suspend fun run(job: ClaimedJob): WorkerOutcome<Unit> {
+    override suspend fun run(job: ClaimedJob): WorkerOutcome<JobResult> {
         if (queue.shouldCancel(job.row.id)) {
             return WorkerOutcome.Failure.Cancelled(byJobId = job.row.id)
         }
@@ -87,7 +90,17 @@ class ImageFetcher(
                         bytes = bytes,
                         source = provider.id,
                         sourceUrl = image.source.remoteUrl,
-                    ).flatMap { _ -> WorkerOutcome.Success(Unit) }
+                    ).flatMap { _ ->
+                        WorkerOutcome.Success(
+                            JobResult(
+                                change = ItemChange(
+                                    ItemChangeKind.IMAGES_UPDATED,
+                                    image.source.imageType.name
+                                        .lowercase(),
+                                ),
+                            ),
+                        )
+                    }
             }.also {
                 if (it is WorkerOutcome.Failure) {
                     logger.warn(

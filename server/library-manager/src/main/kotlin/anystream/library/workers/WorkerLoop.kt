@@ -20,7 +20,11 @@ package anystream.library.workers
 import anystream.commands.WorkerOutcome
 import anystream.commands.isRetriable
 import anystream.library.jobs.ClaimedJob
+import anystream.library.jobs.JobProblem
 import anystream.library.jobs.JobQueue
+import anystream.library.jobs.JobResult
+import anystream.models.ProblemCode
+import anystream.models.Stage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -73,7 +77,7 @@ class WorkerLoop(
      */
     suspend fun executeOne(claimed: ClaimedJob) {
         val started = System.nanoTime()
-        val outcome: WorkerOutcome<Unit> = try {
+        val outcome: WorkerOutcome<JobResult> = try {
             worker.run(claimed)
         } catch (ce: CancellationException) {
             throw ce
@@ -99,7 +103,7 @@ class WorkerLoop(
         try {
             when (outcome) {
                 is WorkerOutcome.Success -> {
-                    queue.complete(claimed.row.id)
+                    queue.complete(claimed.row.id, outcome.value)
                 }
 
                 is WorkerOutcome.Failure.Cancelled -> {
@@ -108,7 +112,12 @@ class WorkerLoop(
                 }
 
                 is WorkerOutcome.Failure -> {
-                    queue.fail(claimed.row.id, outcome.describe(), terminal = !outcome.isRetriable)
+                    queue.fail(
+                        claimed.row.id,
+                        outcome.describe(),
+                        terminal = !outcome.isRetriable,
+                        problem = outcome.toProblem(claimed.row.stage),
+                    )
                 }
             }
         } catch (ce: CancellationException) {
@@ -129,4 +138,48 @@ internal fun WorkerOutcome.Failure.describe(): String =
         is WorkerOutcome.Failure.IoFailure -> "IoFailure(${message ?: cause?.message})"
         is WorkerOutcome.Failure.DatabaseFailure -> "DatabaseFailure(${message ?: cause?.message})"
         is WorkerOutcome.Failure.Cancelled -> "Cancelled(byJobId=$byJobId)"
+        is WorkerOutcome.Failure.Problem -> message ?: code.name
+    }
+
+internal fun WorkerOutcome.Failure.toProblem(stage: Stage): JobProblem =
+    when (this) {
+        is WorkerOutcome.Failure.Problem -> {
+            JobProblem(code, message)
+        }
+
+        else -> {
+            if (stage == Stage.FETCH_IMAGE) JobProblem(ProblemCode.IMAGE_FAILED, describe()) else toStageProblem(stage)
+        }
+    }
+
+private fun WorkerOutcome.Failure.toStageProblem(stage: Stage): JobProblem =
+    when (this) {
+        WorkerOutcome.Failure.UnsupportedMediaKind,
+        WorkerOutcome.Failure.NoProcessorForMediaKind,
+        -> {
+            JobProblem(ProblemCode.UNSUPPORTED, describe())
+        }
+
+        is WorkerOutcome.Failure.ProviderFailure -> {
+            JobProblem(ProblemCode.PROVIDER_UNAVAILABLE, cause?.message ?: "Provider $providerId could not be reached")
+        }
+
+        is WorkerOutcome.Failure.IoFailure -> {
+            when (stage) {
+                Stage.DISCOVER -> JobProblem(ProblemCode.PATH_UNAVAILABLE, message)
+                Stage.ANALYZE -> JobProblem(ProblemCode.FILE_UNREADABLE, message)
+                else -> JobProblem(ProblemCode.INTERNAL, message)
+            }
+        }
+
+        is WorkerOutcome.Failure.ParserFailure -> {
+            when (stage) {
+                Stage.ANALYZE -> JobProblem(ProblemCode.PROBE_FAILED, reason)
+                else -> JobProblem(ProblemCode.INTERNAL, reason)
+            }
+        }
+
+        else -> {
+            JobProblem(ProblemCode.INTERNAL, describe())
+        }
     }

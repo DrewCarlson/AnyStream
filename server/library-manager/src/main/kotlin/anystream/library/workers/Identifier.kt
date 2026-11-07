@@ -29,8 +29,11 @@ import anystream.db.MetadataDao
 import anystream.di.ServerScope
 import anystream.library.CommandCoordinator
 import anystream.library.jobs.ClaimedJob
+import anystream.library.jobs.ItemChange
 import anystream.library.jobs.JobPayload
+import anystream.library.jobs.JobProblem
 import anystream.library.jobs.JobQueue
+import anystream.library.jobs.JobResult
 import anystream.library.jobs.JobRow
 import anystream.library.jobs.JobScope
 import anystream.library.jobs.JobTrigger
@@ -42,9 +45,11 @@ import anystream.media.file.MovieFileNameParser
 import anystream.media.file.ParsedFileNameResult
 import anystream.media.file.TvFileNameParser
 import anystream.metadata.core.CoreMetadataService
+import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.models.Descriptor
 import anystream.models.DirectoryId
+import anystream.models.ItemChangeKind
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
 import anystream.models.MediaLink
@@ -52,6 +57,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.MetadataTarget
+import anystream.models.ProblemCode
 import anystream.models.RefreshDepth
 import anystream.models.RemoteId
 import anystream.models.Stage
@@ -88,7 +94,7 @@ class Identifier(
     override val stage: Stage = Stage.IDENTIFY
     override val workerId: String = "identifier-1"
 
-    override suspend fun run(job: ClaimedJob): WorkerOutcome<Unit> {
+    override suspend fun run(job: ClaimedJob): WorkerOutcome<JobResult> {
         if (queue.shouldCancel(job.row.id)) {
             return WorkerOutcome.Failure.Cancelled(byJobId = job.row.id)
         }
@@ -113,16 +119,18 @@ class Identifier(
         rootJobId: JobId,
         scope: JobScope,
         trigger: JobTrigger,
-    ): WorkerOutcome<Unit> {
+    ): WorkerOutcome<JobResult> {
         val link = mediaLinkDao.findById(linkId)
             ?: return WorkerOutcome.Failure.NoLibraryForTarget
         if (link.descriptor != Descriptor.VIDEO && link.descriptor != Descriptor.AUDIO) {
-            return WorkerOutcome.Success(Unit)
+            return WorkerOutcome.Success(JobResult.None)
         }
 
         jobRow.payload.decodeJobPayload<JobPayload.ManualMatch>()?.let { chosen ->
             val remote = chosen.remoteId
-            if (remote.kind != link.mediaKind) return matchFailed(link.id, "Selected match has the wrong media type")
+            if (remote.kind != link.mediaKind) {
+                return matchFailed(link.id, ProblemCode.WRONG_MEDIA_TYPE, "Selected match has the wrong media type")
+            }
             val episode = if (link.mediaKind == MediaKind.TV) {
                 link.filePath?.let {
                     tvParser.parseFileName(fs.getPath(it)) as? ParsedFileNameResult.Tv.EpisodeFile
@@ -134,7 +142,7 @@ class Identifier(
             val season = extras?.seasonNumber ?: episode?.seasonNumber
             val number = extras?.episodeNumber ?: episode?.episodeNumber
             if (link.mediaKind == MediaKind.TV && (season == null || number == null)) {
-                return matchFailed(link.id, "Choose a season and episode for this file")
+                return matchFailed(link.id, ProblemCode.NEEDS_EPISODE, "Choose a season and episode for this file")
             }
             val rootRemote = if (link.mediaKind == MediaKind.TV) anystream.models.RemoteId("${remote.provider}:tv:${remote.id}") else remote
             val resume = JobPayload.Identify(rootRemote, season, number, force = true)
@@ -147,9 +155,9 @@ class Identifier(
                 MetadataTarget.Movie(MetadataId(rootRemote.canonical))
             }
             val refreshJob = enqueueRefresh(LibraryCommand.RefreshMetadata(target, RefreshDepth.SELF_ONLY), rootJobId, scope, trigger)
-                ?: return matchFailed(link.id, "Metadata refresh was rejected")
+                ?: return matchFailed(link.id, ProblemCode.INTERNAL, "Metadata refresh was rejected")
             reEnqueueWithParent(link, refreshJob, resume, rootJobId, scope, trigger)
-            return WorkerOutcome.Success(Unit)
+            return WorkerOutcome.Success(JobResult.None)
         }
 
         // Already identified by a prior pass (e.g. recovered after restart
@@ -157,7 +165,7 @@ class Identifier(
         if (jobRow.payload.decodeJobPayload<JobPayload.Identify>()?.force != true && link.metadataId != null &&
             link.lifecycleState in IDENTIFIED_LIFECYCLE_STATES
         ) {
-            return WorkerOutcome.Success(Unit)
+            return WorkerOutcome.Success(JobResult.None)
         }
 
         // Resume path: a held job just unblocked and carries the resolved id.
@@ -176,7 +184,7 @@ class Identifier(
             }
 
             else -> {
-                markFailed(link.id, "no processor for ${link.mediaKind}")
+                markFailed(link.id)
                 lifecycle.emit(
                     LifecycleEvent.IdentifyFailed(
                         mediaLinkId = link.id,
@@ -193,7 +201,7 @@ class Identifier(
         rootJobId: JobId,
         scope: JobScope,
         trigger: JobTrigger,
-    ): WorkerOutcome<Unit> {
+    ): WorkerOutcome<JobResult> {
         val filePath = link.filePath
             ?: return parseFailed(link.id, "media link has no filePath")
         val parsed = movieParser.parseFileName(fs.getPath(filePath))
@@ -212,6 +220,7 @@ class Identifier(
             is WorkerOutcome.Failure -> return search
             is WorkerOutcome.Success -> search.value.firstOrNull()
         } ?: return unmatched(link.id)
+        val uncertain = isUncertain(movieFile.name, movieFile.year, match)
 
         // Prefer an existing local row by remote_id; otherwise drive an
         // import via REFRESH_METADATA. The refresh target carries the
@@ -226,6 +235,7 @@ class Identifier(
                 rootJobId = rootJobId,
                 scope = scope,
                 trigger = trigger,
+                uncertain = uncertain,
             )
         }
         val refreshJob = enqueueRefresh(
@@ -236,9 +246,16 @@ class Identifier(
             rootJobId = rootJobId,
             scope = scope,
             trigger = trigger,
-        ) ?: return matchFailed(link.id, "refresh of ${match.remoteId} rejected")
-        reEnqueueWithParent(link, refreshJob, JobPayload.Identify(rootRemoteId = match.remoteId), rootJobId, scope, trigger)
-        return WorkerOutcome.Success(Unit)
+        ) ?: return matchFailed(link.id, ProblemCode.INTERNAL, "refresh of ${match.remoteId} rejected")
+        reEnqueueWithParent(
+            link,
+            refreshJob,
+            JobPayload.Identify(rootRemoteId = match.remoteId, uncertain = uncertain),
+            rootJobId,
+            scope,
+            trigger,
+        )
+        return WorkerOutcome.Success(JobResult.None)
     }
 
     private suspend fun identifyEpisode(
@@ -246,7 +263,7 @@ class Identifier(
         rootJobId: JobId,
         scope: JobScope,
         trigger: JobTrigger,
-    ): WorkerOutcome<Unit> {
+    ): WorkerOutcome<JobResult> {
         val filePath = link.filePath
             ?: return parseFailed(link.id, "media link has no filePath")
         val episodeFile = tvParser.parseFileName(fs.getPath(filePath)) as? ParsedFileNameResult.Tv.EpisodeFile
@@ -256,11 +273,11 @@ class Identifier(
         val episodeNumber = episodeFile.episodeNumber
 
         val seasonDir = libraryDao.fetchDirectory(link.directoryId)
-            ?: return matchFailed(link.id, "season directory not found")
+            ?: return matchFailed(link.id, ProblemCode.INTERNAL, "season directory not found")
         val showDirId = seasonDir.parentId
-            ?: return matchFailed(link.id, "season directory has no parent show directory")
+            ?: return matchFailed(link.id, ProblemCode.NO_MATCH, "Episode files must be inside a season folder of a show folder")
         val showDir = libraryDao.fetchDirectory(showDirId)
-            ?: return matchFailed(link.id, "show directory not found")
+            ?: return matchFailed(link.id, ProblemCode.INTERNAL, "show directory not found")
 
         // Local fast path: if a sibling under the show directory already
         // resolved the show, reuse that id rather than calling the provider.
@@ -269,7 +286,7 @@ class Identifier(
             .firstNotNullOfOrNull { it.rootMetadataId }
         if (knownShowId != null) {
             val show = metadataDao.find(knownShowId)
-                ?: return matchFailed(link.id, "linked show $knownShowId no longer present")
+                ?: return matchFailed(link.id, ProblemCode.INTERNAL, "linked show $knownShowId no longer present")
             return linkEpisodeOrFail(link, show.id, show.remoteId, seasonNumber, episodeNumber, rootJobId, scope, trigger)
         }
 
@@ -288,6 +305,7 @@ class Identifier(
             is WorkerOutcome.Failure -> return search
             is WorkerOutcome.Success -> search.value.firstOrNull()
         } ?: return unmatched(link.id)
+        val uncertain = isUncertain(showFolder.name, showFolder.year, match)
 
         val existingShow = metadataDao.findByRemoteId(match.remoteId.canonical)
         if (existingShow != null) {
@@ -300,6 +318,7 @@ class Identifier(
                 rootJobId,
                 scope,
                 trigger,
+                uncertain,
             )
         }
 
@@ -313,7 +332,7 @@ class Identifier(
             rootJobId = rootJobId,
             scope = scope,
             trigger = trigger,
-        ) ?: return matchFailed(link.id, "refresh of ${match.remoteId} rejected")
+        ) ?: return matchFailed(link.id, ProblemCode.INTERNAL, "refresh of ${match.remoteId} rejected")
         reEnqueueWithParent(
             link = link,
             parentJobId = refreshJob,
@@ -321,12 +340,13 @@ class Identifier(
                 rootRemoteId = match.remoteId,
                 seasonNumber = seasonNumber,
                 episodeNumber = episodeNumber,
+                uncertain = uncertain,
             ),
             rootJobId = rootJobId,
             scope = scope,
             trigger = trigger,
         )
-        return WorkerOutcome.Success(Unit)
+        return WorkerOutcome.Success(JobResult.None)
     }
 
     private suspend fun linkEpisodeOrFail(
@@ -338,12 +358,22 @@ class Identifier(
         rootJobId: JobId,
         scope: JobScope,
         trigger: JobTrigger,
-    ): WorkerOutcome<Unit> {
+        uncertain: Boolean = false,
+    ): WorkerOutcome<JobResult> {
         val episodeId = findEpisodeId(showId, seasonNumber, episodeNumber) ?: return matchFailed(
             link.id,
+            ProblemCode.NEEDS_EPISODE,
             formatEpisodeMissingError(showRemoteId ?: showId.value, seasonNumber, episodeNumber),
         )
-        return linkAndAnalyze(link, targetId = episodeId, rootId = showId, rootJobId = rootJobId, scope = scope, trigger = trigger)
+        return linkAndAnalyze(
+            link,
+            targetId = episodeId,
+            rootId = showId,
+            rootJobId = rootJobId,
+            scope = scope,
+            trigger = trigger,
+            uncertain = uncertain,
+        )
     }
 
     private suspend fun resumeAfterRefresh(
@@ -352,14 +382,15 @@ class Identifier(
         rootJobId: JobId,
         scope: JobScope,
         trigger: JobTrigger,
-    ): WorkerOutcome<Unit> {
+    ): WorkerOutcome<JobResult> {
         val rootRecord = metadataDao.findByRemoteId(resume.rootRemoteId.canonical)
-            ?: return matchFailed(link.id, "metadata ${resume.rootRemoteId} still missing after refresh")
+            ?: return matchFailed(link.id, ProblemCode.INTERNAL, "metadata ${resume.rootRemoteId} still missing after refresh")
         val rootId = rootRecord.id
         val targetId = if (resume.seasonNumber != null) {
             findEpisodeId(rootId, resume.seasonNumber, resume.episodeNumber!!)
                 ?: return matchFailed(
                     link.id,
+                    ProblemCode.NEEDS_EPISODE,
                     formatEpisodeMissingError(
                         resume.rootRemoteId.canonical,
                         resume.seasonNumber,
@@ -369,7 +400,16 @@ class Identifier(
         } else {
             rootId
         }
-        return linkAndAnalyze(link, targetId = targetId, rootId = rootId, rootJobId = rootJobId, scope = scope, trigger = trigger)
+        return linkAndAnalyze(
+            link,
+            targetId = targetId,
+            rootId = rootId,
+            rootJobId = rootJobId,
+            scope = scope,
+            trigger = trigger,
+            manual = resume.force,
+            uncertain = resume.uncertain,
+        )
     }
 
     private suspend fun findEpisodeId(
@@ -385,10 +425,10 @@ class Identifier(
         return episodes.firstOrNull { it.index == episodeNumber }?.id
     }
 
-    private suspend fun unmatched(linkId: MediaLinkId): WorkerOutcome<Unit> {
-        mediaLinkDao.setLifecycleState(linkId, LifecycleState.SCANNED, "No matching title found. Choose a match to continue.")
+    private suspend fun unmatched(linkId: MediaLinkId): WorkerOutcome<JobResult> {
+        mediaLinkDao.setLifecycleState(linkId, LifecycleState.SCANNED)
         lifecycle.emit(LifecycleEvent.Discovered(linkId))
-        return WorkerOutcome.Success(Unit)
+        return WorkerOutcome.Success(JobResult(problem = JobProblem(ProblemCode.NO_MATCH, "No matching title found")))
     }
 
     private suspend fun enqueueRefresh(
@@ -448,7 +488,15 @@ class Identifier(
         rootJobId: JobId,
         scope: JobScope,
         trigger: JobTrigger,
-    ): WorkerOutcome<Unit> {
+        manual: Boolean = false,
+        uncertain: Boolean = false,
+    ): WorkerOutcome<JobResult> {
+        val kind = when {
+            manual -> ItemChangeKind.MANUALLY_MATCHED
+            link.metadataId == null -> ItemChangeKind.MATCHED
+            link.metadataId != targetId -> ItemChangeKind.MATCH_CHANGED
+            else -> null
+        }
         mediaLinkDao.updateMetadataIds(
             MediaLinkMetadataUpdate(
                 mediaLinkId = link.id,
@@ -471,38 +519,57 @@ class Identifier(
                 nextAttemptAt = System.currentTimeMillis(),
             ),
         )
-        return WorkerOutcome.Success(Unit)
+        val title = matchTitle(targetId, rootId)
+        return WorkerOutcome.Success(
+            JobResult(
+                change = kind?.let { ItemChange(it, title) },
+                problem = JobProblem(ProblemCode.UNCERTAIN_MATCH, title, target = UNCERTAIN_TARGET).takeIf { uncertain && !manual },
+            ),
+        )
     }
+
+    private suspend fun matchTitle(
+        targetId: MetadataId,
+        rootId: MetadataId,
+    ): String? {
+        val target = metadataDao.find(targetId) ?: return null
+        val root = if (rootId != targetId) metadataDao.find(rootId) else null
+        return listOfNotNull(root?.title, target.title).joinToString(" · ").ifBlank { null }
+    }
+
+    private fun isUncertain(
+        parsedName: String,
+        parsedYear: Int?,
+        match: ProviderMatch,
+    ): Boolean {
+        val matchYear = match.year
+        val yearsDiffer = parsedYear != null && matchYear != null && kotlin.math.abs(parsedYear - matchYear) > 1
+        val parsed = parsedName.normalizedTitle()
+        val found = match.title.normalizedTitle()
+        val namesDiffer = parsed.isNotEmpty() && found.isNotEmpty() && !parsed.contains(found) && !found.contains(parsed)
+        return yearsDiffer || namesDiffer
+    }
+
+    private fun String.normalizedTitle(): String = lowercase().filter(Char::isLetterOrDigit)
 
     private suspend fun parseFailed(
         linkId: MediaLinkId,
         reason: String,
-    ): WorkerOutcome.Failure {
-        markFailed(linkId, reason)
-        val failure = WorkerOutcome.Failure.ParserFailure(reason)
-        lifecycle.emit(LifecycleEvent.IdentifyFailed(linkId, failure))
-        return failure
-    }
+    ): WorkerOutcome.Failure = matchFailed(linkId, ProblemCode.NO_MATCH, reason)
 
     private suspend fun matchFailed(
         linkId: MediaLinkId,
+        code: ProblemCode,
         reason: String,
     ): WorkerOutcome.Failure {
-        markFailed(linkId, reason)
-        val failure = WorkerOutcome.Failure.ParserFailure(reason)
+        markFailed(linkId)
+        val failure = WorkerOutcome.Failure.Problem(code, reason)
         lifecycle.emit(LifecycleEvent.IdentifyFailed(linkId, failure))
         return failure
     }
 
-    private suspend fun markFailed(
-        linkId: MediaLinkId,
-        reason: String,
-    ) {
-        mediaLinkDao.setLifecycleState(
-            mediaLinkId = linkId,
-            state = LifecycleState.FAILED,
-            error = reason,
-        )
+    private suspend fun markFailed(linkId: MediaLinkId) {
+        mediaLinkDao.setLifecycleState(mediaLinkId = linkId, state = LifecycleState.FAILED)
     }
 
     private suspend fun fanOutDirectory(
@@ -510,7 +577,7 @@ class Identifier(
         rootJobId: JobId,
         scope: JobScope,
         trigger: JobTrigger,
-    ): WorkerOutcome<Unit> {
+    ): WorkerOutcome<JobResult> {
         val directory = libraryDao.fetchDirectory(directoryId)
             ?: return WorkerOutcome.Failure.NoLibraryForTarget
         val children = mediaLinkDao
@@ -531,7 +598,7 @@ class Identifier(
                 ),
             )
         }
-        return WorkerOutcome.Success(Unit)
+        return WorkerOutcome.Success(JobResult.None)
     }
 
     private fun formatEpisodeMissingError(
@@ -541,6 +608,8 @@ class Identifier(
     ): String = "S${seasonNumber}E$episodeNumber not present in $showId metadata"
 
     private companion object {
+        const val UNCERTAIN_TARGET = "match"
+
         /** Lifecycle states that mean a successful match is already persisted. */
         val IDENTIFIED_LIFECYCLE_STATES: Set<String> = setOf(
             LifecycleState.MATCHED.name,

@@ -19,6 +19,7 @@ package anystream.library.workers
 
 import anystream.commands.WorkerOutcome
 import anystream.library.jobs.ClaimedJob
+import anystream.library.jobs.JobResult
 import anystream.models.Stage
 
 /**
@@ -47,5 +48,5 @@ interface Worker {
      * cooperatively check
      * [anystream.library.jobs.JobQueue.shouldCancel] at coarse boundaries.
      */
-    suspend fun run(job: ClaimedJob): WorkerOutcome<Unit>
+    suspend fun run(job: ClaimedJob): WorkerOutcome<JobResult>
 }

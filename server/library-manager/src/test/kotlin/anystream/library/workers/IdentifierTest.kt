@@ -52,6 +52,7 @@ import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
+import anystream.models.ProblemCode
 import anystream.models.RemoteId
 import anystream.models.Stage
 import anystream.util.ObjectId
@@ -518,7 +519,8 @@ class IdentifierTest :
                 )
                 identifier
                     .run(queue.claimNext(Stage.IDENTIFY, "test")!!)
-                    .shouldBeInstanceOf<WorkerOutcome.Failure.ParserFailure>()
+                    .shouldBeInstanceOf<WorkerOutcome.Failure.Problem>()
+                    .code shouldBe ProblemCode.NEEDS_EPISODE
 
                 jobDao
                     .listByTarget(TargetKind.METADATA.name, MetadataId(showRemote.canonical).value)
@@ -601,7 +603,8 @@ class IdentifierTest :
                 )
                 identifier
                     .run(queue.claimNext(Stage.IDENTIFY, "test")!!)
-                    .shouldBeInstanceOf<WorkerOutcome.Failure.ParserFailure>()
+                    .shouldBeInstanceOf<WorkerOutcome.Failure.Problem>()
+                    .code shouldBe ProblemCode.NEEDS_EPISODE
 
                 mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.FAILED
             }
@@ -626,7 +629,8 @@ class IdentifierTest :
                 )
                 identifier
                     .run(queue.claimNext(Stage.IDENTIFY, "test")!!)
-                    .shouldBeInstanceOf<WorkerOutcome.Failure.ParserFailure>()
+                    .shouldBeInstanceOf<WorkerOutcome.Failure.Problem>()
+                    .code shouldBe ProblemCode.INTERNAL
 
                 mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.FAILED
             }

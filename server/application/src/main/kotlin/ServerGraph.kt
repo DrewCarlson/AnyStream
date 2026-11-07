@@ -143,7 +143,7 @@ interface ServerGraph {
     @Provides
     fun provideRefreshCommandSink(coordinator: LibraryCoordinator): RefreshCommandSink =
         RefreshCommandSink { command ->
-            coordinator.submit(command, trigger = anystream.library.jobs.JobTrigger.AUTO)
+            coordinator.submit(command, cause = anystream.models.RunCause.SCHEDULE)
         }
 
     @Provides

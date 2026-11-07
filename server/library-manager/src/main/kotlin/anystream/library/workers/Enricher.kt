@@ -25,6 +25,7 @@ import anystream.db.MediaLinkMetadataUpdate
 import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.JobQueue
+import anystream.library.jobs.JobResult
 import anystream.library.jobs.TargetKind
 import anystream.library.observability.MediaChangeNotifier
 import anystream.models.Descriptor
@@ -64,7 +65,7 @@ class Enricher(
     override val stage: Stage = Stage.ENRICH
     override val workerId: String = "enricher-1"
 
-    override suspend fun run(job: ClaimedJob): WorkerOutcome<Unit> {
+    override suspend fun run(job: ClaimedJob): WorkerOutcome<JobResult> {
         if (queue.shouldCancel(job.row.id)) {
             return WorkerOutcome.Failure.Cancelled(byJobId = job.row.id)
         }
@@ -78,7 +79,7 @@ class Enricher(
         if (video.descriptor != Descriptor.VIDEO && video.descriptor != Descriptor.AUDIO) {
             // Non-primary descriptors are paired by the video's enrichment
             // run; nothing to do here.
-            return WorkerOutcome.Success(Unit)
+            return WorkerOutcome.Success(JobResult.None)
         }
 
         val metadataId = video.metadataId
@@ -124,14 +125,10 @@ class Enricher(
             if (rootMetadataId != null && priorReadyCount == 0) {
                 emitItemAdded(video.directoryId)
             }
-            WorkerOutcome.Success(Unit)
+            WorkerOutcome.Success(JobResult.None)
         } catch (t: Throwable) {
             logger.error("Enricher failed on $videoId", t)
-            mediaLinkDao.setLifecycleState(
-                videoId,
-                LifecycleState.FAILED,
-                error = t.message ?: t::class.simpleName,
-            )
+            mediaLinkDao.setLifecycleState(videoId, LifecycleState.FAILED)
             val failure = WorkerOutcome.Failure.DatabaseFailure(cause = t, message = t.message)
             lifecycle.emit(LifecycleEvent.FailedAtStage(videoId, Stage.ENRICH, failure))
             failure

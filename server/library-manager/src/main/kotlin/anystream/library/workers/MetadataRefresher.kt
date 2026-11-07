@@ -25,8 +25,10 @@ import anystream.db.MetadataDao
 import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.DEFAULT_JOB_PRIORITY
+import anystream.library.jobs.ItemChange
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobQueue
+import anystream.library.jobs.JobResult
 import anystream.library.jobs.JobScope
 import anystream.library.jobs.JobTrigger
 import anystream.library.jobs.NewJobRow
@@ -37,6 +39,7 @@ import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.MetadataMutation
 import anystream.models.ImageType
+import anystream.models.ItemChangeKind
 import anystream.models.LifecycleState
 import anystream.models.MetadataId
 import anystream.models.RemoteId
@@ -73,7 +76,7 @@ class MetadataRefresher(
     override val stage: Stage = Stage.REFRESH_METADATA
     override val workerId: String = "metadata-refresher-1"
 
-    override suspend fun run(job: ClaimedJob): WorkerOutcome<Unit> {
+    override suspend fun run(job: ClaimedJob): WorkerOutcome<JobResult> {
         if (queue.shouldCancel(job.row.id)) {
             return WorkerOutcome.Failure.Cancelled(byJobId = job.row.id)
         }
@@ -128,7 +131,7 @@ class MetadataRefresher(
                     mediaLinkDao.setLifecycleState(id, LifecycleState.READY)
                     lifecycle.emit(LifecycleEvent.Refreshed(id))
                 }
-                WorkerOutcome.Success(Unit)
+                WorkerOutcome.Success(JobResult(change = ItemChange(ItemChangeKind.METADATA_UPDATED)))
             }
 
             is WorkerOutcome.Failure -> {

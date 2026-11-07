@@ -17,6 +17,7 @@
  */
 package anystream.commands
 
+import anystream.models.ProblemCode
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
@@ -71,6 +72,13 @@ sealed interface WorkerOutcome<out T> {
             val message: String? = cause?.message,
         ) : Failure
 
+        /** A failure the user can act on, reported with its problem code. */
+        @Serializable
+        data class Problem(
+            val code: ProblemCode,
+            val message: String? = null,
+        ) : Failure
+
         @Serializable
         data class Cancelled(
             val byJobId: JobId? = null,
@@ -98,6 +106,8 @@ val WorkerOutcome.Failure.isRetriable: Boolean
             is WorkerOutcome.Failure.IoFailure,
             is WorkerOutcome.Failure.DatabaseFailure,
             -> true
+
+            is WorkerOutcome.Failure.Problem -> code.retriable
         }
 
 /**

@@ -41,7 +41,11 @@ class LibraryBootstrap(
         libraryDao.all().forEach { library ->
             val directories = preconfiguredDirectories[library.mediaKind] ?: return@forEach
             directories.forEach { directory ->
-                coordinator.addLibraryRoot(library.id, directory.normalize().absolutePathString())
+                coordinator.addLibraryRoot(
+                    library.id,
+                    directory.normalize().absolutePathString(),
+                    cause = anystream.models.RunCause.STARTUP,
+                )
             }
         }
     }

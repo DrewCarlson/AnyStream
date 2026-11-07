@@ -67,6 +67,7 @@ sealed interface JobPayload {
         val seasonNumber: Int? = null,
         val episodeNumber: Int? = null,
         val force: Boolean = false,
+        val uncertain: Boolean = false,
     ) : JobPayload
 }
 

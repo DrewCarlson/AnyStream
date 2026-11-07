@@ -65,6 +65,7 @@ class InMemoryJobDao : JobDao {
     override suspend fun complete(
         jobId: JobId,
         now: Long,
+        result: anystream.library.jobs.JobResult,
     ) = Unit
 
     override suspend fun fail(
@@ -73,6 +74,7 @@ class InMemoryJobDao : JobDao {
         now: Long,
         retryAt: Long?,
         terminal: Boolean,
+        problem: anystream.library.jobs.JobProblem?,
     ) = Unit
 
     override suspend fun cancel(
@@ -148,6 +150,7 @@ class InMemoryJobDao : JobDao {
         beforeMediaLinkId: MediaLinkId?,
         verbState: anystream.models.api.ItemVerbState?,
         directoryId: anystream.models.DirectoryId?,
+        problem: anystream.models.ProblemCode?,
     ): List<ItemSummaryRow> = emptyList()
 
     override suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow? = null

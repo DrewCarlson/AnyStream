@@ -335,7 +335,7 @@ class FileSystemWatcher(
                 runCatching {
                     coordinator.submit(
                         LibraryCommand.RescanDirectory(directoryId),
-                        trigger = anystream.library.jobs.JobTrigger.AUTO,
+                        cause = anystream.models.RunCause.WATCHER,
                     )
                 }.onFailure { t ->
                     logger.debug("RescanDirectory submit failed for {}: {}", affected, t.toString())

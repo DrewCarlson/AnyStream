@@ -17,11 +17,15 @@
  */
 package anystream.models.api
 
+import anystream.models.ItemChangeKind
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.ProblemCode
+import anystream.models.RunCause
 import anystream.models.Stage
+import anystream.models.UserId
 import kotlinx.serialization.Serializable
 
 /**
@@ -93,26 +97,50 @@ data class ItemSummaryView(
     val libraryName: String?,
     val filePath: String,
     val lifecycleState: LifecycleState,
-    val lifecycleError: String?,
     val lifecycleUpdatedAt: Long,
     val metadataId: MetadataId?,
     val metadataTitle: String?,
     val verbState: ItemVerbState,
+    val problems: List<ItemProblemView> = emptyList(),
 )
 
 @Serializable
 data class ItemDetailView(
     val summary: ItemSummaryView,
-    val timeline: List<ItemTimelineEntryView>,
+    val lastChange: ItemChangeView? = null,
+)
+
+/** An open problem on a file; [target] separates problems of one stage, such as each image type. */
+@Serializable
+data class ItemProblemView(
+    val id: Long,
+    val mediaLinkId: MediaLinkId,
+    val stage: Stage,
+    val target: String,
+    val code: ProblemCode,
+    val message: String?,
+    val retryAt: Long?,
+    val firstAt: Long,
+    val lastAt: Long,
+    val cause: RunCause,
+    val runId: Long?,
+)
+
+/** The change that put a file in its current state. */
+@Serializable
+data class ItemChangeView(
+    val kind: ItemChangeKind,
+    val at: Long,
+    val cause: RunCause,
+    val userId: UserId?,
+    val userName: String?,
+    val runId: Long?,
+    val title: String?,
 )
 
 @Serializable
-data class ItemTimelineEntryView(
-    val at: Long,
-    val stage: Stage,
-    val event: String,
-    val detail: String?,
-    val jobId: Long,
+data class ProblemCountsView(
+    val counts: Map<ProblemCode, Int>,
 )
 
 @Serializable
@@ -159,6 +187,9 @@ data class OperationSummaryView(
     val discoveryComplete: Boolean = false,
     val backgroundTasks: Int = 0,
     val diagnosticsAvailable: Boolean = true,
+    val cause: RunCause = if (trigger == TriggerView.MANUAL) RunCause.USER else RunCause.SYSTEM,
+    val requestedBy: UserId? = null,
+    val lastProblemCode: ProblemCode? = null,
 )
 
 @Serializable
@@ -191,6 +222,7 @@ data class FolderView(
     val readyCount: Int = 0,
     val latestScan: OperationSummaryView? = null,
     val operationErrors: List<OperationSummaryView> = emptyList(),
+    val problemCounts: Map<ProblemCode, Int> = emptyMap(),
 )
 
 @Serializable

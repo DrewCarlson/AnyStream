@@ -18,292 +18,608 @@
 package anystream.library.jobs
 
 import anystream.commands.JobId
+import anystream.db.tables.records.LibraryRunRecord
+import anystream.db.tables.references.DIRECTORY
+import anystream.db.tables.references.JOB
+import anystream.db.tables.references.LIBRARY
+import anystream.db.tables.references.LIBRARY_RUN
+import anystream.db.tables.references.LIBRARY_RUN_ITEM
+import anystream.db.tables.references.LIBRARY_RUN_STAGE
+import anystream.db.tables.references.MEDIA_LINK
+import anystream.db.tables.references.MEDIA_LINK_CHANGE
+import anystream.db.tables.references.MEDIA_LINK_PROBLEM
 import anystream.models.DirectoryId
+import anystream.models.ItemChangeKind
 import anystream.models.LibraryId
+import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
-import anystream.models.api.*
+import anystream.models.ProblemCode
+import anystream.models.RunCause
+import anystream.models.Stage
+import anystream.models.UserId
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirst
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
+import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
-import org.jooq.Record
+import org.jooq.Field
+import org.jooq.TableField
+import org.jooq.impl.DSL
+import org.jooq.impl.DSL.exists
+import org.jooq.impl.DSL.inline
+import org.jooq.impl.DSL.max
+import org.jooq.impl.DSL.notExists
+import org.jooq.impl.DSL.selectOne
 
-private val json = Json { ignoreUnknownKeys = true }
+internal enum class ItemOutcome { PENDING, ADDED, UPDATED, UNCHANGED, REMOVED, ISSUE, CANCELLED }
 
+internal data class RunActor(
+    val runId: JobId,
+    val cause: RunCause,
+    val userId: UserId?,
+)
+
+/**
+ * Run bookkeeping: counters, per-file outcomes, file problems and last changes.
+ * Every write here is a fixed number of indexed statements so a job transition
+ * costs the same regardless of how many files the run holds.
+ */
 internal class LibraryRunStore(
     private val db: DSLContext,
 ) {
-    private suspend fun execute(
-        sql: String,
-        vararg args: Any?,
-    ) = db.query(sql, *args).awaitFirst()
-
-    private suspend fun rows(
-        sql: String,
-        vararg args: Any?,
-    ) = db.resultQuery(sql, *args).fetchAsync().await()
-
-    private fun Record.int(key: String): Int = get(key, Int::class.java) ?: 0
-
-    private fun Record.long(key: String): Long? = get(key)?.toString()?.toLong()
-
-    suspend fun register(
+    suspend fun createRun(
         id: JobId,
         row: NewJobRow,
     ) {
-        if (row.rootJobId == null) {
-            val wholeLibrary = row.targetKind == TargetKind.LIBRARY && row.payload == null
-            val folderId = rows(
-                """WITH RECURSIVE ancestors(id, parent_id) AS (
-                    SELECT id, parent_id FROM directory WHERE id = ?
-                    UNION ALL SELECT d.id, d.parent_id FROM directory d JOIN ancestors a ON d.id = a.parent_id
-                ) SELECT id FROM ancestors WHERE parent_id IS NULL""",
-                row.directoryId.value,
-            ).firstOrNull()?.get("id", String::class.java) ?: row.directoryId.value
-            val path = if (wholeLibrary) {
-                "All folders"
-            } else {
-                rows("SELECT file_path FROM directory WHERE id = ?", row.directoryId.value)
-                    .firstOrNull()
-                    ?.get("file_path", String::class.java) ?: row.targetPath
-            }
-            execute(
-                """INSERT INTO library_run(id, library_id, directory_id, target_path, kind, trigger, started_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                id.value,
-                row.libraryId.value,
-                folderId.takeUnless { wholeLibrary },
-                path,
-                row.stage.toOperationKind().name,
-                row.trigger.name,
-                row.nextAttemptAt,
-            )
+        val wholeLibrary = row.targetKind == TargetKind.LIBRARY && row.payload == null
+        var topFolder = row.directoryId
+        for (depth in 0 until MAX_FOLDER_DEPTH) {
+            topFolder = db
+                .select(DIRECTORY.PARENT_ID)
+                .from(DIRECTORY)
+                .where(DIRECTORY.ID.eq(topFolder))
+                .awaitFirstOrNull()
+                ?.value1() ?: break
         }
-        val root = row.rootJobId ?: id
-        if (row.targetKind == TargetKind.MEDIA_LINK) {
-            execute(
-                """INSERT OR IGNORE INTO library_run_item(run_id, media_link_id, was_ready)
-                SELECT ?, id, first_ready_at IS NOT NULL FROM media_link WHERE id = ?""",
-                root.value,
-                row.targetId,
-            )
-        }
-        execute(
-            """UPDATE job SET state = 'CANCELLED', should_cancel = 1, completed_at = ?, updated_at = ?
-            WHERE id = ? AND EXISTS (SELECT 1 FROM library_run WHERE id = ? AND cancel_requested = 1)""",
-            row.nextAttemptAt,
-            row.nextAttemptAt,
-            id.value,
-            root.value,
-        )
-        refresh(root.value, row.nextAttemptAt)
-        if (row.rootJobId == null) compact()
-    }
-
-    suspend fun recordFiles(
-        root: JobId,
-        before: List<MediaLinkId>,
-        current: List<MediaLinkId>,
-    ) {
-        for (id in current) {
-            execute(
-                """INSERT OR IGNORE INTO library_run_item(run_id, media_link_id, was_ready)
-                SELECT ?, id, first_ready_at IS NOT NULL FROM media_link WHERE id = ?""",
-                root.value,
-                id.value,
-            )
-        }
-        for (id in before.toSet() - current.toSet()) {
-            execute(
-                """INSERT INTO library_run_item(run_id, media_link_id, outcome) VALUES (?, ?, 'REMOVED')
-                ON CONFLICT(run_id, media_link_id) DO UPDATE SET outcome = 'REMOVED'""",
-                root.value,
-                id.value,
-            )
-        }
-    }
-
-    suspend fun settleDependencies(now: Long) {
-        while (true) {
-            val blocked =
-                rows(
-                    """UPDATE job SET state = 'FAILED', completed_at = ?, updated_at = ?,
-                last_error = 'Required metadata processing failed or was cancelled'
-                WHERE state = 'PENDING' AND parent_job_id IN (SELECT id FROM job WHERE state IN ('FAILED','CANCELLED'))
-                RETURNING id, target_kind, target_id""",
-                    now,
-                    now,
-                )
-            if (blocked.isEmpty()) return
-            for (job in blocked) {
-                if (job.get("target_kind") == "MEDIA_LINK") {
-                    execute(
-                        """UPDATE media_link SET lifecycle_state = 'FAILED', lifecycle_error = 'Required metadata processing failed or was cancelled',
-                        lifecycle_updated_at = ? WHERE id = ?""",
-                        now,
-                        job.get("target_id"),
-                    )
-                }
-                refreshJob(JobId(job.long("id")!!), now)
-            }
-        }
-    }
-
-    suspend fun refreshJob(
-        id: JobId,
-        now: Long,
-    ) {
-        val root = rows("SELECT root_job_id FROM job WHERE id = ?", id.value).firstOrNull()?.long("root_job_id") ?: return
-        refresh(root, now)
-    }
-
-    suspend fun refresh(
-        id: Long,
-        now: Long,
-    ) {
-        val run = rows("SELECT * FROM library_run WHERE id = ?", id).firstOrNull() ?: return
-        if (run.long("settled_at") != null) return
-        val previous = run.get("summary", String::class.java)?.let { json.decodeFromString<OperationSummaryView>(it) }
-        val counts = rows("SELECT stage, state, count(*) AS n FROM job WHERE root_job_id = ? GROUP BY stage, state", id)
-
-        fun count(vararg states: String) = counts.filter { it.get("state") in states }.sumOf { it.int("n") }
-        val active = count("PENDING", "RUNNING")
-        val kind = OperationKindView.valueOf(run.get("kind", String::class.java))
-        val fileRun = kind == OperationKindView.SCAN || kind == OperationKindView.IDENTIFY
-        val background = if (fileRun) {
-            counts.filter { it.get("stage") == "FETCH_IMAGE" && it.get("state") in listOf("PENDING", "RUNNING") }.sumOf { it.int("n") }
+        val path = if (wholeLibrary) {
+            "All folders"
         } else {
-            0
+            db
+                .select(DIRECTORY.FILE_PATH)
+                .from(DIRECTORY)
+                .where(DIRECTORY.ID.eq(row.directoryId))
+                .awaitFirstOrNull()
+                ?.value1() ?: row.targetPath
         }
-        val discoveryComplete = counts.none { it.get("stage") == "DISCOVER" && it.get("state") in listOf("PENDING", "RUNNING") }
-        val finished = active == background
-        val cancelled = run.int("cancel_requested") == 1 || counts.any { it.get("state") == "CANCELLED" }
-        val foregroundFailed = counts
-            .filter {
-                it.get("state") == "FAILED" && (!fileRun || it.get("stage") != "FETCH_IMAGE")
-            }.sumOf { it.int("n") }
+        db
+            .insertInto(LIBRARY_RUN)
+            .set(LIBRARY_RUN.ID, id.value.toInt())
+            .set(LIBRARY_RUN.LIBRARY_ID, row.libraryId)
+            .set(LIBRARY_RUN.DIRECTORY_ID, topFolder.takeUnless { wholeLibrary })
+            .set(LIBRARY_RUN.TARGET_PATH, path)
+            .set(LIBRARY_RUN.KIND, row.stage.toOperationKind().name)
+            .set(LIBRARY_RUN.CAUSE, row.cause.name)
+            .set(LIBRARY_RUN.REQUESTED_BY, row.requestedBy?.value)
+            .set(LIBRARY_RUN.STARTED_AT, row.nextAttemptAt)
+            .awaitFirstOrNull()
+    }
 
-        if (run.long("completed_at") == null) {
-            execute(
-                """UPDATE library_run_item SET outcome = CASE
-                WHEN outcome = 'REMOVED' THEN 'REMOVED'
-                WHEN EXISTS (SELECT 1 FROM job WHERE root_job_id = ? AND target_kind = 'MEDIA_LINK'
-                    AND target_id = media_link_id AND state IN ('PENDING', 'RUNNING')) THEN 'PENDING'
-                WHEN NOT EXISTS (SELECT 1 FROM media_link WHERE id = media_link_id) THEN 'REMOVED'
-                WHEN (SELECT lifecycle_state FROM media_link WHERE id = media_link_id) = 'READY' THEN
-                    CASE WHEN was_ready = 0 THEN 'ADDED'
-                         WHEN EXISTS (SELECT 1 FROM job WHERE root_job_id = ? AND target_kind = 'MEDIA_LINK' AND target_id = media_link_id)
-                         THEN 'UPDATED' ELSE 'UNCHANGED' END
-                WHEN ? = 1 THEN 'CANCELLED'
-                WHEN (SELECT lifecycle_state FROM media_link WHERE id = media_link_id) IN ('FAILED', 'SCANNED', 'STALE', 'SKIPPED') THEN 'ISSUE'
-                ELSE CASE WHEN ? = 1 THEN 'ISSUE' ELSE 'PENDING' END END WHERE run_id = ?""",
-                id,
-                id,
-                if (cancelled) 1 else 0,
-                if (finished) 1 else 0,
-                id,
-            )
+    suspend fun isCancelRequested(runId: JobId): Boolean =
+        db
+            .select(LIBRARY_RUN.CANCEL_REQUESTED)
+            .from(LIBRARY_RUN)
+            .where(LIBRARY_RUN.ID.eq(runId.value.toInt()))
+            .awaitFirstOrNull()
+            ?.value1() == 1
+
+    suspend fun requestCancel(runId: JobId) {
+        db
+            .update(LIBRARY_RUN)
+            .set(LIBRARY_RUN.CANCEL_REQUESTED, 1)
+            .where(LIBRARY_RUN.ID.eq(runId.value.toInt()))
+            .and(LIBRARY_RUN.SETTLED_AT.isNull)
+            .awaitFirstOrNull()
+    }
+
+    suspend fun actor(runId: JobId): RunActor? =
+        db
+            .select(LIBRARY_RUN.CAUSE, LIBRARY_RUN.REQUESTED_BY)
+            .from(LIBRARY_RUN)
+            .where(LIBRARY_RUN.ID.eq(runId.value.toInt()))
+            .awaitFirstOrNull()
+            ?.let { RunActor(runId, RunCause.valueOf(it.value1()!!), it.value2()?.let(::UserId)) }
+
+    /** Moves one job between states in its run's counters; [from] is null for a new job. */
+    suspend fun countJob(
+        runId: JobId,
+        stage: Stage,
+        from: JobState?,
+        to: JobState,
+    ) {
+        if (from == to) return
+        val id = runId.value.toInt()
+        val deltas = mutableMapOf(jobCounter(to) to 1)
+        if (from != null) deltas[jobCounter(from)] = -1
+        if (stage == Stage.FETCH_IMAGE && (from == JobState.FAILED || to == JobState.FAILED)) {
+            deltas[LIBRARY_RUN.BACKGROUND_FAILED] = if (to == JobState.FAILED) 1 else -1
         }
-        val outcomes = rows("SELECT outcome, count(*) AS n FROM library_run_item WHERE run_id = ? GROUP BY outcome", id)
-            .associate { it.get("outcome", String::class.java) to it.int("n") }
-        val frozen = previous?.takeIf { run.long("completed_at") != null }
-        val issues = frozen?.itemsFailed ?: (outcomes["ISSUE"] ?: 0)
-        val totalFiles = frozen?.filesTotal ?: outcomes.values.sum()
-        val processed = frozen?.filesProcessed ?: (totalFiles - (outcomes["PENDING"] ?: 0))
+        val updated = adjust(id, deltas)
+        if (updated == 0) return
+        val total = if (from == null) 1 else 0
+        val running = (if (to == JobState.RUNNING) 1 else 0) - (if (from == JobState.RUNNING) 1 else 0)
+        val finished = (if (to.terminal) 1 else 0) - (if (from?.terminal == true) 1 else 0)
+        db
+            .insertInto(LIBRARY_RUN_STAGE)
+            .set(LIBRARY_RUN_STAGE.RUN_ID, id)
+            .set(LIBRARY_RUN_STAGE.STAGE, stage.name)
+            .set(LIBRARY_RUN_STAGE.TOTAL, total)
+            .set(LIBRARY_RUN_STAGE.RUNNING, running)
+            .set(LIBRARY_RUN_STAGE.FINISHED, finished)
+            .onConflict(LIBRARY_RUN_STAGE.RUN_ID, LIBRARY_RUN_STAGE.STAGE)
+            .doUpdate()
+            .set(LIBRARY_RUN_STAGE.TOTAL, LIBRARY_RUN_STAGE.TOTAL.plus(total))
+            .set(LIBRARY_RUN_STAGE.RUNNING, LIBRARY_RUN_STAGE.RUNNING.plus(running))
+            .set(LIBRARY_RUN_STAGE.FINISHED, LIBRARY_RUN_STAGE.FINISHED.plus(finished))
+            .awaitFirstOrNull()
+    }
+
+    suspend fun recordLastProblem(
+        runId: JobId,
+        problem: JobProblem,
+    ) {
+        db
+            .update(LIBRARY_RUN)
+            .set(LIBRARY_RUN.LAST_PROBLEM_CODE, problem.code.name)
+            .set(LIBRARY_RUN.LAST_PROBLEM_MESSAGE, problem.message ?: problem.code.name)
+            .where(LIBRARY_RUN.ID.eq(runId.value.toInt()))
+            .and(LIBRARY_RUN.SETTLED_AT.isNull)
+            .awaitFirstOrNull()
+    }
+
+    /** Adds a file to an unsettled run. Returns true when it was not part of the run yet. */
+    suspend fun addFile(
+        runId: JobId,
+        file: MediaLinkId,
+    ): Boolean {
+        val id = runId.value.toInt()
+        val open = anyRow(
+            selectOne()
+                .from(LIBRARY_RUN)
+                .where(LIBRARY_RUN.ID.eq(id))
+                .and(LIBRARY_RUN.SETTLED_AT.isNull),
+        )
+        if (!open) return false
+        val inserted = db
+            .insertInto(LIBRARY_RUN_ITEM, LIBRARY_RUN_ITEM.RUN_ID, LIBRARY_RUN_ITEM.MEDIA_LINK_ID, LIBRARY_RUN_ITEM.WAS_READY)
+            .select(
+                DSL
+                    .select(
+                        inline(id),
+                        MEDIA_LINK.ID,
+                        DSL.`when`(MEDIA_LINK.FIRST_READY_AT.isNotNull, inline(1)).otherwise(inline(0)),
+                    ).from(MEDIA_LINK)
+                    .where(MEDIA_LINK.ID.eq(file)),
+            ).onConflictDoNothing()
+            .awaitFirstOrNull() ?: 0
+        if (inserted > 0) {
+            db
+                .update(LIBRARY_RUN)
+                .set(LIBRARY_RUN.FILES_TOTAL, LIBRARY_RUN.FILES_TOTAL.plus(1))
+                .where(LIBRARY_RUN.ID.eq(id))
+                .awaitFirstOrNull()
+        }
+        return inserted > 0
+    }
+
+    suspend fun recordRemoved(
+        runId: JobId,
+        file: MediaLinkId,
+    ) {
+        val id = runId.value.toInt()
+        val inserted = db
+            .insertInto(LIBRARY_RUN_ITEM)
+            .set(LIBRARY_RUN_ITEM.RUN_ID, id)
+            .set(LIBRARY_RUN_ITEM.MEDIA_LINK_ID, file)
+            .onConflictDoNothing()
+            .awaitFirstOrNull() ?: 0
+        if (inserted > 0) {
+            db
+                .update(LIBRARY_RUN)
+                .set(LIBRARY_RUN.FILES_TOTAL, LIBRARY_RUN.FILES_TOTAL.plus(1))
+                .where(LIBRARY_RUN.ID.eq(id))
+                .awaitFirstOrNull()
+        }
+        setOutcome(runId, file, ItemOutcome.REMOVED)
+    }
+
+    suspend fun markChanged(
+        runId: JobId,
+        file: MediaLinkId,
+    ) {
+        db
+            .update(LIBRARY_RUN_ITEM)
+            .set(LIBRARY_RUN_ITEM.CHANGED, 1)
+            .where(LIBRARY_RUN_ITEM.RUN_ID.eq(runId.value.toInt()))
+            .and(LIBRARY_RUN_ITEM.MEDIA_LINK_ID.eq(file))
+            .awaitFirstOrNull()
+    }
+
+    suspend fun hasActiveJobs(
+        runId: JobId,
+        file: MediaLinkId,
+    ): Boolean =
+        anyRow(
+            selectOne()
+                .from(JOB)
+                .where(JOB.ROOT_JOB_ID.eq(runId.value.toInt()))
+                .and(JOB.TARGET_ID.eq(file.value))
+                .and(JOB.STATE.`in`(JobState.PENDING.name, JobState.RUNNING.name)),
+        )
+
+    /** Records a file's outcome once its last foreground job in the run has finished. */
+    suspend fun finishFile(
+        runId: JobId,
+        file: MediaLinkId,
+        cancelled: Boolean = false,
+    ) {
+        if (hasActiveJobs(runId, file)) return
+        val item = db
+            .select(LIBRARY_RUN_ITEM.WAS_READY, LIBRARY_RUN_ITEM.CHANGED, LIBRARY_RUN_ITEM.OUTCOME)
+            .from(LIBRARY_RUN_ITEM)
+            .where(LIBRARY_RUN_ITEM.RUN_ID.eq(runId.value.toInt()))
+            .and(LIBRARY_RUN_ITEM.MEDIA_LINK_ID.eq(file))
+            .awaitFirstOrNull() ?: return
+        if (item.value3() != ItemOutcome.PENDING.name) return
+        val outcome = when {
+            hasBlockingProblem(file) -> ItemOutcome.ISSUE
+            cancelled -> ItemOutcome.CANCELLED
+            lifecycleState(file) == LifecycleState.READY && item.value1() == 0 -> ItemOutcome.ADDED
+            item.value2() == 1 -> ItemOutcome.UPDATED
+            else -> ItemOutcome.UNCHANGED
+        }
+        setOutcome(runId, file, outcome)
+    }
+
+    private suspend fun setOutcome(
+        runId: JobId,
+        file: MediaLinkId,
+        outcome: ItemOutcome,
+    ) {
+        val id = runId.value.toInt()
+        val previous = db
+            .select(LIBRARY_RUN_ITEM.OUTCOME)
+            .from(LIBRARY_RUN_ITEM)
+            .where(LIBRARY_RUN_ITEM.RUN_ID.eq(id))
+            .and(LIBRARY_RUN_ITEM.MEDIA_LINK_ID.eq(file))
+            .awaitFirstOrNull()
+            ?.value1()
+            ?.let(ItemOutcome::valueOf) ?: return
+        if (previous == outcome) return
+        db
+            .update(LIBRARY_RUN_ITEM)
+            .set(LIBRARY_RUN_ITEM.OUTCOME, outcome.name)
+            .where(LIBRARY_RUN_ITEM.RUN_ID.eq(id))
+            .and(LIBRARY_RUN_ITEM.MEDIA_LINK_ID.eq(file))
+            .awaitFirstOrNull()
+        val deltas = mutableMapOf<TableField<LibraryRunRecord, Int?>, Int>()
+        outcomeCounter(previous)?.let { deltas[it] = -1 }
+        outcomeCounter(outcome)?.let { deltas[it] = 1 }
+        if (previous == ItemOutcome.PENDING) deltas[LIBRARY_RUN.FILES_FINISHED] = 1
+        adjust(id, deltas)
+    }
+
+    private suspend fun hasBlockingProblem(file: MediaLinkId): Boolean =
+        anyRow(
+            selectOne()
+                .from(MEDIA_LINK_PROBLEM)
+                .where(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.eq(file))
+                .and(MEDIA_LINK_PROBLEM.CODE.`in`(BLOCKING_CODES)),
+        )
+
+    private suspend fun fileExists(file: MediaLinkId): Boolean = anyRow(selectOne().from(MEDIA_LINK).where(MEDIA_LINK.ID.eq(file)))
+
+    private suspend fun lifecycleState(file: MediaLinkId): LifecycleState? =
+        db
+            .select(MEDIA_LINK.LIFECYCLE_STATE)
+            .from(MEDIA_LINK)
+            .where(MEDIA_LINK.ID.eq(file))
+            .awaitFirstOrNull()
+            ?.value1()
+            ?.let { runCatching { LifecycleState.valueOf(it) }.getOrNull() }
+
+    suspend fun raiseProblem(
+        file: MediaLinkId,
+        stage: Stage,
+        target: String,
+        problem: JobProblem,
+        retryAt: Long?,
+        actor: RunActor?,
+        now: Long,
+    ) {
+        if (!fileExists(file)) return
+        db
+            .insertInto(MEDIA_LINK_PROBLEM)
+            .set(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID, file)
+            .set(MEDIA_LINK_PROBLEM.STAGE, stage.name)
+            .set(MEDIA_LINK_PROBLEM.TARGET, target)
+            .set(MEDIA_LINK_PROBLEM.CODE, problem.code.name)
+            .set(MEDIA_LINK_PROBLEM.MESSAGE, problem.message)
+            .set(MEDIA_LINK_PROBLEM.RETRY_AT, retryAt)
+            .set(MEDIA_LINK_PROBLEM.FIRST_AT, now)
+            .set(MEDIA_LINK_PROBLEM.LAST_AT, now)
+            .set(MEDIA_LINK_PROBLEM.CAUSE, (actor?.cause ?: RunCause.SYSTEM).name)
+            .set(MEDIA_LINK_PROBLEM.RUN_ID, actor?.runId?.value?.toInt())
+            .onConflict(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID, MEDIA_LINK_PROBLEM.STAGE, MEDIA_LINK_PROBLEM.TARGET)
+            .doUpdate()
+            .set(MEDIA_LINK_PROBLEM.CODE, problem.code.name)
+            .set(MEDIA_LINK_PROBLEM.MESSAGE, problem.message)
+            .set(MEDIA_LINK_PROBLEM.RETRY_AT, retryAt)
+            .set(MEDIA_LINK_PROBLEM.LAST_AT, now)
+            .set(MEDIA_LINK_PROBLEM.CAUSE, (actor?.cause ?: RunCause.SYSTEM).name)
+            .set(MEDIA_LINK_PROBLEM.RUN_ID, actor?.runId?.value?.toInt())
+            .awaitFirstOrNull()
+    }
+
+    suspend fun clearProblem(
+        file: MediaLinkId,
+        stage: Stage,
+        target: String?,
+    ): Boolean {
+        var delete = db
+            .deleteFrom(MEDIA_LINK_PROBLEM)
+            .where(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.eq(file))
+            .and(MEDIA_LINK_PROBLEM.STAGE.eq(stage.name))
+        if (target != null) delete = delete.and(MEDIA_LINK_PROBLEM.TARGET.eq(target))
+        return (delete.awaitFirstOrNull() ?: 0) > 0
+    }
+
+    suspend fun recordChange(
+        file: MediaLinkId,
+        change: ItemChange,
+        actor: RunActor?,
+        now: Long,
+    ) {
+        if (!fileExists(file)) return
+        val current = db
+            .select(MEDIA_LINK_CHANGE.CHANGE, MEDIA_LINK_CHANGE.RUN_ID)
+            .from(MEDIA_LINK_CHANGE)
+            .where(MEDIA_LINK_CHANGE.MEDIA_LINK_ID.eq(file))
+            .awaitFirstOrNull()
+        // Within one run the match explains the file better than the artwork and
+        // metadata fetched right after it, so those don't overwrite it.
+        val sameRun = actor != null && current?.value2() == actor.runId.value.toInt()
+        if (sameRun && current.value1() in MATCH_CHANGES && change.kind.name !in MATCH_CHANGES) return
+        db
+            .insertInto(MEDIA_LINK_CHANGE)
+            .set(MEDIA_LINK_CHANGE.MEDIA_LINK_ID, file)
+            .set(MEDIA_LINK_CHANGE.CHANGE, change.kind.name)
+            .set(MEDIA_LINK_CHANGE.AT, now)
+            .set(MEDIA_LINK_CHANGE.CAUSE, (actor?.cause ?: RunCause.SYSTEM).name)
+            .set(MEDIA_LINK_CHANGE.USER_ID, actor?.userId)
+            .set(MEDIA_LINK_CHANGE.RUN_ID, actor?.runId?.value?.toInt())
+            .set(MEDIA_LINK_CHANGE.TITLE, change.title)
+            .onConflict(MEDIA_LINK_CHANGE.MEDIA_LINK_ID)
+            .doUpdate()
+            .set(MEDIA_LINK_CHANGE.CHANGE, change.kind.name)
+            .set(MEDIA_LINK_CHANGE.AT, now)
+            .set(MEDIA_LINK_CHANGE.CAUSE, (actor?.cause ?: RunCause.SYSTEM).name)
+            .set(MEDIA_LINK_CHANGE.USER_ID, actor?.userId)
+            .set(MEDIA_LINK_CHANGE.RUN_ID, actor?.runId?.value?.toInt())
+            .set(MEDIA_LINK_CHANGE.TITLE, change.title)
+            .awaitFirstOrNull()
+    }
+
+    /**
+     * Completes a run once no foreground work is left and settles it once nothing
+     * at all is left. A completed run's result stays as it was while background
+     * work (artwork) finishes.
+     */
+    suspend fun checkSettle(
+        runId: JobId,
+        now: Long,
+    ) {
+        val id = runId.value.toInt()
+        val run = db.selectFrom(LIBRARY_RUN).where(LIBRARY_RUN.ID.eq(id)).awaitFirstOrNull() ?: return
+        if (run.settledAt != null) return
+        val active = run.jobsPending!! + run.jobsRunning!!
+        val background = backgroundActive(run)
+        if (run.completedAt == null && active == background) {
+            leftoverFiles(runId).forEach { finishFile(runId, it, cancelled = run.cancelRequested == 1) }
+            complete(runId, now)
+        }
+        if (active == 0) {
+            db
+                .update(LIBRARY_RUN)
+                .set(LIBRARY_RUN.SETTLED_AT, now)
+                .where(LIBRARY_RUN.ID.eq(id))
+                .awaitFirstOrNull()
+            db.deleteFrom(LIBRARY_RUN_ITEM).where(LIBRARY_RUN_ITEM.RUN_ID.eq(id)).awaitFirstOrNull()
+            compact()
+        }
+    }
+
+    private suspend fun leftoverFiles(runId: JobId): List<MediaLinkId> =
+        db
+            .select(LIBRARY_RUN_ITEM.MEDIA_LINK_ID)
+            .from(LIBRARY_RUN_ITEM)
+            .where(LIBRARY_RUN_ITEM.RUN_ID.eq(runId.value.toInt()))
+            .and(LIBRARY_RUN_ITEM.OUTCOME.eq(ItemOutcome.PENDING.name))
+            .fetchAsync()
+            .await()
+            .map { it.value1()!! }
+
+    private suspend fun complete(
+        runId: JobId,
+        now: Long,
+    ) {
+        val id = runId.value.toInt()
+        val run = db.selectFrom(LIBRARY_RUN).where(LIBRARY_RUN.ID.eq(id)).awaitFirstOrNull() ?: return
+        val kind = OperationKind.valueOf(run.kind!!)
+        val fileRun = kind.isFileRun
+        val foregroundFailed = run.jobsFailed!! - if (fileRun) run.backgroundFailed!! else 0
+        val issues = run.issues!!
         val state = when {
-            !finished -> OperationStateView.Running
-
-            cancelled -> OperationStateView.Cancelled
-
-            issues > 0 || foregroundFailed > 0 -> if (processed > issues ||
-                count("DONE") > 0
-            ) {
-                OperationStateView.Partial
-            } else {
-                OperationStateView.Failed
+            run.cancelRequested == 1 || run.jobsCancelled!! > 0 -> {
+                ScanState.Cancelled
             }
 
-            else -> OperationStateView.Completed
+            issues > 0 || foregroundFailed > 0 -> {
+                if (run.filesFinished!! > issues || run.jobsDone!! > 0) ScanState.Partial else ScanState.Failed
+            }
+
+            else -> {
+                ScanState.Completed
+            }
         }
-        val lastTaskAt = rows(
-            "SELECT CAST(MAX(updated_at) AS TEXT) AS at FROM job WHERE root_job_id = ? AND (? = 0 OR stage != 'FETCH_IMAGE')",
-            id,
-            if (fileRun) 1 else 0,
-        ).firstOrNull()?.long("at") ?: now
-        val completedAt = run.long("completed_at") ?: lastTaskAt.takeIf { finished }
-        val libraryId = LibraryId(run.get("library_id", String::class.java))
-        val libraryName = rows("SELECT name FROM library WHERE id = ?", libraryId.value).firstOrNull()?.get("name", String::class.java)
-        val error = rows(
-            """SELECT last_error FROM job WHERE root_job_id = ? AND state = 'FAILED'
-            ORDER BY CASE WHEN stage = 'FETCH_IMAGE' THEN 1 ELSE 0 END, updated_at DESC, id DESC LIMIT 1""",
-            id,
-        ).firstOrNull()?.get("last_error", String::class.java)
-        val summary = OperationSummaryView(
-            rootJobId = id,
-            kind = kind,
-            trigger = TriggerView.valueOf(run.get("trigger", String::class.java)),
-            libraryId = libraryId,
-            libraryName = libraryName,
-            directoryId = run.get("directory_id", String::class.java)?.let(::DirectoryId),
-            targetPath = run.get("target_path", String::class.java),
-            state = frozen?.state ?: state,
-            startedAt = run.long("started_at")!!,
-            completedAt = completedAt,
-            totalDescendants = counts.sumOf { it.int("n") },
-            pendingCount = count("PENDING"),
-            runningCount = count("RUNNING"),
-            doneCount = count("DONE"),
-            failedCount = count("FAILED"),
-            cancelledCount = count("CANCELLED"),
-            perStageProgress = counts
-                .groupBy { it.get("stage", String::class.java) }
-                .mapKeys { anystream.models.Stage.valueOf(it.key) }
-                .mapValues { (_, group) ->
-                    StageProgressView(
-                        group.sumOf { it.int("n") },
-                        group
-                            .filter {
-                                it.get("state") !in
-                                    listOf("PENDING", "RUNNING")
-                            }.sumOf { it.int("n") },
-                        group.filter { it.get("state") == "RUNNING" }.sumOf { it.int("n") },
-                    )
-                },
-            dominantStage = null,
-            itemsAdded = frozen?.itemsAdded ?: (outcomes["ADDED"] ?: 0),
-            itemsFailed = issues,
-            itemsSkipped = frozen?.itemsSkipped ?: (outcomes["UNCHANGED"] ?: 0),
-            lastError = error ?: frozen?.lastError,
-            filesTotal = totalFiles,
-            filesProcessed = processed,
-            itemsUpdated = frozen?.itemsUpdated ?: (outcomes["UPDATED"] ?: 0),
-            itemsRemoved = frozen?.itemsRemoved ?: (outcomes["REMOVED"] ?: 0),
-            discoveryComplete = discoveryComplete,
-            backgroundTasks = background,
-            diagnosticsAvailable = active > 0,
-        )
-        execute(
-            "UPDATE library_run SET summary = ?, state = ?, completed_at = ?, settled_at = ? WHERE id = ?",
-            json.encodeToString(summary),
-            summary.state.name,
-            completedAt,
-            now.takeIf { active == 0 },
-            id,
-        )
-        if (active == 0) execute("DELETE FROM library_run_item WHERE run_id = ?", id)
-        if (completedAt != null) {
-            execute(
-                """UPDATE directory SET last_scanned_at = MAX(COALESCE(last_scanned_at, 0), ?) WHERE library_id = ? AND parent_id IS NULL
-                AND (? IS NULL OR id = ?) AND ? = 'SCAN'""",
-                completedAt,
-                libraryId.value,
-                summary.directoryId?.value,
-                summary.directoryId?.value,
-                kind.name,
-            )
+        var lastTask = db
+            .select(max(JOB.UPDATED_AT))
+            .from(JOB)
+            .where(JOB.ROOT_JOB_ID.eq(id))
+        if (fileRun) lastTask = lastTask.and(JOB.STAGE.ne(Stage.FETCH_IMAGE.name))
+        val completedAt = lastTask.awaitFirstOrNull()?.value1() ?: now
+        db
+            .update(LIBRARY_RUN)
+            .set(LIBRARY_RUN.STATE, state.name)
+            .set(LIBRARY_RUN.COMPLETED_AT, completedAt)
+            .where(LIBRARY_RUN.ID.eq(id))
+            .awaitFirstOrNull()
+        if (kind == OperationKind.SCAN) {
+            var directories = db
+                .update(DIRECTORY)
+                .set(DIRECTORY.LAST_SCANNED_AT, DSL.greatest(DSL.coalesce(DIRECTORY.LAST_SCANNED_AT, 0L), DSL.`val`(completedAt)))
+                .where(DIRECTORY.LIBRARY_ID.eq(run.libraryId))
+                .and(DIRECTORY.PARENT_ID.isNull)
+            run.directoryId?.let { directories = directories.and(DIRECTORY.ID.eq(it)) }
+            directories.awaitFirstOrNull()
         }
-        if (active == 0) compact()
+    }
+
+    private suspend fun backgroundActive(run: LibraryRunRecord): Int {
+        if (!OperationKind.valueOf(run.kind!!).isFileRun) return 0
+        return db
+            .select(LIBRARY_RUN_STAGE.TOTAL.minus(LIBRARY_RUN_STAGE.FINISHED))
+            .from(LIBRARY_RUN_STAGE)
+            .where(LIBRARY_RUN_STAGE.RUN_ID.eq(run.id))
+            .and(LIBRARY_RUN_STAGE.STAGE.eq(Stage.FETCH_IMAGE.name))
+            .awaitFirstOrNull()
+            ?.value1() ?: 0
+    }
+
+    /** Recomputes an unsettled run's counters from its job rows and run items. */
+    suspend fun rebuild(
+        runId: JobId,
+        now: Long,
+    ) {
+        val id = runId.value.toInt()
+        val counts = db
+            .select(JOB.STAGE, JOB.STATE, DSL.count())
+            .from(JOB)
+            .where(JOB.ROOT_JOB_ID.eq(id))
+            .groupBy(JOB.STAGE, JOB.STATE)
+            .fetchAsync()
+            .await()
+            .map { Triple(Stage.valueOf(it.value1()!!), JobState.valueOf(it.value2()!!), it.value3()) }
+        val outcomes = db
+            .select(LIBRARY_RUN_ITEM.OUTCOME, DSL.count())
+            .from(LIBRARY_RUN_ITEM)
+            .where(LIBRARY_RUN_ITEM.RUN_ID.eq(id))
+            .groupBy(LIBRARY_RUN_ITEM.OUTCOME)
+            .fetchAsync()
+            .await()
+            .associate { ItemOutcome.valueOf(it.value1()!!) to it.value2() }
+
+        fun jobs(state: JobState) = counts.filter { it.second == state }.sumOf { it.third }
+        db
+            .update(LIBRARY_RUN)
+            .set(LIBRARY_RUN.JOBS_PENDING, jobs(JobState.PENDING))
+            .set(LIBRARY_RUN.JOBS_RUNNING, jobs(JobState.RUNNING))
+            .set(LIBRARY_RUN.JOBS_DONE, jobs(JobState.DONE))
+            .set(LIBRARY_RUN.JOBS_FAILED, jobs(JobState.FAILED))
+            .set(LIBRARY_RUN.JOBS_CANCELLED, jobs(JobState.CANCELLED))
+            .set(
+                LIBRARY_RUN.BACKGROUND_FAILED,
+                counts.filter { it.first == Stage.FETCH_IMAGE && it.second == JobState.FAILED }.sumOf { it.third },
+            ).set(LIBRARY_RUN.FILES_TOTAL, outcomes.values.sum())
+            .set(LIBRARY_RUN.FILES_FINISHED, outcomes.filterKeys { it != ItemOutcome.PENDING }.values.sum())
+            .set(LIBRARY_RUN.ADDED, outcomes[ItemOutcome.ADDED] ?: 0)
+            .set(LIBRARY_RUN.UPDATED, outcomes[ItemOutcome.UPDATED] ?: 0)
+            .set(LIBRARY_RUN.UNCHANGED, outcomes[ItemOutcome.UNCHANGED] ?: 0)
+            .set(LIBRARY_RUN.REMOVED, outcomes[ItemOutcome.REMOVED] ?: 0)
+            .set(LIBRARY_RUN.ISSUES, outcomes[ItemOutcome.ISSUE] ?: 0)
+            .where(LIBRARY_RUN.ID.eq(id))
+            .and(LIBRARY_RUN.SETTLED_AT.isNull)
+            .awaitFirstOrNull()
+        db.deleteFrom(LIBRARY_RUN_STAGE).where(LIBRARY_RUN_STAGE.RUN_ID.eq(id)).awaitFirstOrNull()
+        counts.groupBy { it.first }.forEach { (stage, rows) ->
+            db
+                .insertInto(LIBRARY_RUN_STAGE)
+                .set(LIBRARY_RUN_STAGE.RUN_ID, id)
+                .set(LIBRARY_RUN_STAGE.STAGE, stage.name)
+                .set(LIBRARY_RUN_STAGE.TOTAL, rows.sumOf { it.third })
+                .set(LIBRARY_RUN_STAGE.RUNNING, rows.filter { it.second == JobState.RUNNING }.sumOf { it.third })
+                .set(LIBRARY_RUN_STAGE.FINISHED, rows.filter { it.second.terminal }.sumOf { it.third })
+                .awaitFirstOrNull()
+        }
+        checkSettle(runId, now)
+    }
+
+    suspend fun unsettledRuns(): List<JobId> =
+        db
+            .select(LIBRARY_RUN.ID)
+            .from(LIBRARY_RUN)
+            .where(LIBRARY_RUN.SETTLED_AT.isNull)
+            .fetchAsync()
+            .await()
+            .map { JobId(it.value1()!!.toLong()) }
+
+    /**
+     * Drops the jobs of settled runs once nothing in another run waits on them,
+     * then keeps only the latest settled run per library, folder and kind.
+     */
+    suspend fun compact() {
+        val child = JOB.`as`("child")
+        val parent = JOB.`as`("parent")
+        val releasable = db
+            .select(LIBRARY_RUN.ID)
+            .from(LIBRARY_RUN)
+            .where(LIBRARY_RUN.SETTLED_AT.isNotNull)
+            .and(exists(selectOne().from(JOB).where(JOB.ROOT_JOB_ID.eq(LIBRARY_RUN.ID))))
+            .and(
+                notExists(
+                    selectOne()
+                        .from(child)
+                        .join(parent)
+                        .on(child.PARENT_JOB_ID.eq(parent.ID))
+                        .where(parent.ROOT_JOB_ID.eq(LIBRARY_RUN.ID))
+                        .and(child.STATE.`in`(JobState.PENDING.name, JobState.RUNNING.name)),
+                ),
+            ).fetchAsync()
+            .await()
+            .map { it.value1()!! }
+        if (releasable.isNotEmpty()) {
+            db.deleteFrom(JOB).where(JOB.ROOT_JOB_ID.`in`(releasable)).awaitFirstOrNull()
+        }
+        val newer = LIBRARY_RUN.`as`("newer")
+        db
+            .deleteFrom(LIBRARY_RUN)
+            .where(LIBRARY_RUN.SETTLED_AT.isNotNull)
+            .and(notExists(selectOne().from(JOB).where(JOB.ROOT_JOB_ID.eq(LIBRARY_RUN.ID))))
+            .and(
+                exists(
+                    selectOne()
+                        .from(newer)
+                        .where(newer.LIBRARY_ID.eq(LIBRARY_RUN.LIBRARY_ID))
+                        .and(newer.DIRECTORY_ID.isNotDistinctFrom(LIBRARY_RUN.DIRECTORY_ID))
+                        .and(newer.KIND.eq(LIBRARY_RUN.KIND))
+                        .and(newer.ID.gt(LIBRARY_RUN.ID)),
+                ),
+            ).awaitFirstOrNull()
+        // Whole-library scans are split into folder scans, so a settled one adds nothing.
+        db
+            .deleteFrom(LIBRARY_RUN)
+            .where(LIBRARY_RUN.KIND.eq(OperationKind.SCAN.name))
+            .and(LIBRARY_RUN.DIRECTORY_ID.isNull)
+            .and(LIBRARY_RUN.SETTLED_AT.isNotNull)
+            .and(notExists(selectOne().from(JOB).where(JOB.ROOT_JOB_ID.eq(LIBRARY_RUN.ID))))
+            .awaitFirstOrNull()
     }
 
     suspend fun list(
@@ -314,133 +630,164 @@ internal class LibraryRunStore(
         limit: Int,
         before: JobId?,
     ): List<OperationSummaryRow> {
-        val conditions = mutableListOf("summary IS NOT NULL")
-        val args = mutableListOf<Any?>()
-        if (libraryId != null) {
-            conditions += "library_id = ?"
-            args += libraryId.value
-        }
+        var condition = DSL.noCondition()
+        if (libraryId != null) condition = condition.and(LIBRARY_RUN.LIBRARY_ID.eq(libraryId))
         if (directoryId != null) {
-            conditions += "(directory_id = ? OR (directory_id IS NULL AND library_id = (SELECT library_id FROM directory WHERE id = ?)))"
-            args += directoryId.value
-            args += directoryId.value
-        }
-        if (kind != null) {
-            conditions += "kind = ?"
-            args += kind.name
-        }
-        if (state != null) {
-            conditions += "state = ?"
-            args += state.name
-        }
-        if (before != null) {
-            conditions += "(started_at, id) < (SELECT started_at, id FROM library_run WHERE id = ?)"
-            args += before.value
-        }
-        args += limit
-        return rows(
-            "SELECT summary FROM library_run WHERE ${conditions.joinToString(" AND ")} ORDER BY started_at DESC, id DESC LIMIT ?",
-            *args.toTypedArray(),
-        ).map { decode(it.get("summary", String::class.java)) }
-    }
-
-    suspend fun active(): List<OperationSummaryRow> =
-        rows("SELECT summary FROM library_run WHERE settled_at IS NULL AND summary IS NOT NULL ORDER BY started_at DESC, id DESC")
-            .map { decode(it.get("summary", String::class.java)) }
-
-    suspend fun summary(id: JobId): OperationSummaryRow? =
-        rows("SELECT summary FROM library_run WHERE id = ?", id.value)
-            .firstOrNull()
-            ?.get("summary", String::class.java)
-            ?.let(::decode)
-
-    private fun decode(value: String): OperationSummaryRow {
-        val s = json.decodeFromString<OperationSummaryView>(value)
-        return OperationSummaryRow(
-            JobId(s.rootJobId),
-            OperationKind.valueOf(s.kind.name),
-            JobTrigger.valueOf(s.trigger.name),
-            s.libraryId,
-            s.libraryName,
-            s.directoryId,
-            s.targetPath,
-            ScanState.valueOf(s.state.name),
-            s.startedAt,
-            s.completedAt,
-            s.totalDescendants,
-            s.pendingCount,
-            s.runningCount,
-            s.doneCount,
-            s.failedCount,
-            s.cancelledCount,
-            s.perStageProgress.mapValues {
-                StageProgress(it.value.total, it.value.done, it.value.running)
-            },
-            null,
-            s.itemsAdded,
-            s.itemsFailed,
-            s.itemsSkipped,
-            s.lastError,
-            s.filesTotal,
-            s.filesProcessed,
-            s.itemsUpdated,
-            s.itemsRemoved,
-            s.discoveryComplete,
-            s.backgroundTasks,
-            s.diagnosticsAvailable,
-        )
-    }
-
-    suspend fun cancel(
-        id: JobId,
-        now: Long,
-    ): Int {
-        execute("UPDATE library_run SET cancel_requested = 1 WHERE id = ? AND settled_at IS NULL", id.value)
-        val changed =
-            execute(
-                """UPDATE job SET should_cancel = 1,
-            state = CASE WHEN state = 'PENDING' THEN 'CANCELLED' ELSE state END,
-            completed_at = CASE WHEN state = 'PENDING' THEN ? ELSE completed_at END, updated_at = ?
-            WHERE root_job_id = ? AND state IN ('PENDING', 'RUNNING')""",
-                now,
-                now,
-                id.value,
+            condition = condition.and(
+                LIBRARY_RUN.DIRECTORY_ID.eq(directoryId).or(
+                    LIBRARY_RUN.DIRECTORY_ID.isNull.and(
+                        LIBRARY_RUN.LIBRARY_ID.eq(
+                            DSL.select(DIRECTORY.LIBRARY_ID).from(DIRECTORY).where(DIRECTORY.ID.eq(directoryId)),
+                        ),
+                    ),
+                ),
             )
-        settleDependencies(now)
-        refresh(id.value, now)
-        return changed
-    }
-
-    suspend fun reconcile(now: Long) {
-        settleDependencies(now)
-        rows("SELECT id FROM library_run WHERE settled_at IS NULL").forEach { refresh(it.long("id")!!, now) }
-        compact()
-    }
-
-    private suspend fun compact() {
-        val settled = rows(
-            """SELECT id, summary FROM library_run WHERE settled_at IS NOT NULL
-            AND EXISTS (SELECT 1 FROM job WHERE root_job_id = library_run.id)
-            AND NOT EXISTS (SELECT 1 FROM job child JOIN job parent ON child.parent_job_id = parent.id
-                WHERE parent.root_job_id = library_run.id AND child.state IN ('PENDING','RUNNING'))""",
-        )
-        for (run in settled) {
-            val id = run.long("id")!!
-            execute("DELETE FROM job WHERE id IN (SELECT id FROM job WHERE root_job_id = ?)", id)
-            execute("DELETE FROM library_run_item WHERE run_id = ?", id)
-            val summary = json.decodeFromString<OperationSummaryView>(run.get("summary", String::class.java))
-            execute("UPDATE library_run SET summary = ? WHERE id = ?", json.encodeToString(summary.copy(diagnosticsAvailable = false)), id)
         }
-        execute(
-            """DELETE FROM library_run WHERE settled_at IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM job WHERE root_job_id = library_run.id)
-            AND EXISTS (SELECT 1 FROM library_run newer WHERE newer.library_id = library_run.library_id
-                AND newer.directory_id IS library_run.directory_id AND newer.kind = library_run.kind
-                AND newer.id > library_run.id)""",
+        if (kind != null) condition = condition.and(LIBRARY_RUN.KIND.eq(kind.name))
+        if (state != null) condition = condition.and(LIBRARY_RUN.STATE.eq(state.name))
+        if (before != null) {
+            val cursor = db
+                .select(LIBRARY_RUN.STARTED_AT)
+                .from(LIBRARY_RUN)
+                .where(LIBRARY_RUN.ID.eq(before.value.toInt()))
+                .awaitFirstOrNull()
+                ?.value1() ?: return emptyList()
+            condition = condition.and(
+                LIBRARY_RUN.STARTED_AT
+                    .lt(cursor)
+                    .or(LIBRARY_RUN.STARTED_AT.eq(cursor).and(LIBRARY_RUN.ID.lt(before.value.toInt()))),
+            )
+        }
+        return summaries(condition, limit)
+    }
+
+    suspend fun active(): List<OperationSummaryRow> = summaries(LIBRARY_RUN.SETTLED_AT.isNull, Int.MAX_VALUE)
+
+    suspend fun summary(id: JobId): OperationSummaryRow? = summaries(LIBRARY_RUN.ID.eq(id.value.toInt()), 1).firstOrNull()
+
+    private suspend fun summaries(
+        condition: org.jooq.Condition,
+        limit: Int,
+    ): List<OperationSummaryRow> {
+        val runs = db
+            .select(LIBRARY_RUN.asterisk(), LIBRARY.NAME)
+            .from(LIBRARY_RUN)
+            .leftJoin(LIBRARY)
+            .on(LIBRARY.ID.eq(LIBRARY_RUN.LIBRARY_ID))
+            .where(condition)
+            .orderBy(LIBRARY_RUN.STARTED_AT.desc(), LIBRARY_RUN.ID.desc())
+            .limit(limit)
+            .fetchAsync()
+            .await()
+        if (runs.isEmpty()) return emptyList()
+        val stages = db
+            .selectFrom(LIBRARY_RUN_STAGE)
+            .where(LIBRARY_RUN_STAGE.RUN_ID.`in`(runs.map { it.get(LIBRARY_RUN.ID) }))
+            .fetchAsync()
+            .await()
+            .groupBy { it.runId!! }
+        return runs.map { record ->
+            val run = record.into(LIBRARY_RUN)
+            toSummary(run, record.get(LIBRARY.NAME), stages[run.id].orEmpty())
+        }
+    }
+
+    private fun toSummary(
+        run: LibraryRunRecord,
+        libraryName: String?,
+        stages: List<anystream.db.tables.records.LibraryRunStageRecord>,
+    ): OperationSummaryRow {
+        val kind = OperationKind.valueOf(run.kind!!)
+        val cause = RunCause.valueOf(run.cause!!)
+        val progress = stages.associate {
+            Stage.valueOf(it.stage!!) to StageProgress(it.total!!, it.finished!!, it.running!!)
+        }
+        val background = if (kind.isFileRun) progress[Stage.FETCH_IMAGE]?.let { it.total - it.done } ?: 0 else 0
+        val discovery = progress[Stage.DISCOVER]
+        return OperationSummaryRow(
+            rootJobId = JobId(run.id!!.toLong()),
+            kind = kind,
+            trigger = if (cause == RunCause.USER) JobTrigger.MANUAL else JobTrigger.AUTO,
+            libraryId = run.libraryId!!,
+            libraryName = libraryName,
+            directoryId = run.directoryId,
+            targetPath = run.targetPath!!,
+            state = ScanState.valueOf(run.state!!),
+            startedAt = run.startedAt!!,
+            completedAt = run.completedAt,
+            totalDescendants = progress.values.sumOf { it.total },
+            pendingCount = run.jobsPending!!,
+            runningCount = run.jobsRunning!!,
+            doneCount = run.jobsDone!!,
+            failedCount = run.jobsFailed!!,
+            cancelledCount = run.jobsCancelled!!,
+            perStageProgress = progress,
+            dominantStage = null,
+            itemsAdded = run.added!!,
+            itemsFailed = run.issues!!,
+            itemsSkipped = run.unchanged!!,
+            lastError = run.lastProblemMessage,
+            filesTotal = run.filesTotal!!,
+            filesProcessed = run.filesFinished!!,
+            itemsUpdated = run.updated!!,
+            itemsRemoved = run.removed!!,
+            discoveryComplete = discovery == null || discovery.total == discovery.done,
+            backgroundTasks = background,
+            diagnosticsAvailable = run.settledAt == null,
+            cause = cause,
+            requestedBy = run.requestedBy?.let(::UserId),
+            lastProblemCode = run.lastProblemCode?.let { runCatching { ProblemCode.valueOf(it) }.getOrNull() },
         )
-        execute(
-            """DELETE FROM library_run WHERE kind = 'SCAN' AND directory_id IS NULL AND settled_at IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM job WHERE root_job_id = library_run.id)""",
+    }
+
+    private suspend fun adjust(
+        runId: Int,
+        deltas: Map<TableField<LibraryRunRecord, Int?>, Int>,
+    ): Int {
+        if (deltas.isEmpty()) return 0
+        val values: Map<Field<*>, Field<*>> = deltas.mapValues { (field, delta) -> field.plus(delta) }
+        return db
+            .update(LIBRARY_RUN)
+            .set(values)
+            .where(LIBRARY_RUN.ID.eq(runId))
+            .awaitFirstOrNull() ?: 0
+    }
+
+    private suspend fun anyRow(query: org.jooq.Select<*>): Boolean =
+        db.select(DSL.field(exists(query))).awaitFirstOrNull()?.value1() == true
+
+    private fun jobCounter(state: JobState): TableField<LibraryRunRecord, Int?> =
+        when (state) {
+            JobState.PENDING -> LIBRARY_RUN.JOBS_PENDING
+            JobState.RUNNING -> LIBRARY_RUN.JOBS_RUNNING
+            JobState.DONE -> LIBRARY_RUN.JOBS_DONE
+            JobState.FAILED -> LIBRARY_RUN.JOBS_FAILED
+            JobState.CANCELLED -> LIBRARY_RUN.JOBS_CANCELLED
+        }
+
+    private fun outcomeCounter(outcome: ItemOutcome): TableField<LibraryRunRecord, Int?>? =
+        when (outcome) {
+            ItemOutcome.ADDED -> LIBRARY_RUN.ADDED
+            ItemOutcome.UPDATED -> LIBRARY_RUN.UPDATED
+            ItemOutcome.UNCHANGED -> LIBRARY_RUN.UNCHANGED
+            ItemOutcome.REMOVED -> LIBRARY_RUN.REMOVED
+            ItemOutcome.ISSUE -> LIBRARY_RUN.ISSUES
+            ItemOutcome.PENDING, ItemOutcome.CANCELLED -> null
+        }
+
+    private companion object {
+        const val MAX_FOLDER_DEPTH = 64
+        val BLOCKING_CODES = ProblemCode.entries.filter { it.blocking }.map { it.name }
+        val MATCH_CHANGES = setOf(
+            ItemChangeKind.MATCHED.name,
+            ItemChangeKind.MATCH_CHANGED.name,
+            ItemChangeKind.MANUALLY_MATCHED.name,
         )
     }
 }
+
+internal val JobState.terminal: Boolean
+    get() = this == JobState.DONE || this == JobState.FAILED || this == JobState.CANCELLED
+
+internal val OperationKind.isFileRun: Boolean
+    get() = this == OperationKind.SCAN || this == OperationKind.IDENTIFY

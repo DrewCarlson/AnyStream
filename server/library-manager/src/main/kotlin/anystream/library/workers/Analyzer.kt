@@ -23,11 +23,13 @@ import anystream.db.MediaLinkDao
 import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.JobQueue
+import anystream.library.jobs.JobResult
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
 import anystream.media.analyzer.MediaFileAnalyzer
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
+import anystream.models.ProblemCode
 import anystream.models.Stage
 import anystream.models.api.MediaAnalyzerResult
 import dev.zacsweers.metro.ContributesIntoSet
@@ -57,7 +59,7 @@ class Analyzer(
     override val stage: Stage = Stage.ANALYZE
     override val workerId: String = "analyzer-1"
 
-    override suspend fun run(job: ClaimedJob): WorkerOutcome<Unit> {
+    override suspend fun run(job: ClaimedJob): WorkerOutcome<JobResult> {
         if (queue.shouldCancel(job.row.id)) {
             return WorkerOutcome.Failure.Cancelled(byJobId = job.row.id)
         }
@@ -72,12 +74,8 @@ class Analyzer(
             analyzer.analyzeMediaFiles(listOf(mediaLinkId), overwrite = false)
         } catch (t: Throwable) {
             logger.error("Analyzer threw on $mediaLinkId", t)
-            mediaLinkDao.setLifecycleState(
-                mediaLinkId,
-                LifecycleState.FAILED,
-                error = t.message ?: t::class.simpleName,
-            )
-            val failure = WorkerOutcome.Failure.IoFailure(cause = t, message = t.message)
+            mediaLinkDao.setLifecycleState(mediaLinkId, LifecycleState.FAILED)
+            val failure = WorkerOutcome.Failure.Problem(ProblemCode.FILE_UNREADABLE, t.message ?: t::class.simpleName)
             lifecycle.emit(LifecycleEvent.FailedAtStage(mediaLinkId, Stage.ANALYZE, failure))
             return failure
         }
@@ -91,14 +89,17 @@ class Analyzer(
                 it is MediaAnalyzerResult.ErrorFileNotFound
         }
         if (firstError != null) {
-            mediaLinkDao.setLifecycleState(
-                mediaLinkId,
-                LifecycleState.FAILED,
-                error = firstError::class.simpleName,
-            )
-            val failure = WorkerOutcome.Failure.ParserFailure(
-                firstError::class.simpleName ?: "analyzer error",
-            )
+            mediaLinkDao.setLifecycleState(mediaLinkId, LifecycleState.FAILED)
+            val failure = when (firstError) {
+                is MediaAnalyzerResult.ErrorFileNotFound -> WorkerOutcome.Failure.Problem(ProblemCode.FILE_UNREADABLE, "File not found")
+
+                is MediaAnalyzerResult.ProcessError -> WorkerOutcome.Failure.Problem(
+                    ProblemCode.PROBE_FAILED,
+                    "Stream information could not be read",
+                )
+
+                else -> WorkerOutcome.Failure.Problem(ProblemCode.INTERNAL, firstError::class.simpleName)
+            }
             lifecycle.emit(LifecycleEvent.FailedAtStage(mediaLinkId, Stage.ANALYZE, failure))
             return failure
         }
@@ -118,6 +119,6 @@ class Analyzer(
                 nextAttemptAt = System.currentTimeMillis(),
             ),
         )
-        return WorkerOutcome.Success(Unit)
+        return WorkerOutcome.Success(JobResult.None)
     }
 }

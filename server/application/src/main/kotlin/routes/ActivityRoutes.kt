@@ -17,13 +17,16 @@
  */
 package anystream.routes
 
+import anystream.commands.CommandAcceptance
 import anystream.commands.JobId
+import anystream.data.UserSession
 import anystream.db.LibraryDao
 import anystream.di.ServerScope
 import anystream.jobs.PreviewActivityTracker
+import anystream.library.jobs.ItemChangeRow
 import anystream.library.jobs.ItemDetailRow
+import anystream.library.jobs.ItemProblemRow
 import anystream.library.jobs.ItemSummaryRow
-import anystream.library.jobs.ItemTimelineEntryRow
 import anystream.library.jobs.JobRow
 import anystream.library.jobs.JobTrigger
 import anystream.library.jobs.OperationDetailRow
@@ -39,15 +42,18 @@ import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
 import anystream.models.Permission
+import anystream.models.ProblemCode
+import anystream.models.UserId
 import anystream.models.api.ActiveActivityView
 import anystream.models.api.FolderListView
 import anystream.models.api.FolderView
+import anystream.models.api.ItemChangeView
 import anystream.models.api.ItemDetailView
 import anystream.models.api.ItemListView
 import anystream.models.api.ItemMatchCandidate
 import anystream.models.api.ItemMatchRequest
+import anystream.models.api.ItemProblemView
 import anystream.models.api.ItemSummaryView
-import anystream.models.api.ItemTimelineEntryView
 import anystream.models.api.LibraryFoldersView
 import anystream.models.api.OperationDetailView
 import anystream.models.api.OperationKindView
@@ -55,6 +61,7 @@ import anystream.models.api.OperationListView
 import anystream.models.api.OperationStateView
 import anystream.models.api.OperationSummaryView
 import anystream.models.api.OperationTasksPageView
+import anystream.models.api.ProblemCountsView
 import anystream.models.api.StageProgressView
 import anystream.models.api.TriggerView
 import dev.zacsweers.metro.ContributesIntoSet
@@ -64,6 +71,7 @@ import dev.zacsweers.metro.binding
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.server.auth.authenticate
+import io.ktor.server.auth.principal
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.*
@@ -80,7 +88,8 @@ import org.drewcarlson.ktor.permissions.withPermission
  * - `/operations/{id}/tasks` paginated descendant tasks
  * - `/operations/{id}/cancel`cancel any in-flight operation
  * - `/items`                 media-link triage queue with lifecycle state
- * - `/items/{id}`            one item plus its derived timeline
+ * - `/items/{id}`            one item with its open problems and last change
+ * - `/problems`              files per open problem code
  */
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -95,6 +104,7 @@ class ActivityRoutes(
     private val mediaLinkDao: anystream.db.MediaLinkDao,
     private val coordinator: anystream.library.LibraryCoordinator,
     private val metadata: anystream.metadata.core.CoreMetadataService,
+    private val userDao: anystream.db.UserDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/activity") {
@@ -116,7 +126,7 @@ class ActivityRoutes(
                         post("/{mediaLinkId}/retry") {
                             val id = call.parameters["mediaLinkId"]?.let(::MediaLinkId) ?: return@post call.respond(UnprocessableEntity)
                             if (mediaLinkDao.findById(id) == null) return@post call.respond(NotFound)
-                            call.respond(coordinator.identify(anystream.models.LibraryTarget.MediaLink(id)))
+                            call.respond(coordinator.identify(anystream.models.LibraryTarget.MediaLink(id), currentUserId()))
                         }
                         get("/{mediaLinkId}/matches") {
                             val id = call.parameters["mediaLinkId"]?.let(::MediaLinkId) ?: return@get call.respond(UnprocessableEntity)
@@ -154,7 +164,23 @@ class ActivityRoutes(
                             val remoteId = anystream.models.RemoteId
                                 .parse(call.receive<ItemMatchRequest>().remoteId)
                                 ?.takeIf { it.kind == item.mediaKind } ?: return@post call.respond(UnprocessableEntity)
-                            call.respond(coordinator.rematch(id, remoteId))
+                            call.respond(coordinator.rematch(id, remoteId, currentUserId()))
+                        }
+                    }
+                    route("/problems") {
+                        get {
+                            val libraryId = call.parameters["libraryId"]?.takeIf { it.isNotBlank() }?.let(::LibraryId)
+                            val directoryId = call.parameters["directoryId"]?.takeIf { it.isNotBlank() }?.let(::DirectoryId)
+                            call.respond(ProblemCountsView(activityQueries.problemCounts(libraryId, directoryId)))
+                        }
+                        post("/{problemId}/retry") { retryProblem() }
+                        post("/{problemId}/dismiss") {
+                            val id = call.parameters["problemId"]?.toLongOrNull() ?: return@post call.respond(UnprocessableEntity)
+                            if (activityQueries.dismissProblem(id, currentUserId())) {
+                                call.respond(io.ktor.http.HttpStatusCode.NoContent)
+                            } else {
+                                call.respond(UnprocessableEntity)
+                            }
                         }
                     }
                 }
@@ -231,7 +257,8 @@ class ActivityRoutes(
             }.getOrNull()
         }
         val directoryId = call.parameters["directoryId"]?.let(::DirectoryId)
-        val rows = activityQueries.listItems(libraryId, state, limit + 1, before, beforeId, verbState, directoryId)
+        val problem = call.parameters["problem"]?.let { runCatching { ProblemCode.valueOf(it) }.getOrNull() }
+        val rows = activityQueries.listItems(libraryId, state, limit + 1, before, beforeId, verbState, directoryId, problem)
         val cursor = rows.takeIf { it.size > limit }?.get(limit - 1)
         val libraryNames = libraryDao.fetchLibraries().associate { it.id to it.name }
         call.respond(ItemListView(rows.take(limit).map { it.toView(libraryNames) }, cursor?.lifecycleUpdatedAt, cursor?.mediaLinkId))
@@ -242,7 +269,40 @@ class ActivityRoutes(
             ?: return call.respond(UnprocessableEntity)
         val detail = activityQueries.itemDetail(MediaLinkId(raw)) ?: return call.respond(NotFound)
         val libraryNames = libraryDao.fetchLibraries().associate { it.id to it.name }
-        call.respond(detail.toView(libraryNames))
+        val userName = detail.lastChange
+            ?.userId
+            ?.let { userDao.fetchUser(it) }
+            ?.displayName
+        call.respond(detail.toView(libraryNames, userName))
+    }
+
+    /** Re-runs the stage behind one problem; the file's other problems are left alone. */
+    private suspend fun RoutingContext.retryProblem() {
+        val id = call.parameters["problemId"]?.toLongOrNull() ?: return call.respond(UnprocessableEntity)
+        val problem = activityQueries.findProblem(id) ?: return call.respond(NotFound)
+        val link = mediaLinkDao.findById(problem.mediaLinkId) ?: return call.respond(NotFound)
+        val user = currentUserId()
+        val metadataTarget = link.rootMetadataId?.let { rootId ->
+            if (link.mediaKind == anystream.models.MediaKind.TV) {
+                anystream.models.MetadataTarget.Show(rootId)
+            } else {
+                anystream.models.MetadataTarget.Movie(rootId)
+            }
+        }
+        val acceptance: CommandAcceptance = when (problem.stage) {
+            anystream.models.Stage.REFRESH_METADATA -> {
+                metadataTarget?.let { coordinator.refreshMetadata(it, anystream.models.RefreshDepth.SELF_ONLY, user) }
+            }
+
+            anystream.models.Stage.FETCH_IMAGE -> {
+                metadataTarget?.let { coordinator.refetchImages(it, user) }
+            }
+
+            else -> {
+                null
+            }
+        } ?: coordinator.identify(anystream.models.LibraryTarget.MediaLink(link.id), user)
+        call.respond(acceptance)
     }
 
     private suspend fun RoutingContext.parseJobIdParam(name: String): JobId? {
@@ -288,6 +348,9 @@ internal fun OperationSummaryRow.toView(): OperationSummaryView =
         discoveryComplete = discoveryComplete,
         backgroundTasks = backgroundTasks,
         diagnosticsAvailable = diagnosticsAvailable,
+        cause = cause,
+        requestedBy = requestedBy,
+        lastProblemCode = lastProblemCode,
     )
 
 internal fun OperationDetailRow.toView(): OperationDetailView =
@@ -323,6 +386,7 @@ internal fun FolderRow.toView(): FolderView =
         readyCount = rollup?.readyCount ?: 0,
         latestScan = rollup?.latestScan?.toView(),
         operationErrors = rollup?.operationErrors.orEmpty().map { it.toView() },
+        problemCounts = rollup?.problemCounts.orEmpty(),
     )
 
 internal fun LibraryFoldersRow.toView(): LibraryFoldersView =
@@ -340,35 +404,55 @@ internal fun ItemSummaryRow.toView(libraryNames: Map<LibraryId, String>): ItemSu
         libraryName = libraryId?.let(libraryNames::get),
         filePath = filePath,
         lifecycleState = lifecycleState,
-        lifecycleError = lifecycleError,
         lifecycleUpdatedAt = lifecycleUpdatedAt,
         metadataId = metadataId,
         metadataTitle = metadataTitle,
-        verbState = if (processing) {
-            anystream.models.api.ItemVerbState.IN_FLIGHT
-        } else if (lifecycleState == LifecycleState.READY) {
-            anystream.models.api.ItemVerbState.HEALTHY
-        } else if (lifecycleState == LifecycleState.SCANNED && metadataId == null) {
-            anystream.models.api.ItemVerbState.UNMATCHED
-        } else {
-            anystream.models.api.ItemVerbState.BROKEN
+        verbState = when {
+            processing -> anystream.models.api.ItemVerbState.IN_FLIGHT
+            problems.any { it.code == ProblemCode.NO_MATCH } -> anystream.models.api.ItemVerbState.UNMATCHED
+            problems.any { it.code.needsAttention } -> anystream.models.api.ItemVerbState.BROKEN
+            lifecycleState == LifecycleState.READY -> anystream.models.api.ItemVerbState.HEALTHY
+            else -> anystream.models.api.ItemVerbState.BROKEN
         },
+        problems = problems.map(ItemProblemRow::toView),
     )
 
-internal fun ItemDetailRow.toView(libraryNames: Map<LibraryId, String>): ItemDetailView =
+internal fun ItemProblemRow.toView(): ItemProblemView =
+    ItemProblemView(
+        id = id,
+        mediaLinkId = mediaLinkId,
+        stage = stage,
+        target = target,
+        code = code,
+        message = message,
+        retryAt = retryAt,
+        firstAt = firstAt,
+        lastAt = lastAt,
+        cause = cause,
+        runId = runId?.value,
+    )
+
+internal fun ItemChangeRow.toView(userName: String?): ItemChangeView =
+    ItemChangeView(
+        kind = kind,
+        at = at,
+        cause = cause,
+        userId = userId,
+        userName = userName,
+        runId = runId?.value,
+        title = title,
+    )
+
+internal fun ItemDetailRow.toView(
+    libraryNames: Map<LibraryId, String>,
+    userName: String?,
+): ItemDetailView =
     ItemDetailView(
         summary = summary.toView(libraryNames),
-        timeline = timeline.map(ItemTimelineEntryRow::toView),
+        lastChange = lastChange?.toView(userName),
     )
 
-internal fun ItemTimelineEntryRow.toView(): ItemTimelineEntryView =
-    ItemTimelineEntryView(
-        at = at,
-        stage = stage,
-        event = event,
-        detail = detail,
-        jobId = jobId.value,
-    )
+internal fun RoutingContext.currentUserId(): UserId? = call.principal<UserSession>()?.userId
 
 @Serializable
 private data class CancelOperationResponse(

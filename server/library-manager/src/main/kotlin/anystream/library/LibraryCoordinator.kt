@@ -28,6 +28,8 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataTarget
 import anystream.models.RefreshDepth
 import anystream.models.RemoteId
+import anystream.models.RunCause
+import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 
@@ -35,9 +37,9 @@ import dev.zacsweers.metro.SingleIn
  * User-facing command surface. Translates each call into a [LibraryCommand]
  * and submits it through [CommandCoordinator]. Plan §2.1.
  *
- * Every method defaults to [JobTrigger.MANUAL] because callers of this
- * surface are HTTP routes (a user clicked something). The file watcher and
- * scheduler call [submit] explicitly with [JobTrigger.AUTO].
+ * Every method defaults to [RunCause.USER] because callers of this
+ * surface are HTTP routes (a user clicked something). Startup and the
+ * refresh scheduler pass their own cause.
  */
 @SingleIn(ServerScope::class)
 @Inject
@@ -47,62 +49,70 @@ class LibraryCoordinator(
 ) {
     suspend fun submit(
         command: LibraryCommand,
-        trigger: JobTrigger = JobTrigger.MANUAL,
-    ): CommandAcceptance = commandCoordinator.submit(command, trigger = trigger)
+        requestedBy: UserId? = null,
+        cause: RunCause = RunCause.USER,
+    ): CommandAcceptance =
+        commandCoordinator.submit(
+            command,
+            trigger = if (cause == RunCause.USER) JobTrigger.MANUAL else JobTrigger.AUTO,
+            cause = cause,
+            requestedBy = requestedBy,
+        )
 
     suspend fun addLibraryRoot(
         libraryId: LibraryId,
         path: String,
-        trigger: JobTrigger = JobTrigger.MANUAL,
-    ): CommandAcceptance = submit(LibraryCommand.AddLibraryRoot(libraryId, path), trigger)
+        requestedBy: UserId? = null,
+        cause: RunCause = RunCause.USER,
+    ): CommandAcceptance = submit(LibraryCommand.AddLibraryRoot(libraryId, path), requestedBy, cause)
 
     suspend fun removeLibraryRoot(
         directoryId: DirectoryId,
-        trigger: JobTrigger = JobTrigger.MANUAL,
-    ): CommandAcceptance = submit(LibraryCommand.RemoveLibraryRoot(directoryId), trigger)
+        requestedBy: UserId? = null,
+    ): CommandAcceptance = submit(LibraryCommand.RemoveLibraryRoot(directoryId), requestedBy)
 
     suspend fun rescanDirectory(
         directoryId: DirectoryId,
-        trigger: JobTrigger = JobTrigger.MANUAL,
-    ): CommandAcceptance = submit(LibraryCommand.RescanDirectory(directoryId), trigger)
+        requestedBy: UserId? = null,
+    ): CommandAcceptance = submit(LibraryCommand.RescanDirectory(directoryId), requestedBy)
 
     suspend fun rescanLibrary(
         libraryId: LibraryId,
-        trigger: JobTrigger = JobTrigger.MANUAL,
+        requestedBy: UserId? = null,
     ): List<CommandAcceptance> =
         libraryDao.fetchLibraryRootDirectories(libraryId).map {
-            rescanDirectory(it.id, trigger)
+            rescanDirectory(it.id, requestedBy)
         }
 
     suspend fun cancelDirectory(
         directoryId: DirectoryId,
-        trigger: JobTrigger = JobTrigger.MANUAL,
-    ): CommandAcceptance = submit(LibraryCommand.CancelDirectory(directoryId), trigger)
+        requestedBy: UserId? = null,
+    ): CommandAcceptance = submit(LibraryCommand.CancelDirectory(directoryId), requestedBy)
 
     suspend fun identify(
         target: LibraryTarget,
-        trigger: JobTrigger = JobTrigger.MANUAL,
-    ): CommandAcceptance = submit(LibraryCommand.IdentifyTarget(target), trigger)
+        requestedBy: UserId? = null,
+    ): CommandAcceptance = submit(LibraryCommand.IdentifyTarget(target), requestedBy)
 
     suspend fun rematch(
         mediaLinkId: MediaLinkId,
         remoteId: RemoteId,
-        trigger: JobTrigger = JobTrigger.MANUAL,
-    ): CommandAcceptance = submit(LibraryCommand.RematchMediaLink(mediaLinkId, remoteId), trigger)
+        requestedBy: UserId? = null,
+    ): CommandAcceptance = submit(LibraryCommand.RematchMediaLink(mediaLinkId, remoteId), requestedBy)
 
     suspend fun removeMediaLink(
         mediaLinkId: MediaLinkId,
-        trigger: JobTrigger = JobTrigger.MANUAL,
-    ): CommandAcceptance = submit(LibraryCommand.RemoveMediaLink(mediaLinkId), trigger)
+        requestedBy: UserId? = null,
+    ): CommandAcceptance = submit(LibraryCommand.RemoveMediaLink(mediaLinkId), requestedBy)
 
     suspend fun refreshMetadata(
         target: MetadataTarget,
         depth: RefreshDepth,
-        trigger: JobTrigger = JobTrigger.MANUAL,
-    ): CommandAcceptance = submit(LibraryCommand.RefreshMetadata(target, depth), trigger)
+        requestedBy: UserId? = null,
+    ): CommandAcceptance = submit(LibraryCommand.RefreshMetadata(target, depth), requestedBy)
 
     suspend fun refetchImages(
         target: MetadataTarget,
-        trigger: JobTrigger = JobTrigger.MANUAL,
-    ): CommandAcceptance = submit(LibraryCommand.RefetchImages(target), trigger)
+        requestedBy: UserId? = null,
+    ): CommandAcceptance = submit(LibraryCommand.RefetchImages(target), requestedBy)
 }

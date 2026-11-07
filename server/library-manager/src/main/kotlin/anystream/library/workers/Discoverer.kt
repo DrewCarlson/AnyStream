@@ -26,6 +26,7 @@ import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobQueue
+import anystream.library.jobs.JobResult
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.decodeJobPayload
@@ -71,7 +72,7 @@ class Discoverer(
     override val stage: Stage = Stage.DISCOVER
     override val workerId: String = "discoverer-1"
 
-    override suspend fun run(job: ClaimedJob): WorkerOutcome<Unit> {
+    override suspend fun run(job: ClaimedJob): WorkerOutcome<JobResult> {
         if (queue.shouldCancel(job.row.id)) {
             return WorkerOutcome.Failure.Cancelled(byJobId = job.row.id)
         }
@@ -110,7 +111,7 @@ class Discoverer(
         path: String?,
         rootJobId: JobId,
         trigger: anystream.library.jobs.JobTrigger,
-    ): WorkerOutcome<Unit> {
+    ): WorkerOutcome<JobResult> {
         if (path != null) {
             val resolved = runCatching { fs.getPath(path) }.getOrNull()
                 ?: return WorkerOutcome.Failure.IoFailure(
@@ -134,7 +135,7 @@ class Discoverer(
             val outcome = discoverDirectory(directory.id, rootJobId, trigger)
             if (outcome is WorkerOutcome.Failure) return outcome
         }
-        return WorkerOutcome.Success(Unit)
+        return WorkerOutcome.Success(JobResult.None)
     }
 
     /**
@@ -156,7 +157,7 @@ class Discoverer(
         directoryId: DirectoryId,
         rootJobId: JobId,
         trigger: anystream.library.jobs.JobTrigger,
-    ): WorkerOutcome<Unit> {
+    ): WorkerOutcome<JobResult> {
         val directory = libraryDao.fetchDirectory(directoryId)
             ?: return WorkerOutcome.Failure.NoLibraryForTarget
 
@@ -209,7 +210,7 @@ class Discoverer(
             )
         }
 
-        return WorkerOutcome.Success(Unit)
+        return WorkerOutcome.Success(JobResult.None)
     }
 
     private fun minimalLibraryPath(libraryId: LibraryId): String = "/${libraryId.value}"
