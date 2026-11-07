@@ -26,6 +26,7 @@ import anystream.models.MediaLinkId
 import anystream.models.api.Notification
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.Channel
@@ -33,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.slf4j.LoggerFactory
 
 /**
  * Pushes the current state of runs and files touched by job transitions,
@@ -47,6 +49,7 @@ class LibraryActivityNotifier(
     bus: NotificationBus,
     scope: CoroutineScope,
 ) {
+    private val logger = LoggerFactory.getLogger(this::class.java)
     private val runs = mutableSetOf<JobId>()
     private val files = mutableSetOf<MediaLinkId>()
     private val mutex = Mutex()
@@ -77,14 +80,21 @@ class LibraryActivityNotifier(
                         files.clear()
                     }
                 }
-                runIds.forEach { id ->
-                    dao.operationSummary(id)?.let { bus.emit(Notification.RunChanged(it.toView())) }
-                }
-                if (fileIds.isNotEmpty()) {
-                    val libraryNames = libraryDao.fetchLibraries().associate { it.id to it.name }
-                    fileIds.forEach { id ->
-                        dao.findItemSummary(id)?.let { bus.emit(Notification.ItemStatusChanged(it.toView(libraryNames))) }
+                try {
+                    runIds.forEach { id ->
+                        dao.operationSummary(id)?.let { bus.emit(Notification.RunChanged(it.toView())) }
                     }
+                    if (fileIds.isNotEmpty()) {
+                        val libraryNames = libraryDao.fetchLibraries().associate { it.id to it.name }
+                        fileIds.forEach { id ->
+                            dao.findItemSummary(id)?.let { bus.emit(Notification.ItemStatusChanged(it.toView(libraryNames))) }
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.warn("Failed to publish library activity; asking clients to resync", e)
+                    bus.emit(Notification.ResyncRequired)
                 }
             }
         }

@@ -49,6 +49,27 @@ class NotificationsRouteTest :
             viewer.canReceive(NotificationScope.User(user)) shouldBe true
             admin.canReceive(NotificationScope.User(UserId("other"))) shouldBe false
         }
+        test("library activity is only delivered to admins") {
+            val viewer = UserSession(UserId("viewer"), setOf(Permission.ViewCollection, Permission.ManageCollection))
+            listOf(
+                Notification.PreviewsChanged(emptyList()),
+                Notification.ItemStatusChanged(
+                    ItemSummaryView(
+                        MediaLinkId("f"),
+                        LibraryId("l"),
+                        "Movies",
+                        "/m/f.mkv",
+                        LifecycleState.FAILED,
+                        0,
+                        null,
+                        null,
+                        ItemVerbState.BROKEN,
+                    ),
+                ),
+                Notification.MediaProcessingStarted(MetadataId("m")),
+                Notification.MediaProcessingEnded(MetadataId("m")),
+            ).forEach { viewer.canReceive(it.scope) shouldBe false }
+        }
         test("bounded batches drop oldest entries, ask for a resync and drain exactly once") {
             val buffer = NotificationBatchBuffer(3)
             repeat(5) { buffer.add(Notification.ServerLog("INFO", it.toLong(), "$it")) }
@@ -114,6 +135,9 @@ class NotificationsRouteTest :
                         val own = Notification.SessionReady(user, emptyList())
                         bus.emit(own)
                         batch().notifications shouldBe listOf(own)
+                        bus.emit(Notification.PreviewsChanged(emptyList()))
+                        bus.emit(Notification.ResyncRequired)
+                        batch().notifications shouldBe listOf(Notification.ResyncRequired)
                         close()
                     }
                 }

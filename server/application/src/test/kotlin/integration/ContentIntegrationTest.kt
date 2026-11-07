@@ -81,11 +81,11 @@ class ContentIntegrationTest :
                     val shows = showsResponse.body<TvShowsResponse>().tvShows
                     val show = shows.first { it.name == "The Pitt" }
 
-                    val detailResponse = client.get("/api/media/${show.id.value}") {
-                        withSession(session)
+                    val detail = awaitValue("The Pitt seasons") {
+                        val response = client.get("/api/media/${show.id.value}") { withSession(session) }
+                        response.status shouldBe HttpStatusCode.OK
+                        response.body<TvShowResponse>().takeIf { it.seasons.isNotEmpty() }
                     }
-                    detailResponse.status shouldBe HttpStatusCode.OK
-                    val detail = detailResponse.body<TvShowResponse>()
                     detail.tvShow.name shouldBe "The Pitt"
                     detail.seasons.size shouldBeGreaterThan 0
                 }
@@ -98,9 +98,13 @@ class ContentIntegrationTest :
                     waitForLibrary(MediaKind.MOVIE, session)
                     waitForLibrary(MediaKind.TV, session)
 
-                    val response = client.get("/api/home") { withSession(session) }
-                    response.status shouldBe HttpStatusCode.OK
-                    val home = response.body<HomeResponse>()
+                    val home = awaitValue("recently added movies and shows") {
+                        val response = client.get("/api/home") { withSession(session) }
+                        response.status shouldBe HttpStatusCode.OK
+                        response.body<HomeResponse>().takeIf {
+                            it.recentlyAdded.movies.isNotEmpty() && it.recentlyAdded.tvShows.isNotEmpty()
+                        }
+                    }
                     home.recentlyAdded.movies.keys
                         .map { it.title } shouldContain "Memento"
                     home.recentlyAdded.tvShows.map { it.name } shouldContain "The Pitt"
@@ -182,27 +186,13 @@ class ContentIntegrationTest :
                     waitForLibrary(MediaKind.MOVIE, session)
                     val library = listLibraries(session).first { it.mediaKind == MediaKind.MOVIE }
 
-                    // Pipeline runs IDENTIFY → ANALYZE → ENRICH after the
-                    // metadata row is written; the link's metadata_id is
-                    // populated on the IDENTIFY stage. Poll until the link
-                    // is associated rather than racing the worker pool.
-                    var moviesResponse: MoviesResponse? = null
-                    var attempts = 0
-                    while (attempts++ < 50) {
-                        val r = client.get("/api/library/${library.id.value}?includeLinks=true") {
-                            withSession(session)
-                        }
+                    // The link's metadata_id is set by IDENTIFY, after the movie row exists.
+                    val moviesResponse = awaitValue("Memento's file link") {
+                        val r = client.get("/api/library/${library.id.value}?includeLinks=true") { withSession(session) }
                         r.status shouldBe HttpStatusCode.OK
-                        val body = r.body<MoviesResponse>()
-                        if (body.mediaLinks.isNotEmpty()) {
-                            moviesResponse = body
-                            break
-                        }
-                        kotlinx.coroutines.delay(100)
+                        r.body<MoviesResponse>().takeIf { it.mediaLinks.isNotEmpty() }
                     }
-                    moviesResponse shouldNotBe null
-
-                    moviesResponse!!.movies.shouldNotBeEmpty()
+                    moviesResponse.movies.shouldNotBeEmpty()
                     val movie = moviesResponse.movies.first { it.title == "Memento" }
                     movie.id.value.contains(':') shouldBe false
 
@@ -228,17 +218,21 @@ class ContentIntegrationTest :
                     val show = shows.first { it.name == "The Pitt" }
                     show.id.value.contains(':') shouldBe false
 
-                    val showDetail = client
-                        .get("/api/media/${show.id.value}") { withSession(session) }
-                        .body<TvShowResponse>()
-                    showDetail.seasons.shouldNotBeEmpty()
+                    val showDetail = awaitValue("The Pitt seasons") {
+                        client
+                            .get("/api/media/${show.id.value}") { withSession(session) }
+                            .body<TvShowResponse>()
+                            .takeIf { it.seasons.isNotEmpty() }
+                    }
                     val season = showDetail.seasons.first()
                     season.id.value.contains(':') shouldBe false
 
-                    val seasonDetail = client
-                        .get("/api/media/${season.id.value}") { withSession(session) }
-                        .body<SeasonResponse>()
-                    seasonDetail.episodes.shouldNotBeEmpty()
+                    val seasonDetail = awaitValue("The Pitt episodes") {
+                        client
+                            .get("/api/media/${season.id.value}") { withSession(session) }
+                            .body<SeasonResponse>()
+                            .takeIf { it.episodes.isNotEmpty() }
+                    }
                     val episode = seasonDetail.episodes.first()
                     episode.id.value.contains(':') shouldBe false
                     // FK-shaped fields point at the public ids of the parents.

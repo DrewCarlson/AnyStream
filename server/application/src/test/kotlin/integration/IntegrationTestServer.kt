@@ -46,7 +46,13 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.file.FileSystem
 import java.nio.file.FileSystems
 import java.nio.file.Files
@@ -104,16 +110,23 @@ fun integrationTest(
     try {
         testApplication {
             lateinit var serverGraph: ServerGraph
+            // Background work must finish before the database file is deleted below.
+            val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
             application {
                 serverGraph = createDynamicGraphFactory<ServerGraph.Factory>(
                     TestIOBindings(fs),
-                ).create(testConfig, this@application)
+                ).create(testConfig, background)
                 module(serverGraph)
             }
             startApplication()
             val scope = IntegrationTestScope(this)
-            block(scope)
+            try {
+                block(scope)
+            } finally {
+                serverGraph.workerSupervisor.stop()
+                withTimeoutOrNull(10.seconds) { background.coroutineContext.job.cancelAndJoin() }
+            }
         }
     } finally {
         runCatching { fs.close() }
@@ -297,4 +310,18 @@ suspend fun IntegrationTestScope.waitForLibrary(
         delay(200.milliseconds)
     }
     error("Timed out waiting for $mediaKind library to populate. Last: $lastErr")
+}
+
+/** Polls [read] until it returns a value, for state the background pipeline fills in after a library first has content. */
+suspend fun <T : Any> awaitValue(
+    description: String,
+    timeout: Duration = 25.seconds,
+    read: suspend () -> T?,
+): T {
+    val deadline = TimeSource.Monotonic.markNow() + timeout
+    while (deadline.hasNotPassedNow()) {
+        read()?.let { return it }
+        delay(200.milliseconds)
+    }
+    error("Timed out waiting for $description")
 }

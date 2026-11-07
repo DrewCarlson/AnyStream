@@ -28,6 +28,7 @@ import anystream.db.bindTestDatabase
 import anystream.db.pojos.toMediaLink
 import anystream.library.CommandCoordinator
 import anystream.library.jobs.JobPayload
+import anystream.library.jobs.JobResult
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
@@ -47,6 +48,7 @@ import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.metadata.core.api.ProviderRecord
 import anystream.models.Descriptor
+import anystream.models.ItemChangeKind
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
 import anystream.models.MediaType
@@ -650,8 +652,66 @@ class IdentifierTest :
                 )
                 identifier
                     .run(queue.claimNext(Stage.IDENTIFY, "test")!!)
-                    .shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+                    .shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+                    .value.problem
+                    ?.code shouldBe ProblemCode.NO_MATCH
                 mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.SCANNED
+            }
+
+        suspend fun identifyAgainst(
+            title: String,
+            year: Int,
+        ): JobResult {
+            val (link, _) = seedScannedMovie()
+            val remoteId = RemoteId.parseOrThrow("wire:movie:42")
+            val now = Clock.System.now()
+            metadataDao.insertMetadata(
+                Metadata(
+                    id = MetadataId(ObjectId.next()),
+                    remoteId = remoteId.canonical,
+                    title = title,
+                    mediaKind = MediaKind.MOVIE,
+                    mediaType = MediaType.MOVIE,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+            val provider = SearchOnlyProvider(listOf(ProviderMatch(ProviderId("wire"), remoteId, MediaKind.MOVIE, title, year)))
+            val (identifier, _, queue) = makeIdentifier(provider)
+            queue.submit(
+                testNewJobRow(
+                    stage = Stage.IDENTIFY,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = link.id.value,
+                    targetPath = "/${link.directoryId.value}/${link.id.value}",
+                    nextAttemptAt = 0,
+                ),
+            )
+            val result = identifier
+                .run(queue.claimNext(Stage.IDENTIFY, "test")!!)
+                .shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+                .value
+            mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.MATCHED
+            return result
+        }
+
+        test("a confident match records the change without a problem")
+            .config(timeout = testTimeout) {
+                val result = identifyAgainst("My Movie", 2020)
+                result.change?.kind shouldBe ItemChangeKind.MATCHED
+                result.problem shouldBe null
+            }
+
+        test("a match with a different title is linked but flagged as uncertain")
+            .config(timeout = testTimeout) {
+                val result = identifyAgainst("Something Else Entirely", 2020)
+                result.change?.kind shouldBe ItemChangeKind.MATCHED
+                result.problem?.code shouldBe ProblemCode.UNCERTAIN_MATCH
+            }
+
+        test("a match from a distant year is flagged as uncertain")
+            .config(timeout = testTimeout) {
+                identifyAgainst("My Movie", 1987).problem?.code shouldBe ProblemCode.UNCERTAIN_MATCH
             }
 
         test("provider failure remains retryable instead of becoming an unmatched file")

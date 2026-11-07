@@ -41,9 +41,20 @@ class LibraryRunStorageTest :
             val item = fs.getPath("/Memento (2000).mkv").createFile().toMediaLink(MediaKind.MOVIE, Descriptor.VIDEO, directory.id)
             MediaLinkDao(db).insertLink(item)
             val dao = SqliteJobDao(db)
-            val root = dao.enqueue(testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, directory.id.value, "/movies", 0, library.id, directory.id))
+            val root = dao.enqueue(
+                testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, directory.id.value, "/movies", 0, library.id, directory.id),
+            )
             dao.enqueue(
-                testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, item.id.value, "/movies/file", 0, library.id, directory.id, rootJobId = root),
+                testNewJobRow(
+                    Stage.IDENTIFY,
+                    TargetKind.MEDIA_LINK,
+                    item.id.value,
+                    "/movies/file",
+                    0,
+                    library.id,
+                    directory.id,
+                    rootJobId = root,
+                ),
             )
             dao.enqueue(
                 testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, "gone", "/movies/gone", 0, library.id, directory.id, rootJobId = root),
