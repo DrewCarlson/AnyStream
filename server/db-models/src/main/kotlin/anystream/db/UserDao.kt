@@ -81,12 +81,13 @@ class UserDao(
         user: User,
         permissions: Set<Permission>,
     ): User {
-        return db.transactionCoroutine {
-            val newUser: User = db.newRecordAsync(USER, UserRecord(user))
+        return db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val newUser: User = tx.newRecordAsync(USER, UserRecord(user))
             val inserts = permissions.map { permission ->
                 UserPermissionRecord(newUser.id, permission)
             }
-            db
+            tx
                 .batchInsert(inserts)
                 .executeAsync()
                 .await()

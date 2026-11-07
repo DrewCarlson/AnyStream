@@ -20,9 +20,9 @@ package anystream.db.util
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirst
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import kotlinx.coroutines.reactive.awaitSingle
 import org.jooq.*
 import org.jooq.impl.UpdatableRecordImpl
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import org.reactivestreams.Publisher
 
 suspend inline fun <reified R : UpdatableRecordImpl<R>, reified T> DSLContext.newRecordAsync(
@@ -39,7 +39,11 @@ suspend fun <R : Record> DSLContext.fetchCountAsync(
     table: Table<R>,
     vararg condition: Condition,
 ): Int {
-    return transactionCoroutine { fetchCount(table, *condition) }
+    return selectCount()
+        .from(table)
+        .where(*condition)
+        .awaitSingle()
+        .value1()
 }
 
 suspend inline fun <reified K, reified V, R : Record> SelectWhereStep<R>.awaitIntoMap(): Map<K, V> {

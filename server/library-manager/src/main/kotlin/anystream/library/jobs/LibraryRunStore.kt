@@ -29,11 +29,11 @@ import kotlinx.serialization.json.Json
 import org.jooq.DSLContext
 import org.jooq.Record
 
+private val json = Json { ignoreUnknownKeys = true }
+
 internal class LibraryRunStore(
     private val db: DSLContext,
 ) {
-    private val json = Json { ignoreUnknownKeys = true }
-
     private suspend fun execute(
         sql: String,
         vararg args: Any?,

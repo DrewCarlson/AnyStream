@@ -86,24 +86,49 @@ class SqliteJobDao(
     /** Test-only convenience: build the auxiliary daos from the same context. */
     constructor(db: DSLContext) : this(db, anystream.db.LibraryDao(db), anystream.db.MediaLinkDao(db))
 
-    private val runs = LibraryRunStore(db)
+    private val runReader = LibraryRunStore(db)
 
-    override suspend fun reconcileRuns(now: Long) = db.transactionCoroutine { runs.reconcile(now) }
+    private suspend fun <T> transaction(block: suspend JobTransaction.() -> T): T =
+        db.transactionCoroutine { configuration -> JobTransaction(configuration.dsl()).block() }
+
+    private inner class JobTransaction(
+        val tx: DSLContext,
+    ) {
+        val runs = LibraryRunStore(tx)
+
+        suspend fun updateRun(
+            jobId: JobId,
+            at: Long,
+        ) {
+            val job = tx
+                .selectFrom(JOB)
+                .where(JOB.ID.eq(jobId.value.toInt()))
+                .awaitFirstOrNull()
+                ?.toJobRow() ?: return
+            if (job.state == JobState.FAILED && job.targetKind == TargetKind.MEDIA_LINK) {
+                anystream.db.MediaLinkDao(tx).setLifecycleState(MediaLinkId(job.targetId), LifecycleState.FAILED, job.lastError)
+            }
+            if (job.state == JobState.FAILED || job.state == JobState.CANCELLED) runs.settleDependencies(at)
+            runs.refresh((job.rootJobId ?: jobId).value, at)
+        }
+    }
+
+    override suspend fun reconcileRuns(now: Long) = transaction { runs.reconcile(now) }
 
     override suspend fun recordScanFiles(
         rootJobId: JobId,
         before: List<MediaLinkId>,
         current: List<MediaLinkId>,
-    ) = runs.recordFiles(rootJobId, before, current)
+    ) = transaction { runs.recordFiles(rootJobId, before, current) }
 
     override suspend fun cancelRun(
         rootJobId: JobId,
         now: Long,
-    ): Int = db.transactionCoroutine { runs.cancel(rootJobId, now) }
+    ): Int = transaction { runs.cancel(rootJobId, now) }
 
     override suspend fun enqueue(row: NewJobRow): JobId {
-        return db.transactionCoroutine {
-            val allocated = db
+        return transaction {
+            val allocated = tx
                 .resultQuery("UPDATE job_sequence SET next_id = next_id + 1 WHERE id = 1 RETURNING next_id - 1 AS id")
                 .fetchAsync()
                 .await()
@@ -134,7 +159,7 @@ class SqliteJobDao(
                 updatedAt = row.nextAttemptAt,
                 completedAt = null,
             )
-            val newId = db
+            val newId = tx
                 .insertInto(JOB)
                 .set(record)
                 .returning(JOB.ID)
@@ -145,7 +170,7 @@ class SqliteJobDao(
             // Done as a follow-up update because we don't know the assigned id
             // until after the insert returns.
             if (row.rootJobId == null) {
-                db
+                tx
                     .update(JOB)
                     .set(JOB.ROOT_JOB_ID, newId)
                     .where(JOB.ID.eq(newId))
@@ -179,8 +204,8 @@ class SqliteJobDao(
         // index.
         val applyCap = scanInflightCap < Int.MAX_VALUE
         repeat(MAX_CLAIM_RETRIES) {
-            val claimed: JobRow? = db.transactionCoroutine {
-                var query = db
+            val claimed: JobRow? = transaction {
+                var query = tx
                     .select(JOB.ID, JOB.ATTEMPT_COUNT)
                     .from(JOB)
                     .where(JOB.STATE.eq(JobState.PENDING.name))
@@ -188,7 +213,7 @@ class SqliteJobDao(
                     .and(JOB.NEXT_ATTEMPT_AT.le(now))
                     .and(JOB.PARENT_JOB_ID.isNull.or(parentDone))
                 if (applyCap) {
-                    val runningCountForRoot = db
+                    val runningCountForRoot = tx
                         .selectCount()
                         .from(JOB.`as`("r"))
                         .where(field("r.root_job_id", Int::class.java).eq(JOB.ROOT_JOB_ID))
@@ -205,10 +230,10 @@ class SqliteJobDao(
                         JOB.ROOT_JOB_ID.asc(),
                         JOB.ID.asc(),
                     ).limit(1)
-                    .awaitFirstOrNull() ?: return@transactionCoroutine null
+                    .awaitFirstOrNull() ?: return@transaction null
 
                 val id = candidate.value1()!!
-                val updated = db
+                val updated = tx
                     .update(JOB)
                     .set(JOB.STATE, JobState.RUNNING.name)
                     .set(JOB.CLAIMED_AT, now)
@@ -219,9 +244,9 @@ class SqliteJobDao(
                     .and(JOB.STATE.eq(JobState.PENDING.name))
                     .awaitFirstOrNull() ?: 0
 
-                if (updated == 0) return@transactionCoroutine null
+                if (updated == 0) return@transaction null
 
-                val row = db
+                val row = tx
                     .selectFrom(JOB)
                     .where(JOB.ID.eq(id))
                     .awaitFirst()
@@ -249,8 +274,8 @@ class SqliteJobDao(
         jobId: JobId,
         now: Long,
     ) {
-        db.transactionCoroutine {
-            db
+        transaction {
+            tx
                 .update(JOB)
                 .set(JOB.STATE, DSL.`when`(JOB.SHOULD_CANCEL.eq(1), JobState.CANCELLED.name).otherwise(JobState.DONE.name))
                 .set(JOB.UPDATED_AT, now)
@@ -269,18 +294,18 @@ class SqliteJobDao(
         retryAt: Long?,
         terminal: Boolean,
     ) {
-        db.transactionCoroutine {
-            val row = db
+        transaction {
+            val row = tx
                 .selectFrom(JOB)
                 .where(JOB.ID.eq(jobId.value.toInt()))
-                .awaitFirstOrNull() ?: return@transactionCoroutine
+                .awaitFirstOrNull() ?: return@transaction
             val attemptCount = row.attemptCount ?: 0
             val maxAttempts = row.maxAttempts ?: DEFAULT_MAX_ATTEMPTS
             if (!terminal && attemptCount < maxAttempts) {
                 // attemptCount is 1-based (incremented at claim). First retry
                 // uses schedule[0], so index by (attemptCount - 1).
                 val next = retryAt ?: (now + computeBackoffMs((attemptCount - 1).coerceAtLeast(0)))
-                db
+                tx
                     .update(JOB)
                     .set(JOB.STATE, JobState.PENDING.name)
                     .set(JOB.NEXT_ATTEMPT_AT, next)
@@ -292,7 +317,7 @@ class SqliteJobDao(
                     .awaitFirstOrNull()
                 updateRun(jobId, now)
             } else {
-                db
+                tx
                     .update(JOB)
                     .set(JOB.STATE, JobState.FAILED.name)
                     .set(JOB.LAST_ERROR, error)
@@ -309,14 +334,14 @@ class SqliteJobDao(
         jobId: JobId,
         now: Long,
     ) {
-        db.transactionCoroutine {
-            val row = db
+        transaction {
+            val row = tx
                 .selectFrom(JOB)
                 .where(JOB.ID.eq(jobId.value.toInt()))
-                .awaitFirstOrNull() ?: return@transactionCoroutine
+                .awaitFirstOrNull() ?: return@transaction
             when (row.state) {
                 JobState.RUNNING.name -> {
-                    db
+                    tx
                         .update(JOB)
                         .set(JOB.SHOULD_CANCEL, 1)
                         .set(JOB.UPDATED_AT, now)
@@ -326,7 +351,7 @@ class SqliteJobDao(
                 }
 
                 JobState.PENDING.name, JobState.FAILED.name -> {
-                    db
+                    tx
                         .update(JOB)
                         .set(JOB.STATE, JobState.CANCELLED.name)
                         .set(JOB.UPDATED_AT, now)
@@ -359,8 +384,8 @@ class SqliteJobDao(
         jobId: JobId,
         now: Long,
     ) {
-        db.transactionCoroutine {
-            db
+        transaction {
+            tx
                 .update(JOB)
                 .set(JOB.SHOULD_CANCEL, 1)
                 .set(JOB.UPDATED_AT, now)
@@ -374,8 +399,8 @@ class SqliteJobDao(
         jobId: JobId,
         now: Long,
     ) {
-        db.transactionCoroutine {
-            db
+        transaction {
+            tx
                 .update(JOB)
                 .set(JOB.UPDATED_AT, now)
                 .where(JOB.ID.eq(jobId.value.toInt()))
@@ -384,14 +409,14 @@ class SqliteJobDao(
     }
 
     override suspend fun recoverStaleClaims(now: Long): Int {
-        return db.transactionCoroutine {
-            val stale = db
+        return transaction {
+            val stale = tx
                 .select(JOB.ID, JOB.ATTEMPT_COUNT, JOB.MAX_ATTEMPTS, JOB.CLAIMED_BY)
                 .from(JOB)
                 .where(JOB.STATE.eq(JobState.RUNNING.name))
                 .fetchAsync()
                 .await()
-            if (stale.isEmpty()) return@transactionCoroutine 0
+            if (stale.isEmpty()) return@transaction 0
             for (row in stale) {
                 val id = row.value1()!!
                 val priorAttempts = row.value2() ?: 0
@@ -400,7 +425,7 @@ class SqliteJobDao(
                 val nextAttempts = priorAttempts + 1
                 val exhausted = nextAttempts >= maxAttempts
                 val targetState = if (exhausted) JobState.FAILED else JobState.PENDING
-                db
+                tx
                     .update(JOB)
                     .set(JOB.STATE, targetState.name)
                     .set(JOB.ATTEMPT_COUNT, nextAttempts)
@@ -412,7 +437,7 @@ class SqliteJobDao(
                     .awaitFirstOrNull()
                 val message = "stale RUNNING claim from ${claimedBy ?: "<unknown>"}; " +
                     "attempt=$nextAttempts/$maxAttempts"
-                db
+                tx
                     .update(JOB)
                     .set(JOB.LAST_ERROR, message)
                     .set(JOB.COMPLETED_AT, now.takeIf { exhausted })
@@ -809,11 +834,11 @@ class SqliteJobDao(
         status: ScanState?,
         limit: Int,
         beforeJobId: JobId?,
-    ): List<OperationSummaryRow> = runs.list(libraryId, directoryId, kind, status, limit, beforeJobId)
+    ): List<OperationSummaryRow> = runReader.list(libraryId, directoryId, kind, status, limit, beforeJobId)
 
-    override suspend fun activeOperations(): List<OperationSummaryRow> = runs.active()
+    override suspend fun activeOperations(): List<OperationSummaryRow> = runReader.active()
 
-    override suspend fun operationSummary(rootJobId: JobId): OperationSummaryRow? = runs.summary(rootJobId)
+    override suspend fun operationSummary(rootJobId: JobId): OperationSummaryRow? = runReader.summary(rootJobId)
 
     override suspend fun operationDetail(rootJobId: JobId): OperationDetailRow? {
         val summary = operationSummary(rootJobId) ?: return null
@@ -878,18 +903,6 @@ class SqliteJobDao(
         val dirId = record.value1() ?: return null
         val dirPath = resolveDirectoryPath(dirId) ?: return null
         return "$dirPath/${record.value2()!!.value}"
-    }
-
-    private suspend fun updateRun(
-        jobId: JobId,
-        at: Long,
-    ) {
-        val job = get(jobId) ?: return
-        if (job.state == JobState.FAILED && job.targetKind == TargetKind.MEDIA_LINK) {
-            mediaLinkDao.setLifecycleState(MediaLinkId(job.targetId), LifecycleState.FAILED, job.lastError)
-        }
-        if (job.state == JobState.FAILED || job.state == JobState.CANCELLED) runs.settleDependencies(at)
-        runs.refresh((job.rootJobId ?: jobId).value, at)
     }
 
     private suspend fun computeBackoffMs(attempt: Int): Long {

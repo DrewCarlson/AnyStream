@@ -111,6 +111,8 @@ interface ServerGraph {
                 enforceForeignKeys(true)
                 setJournalMode(SQLiteConfig.JournalMode.WAL)
                 setSynchronous(SQLiteConfig.SynchronousMode.NORMAL)
+                setTransactionMode(SQLiteConfig.TransactionMode.IMMEDIATE)
+                setBusyTimeout(30_000)
             }
         }
     }
