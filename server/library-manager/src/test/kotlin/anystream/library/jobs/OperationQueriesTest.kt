@@ -102,7 +102,7 @@ class OperationQueriesTest :
             queries.activeOperations().map { it.rootJobId } shouldBe listOf(refresh)
             dao.complete(refresh, System.currentTimeMillis())
             queries.activeOperations() shouldBe emptyList()
-            dao.recentJobs() shouldBe emptyList()
+            listOf(scan, images, refresh).mapNotNull { dao.get(it) } shouldBe emptyList()
         }
 
         test("listOperations returns scan roots with their kind and trigger")

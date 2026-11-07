@@ -682,33 +682,6 @@ class SqliteJobDao(
             ?.toJobRow()
     }
 
-    override suspend fun recentJobs(limit: Int): List<JobRow> {
-        return db
-            .selectFrom(JOB)
-            .orderBy(JOB.CREATED_AT.desc(), JOB.ID.desc())
-            .limit(limit)
-            .fetchAsync()
-            .await()
-            .map { it.toJobRow() }
-    }
-
-    override suspend fun countByStateAndStage(): Map<Pair<JobState, Stage>, Int> {
-        val rows = db
-            .select(JOB.STATE, JOB.STAGE, count())
-            .from(JOB)
-            .groupBy(JOB.STATE, JOB.STAGE)
-            .fetchAsync()
-            .await()
-        val out = LinkedHashMap<Pair<JobState, Stage>, Int>()
-        for (row in rows) {
-            val state = JobState.valueOf(row.value1()!!)
-            val stage = Stage.valueOf(row.value2()!!)
-            val count = row.value3() ?: 0
-            if (count > 0) out[state to stage] = count
-        }
-        return out
-    }
-
     override suspend fun runningJobs(): List<JobRow> {
         return db
             .selectFrom(JOB)
@@ -717,31 +690,6 @@ class SqliteJobDao(
             .fetchAsync()
             .await()
             .map { it.toJobRow() }
-    }
-
-    override suspend fun jobLog(jobId: JobId): List<JobLogEntry> {
-        val row = get(jobId) ?: return emptyList()
-        return row.lastError
-            ?.let {
-                listOf(JobLogEntry(row.updatedAt, if (row.state == JobState.FAILED) "FAILED" else "RETRY", it))
-            }.orEmpty()
-    }
-
-    override suspend fun lifecycleStateCounts(): Map<LifecycleState, Int> {
-        val rows = db
-            .select(MEDIA_LINK.LIFECYCLE_STATE, count())
-            .from(MEDIA_LINK)
-            .groupBy(MEDIA_LINK.LIFECYCLE_STATE)
-            .fetchAsync()
-            .await()
-        val out = LinkedHashMap<LifecycleState, Int>()
-        for (row in rows) {
-            val raw = row.value1() ?: continue
-            val state = runCatching { LifecycleState.valueOf(raw) }.getOrNull() ?: continue
-            val count = row.value2() ?: 0
-            if (count > 0) out[state] = count
-        }
-        return out
     }
 
     override suspend fun lookupTargetPath(target: CommandTarget): String? {
@@ -792,58 +740,6 @@ class SqliteJobDao(
         return "/${lib.value}/${parts.joinToString("/")}"
     }
 
-    override suspend fun listScans(
-        state: ScanState?,
-        libraryId: LibraryId?,
-        limit: Int,
-        beforeRootJobId: JobId?,
-    ): List<ScanSummaryRow> =
-        listOperations(
-            libraryId,
-            kind = OperationKind.SCAN,
-            status = state,
-            limit = limit,
-            beforeJobId = beforeRootJobId,
-        ).map { it.asScan() }
-
-    override suspend fun scanDetail(rootJobId: JobId): ScanDetailRow? =
-        operationDetail(rootJobId)
-            ?.takeIf {
-                it.summary.kind ==
-                    OperationKind.SCAN
-            }?.let { ScanDetailRow(it.summary.asScan(), it.tasks, it.itemIds) }
-
-    override suspend fun scanSummary(rootJobId: JobId): ScanSummaryRow? =
-        operationSummary(rootJobId)
-            ?.takeIf {
-                it.kind ==
-                    OperationKind.SCAN
-            }?.asScan()
-
-    private fun OperationSummaryRow.asScan() =
-        ScanSummaryRow(
-            rootJobId,
-            libraryId,
-            libraryName,
-            targetPath,
-            state,
-            startedAt,
-            completedAt,
-            totalDescendants,
-            pendingCount,
-            runningCount,
-            doneCount,
-            failedCount,
-            cancelledCount,
-            emptyMap(),
-            perStageProgress,
-            discoveryComplete,
-            dominantStage,
-            itemsAdded,
-            itemsFailed,
-            itemsSkipped,
-        )
-
     override suspend fun scanTasksPage(
         rootJobId: JobId,
         limit: Int,
@@ -862,11 +758,6 @@ class SqliteJobDao(
             .await()
             .map { it.toJobRow() }
     }
-
-    override suspend fun activeScansPerLibrary(): List<ScanSummaryRow> =
-        listOperations(kind = OperationKind.SCAN, status = ScanState.Running, limit = Int.MAX_VALUE)
-            .distinctBy { it.libraryId }
-            .map { it.asScan() }
 
     private fun itemProcessing() =
         exists(

@@ -73,7 +73,6 @@ class LibraryRunStorageTest :
             summary.itemsFailed shouldBe 1
             dao.get(root).shouldBeNull()
             dao.get(child).shouldBeNull()
-            dao.jobLog(child).size shouldBe 0
             dao.operationSummary(root)!!.itemsFailed shouldBe 1
             dao.operationSummary(root)!!.diagnosticsAvailable shouldBe false
             dao

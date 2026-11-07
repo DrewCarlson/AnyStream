@@ -24,13 +24,10 @@ import anystream.library.jobs.FolderActivitySnapshot
 import anystream.library.jobs.ItemDetailRow
 import anystream.library.jobs.ItemSummaryRow
 import anystream.library.jobs.JobDao
-import anystream.library.jobs.JobLogEntry
 import anystream.library.jobs.JobRow
 import anystream.library.jobs.JobState
 import anystream.library.jobs.NewJobRow
-import anystream.library.jobs.ScanDetailRow
 import anystream.library.jobs.ScanState
-import anystream.library.jobs.ScanSummaryRow
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
@@ -109,28 +106,9 @@ class InMemoryJobDao : JobDao {
 
     override suspend fun get(jobId: JobId): JobRow? = null
 
-    override suspend fun recentJobs(limit: Int): List<JobRow> = emptyList()
-
-    override suspend fun countByStateAndStage(): Map<Pair<JobState, Stage>, Int> = emptyMap()
-
     override suspend fun runningJobs(): List<JobRow> = emptyList()
 
-    override suspend fun jobLog(jobId: JobId): List<JobLogEntry> = emptyList()
-
-    override suspend fun lifecycleStateCounts(): Map<LifecycleState, Int> = emptyMap()
-
     override suspend fun lookupTargetPath(target: CommandTarget): String? = resolveTargetPath(target)
-
-    override suspend fun listScans(
-        state: ScanState?,
-        libraryId: LibraryId?,
-        limit: Int,
-        beforeRootJobId: JobId?,
-    ): List<ScanSummaryRow> = emptyList()
-
-    override suspend fun scanDetail(rootJobId: JobId): ScanDetailRow? = null
-
-    override suspend fun scanSummary(rootJobId: JobId): ScanSummaryRow? = null
 
     override suspend fun findItemSummary(mediaLinkId: MediaLinkId): ItemSummaryRow? = null
 
@@ -139,8 +117,6 @@ class InMemoryJobDao : JobDao {
         limit: Int,
         beforeJobId: JobId?,
     ): List<JobRow> = emptyList()
-
-    override suspend fun activeScansPerLibrary(): List<ScanSummaryRow> = emptyList()
 
     override suspend fun listItems(
         libraryId: LibraryId?,

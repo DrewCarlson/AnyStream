@@ -24,7 +24,6 @@ import anystream.library.jobs.FolderActivitySnapshot
 import anystream.library.jobs.ItemDetailRow
 import anystream.library.jobs.ItemSummaryRow
 import anystream.library.jobs.JobDao
-import anystream.library.jobs.JobLogEntry
 import anystream.library.jobs.JobQueue
 import anystream.library.jobs.JobRow
 import anystream.library.jobs.JobState
@@ -98,27 +97,6 @@ class ActivityQueries(
         }
     }
 
-    /** Most-recently-created jobs across all stages, newest first. */
-    suspend fun recentJobs(limit: Int = 100): List<JobRow> = jobDao.recentJobs(limit)
-
-    /**
-     * Current job counts grouped by `(state, stage)`. Only entries with
-     * non-zero counts are returned.
-     */
-    suspend fun jobCountsByState(): Map<Pair<JobState, Stage>, Int> = jobDao.countByStateAndStage()
-
-    /**
-     * Lifecycle-state breakdown across `media_link` rows. Only entries with
-     * non-zero counts are returned.
-     */
-    suspend fun lifecycleStateCounts(): Map<LifecycleState, Int> = jobDao.lifecycleStateCounts()
-
-    /** Latest error for work still in the queue. */
-    suspend fun jobLog(jobId: JobId): List<JobLogEntry> = jobDao.jobLog(jobId)
-
-    /** All RUNNING jobs, oldest claim first. */
-    suspend fun runningJobs(): List<JobRow> = jobDao.runningJobs()
-
     /**
      * Items list with optional library / lifecycle-state filters.
      */
@@ -146,46 +124,7 @@ class ActivityQueries(
         id: Long,
         userId: anystream.models.UserId?,
     ): Boolean = jobDao.dismissProblem(id, userId, System.currentTimeMillis())
-
-    suspend fun snapshot(): ProgressSnapshot {
-        val counts = jobDao.countByStateAndStage()
-        val activeJobCount = counts.entries.filter { it.key.first == JobState.RUNNING }.sumOf { it.value }
-        val pendingJobCount = counts.entries.filter { it.key.first == JobState.PENDING }.sumOf { it.value }
-        val perStageActiveCounts: Map<Stage, Int> = counts.entries
-            .filter { it.key.first == JobState.RUNNING }
-            .associate { it.key.second to it.value }
-        val recentlyCompletedJobs = jobDao
-            .recentJobs(limit = 50)
-            .filter { it.state == JobState.DONE }
-            .take(10)
-        val mediaLinkLifecycleCounts = jobDao.lifecycleStateCounts()
-        return ProgressSnapshot(
-            activeJobCount = activeJobCount,
-            pendingJobCount = pendingJobCount,
-            recentlyCompletedJobs = recentlyCompletedJobs,
-            mediaLinkLifecycleCounts = mediaLinkLifecycleCounts,
-            perStageActiveCounts = perStageActiveCounts,
-        )
-    }
 }
-
-/**
- * Point-in-time view of pipeline progress for the HTTP polling fallback.
- *
- * @property activeJobCount Total RUNNING jobs across all stages.
- * @property pendingJobCount Total PENDING jobs across all stages.
- * @property recentlyCompletedJobs Last 10 DONE jobs, newest first.
- * @property mediaLinkLifecycleCounts Lifecycle-state histogram across
- *   `media_link` rows.
- * @property perStageActiveCounts RUNNING-only counts grouped by stage.
- */
-data class ProgressSnapshot(
-    val activeJobCount: Int,
-    val pendingJobCount: Int,
-    val recentlyCompletedJobs: List<JobRow>,
-    val mediaLinkLifecycleCounts: Map<LifecycleState, Int>,
-    val perStageActiveCounts: Map<Stage, Int>,
-)
 
 /** One folder card row, before view conversion. */
 data class FolderRow(

@@ -370,27 +370,6 @@ class MediaLinkDao(
         return raw?.let { runCatching { LifecycleState.valueOf(it) }.getOrNull() }
     }
 
-    /**
-     * Histogram of `media_link.lifecycle_state` values. Only states with
-     * non-zero counts are returned. Backs the observability "Activity" panel.
-     */
-    suspend fun lifecycleStateCounts(): Map<LifecycleState, Int> {
-        val result = db
-            .select(MEDIA_LINK.LIFECYCLE_STATE, DSL.count())
-            .from(MEDIA_LINK)
-            .groupBy(MEDIA_LINK.LIFECYCLE_STATE)
-            .fetchAsync()
-            .await()
-        val out = LinkedHashMap<LifecycleState, Int>()
-        for (row in result) {
-            val raw = row.value1() ?: continue
-            val state = runCatching { LifecycleState.valueOf(raw) }.getOrNull() ?: continue
-            val count = row.value2() ?: 0
-            if (count > 0) out[state] = count
-        }
-        return out
-    }
-
     suspend fun findLinksToAnalyze(limit: Int = -1): List<MediaLinkId> {
         // todo: add flag to media link when it cannot be probed, then filter here
         return db

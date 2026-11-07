@@ -112,7 +112,6 @@ class SqliteJobDaoTest :
             dao.get(id).shouldBeNull()
             dao.operationSummary(id)!!.state shouldBe ScanState.Completed
             dao.operationSummary(id)!!.completedAt shouldBe 200L
-            dao.jobLog(id) shouldBe emptyList()
         }
 
         test("fail with retries remaining re-queues to PENDING with backoff") {
@@ -192,14 +191,13 @@ class SqliteJobDaoTest :
             rows.map { it.id }.toSet() shouldBe setOf(a, b)
         }
 
-        test("heartbeat updates status without growing the log") {
+        test("heartbeat updates status without touching the last error") {
             val id = dao.enqueue(newRow())
             dao.claim(Stage.DISCOVER, "w", 100).shouldNotBeNull()
-            val logsBefore = dao.jobLog(id)
             dao.heartbeat(id, 250)
             val row = dao.get(id).shouldNotBeNull()
             row.updatedAt shouldBe 250L
-            dao.jobLog(id) shouldBe logsBefore
+            row.lastError shouldBe null
         }
 
         test("markShouldCancel sets the flag without changing state") {
@@ -284,7 +282,7 @@ class SqliteJobDaoTest :
             rowA.claimedAt shouldBe null
             rowA.claimedBy shouldBe null
 
-            dao.jobLog(a).single().detail shouldBe rowA.lastError
+            rowA.lastError.shouldNotBeNull()
 
             // Recovered rows are immediately claimable on the next pass.
             val reclaimed = dao.claim(Stage.DISCOVER, "w3", now = 6_000L)
@@ -363,7 +361,7 @@ class SqliteJobDaoTest :
             childRow.id shouldNotBe rootId
         }
 
-        test("listScans returns DISCOVER roots with descendant aggregates") {
+        test("listOperations returns scan roots with descendant aggregates") {
             val rootId = dao.enqueue(newRow(targetId = "lib_a", path = "/lib_a"))
             // Two identify children + one analyze, all under the same root.
             val c1 = dao.enqueue(
@@ -390,7 +388,7 @@ class SqliteJobDaoTest :
             dao.claim(Stage.IDENTIFY, "w", now = 100).shouldNotBeNull()
             dao.complete(c1, now = 200)
 
-            val scans = dao.listScans()
+            val scans = dao.listOperations(kind = OperationKind.SCAN)
             scans shouldHaveSize 1
             val summary = scans.first()
             summary.rootJobId shouldBe rootId
@@ -400,39 +398,6 @@ class SqliteJobDaoTest :
             summary.doneCount shouldBe 1
             summary.itemsAdded shouldBe 0
             summary.libraryId?.value shouldBe "test-library"
-        }
-
-        test("activeScansPerLibrary returns most-recent active root per library") {
-            // Two roots in the same library, both with pending descendants.
-            val older = dao.enqueue(newRow(targetId = "lib_a", path = "/lib_a", nextAt = 100))
-            dao.enqueue(
-                testNewJobRow(
-                    stage = Stage.IDENTIFY,
-                    targetKind = TargetKind.MEDIA_LINK,
-                    targetId = "m1",
-                    targetPath = "/lib_a/m1",
-                    rootJobId = older,
-                    nextAttemptAt = 0,
-                ),
-            )
-            // Make `older` itself terminal so only descendants drive "active".
-            dao.claim(Stage.DISCOVER, "w", now = 200)
-            dao.complete(older, now = 300)
-            val newer = dao.enqueue(newRow(targetId = "lib_a", path = "/lib_a", nextAt = 1_000))
-            dao.enqueue(
-                testNewJobRow(
-                    stage = Stage.IDENTIFY,
-                    targetKind = TargetKind.MEDIA_LINK,
-                    targetId = "m2",
-                    targetPath = "/lib_a/m2",
-                    rootJobId = newer,
-                    nextAttemptAt = 0,
-                ),
-            )
-
-            val active = dao.activeScansPerLibrary()
-            active shouldHaveSize 1
-            active.first().rootJobId shouldBe newer
         }
 
         test("claim picks lower priority before higher priority at the same next_attempt_at") {
@@ -529,41 +494,6 @@ class SqliteJobDaoTest :
             third.row.id shouldNotBe second.row.id
         }
 
-        test("scanSummary computes the same rollup as scanDetail without loading every task") {
-            val rootJobId = dao.enqueue(newRow(targetId = "lib_x", path = "/lib_x"))
-            val identifyChild = dao.enqueue(
-                testNewJobRow(
-                    stage = Stage.IDENTIFY,
-                    targetKind = TargetKind.MEDIA_LINK,
-                    targetId = "ml1",
-                    targetPath = "/lib_x/ml1",
-                    rootJobId = rootJobId,
-                    nextAttemptAt = 0,
-                ),
-            )
-            dao.enqueue(
-                testNewJobRow(
-                    stage = Stage.IDENTIFY,
-                    targetKind = TargetKind.MEDIA_LINK,
-                    targetId = "ml2",
-                    targetPath = "/lib_x/ml2",
-                    rootJobId = rootJobId,
-                    nextAttemptAt = 0,
-                ),
-            )
-            dao.claim(Stage.IDENTIFY, "w", now = 100L)
-            dao.complete(identifyChild, now = 200L)
-
-            val summary = dao.scanSummary(rootJobId).shouldNotBeNull()
-            val detail = dao.scanDetail(rootJobId).shouldNotBeNull()
-            summary.totalDescendants shouldBe detail.summary.totalDescendants
-            summary.doneCount shouldBe detail.summary.doneCount
-            summary.pendingCount shouldBe detail.summary.pendingCount
-            summary.itemsAdded shouldBe detail.summary.itemsAdded
-            summary.perStageProgress shouldBe detail.summary.perStageProgress
-            summary.state shouldBe detail.summary.state
-        }
-
         test("perStageProgress counts FAILED and CANCELLED jobs as done so a scan with retry-exhausted tasks reaches 100%") {
             // FAILED / CANCELLED are terminal and should count toward `done`
             // in the rollup so progress bars finish at 100% and the scan
@@ -599,15 +529,11 @@ class SqliteJobDaoTest :
             // (terminal), not back to PENDING.
             dao.fail(bad, error = "boom", now = 400L)
 
-            val summaryDirect = dao.scanSummary(rootJobId).shouldNotBeNull()
-            val summaryViaDetail = dao.scanDetail(rootJobId).shouldNotBeNull().summary
-            val identifyDirect = summaryDirect.perStageProgress[Stage.IDENTIFY].shouldNotBeNull()
-            val identifyDetail = summaryViaDetail.perStageProgress[Stage.IDENTIFY].shouldNotBeNull()
-            identifyDirect.total shouldBe 2
-            identifyDirect.done shouldBe 2
-            identifyDetail.total shouldBe 2
-            identifyDetail.done shouldBe 2
-            summaryDirect.state shouldBe ScanState.Partial
+            val summary = dao.operationSummary(rootJobId).shouldNotBeNull()
+            val identify = summary.perStageProgress[Stage.IDENTIFY].shouldNotBeNull()
+            identify.total shouldBe 2
+            identify.done shouldBe 2
+            summary.state shouldBe ScanState.Partial
         }
 
         test("findItemSummary returns the same summary as itemDetail without the timeline") {

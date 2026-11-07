@@ -55,6 +55,8 @@ import anystream.models.api.ItemMatchCandidate
 import anystream.models.api.ItemMatchRequest
 import anystream.models.api.ItemProblemView
 import anystream.models.api.ItemSummaryView
+import anystream.models.api.JobState
+import anystream.models.api.JobView
 import anystream.models.api.LibraryFoldersView
 import anystream.models.api.OperationDetailView
 import anystream.models.api.OperationKindView
@@ -78,6 +80,7 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 import org.drewcarlson.ktor.permissions.withPermission
+import anystream.library.jobs.JobState as DaoJobState
 
 /**
  * Read-only endpoints under `/api/activity/`, powering the Settings →
@@ -315,6 +318,32 @@ class ActivityRoutes(
         return JobId(raw)
     }
 }
+
+internal fun JobRow.toView(): JobView =
+    JobView(
+        id = id.value,
+        stage = stage,
+        targetKind = targetKind.name,
+        targetId = targetId,
+        targetPath = targetPath,
+        state = state.toView(),
+        attemptCount = attemptCount,
+        maxAttempts = maxAttempts,
+        lastError = lastError,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        completedAt = completedAt,
+        rootJobId = rootJobId?.value,
+    )
+
+internal fun DaoJobState.toView(): JobState =
+    when (this) {
+        DaoJobState.PENDING -> JobState.PENDING
+        DaoJobState.RUNNING -> JobState.RUNNING
+        DaoJobState.FAILED -> JobState.FAILED
+        DaoJobState.DONE -> JobState.DONE
+        DaoJobState.CANCELLED -> JobState.CANCELLED
+    }
 
 internal fun OperationDetailRow.toView(): OperationDetailView =
     OperationDetailView(

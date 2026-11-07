@@ -165,60 +165,14 @@ interface JobDao {
     /** Fetch a single job by id. */
     suspend fun get(jobId: JobId): JobRow?
 
-    /**
-     * Most-recently-created jobs across all stages, newest first. Backs the
-     * "Activity" admin panel.
-     */
-    suspend fun recentJobs(limit: Int = 100): List<JobRow>
-
-    /**
-     * Count jobs grouped by `(state, stage)`. Used for dashboard tiles. The
-     * returned map only contains entries with non-zero counts.
-     */
-    suspend fun countByStateAndStage(): Map<Pair<JobState, Stage>, Int>
-
     /** All currently-RUNNING jobs, oldest claim first. */
     suspend fun runningJobs(): List<JobRow>
-
-    /** Latest error for a job still in the execution queue. */
-    suspend fun jobLog(jobId: JobId): List<JobLogEntry>
-
-    /**
-     * Lifecycle-state breakdown across `media_link` rows. The returned map
-     * only contains entries with non-zero counts.
-     */
-    suspend fun lifecycleStateCounts(): Map<LifecycleState, Int>
 
     /**
      * Return the ancestry path for [target] (see [NewJobRow.targetPath] for
      * the format), or `null` if the target cannot be resolved.
      */
     suspend fun lookupTargetPath(target: CommandTarget): String?
-
-    /**
-     * List Scan summaries — one per root DISCOVER job, with aggregate counts
-     * across every descendant rooted at that job.
-     */
-    suspend fun listScans(
-        state: ScanState? = null,
-        libraryId: LibraryId? = null,
-        limit: Int = 50,
-        beforeRootJobId: JobId? = null,
-    ): List<ScanSummaryRow>
-
-    /**
-     * Detail view for a single scan: the summary plus every descendant task,
-     * grouped on the caller side.
-     */
-    suspend fun scanDetail(rootJobId: JobId): ScanDetailRow?
-
-    /**
-     * Summary-only counterpart to [scanDetail]. Computes the same
-     * [ScanSummaryRow] via SQL aggregates without loading every descendant
-     * task into memory. Used by the scan progress broadcaster on every
-     * job event so a 5,000-job scan doesn't read 5,000 rows per emit.
-     */
-    suspend fun scanSummary(rootJobId: JobId): ScanSummaryRow?
 
     /**
      * Lean variant of [itemDetail] that returns just the [ItemSummaryRow]
@@ -237,13 +191,6 @@ interface JobDao {
         limit: Int,
         beforeJobId: JobId? = null,
     ): List<JobRow>
-
-    /**
-     * One [ScanSummaryRow] per library that currently has a non-terminal
-     * Scan. When a library has multiple in-flight scans, only the most
-     * recently-created root is returned.
-     */
-    suspend fun activeScansPerLibrary(): List<ScanSummaryRow>
 
     /**
      * List media-link rows for the Items view. Paged by `(lastEventAt desc,
@@ -295,7 +242,7 @@ interface JobDao {
 
     /**
      * Detail view for a single operation: the rolled-up summary plus every
-     * descendant task. Generalised from [scanDetail] for non-scan kinds.
+     * descendant task. Covers every operation kind.
      */
     suspend fun operationDetail(rootJobId: JobId): OperationDetailRow?
 
@@ -448,41 +395,7 @@ enum class ScanState {
 }
 
 /**
- * Aggregate row for the Scans list. Counts cover every job in the scan's
- * descendant tree (including the root itself).
- */
-data class ScanSummaryRow(
-    val rootJobId: JobId,
-    val libraryId: LibraryId?,
-    val libraryName: String?,
-    val targetPath: String,
-    val state: ScanState,
-    val startedAt: Long,
-    val completedAt: Long?,
-    val totalDescendants: Int,
-    val pendingCount: Int,
-    val runningCount: Int,
-    val doneCount: Int,
-    val failedCount: Int,
-    val cancelledCount: Int,
-    val perStageActiveCounts: Map<Stage, Int>,
-    /**
-     * Per-stage rollup for the drilldown's progress table. Server-computed
-     * so the client doesn't need every descendant task to render the
-     * "Identify 1/87" rows.
-     */
-    val perStageProgress: Map<Stage, StageProgress>,
-    /** Whether the root DISCOVER job itself is in a terminal state. */
-    val discoveryComplete: Boolean,
-    /** The stage with the most RUNNING descendants right now (excluding DISCOVER itself). */
-    val dominantStage: Stage?,
-    val itemsAdded: Int,
-    val itemsFailed: Int,
-    val itemsSkipped: Int,
-)
-
-/**
- * Per-stage rollup carried in [ScanSummaryRow]. `total` is every job in
+ * Per-stage rollup carried in [OperationSummaryRow]. `total` is every job in
  * the stage; `done` is every terminal job (DONE / FAILED / CANCELLED) so
  * the progress bar reaches 100% even when some tasks failed terminally;
  * `running` is `JobState.RUNNING`.
@@ -491,15 +404,6 @@ data class StageProgress(
     val total: Int,
     val done: Int,
     val running: Int,
-)
-
-/**
- * Detail rollup for a single Scan: summary plus the full descendant list.
- */
-data class ScanDetailRow(
-    val summary: ScanSummaryRow,
-    val tasks: List<JobRow>,
-    val itemIds: List<MediaLinkId>,
 )
 
 /**
@@ -736,9 +640,3 @@ data class ClaimedJob(
     val rootJobIdForChildren: JobId
         get() = row.rootJobId ?: row.id
 }
-
-data class JobLogEntry(
-    val at: Long,
-    val event: String,
-    val detail: String?,
-)

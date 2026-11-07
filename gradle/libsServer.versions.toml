@@ -19,7 +19,6 @@ flyway = "org.flywaydb.flyway:12.3.0"
 
 [libraries]
 flyway-core = "org.flywaydb:flyway-core:12.3.0"
-fastObjectPool = "cn.danielw:fast-object-pool:2.2.1"
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 jdbc-sqlite = { module = "org.xerial:sqlite-jdbc", version.ref = "jdbc_sqlite" }
 hikari = "com.zaxxer:HikariCP:6.3.0"
