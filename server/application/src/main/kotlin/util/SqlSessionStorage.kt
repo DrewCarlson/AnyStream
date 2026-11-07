@@ -23,6 +23,7 @@ import anystream.db.tables.references.SESSION
 import anystream.di.ServerScope
 import anystream.json
 import anystream.models.SessionId
+import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.ktor.server.sessions.*
@@ -85,6 +86,10 @@ class SqlSessionStorage(
         } catch (e: Throwable) {
             logger.error("Failed to delete session '$id' from database", e)
         }
+    }
+
+    fun evictUser(userId: UserId) {
+        sessionsCache.values.removeIf { value -> Serializer.deserialize(value).userId == userId }
     }
 
     suspend fun readSession(id: String): UserSession {

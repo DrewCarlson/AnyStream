@@ -18,6 +18,7 @@
 package anystream.db
 
 import anystream.models.Permission
+import anystream.models.SessionId
 import anystream.models.UserId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -120,6 +121,19 @@ class UserDaoTest :
             dao.deleteUser(user.id).shouldBeTrue()
 
             dao.fetchUser(user.id).shouldBeNull()
+        }
+
+        test("delete user removes sessions") {
+            val user = dao.insertUser(createUserObject(), emptySet()).shouldNotBeNull()
+            val other = dao.insertUser(createUserObject(1), emptySet()).shouldNotBeNull()
+            val sessions = SessionsDao(db)
+            sessions.insertOrUpdate(SessionId("deleted"), user.id, "{}")
+            sessions.insertOrUpdate(SessionId("kept"), other.id, "{}")
+
+            dao.deleteUser(user.id).shouldBeTrue()
+
+            sessions.find(SessionId("deleted")).shouldBeNull()
+            sessions.find(SessionId("kept")).shouldNotBeNull()
         }
 
         test("update user - display name") {

@@ -18,12 +18,16 @@
 package anystream.service.user
 
 import anystream.config.AnyStreamConfig
+import anystream.data.UserSession
 import anystream.db.*
 import anystream.models.*
 import anystream.models.api.*
 import anystream.util.ObjectId
+import anystream.util.SqlSessionStorage
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
 import org.jooq.DSLContext
 import kotlin.test.*
 import kotlin.time.Clock
@@ -42,6 +46,7 @@ class UserServiceTest :
                 queries = dao,
                 inviteCodeDao = inviteDao,
                 config = AnyStreamConfig(),
+                sessionStorage = SqlSessionStorage(db, SessionsDao(db)),
             )
         }
 
@@ -174,6 +179,24 @@ class UserServiceTest :
             val response = userService.createUser(body)
 
             assertIs<CreateUserResponse.Success>(response, "Expected success response but was $response")
+        }
+
+        test("delete user invalidates cached sessions") {
+            val sessionStorage = SqlSessionStorage(db, SessionsDao(db))
+            userService = UserService(
+                queries = dao,
+                inviteCodeDao = inviteDao,
+                config = AnyStreamConfig(),
+                sessionStorage = sessionStorage,
+            )
+            val user = dao.insertUser(createUserObject(), emptySet()).shouldNotBeNull()
+            val session = UserSession(user.id, setOf(Permission.Global))
+            sessionStorage.write("session", SqlSessionStorage.Serializer.serialize(session))
+            sessionStorage.readSession("session").userId shouldBe user.id
+
+            userService.deleteUser(user.id) shouldBe true
+
+            shouldThrow<NoSuchElementException> { sessionStorage.read("session") }
         }
 
         test("create session username invalid") {

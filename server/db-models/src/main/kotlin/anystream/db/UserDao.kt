@@ -103,9 +103,16 @@ class UserDao(
     }
 
     suspend fun deleteUser(userId: UserId): Boolean {
-        return db
-            .deleteFrom(USER)
-            .where(USER.ID.eq(userId))
-            .awaitFirstOrNull() == 1
+        return db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            tx
+                .deleteFrom(SESSION)
+                .where(SESSION.USER_ID.eq(userId))
+                .awaitFirstOrNull()
+            tx
+                .deleteFrom(USER)
+                .where(USER.ID.eq(userId))
+                .awaitFirstOrNull() == 1
+        }
     }
 }

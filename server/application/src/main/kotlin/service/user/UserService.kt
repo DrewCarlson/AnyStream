@@ -25,6 +25,7 @@ import anystream.di.ServerScope
 import anystream.models.*
 import anystream.models.api.*
 import anystream.util.ObjectId
+import anystream.util.SqlSessionStorage
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import org.bouncycastle.crypto.generators.OpenBSDBCrypt
@@ -43,6 +44,7 @@ class UserService(
     private val queries: UserDao,
     private val inviteCodeDao: InviteCodeDao,
     private val config: AnyStreamConfig,
+    private val sessionStorage: SqlSessionStorage,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val pairingCodes = ConcurrentHashMap<String, PairingMessage>()
@@ -60,7 +62,7 @@ class UserService(
     }
 
     suspend fun deleteUser(userId: UserId): Boolean {
-        return queries.deleteUser(userId)
+        return queries.deleteUser(userId).also { sessionStorage.evictUser(userId) }
     }
 
     suspend fun createInviteCode(
