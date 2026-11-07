@@ -45,6 +45,8 @@ data class JobView(
     val targetKind: String,
     val targetId: String,
     val targetPath: String,
+    /** File name, title or folder path of the target, when it still exists. */
+    val targetLabel: String? = null,
     val state: JobState,
     val attemptCount: Int,
     val maxAttempts: Int,

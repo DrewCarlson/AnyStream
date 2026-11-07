@@ -74,6 +74,8 @@ class ActivityQueries(
         beforeJobId: JobId?,
     ): List<JobRow> = jobDao.scanTasksPage(rootJobId, limit, beforeJobId)
 
+    suspend fun taskLabels(rows: List<JobRow>): Map<JobId, String> = jobDao.targetLabels(rows)
+
     /**
      * The folder list rendered as the front-door of the Activity surface:
      * one entry per library, each with its root directories' rollups and

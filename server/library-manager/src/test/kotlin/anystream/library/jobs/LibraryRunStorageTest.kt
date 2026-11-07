@@ -33,6 +33,26 @@ class LibraryRunStorageTest :
         val fs by bindFileSystem()
         val day = 24L * 60 * 60 * 1000
 
+        test("task targets are labelled with file names and folder paths") {
+            val libraries = LibraryDao(db)
+            libraries.insertDefaultLibraries()
+            val library = libraries.fetchLibraries().first()
+            val directory = libraries.insertDirectory(null, library.id, "/movies")
+            val item = fs.getPath("/Memento (2000).mkv").createFile().toMediaLink(MediaKind.MOVIE, Descriptor.VIDEO, directory.id)
+            MediaLinkDao(db).insertLink(item)
+            val dao = SqliteJobDao(db)
+            val root = dao.enqueue(testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, directory.id.value, "/movies", 0, library.id, directory.id))
+            dao.enqueue(
+                testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, item.id.value, "/movies/file", 0, library.id, directory.id, rootJobId = root),
+            )
+            dao.enqueue(
+                testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, "gone", "/movies/gone", 0, library.id, directory.id, rootJobId = root),
+            )
+            val tasks = dao.scanTasksPage(root, 10)
+            val labels = dao.targetLabels(tasks)
+            tasks.map { labels[it.id] } shouldBe listOf(null, "Memento (2000).mkv", "/movies")
+        }
+
         test("settled tasks disappear immediately while current file errors survive") {
             val libraries = LibraryDao(db)
             libraries.insertDefaultLibraries()

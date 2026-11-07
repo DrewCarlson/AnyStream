@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.client.util.CommandAction
 import anystream.client.util.CursorPage
+import anystream.client.util.matches
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
@@ -67,7 +68,12 @@ fun FolderDrillIn(
     }
 
     var problem by remember(directoryId) { mutableStateOf<anystream.models.ProblemCode?>(null) }
-    val itemsPager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>("items", directoryId, problem) { cursor ->
+    val itemsPager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>(
+        "items",
+        directoryId,
+        problem,
+        itemFilter = { it.matches(ItemVerbState.ATTENTION, problem, folder?.path) },
+    ) { cursor ->
         val page = client.activity.listItems(
             directoryId = directoryId,
             verbState = ItemVerbState.ATTENTION.takeIf { problem == null },

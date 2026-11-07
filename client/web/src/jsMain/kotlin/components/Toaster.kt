@@ -19,6 +19,7 @@ package anystream.components
 
 import androidx.compose.runtime.*
 import anystream.client.util.CommandAction
+import anystream.client.util.CommandFeedback
 import anystream.client.util.FeedbackLevel
 import anystream.client.util.commandFeedback
 import anystream.commands.CommandAcceptance
@@ -79,7 +80,14 @@ fun Toaster.show(
     link: ToastAction = ToastAction("View library status", "/settings/library"),
     failedRequests: Int = 0,
 ) {
-    val feedback = commandFeedback(action, acceptances, failedRequests)
+    show(commandFeedback(action, acceptances, failedRequests), subject, link)
+}
+
+fun Toaster.show(
+    feedback: CommandFeedback,
+    subject: String? = null,
+    link: ToastAction? = ToastAction("View library status", "/settings/library"),
+) {
     show(feedback.title, feedback.level, listOfNotNull(subject, feedback.detail).joinToString(" · ").ifBlank { null }, link)
 }
 

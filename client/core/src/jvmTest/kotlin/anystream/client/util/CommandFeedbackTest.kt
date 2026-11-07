@@ -79,4 +79,14 @@ class CommandFeedbackTest :
             feedback.title shouldBe "Nothing to scan"
             feedback.level shouldBe FeedbackLevel.Info
         }
+
+        test("preview requests report how many files started") {
+            previewFeedback(0, 0).level shouldBe FeedbackLevel.Info
+            previewFeedback(2, 2).level shouldBe FeedbackLevel.Success
+            previewFeedback(3, 1).let {
+                it.level shouldBe FeedbackLevel.Warning
+                it.detail shouldBe "2 of 3 files couldn't start."
+            }
+            previewFeedback(1, 0).level shouldBe FeedbackLevel.Error
+        }
     })

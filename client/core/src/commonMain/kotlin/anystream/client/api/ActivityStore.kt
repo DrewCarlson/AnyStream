@@ -32,6 +32,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,11 +40,12 @@ import kotlinx.coroutines.withContext
 
 class ActivityStore(
     private val core: AnyStreamApiCore,
-    notifications: NotificationsClient,
+    notifications: Flow<Notification>,
 ) {
     private class Entry(
         val pager: CursorPager<*, *>,
         val libraryId: LibraryId?,
+        val itemFilter: ((ItemSummaryView) -> Boolean)?,
         var subscribers: Int = 0,
     )
 
@@ -51,11 +53,15 @@ class ActivityStore(
     private val mutex = Mutex()
 
     private val stale = mutableSetOf<LibraryId?>()
+
+    // Libraries whose summaries are stale; file lists there only refresh when a file enters them.
+    private val staleSummaries = mutableSetOf<LibraryId?>()
+    private val staleEntries = mutableSetOf<Entry>()
     private val wakeup = Channel<Unit>(Channel.CONFLATED)
 
     init {
         core.scope.launch {
-            notifications.notifications.collect { notification ->
+            notifications.collect { notification ->
                 when (notification) {
                     is Notification.RunChanged -> {
                         patch { patchRun(it, notification.run) }
@@ -63,8 +69,7 @@ class ActivityStore(
                     }
 
                     is Notification.ItemStatusChanged -> {
-                        patch { patchItem(it, notification.item) }
-                        markStale(notification.item.libraryId)
+                        itemChanged(notification.item)
                     }
 
                     is Notification.PreviewsChanged -> {
@@ -88,15 +93,25 @@ class ActivityStore(
         core.scope.launch {
             for (signal in wakeup) {
                 delay(STALE_REFRESH_MS)
-                val libraries = mutex.withLock { stale.toList().also { stale.clear() } }
                 val pagers = mutex.withLock {
+                    fun Set<LibraryId?>.covers(entry: Entry) =
+                        isNotEmpty() && (entry.libraryId == null || null in this || entry.libraryId in this)
                     entries.values
                         .filter { entry ->
                             entry.subscribers > 0 &&
                                 entry.pager.state.value.items
                                     .firstOrNull() !is ActiveActivityView &&
-                                (entry.libraryId == null || null in libraries || entry.libraryId in libraries)
+                                (
+                                    entry in staleEntries ||
+                                        stale.covers(entry) ||
+                                        (entry.itemFilter == null && staleSummaries.covers(entry))
+                                )
                         }.map { it.pager }
+                        .also {
+                            stale.clear()
+                            staleSummaries.clear()
+                            staleEntries.clear()
+                        }
                 }
                 pagers.forEach { it.refreshFirstPage() }
             }
@@ -110,6 +125,28 @@ class ActivityStore(
 
     private suspend fun markStale(libraryId: LibraryId?) {
         mutex.withLock { stale.add(libraryId) }
+        wakeup.trySend(Unit)
+    }
+
+    private suspend fun itemChanged(file: ItemSummaryView) {
+        patch { patchItem(it, file) }
+        val lists = mutex.withLock { entries.values.filter { it.itemFilter != null } }
+        val entered = lists.filter { entry ->
+            @Suppress("UNCHECKED_CAST")
+            val pager = entry.pager as CursorPager<Any?, Any?>
+            val items = pager.state.value.items
+            val matches = entry.itemFilter!!(file)
+            val shown = items.any { it is ItemSummaryView && it.mediaLinkId == file.mediaLinkId }
+            when {
+                items.firstOrNull() is ItemDetailView -> matches
+                shown && !matches -> false.also { pager.remove { it is ItemSummaryView && it.mediaLinkId == file.mediaLinkId } }
+                else -> !shown && matches
+            }
+        }
+        mutex.withLock {
+            staleEntries += entered
+            staleSummaries += file.libraryId
+        }
         wakeup.trySend(Unit)
     }
 
@@ -129,14 +166,19 @@ class ActivityStore(
         active.forEach { it.refresh() }
     }
 
+    /**
+     * Shares one pager per [key] between subscribers. Lists of files pass [itemFilter] so a file
+     * change only refreshes them when the file enters the list; other entries refresh when their library changes.
+     */
     suspend fun <T, C> observe(
         key: List<Any?>,
         libraryId: LibraryId?,
         fetch: suspend (C?) -> CursorPage<T, C>,
+        itemFilter: ((ItemSummaryView) -> Boolean)? = null,
         onReady: (CursorPager<T, C>) -> Unit,
     ) {
         val (entry, first) = mutex.withLock {
-            val entry = entries.getOrPut(key) { Entry(CursorPager(fetch), libraryId) }
+            val entry = entries.getOrPut(key) { Entry(CursorPager(fetch), libraryId, itemFilter) }
             entry.subscribers++
             entry to (entry.subscribers == 1)
         }

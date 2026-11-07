@@ -189,6 +189,9 @@ interface JobDao {
      */
     suspend fun findItemSummary(mediaLinkId: MediaLinkId): ItemSummaryRow?
 
+    /** File names, titles and folder paths for the targets of [rows], keyed by job. */
+    suspend fun targetLabels(rows: List<JobRow>): Map<JobId, String> = emptyMap()
+
     /**
      * Page through a scan's descendant tasks newest-first. [beforeJobId]
      * is the cursor: pass the smallest id from the previous page to fetch

@@ -17,6 +17,7 @@
  */
 package anystream.presentation.media
 
+import anystream.client.util.CommandFeedback
 import anystream.models.api.MediaLookupResponse
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.model.MenuOptionModel
@@ -27,6 +28,8 @@ sealed interface MediaScreenModel : ScreenModel {
     data class Loaded(
         val response: MediaLookupResponse,
         val menuOptions: List<MenuOptionModel>,
+        val feedback: CommandFeedback? = null,
+        val onFeedbackShown: () -> Unit = {},
     ) : MediaScreenModel
 
     data object LoadingFailed : MediaScreenModel

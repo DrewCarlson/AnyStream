@@ -238,7 +238,9 @@ class ActivityRoutes(
             ?.get(limit - 1)
             ?.id
             ?.value
-        call.respond(OperationTasksPageView(tasks = rows.take(limit).map(JobRow::toView), nextBefore = next))
+        val page = rows.take(limit)
+        val labels = activityQueries.taskLabels(page)
+        call.respond(OperationTasksPageView(tasks = page.map { it.toView(labels[it.id]) }, nextBefore = next))
     }
 
     private suspend fun RoutingContext.cancelOperation() {
@@ -319,13 +321,14 @@ class ActivityRoutes(
     }
 }
 
-internal fun JobRow.toView(): JobView =
+internal fun JobRow.toView(targetLabel: String? = null): JobView =
     JobView(
         id = id.value,
         stage = stage,
         targetKind = targetKind.name,
         targetId = targetId,
         targetPath = targetPath,
+        targetLabel = targetLabel,
         state = state.toView(),
         attemptCount = attemptCount,
         maxAttempts = maxAttempts,

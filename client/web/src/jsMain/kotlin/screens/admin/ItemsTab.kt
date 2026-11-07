@@ -28,6 +28,7 @@ import anystream.LocalAnyStreamClient
 import anystream.client.util.CommandAction
 import anystream.client.util.CursorPage
 import anystream.client.util.describe
+import anystream.client.util.matches
 import anystream.client.util.text
 import anystream.components.LocalToaster
 import anystream.components.ToastAction
@@ -91,7 +92,13 @@ fun ItemsTab() {
         "ok" -> ItemVerbState.HEALTHY
         else -> null
     }
-    val pager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>("items", category, problem, folder) { cursor ->
+    val pager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>(
+        "items",
+        category,
+        problem,
+        folder,
+        itemFilter = { it.matches(category, problem) },
+    ) { cursor ->
         val page = client.activity.listItems(
             verbState = category.takeIf { problem == null },
             problem = problem,
@@ -218,7 +225,7 @@ fun ItemTable(
 fun ItemDrillIn(mediaLinkId: MediaLinkId) {
     val client = LocalAnyStreamClient.current
     val router = Router.current
-    val pager = rememberActivityPager<ItemDetailView, Unit>("item", mediaLinkId) {
+    val pager = rememberActivityPager<ItemDetailView, Unit>("item", mediaLinkId, itemFilter = { it.mediaLinkId == mediaLinkId }) {
         CursorPage(listOf(client.activity.itemDetail(mediaLinkId)), null)
     }
     val page by pager.state.collectAsState()

@@ -19,7 +19,9 @@ package anystream.screens
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.components.LocalToaster
 import anystream.components.media.*
+import anystream.components.show
 import anystream.models.*
 import anystream.models.api.*
 import anystream.presentation.media.MediaScreenModel
@@ -65,6 +67,12 @@ private fun MediaDetailsPage(
     model: MediaScreenModel.Loaded,
 ) {
     val client = LocalAnyStreamClient.current
+    val toaster = LocalToaster.current
+    LaunchedEffect(model.feedback) {
+        val feedback = model.feedback ?: return@LaunchedEffect
+        toaster.show(feedback, details.title)
+        model.onFeedbackShown()
+    }
     val seasons = (details.response as? TvShowResponse)?.seasons.orEmpty().sortedBy { it.seasonNumber }
     var selectedSeason by remember { mutableStateOf(seasons.firstOrNull { it.seasonNumber > 0 }?.id ?: seasons.firstOrNull()?.id) }
     var season by remember { mutableStateOf(details.response as? SeasonResponse) }

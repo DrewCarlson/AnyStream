@@ -76,6 +76,24 @@ fun commandFeedback(
     )
 }
 
+fun previewFeedback(
+    files: Int,
+    started: Int,
+): CommandFeedback =
+    when {
+        files == 0 -> CommandFeedback("No video files to preview", level = FeedbackLevel.Info)
+
+        started == files -> CommandFeedback("Preview generation started", level = FeedbackLevel.Success)
+
+        started > 0 -> CommandFeedback(
+            "Preview generation partially started",
+            "${files - started} of $files files couldn't start.",
+            FeedbackLevel.Warning,
+        )
+
+        else -> CommandFeedback("Preview generation didn't start", "Check the file status and try again.", FeedbackLevel.Error)
+    }
+
 fun RejectionReason.message(): String =
     when (this) {
         RejectionReason.UnsupportedMediaKind -> "This media type doesn't support this action."

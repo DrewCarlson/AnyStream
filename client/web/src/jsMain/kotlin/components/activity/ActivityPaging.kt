@@ -38,12 +38,13 @@ fun <T, C> rememberActivityPager(
     resource: String,
     vararg keys: Any?,
     libraryId: anystream.models.LibraryId? = null,
+    itemFilter: ((anystream.models.api.ItemSummaryView) -> Boolean)? = null,
     fetch: suspend (C?) -> CursorPage<T, C>,
 ): CursorPager<T, C> {
     val client = LocalAnyStreamClient.current
     var pager by remember(client, resource, *keys) { mutableStateOf(CursorPager(fetch)) }
     LaunchedEffect(client, resource, *keys) {
-        client.activityStore.observe(listOf(resource) + keys.toList(), libraryId, fetch) { pager = it }
+        client.activityStore.observe(listOf(resource) + keys.toList(), libraryId, fetch, itemFilter) { pager = it }
     }
     return pager
 }

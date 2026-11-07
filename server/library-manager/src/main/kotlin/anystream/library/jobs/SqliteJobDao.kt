@@ -754,6 +754,37 @@ class SqliteJobDao(
         return "/${lib.value}/${parts.joinToString("/")}"
     }
 
+    override suspend fun targetLabels(rows: List<JobRow>): Map<JobId, String> {
+        fun ids(kind: TargetKind) = rows.filter { it.targetKind == kind }.map { it.targetId }.distinct()
+        val labels = mutableMapOf<Pair<TargetKind, String>, String>()
+
+        suspend fun <T : Any> load(
+            kind: TargetKind,
+            query: (List<String>) -> org.jooq.ResultQuery<org.jooq.Record2<T?, String?>>,
+            label: (String) -> String = { it },
+        ) {
+            val ids = ids(kind).ifEmpty { return }
+            query(ids).fetchAsync().await().forEach { record ->
+                val id = record.value1() ?: return@forEach
+                val text = record.value2()?.takeIf { it.isNotBlank() } ?: return@forEach
+                labels[kind to id.toString()] = label(text)
+            }
+        }
+        load(TargetKind.MEDIA_LINK, { ids ->
+            db.select(MEDIA_LINK.ID, MEDIA_LINK.FILE_PATH).from(MEDIA_LINK).where(MEDIA_LINK.ID.`in`(ids.map(::MediaLinkId)))
+        }) { it.substringAfterLast('/').substringAfterLast('\\') }
+        load(TargetKind.METADATA, { ids ->
+            db.select(METADATA.ID, METADATA.TITLE).from(METADATA).where(METADATA.ID.`in`(ids.map(::MetadataId)))
+        })
+        load(TargetKind.DIRECTORY, { ids ->
+            db.select(DIRECTORY.ID, DIRECTORY.FILE_PATH).from(DIRECTORY).where(DIRECTORY.ID.`in`(ids.map(::DirectoryId)))
+        })
+        load(TargetKind.LIBRARY, { ids ->
+            db.select(LIBRARY.ID, LIBRARY.NAME).from(LIBRARY).where(LIBRARY.ID.`in`(ids.map(::LibraryId)))
+        })
+        return rows.mapNotNull { row -> labels[row.targetKind to row.targetId]?.let { row.id to it } }.toMap()
+    }
+
     override suspend fun scanTasksPage(
         rootJobId: JobId,
         limit: Int,

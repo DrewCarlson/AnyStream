@@ -213,7 +213,7 @@ private fun TaskTable(tasks: List<JobView>) {
                 Div({ classes("as-task-stage") }) { Text(task.stage.name) }
                 Div { JobStatusPill(task.state) }
                 Div({ classes("as-task-target") }) {
-                    Div { Text(task.targetId) }
+                    Div({ title(task.targetId) }) { Text(task.targetLabel ?: task.targetId) }
                     task.lastError?.let { err ->
                         Div({ classes("as-task-error") }) { Text(err) }
                     }

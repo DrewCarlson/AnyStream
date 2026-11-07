@@ -62,5 +62,5 @@ class AnyStreamClient(
     val metadataRefresh = MetadataRefreshApiClient(core = core)
     val settings = SettingsApiClient(core = core)
     val activity = ActivityApiClient(core = core)
-    val activityStore = anystream.client.api.ActivityStore(core, notifications)
+    val activityStore = anystream.client.api.ActivityStore(core, notifications.notifications)
 }

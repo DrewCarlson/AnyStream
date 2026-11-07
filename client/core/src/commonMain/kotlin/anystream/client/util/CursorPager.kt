@@ -63,6 +63,10 @@ class CursorPager<T, C>(
         mutableState.update { it.copy(items = it.items.map(transform)) }
     }
 
+    fun remove(predicate: (T) -> Boolean) {
+        mutableState.update { it.copy(items = it.items.filterNot(predicate)) }
+    }
+
     suspend fun loadMore() = load(refresh = false)
 
     private suspend fun load(refresh: Boolean) =

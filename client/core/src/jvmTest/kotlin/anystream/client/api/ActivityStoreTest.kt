@@ -19,6 +19,7 @@ package anystream.client.api
 
 import anystream.client.util.CursorPage
 import anystream.client.util.CursorPager
+import anystream.client.util.matches
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
@@ -30,6 +31,7 @@ import anystream.models.api.FolderView
 import anystream.models.api.ItemSummaryView
 import anystream.models.api.ItemVerbState
 import anystream.models.api.LibraryFoldersView
+import anystream.models.api.Notification
 import anystream.models.api.OperationKindView
 import anystream.models.api.OperationStateView
 import anystream.models.api.OperationSummaryView
@@ -38,6 +40,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -45,7 +48,7 @@ class ActivityStoreTest :
     FunSpec({
         test("subscribers share a snapshot and only affected libraries refresh") {
             val (core, _) = fakeCore { respondJson("{}") }
-            val store = ActivityStore(core, NotificationsClient(core))
+            val store = ActivityStore(core, MutableSharedFlow())
             val aRequests = AtomicInteger()
             val bRequests = AtomicInteger()
             val ready = Channel<CursorPager<Int, Unit>>(Channel.UNLIMITED)
@@ -151,5 +154,73 @@ class ActivityStoreTest :
             val changed = item("a", LifecycleState.READY)
             patchItem(item("a", LifecycleState.FAILED), changed) shouldBe changed
             patchItem(item("b", LifecycleState.FAILED), changed) shouldBe item("b", LifecycleState.FAILED)
+        }
+
+        test("file lists refresh only when a changed file enters them") {
+            val (core, _) = fakeCore { respondJson("{}") }
+            val notifications = MutableSharedFlow<Notification>()
+            val store = ActivityStore(core, notifications)
+
+            fun file(
+                id: String,
+                verb: ItemVerbState,
+            ) = ItemSummaryView(MediaLinkId(id), LibraryId("lib"), "Movies", "/movies/$id.mkv", LifecycleState.FAILED, 0, null, null, verb)
+            val requests = AtomicInteger()
+            val ready = Channel<CursorPager<ItemSummaryView, Unit>>(Channel.UNLIMITED)
+            val observers = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                observers.launch {
+                    store.observe<ItemSummaryView, Unit>(
+                        listOf("items"),
+                        null,
+                        {
+                            val n = requests.incrementAndGet()
+                            CursorPage(
+                                if (n ==
+                                    1
+                                ) {
+                                    listOf(file("a", ItemVerbState.BROKEN))
+                                } else {
+                                    listOf(file("c", ItemVerbState.BROKEN))
+                                },
+                                null,
+                            )
+                        },
+                        itemFilter = { it.matches(ItemVerbState.ATTENTION) },
+                    ) { ready.trySend(it) }
+                }
+                val pager = withTimeout(5_000) { ready.receive() }
+                withTimeout(5_000) { pager.state.first { it.items.size == 1 } }
+                withTimeout(5_000) { notifications.subscriptionCount.first { it > 0 } }
+
+                notifications.emit(Notification.ItemStatusChanged(file("b", ItemVerbState.HEALTHY)))
+                notifications.emit(Notification.ItemStatusChanged(file("a", ItemVerbState.HEALTHY)))
+                withTimeout(5_000) { pager.state.first { it.items.isEmpty() } }
+                delay(2_500)
+                requests.get() shouldBe 1
+
+                notifications.emit(Notification.ItemStatusChanged(file("c", ItemVerbState.UNMATCHED)))
+                withTimeout(5_000) { pager.state.first { it.items.map { item -> item.mediaLinkId } == listOf(MediaLinkId("c")) } }
+                requests.get() shouldBe 2
+            } finally {
+                observers.cancel()
+                core.http.close()
+                core.scope.cancel()
+            }
+        }
+
+        test("list filters mirror the server's item filters") {
+            fun file(
+                verb: ItemVerbState,
+                path: String = "/movies/a.mkv",
+            ) = ItemSummaryView(MediaLinkId("a"), LibraryId("lib"), "Movies", path, LifecycleState.FAILED, 0, null, null, verb)
+            file(ItemVerbState.BROKEN).matches(ItemVerbState.ATTENTION) shouldBe true
+            file(ItemVerbState.UNMATCHED).matches(ItemVerbState.ATTENTION) shouldBe true
+            file(ItemVerbState.IN_FLIGHT).matches(ItemVerbState.ATTENTION) shouldBe false
+            file(ItemVerbState.HEALTHY).matches(ItemVerbState.HEALTHY) shouldBe true
+            file(ItemVerbState.HEALTHY).matches(null) shouldBe true
+            file(ItemVerbState.BROKEN).matches(ItemVerbState.ATTENTION, anystream.models.ProblemCode.NO_MATCH) shouldBe false
+            file(ItemVerbState.BROKEN, "/shows/a.mkv").matches(ItemVerbState.ATTENTION, folderPath = "/movies/") shouldBe false
+            file(ItemVerbState.BROKEN, "/movies-old/a.mkv").matches(ItemVerbState.ATTENTION, folderPath = "/movies") shouldBe false
         }
     })

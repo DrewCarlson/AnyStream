@@ -20,10 +20,16 @@ package anystream.presentation.media
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.util.CommandAction
+import anystream.client.util.CommandFeedback
+import anystream.client.util.commandFeedback
+import anystream.client.util.previewFeedback
 import anystream.models.Descriptor
 import anystream.models.MetadataId
 import anystream.models.Permission
@@ -38,6 +44,7 @@ import anystream.presentation.model.MenuOptionModel
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -87,15 +94,17 @@ class MediaScreenPresenter(
         val hasManagePermission = remember(permissions) {
             client.user.hasPermission(Permission.ManageCollection)
         }
+        var feedback by remember { mutableStateOf<CommandFeedback?>(null) }
         val menuOptions = if (hasManagePermission) {
-            produceViewMenuOptions() + produceManageMenuOptions(response, client, scope)
+            produceViewMenuOptions() + produceManageMenuOptions(response, client, scope) { feedback = it }
         } else {
             produceViewMenuOptions()
         }
-        println(permissions)
         return MediaScreenModel.Loaded(
             response = response,
             menuOptions = menuOptions,
+            feedback = feedback,
+            onFeedbackShown = { feedback = null },
         )
     }
 
@@ -109,24 +118,25 @@ class MediaScreenPresenter(
         response: MediaLookupResponse,
         client: AnyStreamClient,
         scope: CoroutineScope,
+        onFeedback: (CommandFeedback) -> Unit,
     ): List<MenuOptionModel> {
         return listOfNotNull(
-            // TODO(step-E): re-wire "Analyze Files" once a coordinator command exists; the legacy
-            //  analyzeMediaLink path was removed in Step D.
-            MenuOptionModel(
-                label = "Fix Match",
-                onClick = {},
-            ),
-            refreshMenuOption(response, client, scope),
+            refreshMenuOption(response, client, scope, onFeedback),
             MenuOptionModel(
                 label = "Generate Preview",
                 onClick = {
                     scope.launch {
-                        response.mediaLinks
-                            .filter { it.descriptor == Descriptor.VIDEO }
-                            .forEach { link ->
+                        val videos = response.mediaLinks.filter { it.descriptor == Descriptor.VIDEO }
+                        val started = videos.count { link ->
+                            try {
                                 client.library.generatePreview(link.id)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                false
                             }
+                        }
+                        onFeedback(previewFeedback(videos.size, started))
                     }
                 },
             ),
@@ -150,6 +160,7 @@ class MediaScreenPresenter(
         response: MediaLookupResponse,
         client: AnyStreamClient,
         scope: CoroutineScope,
+        onFeedback: (CommandFeedback) -> Unit,
     ): MenuOptionModel? {
         val (mediaId, depth) = when (response) {
             is MovieResponse -> response.movie.id to RefreshDepth.SELF_ONLY
@@ -165,9 +176,14 @@ class MediaScreenPresenter(
             label = "Refresh Metadata",
             onClick = {
                 scope.launch {
-                    runCatching {
-                        client.library.refreshMetadata(mediaId, depth)
+                    val result = try {
+                        commandFeedback(CommandAction.RefreshMetadata, listOf(client.library.refreshMetadata(mediaId, depth)))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        commandFeedback(CommandAction.RefreshMetadata, emptyList(), failedRequests = 1)
                     }
+                    onFeedback(result)
                 }
             },
         )
