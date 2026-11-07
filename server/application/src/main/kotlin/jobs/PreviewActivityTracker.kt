@@ -45,11 +45,11 @@ class PreviewActivityTracker(
             if (active.compareAndSet(current, current + activity)) break
         }
         try {
-            bus.emit(Notification.LibraryActivityChanged(activity.libraryId))
+            bus.emit(Notification.PreviewsChanged(active.value))
             work()
         } finally {
             active.update { items -> items.filterNot { it.mediaLinkId == activity.mediaLinkId } }
-            bus.tryEmit(Notification.LibraryActivityChanged(activity.libraryId))
+            bus.tryEmit(Notification.PreviewsChanged(active.value))
         }
     }
 }

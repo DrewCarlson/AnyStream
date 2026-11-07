@@ -19,7 +19,21 @@ package anystream.client.api
 
 import anystream.client.util.CursorPage
 import anystream.client.util.CursorPager
+import anystream.models.DirectoryId
 import anystream.models.LibraryId
+import anystream.models.LifecycleState
+import anystream.models.MediaKind
+import anystream.models.MediaLinkId
+import anystream.models.api.ActiveActivityView
+import anystream.models.api.FolderListView
+import anystream.models.api.FolderView
+import anystream.models.api.ItemSummaryView
+import anystream.models.api.ItemVerbState
+import anystream.models.api.LibraryFoldersView
+import anystream.models.api.OperationKindView
+import anystream.models.api.OperationStateView
+import anystream.models.api.OperationSummaryView
+import anystream.models.api.TriggerView
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.*
@@ -68,5 +82,74 @@ class ActivityStoreTest :
                 core.http.close()
                 core.scope.cancel()
             }
+        }
+
+        fun run(
+            id: Long,
+            pending: Int,
+            settled: Boolean = false,
+        ) = OperationSummaryView(
+            rootJobId = id,
+            kind = OperationKindView.SCAN,
+            trigger = TriggerView.MANUAL,
+            libraryId = LibraryId("lib"),
+            libraryName = "Movies",
+            directoryId = DirectoryId("folder"),
+            targetPath = "/movies",
+            state = if (pending > 0) OperationStateView.Running else OperationStateView.Completed,
+            startedAt = id,
+            completedAt = if (pending > 0) null else id + 1,
+            totalDescendants = 1,
+            pendingCount = pending,
+            runningCount = 0,
+            doneCount = 1 - pending,
+            failedCount = 0,
+            cancelledCount = 0,
+            perStageProgress = emptyMap(),
+            dominantStage = null,
+            itemsAdded = 0,
+            itemsFailed = 0,
+            itemsSkipped = 0,
+            lastError = null,
+            diagnosticsAvailable = !settled,
+        )
+
+        test("run changes update live activity and folder status in place") {
+            val active = ActiveActivityView(listOf(run(1, pending = 1)))
+            (patchRun(active, run(2, pending = 1)) as ActiveActivityView).operations.map { it.rootJobId } shouldBe listOf(2L, 1L)
+            (patchRun(active, run(1, pending = 0, settled = true)) as ActiveActivityView).operations shouldBe emptyList()
+
+            val folders = FolderListView(
+                listOf(
+                    LibraryFoldersView(
+                        LibraryId("lib"),
+                        "Movies",
+                        MediaKind.MOVIE,
+                        listOf(FolderView(DirectoryId("folder"), LibraryId("lib"), "/movies", 1, 0, 0, null)),
+                    ),
+                ),
+            )
+            val running = patchRun(folders, run(3, pending = 1)) as FolderListView
+            running.libraries
+                .single()
+                .folders
+                .single()
+                .activeOperation
+                ?.rootJobId shouldBe 3L
+            val done = patchRun(running, run(3, pending = 0)) as FolderListView
+            done.libraries.single().folders.single().let {
+                it.activeOperation shouldBe null
+                it.latestScan?.rootJobId shouldBe 3L
+            }
+        }
+
+        test("file changes replace the matching row only") {
+            fun item(
+                id: String,
+                state: LifecycleState,
+            ) = ItemSummaryView(MediaLinkId(id), LibraryId("lib"), "Movies", "/movies/$id.mkv", state, 0, null, null, ItemVerbState.BROKEN)
+            val changed = item("a", LifecycleState.READY)
+            patchItem(item("a", LifecycleState.FAILED), changed) shouldBe changed
+            patchItem(item("b", LifecycleState.FAILED), changed) shouldBe item("b", LifecycleState.FAILED)
         }
     })

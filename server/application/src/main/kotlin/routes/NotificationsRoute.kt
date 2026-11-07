@@ -21,7 +21,6 @@ import anystream.data.UserSession
 import anystream.di.ServerScope
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.TargetKind
-import anystream.library.observability.ItemActivityNotifier
 import anystream.library.observability.ItemProcessingTracker
 import anystream.library.observability.LibraryActivityNotifier
 import anystream.library.observability.NotificationBus
@@ -77,7 +76,6 @@ import kotlinx.serialization.json.Json
 class NotificationsRoute(
     private val bus: NotificationBus,
     private val jobDao: JobDao,
-    @Suppress("unused") private val itemActivityNotifier: ItemActivityNotifier,
     @Suppress("unused") private val serverLogNotifier: ServerLogNotifier,
     // Force eager instantiation of notification producers; Metro only
     // creates @SingleIn classes when something depends on them.
@@ -193,8 +191,13 @@ internal class NotificationBatchBuffer(
         require(capacity > 0)
     }
 
+    private var overflowed = false
+
     fun add(notification: Notification) {
-        if (pending.size == capacity) pending.removeFirst()
+        if (pending.size == capacity) {
+            pending.removeFirst()
+            overflowed = true
+        }
         pending.addLast(notification)
     }
 
@@ -202,6 +205,10 @@ internal class NotificationBatchBuffer(
         if (pending.isEmpty()) {
             null
         } else {
-            NotificationBatch(pending.toList()).also { pending.clear() }
+            val dropped = if (overflowed) listOf(Notification.ResyncRequired) else emptyList()
+            NotificationBatch(dropped + pending).also {
+                pending.clear()
+                overflowed = false
+            }
         }
 }

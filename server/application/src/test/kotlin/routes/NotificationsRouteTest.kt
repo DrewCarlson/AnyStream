@@ -49,11 +49,15 @@ class NotificationsRouteTest :
             viewer.canReceive(NotificationScope.User(user)) shouldBe true
             admin.canReceive(NotificationScope.User(UserId("other"))) shouldBe false
         }
-        test("bounded batches drop oldest entries and drain exactly once") {
+        test("bounded batches drop oldest entries, ask for a resync and drain exactly once") {
             val buffer = NotificationBatchBuffer(3)
             repeat(5) { buffer.add(Notification.ServerLog("INFO", it.toLong(), "$it")) }
-            buffer.drain()!!.notifications.map { (it as Notification.ServerLog).message } shouldBe listOf("2", "3", "4")
+            val batch = buffer.drain()!!.notifications
+            batch.first() shouldBe Notification.ResyncRequired
+            batch.drop(1).map { (it as Notification.ServerLog).message } shouldBe listOf("2", "3", "4")
             buffer.drain() shouldBe null
+            buffer.add(Notification.ServerLog("INFO", 6, "6"))
+            buffer.drain()!!.notifications.size shouldBe 1
         }
         test("websocket authenticates sends a snapshot batches notifications and filters other users") {
             testApplication {

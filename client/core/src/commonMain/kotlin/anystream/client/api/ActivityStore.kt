@@ -20,13 +20,18 @@ package anystream.client.api
 import anystream.client.util.CursorPage
 import anystream.client.util.CursorPager
 import anystream.models.LibraryId
+import anystream.models.api.ActiveActivityView
+import anystream.models.api.FolderListView
+import anystream.models.api.FolderView
+import anystream.models.api.ItemDetailView
+import anystream.models.api.ItemSummaryView
 import anystream.models.api.Notification
+import anystream.models.api.OperationKindView
+import anystream.models.api.OperationSummaryView
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -45,30 +50,55 @@ class ActivityStore(
     private val entries = mutableMapOf<List<Any?>, Entry>()
     private val mutex = Mutex()
 
-    private val dirty = mutableSetOf<LibraryId?>()
+    private val stale = mutableSetOf<LibraryId?>()
     private val wakeup = Channel<Unit>(Channel.CONFLATED)
 
     init {
         core.scope.launch {
-            notifications.notifications
-                .filter {
-                    it is Notification.LibraryActivityChanged || it is Notification.ItemChanged ||
-                        it is Notification.MediaChanged || it is Notification.SessionReady
-                }.collect { notification ->
-                    val libraryId = when (notification) {
-                        is Notification.LibraryActivityChanged -> notification.libraryId
-                        is Notification.MediaChanged -> notification.libraryId
-                        else -> null
+            notifications.notifications.collect { notification ->
+                when (notification) {
+                    is Notification.RunChanged -> {
+                        patch { patchRun(it, notification.run) }
+                        if (notification.run.completedAt != null) markStale(notification.run.libraryId)
                     }
-                    mutex.withLock { dirty.add(libraryId) }
-                    wakeup.trySend(Unit)
+
+                    is Notification.ItemStatusChanged -> {
+                        patch { patchItem(it, notification.item) }
+                        markStale(notification.item.libraryId)
+                    }
+
+                    is Notification.PreviewsChanged -> {
+                        patch { (it as? ActiveActivityView)?.copy(previews = notification.previews) ?: it }
+                    }
+
+                    is Notification.MediaChanged -> {
+                        markStale(notification.libraryId)
+                    }
+
+                    is Notification.SessionReady, Notification.ResyncRequired -> {
+                        invalidate()
+                    }
+
+                    else -> {
+                        Unit
+                    }
                 }
+            }
         }
         core.scope.launch {
             for (signal in wakeup) {
-                delay(500)
-                val libraries = mutex.withLock { dirty.toList().also { dirty.clear() } }
-                if (null in libraries) invalidate() else libraries.forEach { invalidate(it) }
+                delay(STALE_REFRESH_MS)
+                val libraries = mutex.withLock { stale.toList().also { stale.clear() } }
+                val pagers = mutex.withLock {
+                    entries.values
+                        .filter { entry ->
+                            entry.subscribers > 0 &&
+                                entry.pager.state.value.items
+                                    .firstOrNull() !is ActiveActivityView &&
+                                (entry.libraryId == null || null in libraries || entry.libraryId in libraries)
+                        }.map { it.pager }
+                }
+                pagers.forEach { it.refreshFirstPage() }
             }
         }
         core.scope.launch {
@@ -76,6 +106,17 @@ class ActivityStore(
                 mutex.withLock { entries.values.forEach { it.pager.clear() } }
             }
         }
+    }
+
+    private suspend fun markStale(libraryId: LibraryId?) {
+        mutex.withLock { stale.add(libraryId) }
+        wakeup.trySend(Unit)
+    }
+
+    private suspend fun patch(transform: (Any?) -> Any?) {
+        val pagers = mutex.withLock { entries.values.map { it.pager } }
+        @Suppress("UNCHECKED_CAST")
+        pagers.forEach { (it as CursorPager<Any?, Any?>).update(transform) }
     }
 
     suspend fun invalidate(libraryId: LibraryId? = null) {
@@ -114,4 +155,75 @@ class ActivityStore(
             }
         }
     }
+
+    private companion object {
+        const val STALE_REFRESH_MS = 2_000L
+    }
 }
+
+internal fun patchRun(
+    item: Any?,
+    run: OperationSummaryView,
+): Any? =
+    when (item) {
+        is OperationSummaryView -> {
+            if (item.rootJobId == run.rootJobId) run else item
+        }
+
+        is ActiveActivityView -> {
+            val others = item.operations.filterNot { it.rootJobId == run.rootJobId }
+            val operations = if (run.diagnosticsAvailable) (others + run).sortedByDescending { it.startedAt } else others
+            item.copy(operations = operations)
+        }
+
+        is FolderListView -> {
+            item.copy(
+                libraries = item.libraries.map { library ->
+                    if (library.libraryId != run.libraryId) {
+                        library
+                    } else {
+                        library.copy(folders = library.folders.map { patchFolder(it, run) })
+                    }
+                },
+            )
+        }
+
+        else -> {
+            item
+        }
+    }
+
+private fun patchFolder(
+    folder: FolderView,
+    run: OperationSummaryView,
+): FolderView {
+    if (run.directoryId != null && run.directoryId != folder.directoryId) return folder
+    val active = run.pendingCount + run.runningCount > 0
+    val latest = folder.latestScan
+    return folder.copy(
+        activeOperation = when {
+            active -> run
+            folder.activeOperation?.rootJobId == run.rootJobId -> null
+            else -> folder.activeOperation
+        },
+        latestScan = if (run.kind == OperationKindView.SCAN &&
+            run.directoryId == folder.directoryId &&
+            (latest == null || run.rootJobId >= latest.rootJobId)
+        ) {
+            run
+        } else {
+            latest
+        },
+        operationErrors = folder.operationErrors.map { if (it.rootJobId == run.rootJobId) run else it },
+    )
+}
+
+internal fun patchItem(
+    item: Any?,
+    file: ItemSummaryView,
+): Any? =
+    when (item) {
+        is ItemSummaryView -> if (item.mediaLinkId == file.mediaLinkId) file else item
+        is ItemDetailView -> if (item.summary.mediaLinkId == file.mediaLinkId) item.copy(summary = file) else item
+        else -> item
+    }

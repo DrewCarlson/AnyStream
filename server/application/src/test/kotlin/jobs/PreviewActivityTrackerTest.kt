@@ -40,10 +40,10 @@ class PreviewActivityTrackerTest :
                 try {
                     tracker.track(item) {
                         tracker.snapshot() shouldBe listOf(item)
-                        withTimeout(2_000) { events.receive() } shouldBe Notification.LibraryActivityChanged(item.libraryId)
+                        withTimeout(2_000) { events.receive() } shouldBe Notification.PreviewsChanged(listOf(item))
                     }
                     tracker.snapshot() shouldBe emptyList()
-                    withTimeout(2_000) { events.receive() } shouldBe Notification.LibraryActivityChanged(item.libraryId)
+                    withTimeout(2_000) { events.receive() } shouldBe Notification.PreviewsChanged(emptyList())
                 } finally {
                     collector.cancelAndJoin()
                 }

@@ -34,16 +34,35 @@ class NotificationProducersTest :
     FunSpec({
         val db: DSLContext by bindTestDatabase()
 
-        test("lifecycle changes invalidate items without a media addition") {
+        test("lifecycle changes publish the file's current status") {
+            val libraries = anystream.db.LibraryDao(db)
+            libraries.insertDefaultLibraries()
+            val library = libraries.fetchLibraries().first()
+            val directory = libraries.insertDirectory(null, library.id, "/movies")
+            val link = MediaLink(
+                id = MediaLinkId("unmatched"),
+                directoryId = directory.id,
+                filePath = "/movies/unmatched.mkv",
+                mediaKind = MediaKind.MOVIE,
+                type = MediaLinkType.LOCAL,
+                descriptor = Descriptor.VIDEO,
+                createdAt = kotlin.time.Clock.System
+                    .now(),
+                updatedAt = kotlin.time.Clock.System
+                    .now(),
+            )
+            anystream.db.MediaLinkDao(db).insertLink(link)
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             val bus = NotificationBus()
             val publisher = LifecyclePublisher()
-            ItemActivityNotifier(publisher, bus, scope)
+            LibraryActivityNotifier(SqliteJobDao(db), publisher, libraries, bus, scope)
             try {
                 coroutineScope {
                     val notification = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(2_000) { bus.events.first() } }
-                    publisher.emit(LifecycleEvent.Discovered(MediaLinkId("unmatched")))
-                    notification.await() shouldBe Notification.ItemChanged(MediaLinkId("unmatched"))
+                    publisher.emit(LifecycleEvent.Discovered(link.id))
+                    val item = (notification.await() as Notification.ItemStatusChanged).item
+                    item.mediaLinkId shouldBe link.id
+                    item.libraryName shouldBe library.name
                 }
             } finally {
                 scope.cancel()
@@ -100,39 +119,22 @@ class NotificationProducersTest :
                 notification.await() shouldBe Notification.MediaChanged(LibraryId("lib"), 2, 1)
             }
         }
-        test("folder bursts coalesce without leaving one delayed snapshot per job") {
-            val realDao = SqliteJobDao(db)
+        test("run bursts coalesce into one current snapshot per run") {
+            val dao = SqliteJobDao(db)
             val libraries = anystream.db.LibraryDao(db)
-            libraries.insertDefaultLibraries()
-            val library = libraries.fetchLibraries().first()
-            val directory = libraries.insertDirectory(null, library.id, "/movies")
-            val id = realDao.enqueue(
-                testNewJobRow(
-                    Stage.DISCOVER,
-                    TargetKind.DIRECTORY,
-                    directory.id.value,
-                    "/movies",
-                    0,
-                    library.id,
-                    directory.id,
-                ),
-            )
-            val row = realDao.get(id)!!
-            val snapshot = realDao.folderActivity(library.id, directory.id)!!
-            val dao = io.mockk.mockk<JobDao>()
-            io.mockk.coEvery { dao.get(id) } returns row
-            io.mockk.coEvery { dao.folderActivity(library.id, directory.id) } returns snapshot
-            val queueEvents = kotlinx.coroutines.flow.MutableSharedFlow<JobQueueEvent>(extraBufferCapacity = 512)
-            val queue = io.mockk.mockk<JobQueue>()
-            io.mockk.every { queue.events } returns queueEvents
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             val bus = NotificationBus()
-            LibraryActivityNotifier(queue, dao, bus, scope)
+            LibraryActivityNotifier(dao, LifecyclePublisher(), libraries, bus, scope)
             val events = Channel<Notification>(Channel.UNLIMITED)
             scope.launch(start = CoroutineStart.UNDISPATCHED) { bus.events.collect { events.send(it) } }
             try {
-                repeat(100) { queueEvents.emit(JobQueueEvent.Enqueued(id, Stage.DISCOVER)) }
-                withTimeout(2_000) { events.receive() } shouldBe Notification.LibraryActivityChanged(library.id)
+                val root = dao.enqueue(testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, "folder", "/movies", 0))
+                repeat(20) {
+                    dao.enqueue(testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, "file-$it", "/movies/$it", 0, rootJobId = root))
+                }
+                val run = (withTimeout(2_000) { events.receive() } as Notification.RunChanged).run
+                run.rootJobId shouldBe root.value
+                run.totalDescendants shouldBe 21
                 delay(600)
                 events.tryReceive().isFailure shouldBe true
             } finally {

@@ -46,19 +46,36 @@ sealed interface Notification {
         override val scope: NotificationScope get() = NotificationScope.User(userId)
     }
 
+    /** A run's counters or state changed. Coalesced per run and always sent when a run settles. */
     @Serializable
-    @SerialName("activity.item_changed")
-    data class ItemChanged(
-        val mediaLinkId: MediaLinkId,
+    @SerialName("activity.run_changed")
+    data class RunChanged(
+        val run: OperationSummaryView,
+    ) : Notification {
+        override val scope: NotificationScope get() = NotificationScope.Global
+    }
+
+    /** A file's lifecycle state or open problems changed. */
+    @Serializable
+    @SerialName("activity.item_status_changed")
+    data class ItemStatusChanged(
+        val item: ItemSummaryView,
     ) : Notification {
         override val scope: NotificationScope get() = NotificationScope.Global
     }
 
     @Serializable
-    @SerialName("activity.changed")
-    data class LibraryActivityChanged(
-        val libraryId: LibraryId,
+    @SerialName("activity.previews_changed")
+    data class PreviewsChanged(
+        val previews: List<PreviewActivityView>,
     ) : Notification {
+        override val scope: NotificationScope get() = NotificationScope.Global
+    }
+
+    /** Events were dropped for this connection; reload state over REST. */
+    @Serializable
+    @SerialName("resync_required")
+    data object ResyncRequired : Notification {
         override val scope: NotificationScope get() = NotificationScope.Global
     }
 

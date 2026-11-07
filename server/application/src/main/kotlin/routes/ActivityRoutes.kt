@@ -37,6 +37,7 @@ import anystream.library.jobs.StageProgress
 import anystream.library.observability.ActivityQueries
 import anystream.library.observability.FolderRow
 import anystream.library.observability.LibraryFoldersRow
+import anystream.library.observability.toView
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
@@ -315,63 +316,10 @@ class ActivityRoutes(
     }
 }
 
-internal fun StageProgress.toView(): StageProgressView = StageProgressView(total = total, done = done, running = running)
-
-internal fun OperationSummaryRow.toView(): OperationSummaryView =
-    OperationSummaryView(
-        rootJobId = rootJobId.value,
-        kind = kind.toView(),
-        trigger = trigger.toView(),
-        libraryId = libraryId,
-        libraryName = libraryName,
-        directoryId = directoryId,
-        targetPath = targetPath,
-        state = state.toView(),
-        startedAt = startedAt,
-        completedAt = completedAt,
-        totalDescendants = totalDescendants,
-        pendingCount = pendingCount,
-        runningCount = runningCount,
-        doneCount = doneCount,
-        failedCount = failedCount,
-        cancelledCount = cancelledCount,
-        perStageProgress = perStageProgress.mapValues { it.value.toView() },
-        dominantStage = dominantStage,
-        itemsAdded = itemsAdded,
-        itemsFailed = itemsFailed,
-        itemsSkipped = itemsSkipped,
-        lastError = lastError,
-        filesTotal = filesTotal,
-        filesProcessed = filesProcessed,
-        itemsUpdated = itemsUpdated,
-        itemsRemoved = itemsRemoved,
-        discoveryComplete = discoveryComplete,
-        backgroundTasks = backgroundTasks,
-        diagnosticsAvailable = diagnosticsAvailable,
-        cause = cause,
-        requestedBy = requestedBy,
-        lastProblemCode = lastProblemCode,
-    )
-
 internal fun OperationDetailRow.toView(): OperationDetailView =
     OperationDetailView(
         summary = summary.toView(),
     )
-
-internal fun OperationKind.toView(): OperationKindView =
-    when (this) {
-        OperationKind.SCAN -> OperationKindView.SCAN
-        OperationKind.REFRESH_METADATA -> OperationKindView.REFRESH_METADATA
-        OperationKind.REFETCH_IMAGES -> OperationKindView.REFETCH_IMAGES
-        OperationKind.IDENTIFY -> OperationKindView.IDENTIFY
-        OperationKind.OTHER -> OperationKindView.OTHER
-    }
-
-internal fun JobTrigger.toView(): TriggerView =
-    when (this) {
-        JobTrigger.MANUAL -> TriggerView.MANUAL
-        JobTrigger.AUTO -> TriggerView.AUTO
-    }
 
 internal fun FolderRow.toView(): FolderView =
     FolderView(
@@ -395,41 +343,6 @@ internal fun LibraryFoldersRow.toView(): LibraryFoldersView =
         libraryName = library.name,
         mediaKind = library.mediaKind,
         folders = folders.map(FolderRow::toView),
-    )
-
-internal fun ItemSummaryRow.toView(libraryNames: Map<LibraryId, String>): ItemSummaryView =
-    ItemSummaryView(
-        mediaLinkId = mediaLinkId,
-        libraryId = libraryId,
-        libraryName = libraryId?.let(libraryNames::get),
-        filePath = filePath,
-        lifecycleState = lifecycleState,
-        lifecycleUpdatedAt = lifecycleUpdatedAt,
-        metadataId = metadataId,
-        metadataTitle = metadataTitle,
-        verbState = when {
-            processing -> anystream.models.api.ItemVerbState.IN_FLIGHT
-            problems.any { it.code == ProblemCode.NO_MATCH } -> anystream.models.api.ItemVerbState.UNMATCHED
-            problems.any { it.code.needsAttention } -> anystream.models.api.ItemVerbState.BROKEN
-            lifecycleState == LifecycleState.READY -> anystream.models.api.ItemVerbState.HEALTHY
-            else -> anystream.models.api.ItemVerbState.BROKEN
-        },
-        problems = problems.map(ItemProblemRow::toView),
-    )
-
-internal fun ItemProblemRow.toView(): ItemProblemView =
-    ItemProblemView(
-        id = id,
-        mediaLinkId = mediaLinkId,
-        stage = stage,
-        target = target,
-        code = code,
-        message = message,
-        retryAt = retryAt,
-        firstAt = firstAt,
-        lastAt = lastAt,
-        cause = cause,
-        runId = runId?.value,
     )
 
 internal fun ItemChangeRow.toView(userName: String?): ItemChangeView =
@@ -458,12 +371,3 @@ internal fun RoutingContext.currentUserId(): UserId? = call.principal<UserSessio
 private data class CancelOperationResponse(
     val cancelledJobs: Int,
 )
-
-internal fun ScanState.toView(): OperationStateView =
-    when (this) {
-        ScanState.Running -> OperationStateView.Running
-        ScanState.Completed -> OperationStateView.Completed
-        ScanState.Failed -> OperationStateView.Failed
-        ScanState.Cancelled -> OperationStateView.Cancelled
-        ScanState.Partial -> OperationStateView.Partial
-    }

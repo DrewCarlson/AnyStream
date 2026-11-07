@@ -20,6 +20,7 @@ package anystream.client.util
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -52,6 +53,15 @@ class CursorPager<T, C>(
         }
 
     suspend fun refresh() = load(refresh = true)
+
+    /** Refreshes when only the first page is loaded; deeper lists keep their rows and rely on [update]. */
+    suspend fun refreshFirstPage() {
+        if (pagesLoaded <= 1) refresh()
+    }
+
+    fun update(transform: (T) -> T) {
+        mutableState.update { it.copy(items = it.items.map(transform)) }
+    }
 
     suspend fun loadMore() = load(refresh = false)
 
