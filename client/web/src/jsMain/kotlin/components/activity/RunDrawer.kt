@@ -27,11 +27,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.client.util.CursorPage
+import anystream.client.util.label
+import anystream.client.util.text
+import anystream.models.RunCause
 import anystream.models.api.JobView
 import anystream.models.api.OperationStateView
 import anystream.models.api.OperationSummaryView
-import anystream.models.api.TriggerView
 import anystream.util.friendlyDuration
+import anystream.util.relativeTimeAgo
 import kotlinx.browser.document
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
@@ -41,21 +44,27 @@ import org.w3c.dom.events.Event
 import org.w3c.dom.events.KeyboardEvent
 
 /**
- * Diagnostic drawer that slides in from the right. Always scoped to a
- * single operation. Shows the per-stage worker task list with paging.
+ * One run, from the right edge: what started it, how far it got, what it
+ * changed and what went wrong, with its raw tasks as diagnostics while it runs.
  *
  * Esc closes; clicking the backdrop closes; the drawer itself absorbs
  * its own clicks.
  */
 @Composable
-fun TasksDrawer(
+fun RunDrawer(
     operation: OperationSummaryView,
     onClose: () -> Unit,
+    onOpenProblems: (OperationSummaryView) -> Unit,
 ) {
     val client = LocalAnyStreamClient.current
-    var currentOperation by remember(operation.rootJobId) { mutableStateOf(operation) }
+    val runPager = rememberActivityPager<OperationSummaryView, Unit>("run", operation.rootJobId, libraryId = operation.libraryId) {
+        CursorPage(listOf(client.activity.operationDetail(operation.rootJobId).summary), null)
+    }
+    val currentOperation = runPager.state
+        .collectAsState()
+        .value.items
+        .firstOrNull() ?: operation
     val pager = rememberActivityPager<JobView, Long>("tasks", operation.rootJobId, libraryId = operation.libraryId) { cursor ->
-        if (cursor == null) currentOperation = client.activity.operationDetail(operation.rootJobId).summary
         val page = client.activity.operationTasks(operation.rootJobId, limit = 50, before = cursor)
         CursorPage(page.tasks, page.nextBefore)
     }
@@ -80,17 +89,17 @@ fun TasksDrawer(
             classes("as-tasks-drawer")
             attr("role", "dialog")
             attr("aria-modal", "true")
-            attr("aria-label", "Operation tasks")
+            attr("aria-label", "Run details")
             onClick { it.stopPropagation() }
         }) {
             Div({ classes("as-tasks-drawer-header") }) {
                 Div({ classes("as-tasks-drawer-header-text") }) {
-                    Div({ classes("as-tasks-drawer-eyebrow") }) { Text("Tasks · diagnostic") }
+                    Div({ classes("as-tasks-drawer-eyebrow") }) { Text("Run · ${currentOperation.cause.label()}") }
                     Div({ classes("as-tasks-drawer-title") }) {
                         BiIcon(operation.kind.bootstrapIcon())
                         Span({ classes("as-tasks-drawer-title-label") }) { Text(operation.kind.label()) }
                         StatusPill(currentOperation.state)
-                        if (operation.trigger == TriggerView.MANUAL) ManualBadge()
+                        if (currentOperation.cause == RunCause.USER) ManualBadge()
                     }
                     Div({ classes("as-tasks-drawer-target") }) {
                         Text("${operation.libraryName ?: operation.libraryId.value} · ${operation.targetPath}")
@@ -104,25 +113,83 @@ fun TasksDrawer(
             }
 
             Div({ classes("as-tasks-drawer-body") }) {
-                Div { Text("Tasks are temporary while work is running. Only the latest run summary and current file issues are kept.") }
-                if (!currentOperation.diagnosticsAvailable) {
-                    Div({ classes("as-tasks-drawer-empty") }) { Text("Work has finished. The result is saved in the latest run summary.") }
-                }
-                SectionTitle(
-                    label = "Worker tasks",
-                    trailing = {
-                        Span({ classes("as-tasks-drawer-count") }) {
-                            Text("${tasks.size} loaded")
+                RunSummary(currentOperation)
+                if (currentOperation.itemsFailed > 0 || currentOperation.lastError != null) {
+                    SectionTitle("Problems")
+                    currentOperation.lastError?.let { error ->
+                        val title = currentOperation.lastProblemCode?.text()?.title
+                        Div({ classes("as-folder-status-error") }) { Text(listOfNotNull(title, error).joinToString(": ")) }
+                    }
+                    if (currentOperation.itemsFailed > 0) {
+                        Button({
+                            classes("as-btn-secondary")
+                            onClick { onOpenProblems(currentOperation) }
+                        }) {
+                            val count = currentOperation.itemsFailed
+                            Text("Review ${if (count == 1) "1 file" else "$count files"} with problems")
                         }
-                    },
-                )
-                when {
-                    page.loading && tasks.isEmpty() -> Div { Text("Loading tasks…") }
-                    page.failed && tasks.isEmpty() -> Unit
-                    tasks.isEmpty() -> Div({ classes("as-tasks-drawer-empty") }) { Text("No active tasks.") }
-                    else -> TaskTable(tasks)
+                    }
                 }
-                PageControls(pager, page)
+                if (currentOperation.diagnosticsAvailable) {
+                    Disclosure("Diagnostics") {
+                        SectionTitle(
+                            label = "Worker tasks",
+                            trailing = {
+                                Span({ classes("as-tasks-drawer-count") }) {
+                                    Text("${tasks.size} loaded")
+                                }
+                            },
+                        )
+                        when {
+                            page.loading && tasks.isEmpty() -> Div { Text("Loading tasks…") }
+                            page.failed && tasks.isEmpty() -> Unit
+                            tasks.isEmpty() -> Div({ classes("as-tasks-drawer-empty") }) { Text("No active tasks.") }
+                            else -> TaskTable(tasks)
+                        }
+                        PageControls(pager, page)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RunSummary(run: OperationSummaryView) {
+    val end = run.completedAt ?: kotlin.js.Date
+        .now()
+        .toLong()
+    val outcomes = buildList {
+        if (run.filesTotal > 0) add("${run.filesProcessed} of ${run.filesTotal} files")
+        if (run.itemsAdded > 0) add("${run.itemsAdded} added")
+        if (run.itemsUpdated > 0) add("${run.itemsUpdated} updated")
+        if (run.itemsRemoved > 0) add("${run.itemsRemoved} removed")
+        if (run.itemsSkipped > 0) add("${run.itemsSkipped} unchanged")
+        if (run.itemsFailed > 0) add("${run.itemsFailed} with problems")
+        if (run.backgroundTasks > 0) add("${run.backgroundTasks} artwork downloads left")
+    }
+    Div({ classes("as-run-summary") }) {
+        Span { Text("Started ${relativeTimeAgo(run.startedAt)}") }
+        Span { Text(friendlyDuration(((end - run.startedAt) / 1_000).coerceAtLeast(0))) }
+        outcomes.forEach { Span { Text(it) } }
+    }
+    if (run.diagnosticsAvailable && run.perStageProgress.isNotEmpty()) {
+        Div({ classes("as-run-stages") }) {
+            run.perStageProgress.forEach { (stage, progress) ->
+                Div({ classes("as-run-stage") }) {
+                    Span { Text(stageLabel(stage)) }
+                    Span {
+                        Text(
+                            "${progress.done} of ${progress.total}" + if (progress.running >
+                                0
+                            ) {
+                                " · ${progress.running} running"
+                            } else {
+                                ""
+                            },
+                        )
+                    }
+                }
             }
         }
     }

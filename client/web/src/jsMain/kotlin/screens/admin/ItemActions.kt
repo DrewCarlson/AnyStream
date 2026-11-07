@@ -20,6 +20,8 @@ package anystream.screens.admin
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.client.util.CommandAction
+import anystream.client.util.ProblemFix
+import anystream.client.util.text
 import anystream.components.LocalToaster
 import anystream.components.ToastAction
 import anystream.components.activity.BiIcon
@@ -36,12 +38,13 @@ import org.jetbrains.compose.web.dom.*
 @Composable
 fun ItemActions(
     item: ItemSummaryView,
+    matching: Boolean,
+    onMatchingChange: (Boolean) -> Unit,
     onChanged: suspend () -> Unit,
 ) {
     val client = LocalAnyStreamClient.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
-    var matching by remember(item.mediaLinkId) { mutableStateOf(false) }
     var query by remember(item.mediaLinkId) { mutableStateOf(item.metadataTitle.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -68,27 +71,32 @@ fun ItemActions(
     }
 
     val processing = item.verbState == ItemVerbState.IN_FLIGHT
-    P({ classes("as-item-guidance") }) {
-        Text(
-            when (item.verbState) {
-                ItemVerbState.UNMATCHED -> "No matching title found. Search for the movie or series and choose the correct result."
-                ItemVerbState.BROKEN -> "Processing couldn't finish. Review the error, check the file or service, then retry."
-                ItemVerbState.IN_FLIGHT -> "This file is being processed. Its status will update automatically."
-                else -> "This file is ready to watch. You can change its match if the title is incorrect."
-            },
-        )
+    val fixes = item.problems.map { it.code.text().fix }
+    if (item.problems.isEmpty()) {
+        P({ classes("as-item-guidance") }) {
+            Text(
+                when (item.verbState) {
+                    ItemVerbState.UNMATCHED -> "No matching title found. Search for the movie or series and choose the correct result."
+                    ItemVerbState.BROKEN -> "Processing couldn't finish. Check the file or service, then retry."
+                    ItemVerbState.IN_FLIGHT -> "This file is being processed. Its status will update automatically."
+                    else -> "This file is ready to watch. You can change its match if the title is incorrect."
+                },
+            )
+        }
     }
     Div({ classes("as-item-actions") }) {
-        Button({
-            classes("as-item-primary-action")
-            if (busy || processing) disabled()
-            attr("aria-expanded", matching.toString())
-            onClick { matching = !matching }
-        }) {
-            BiIcon("bi-search")
-            Text(if (matching) "Close matching" else "Choose match")
+        if (ProblemFix.Match !in fixes || matching) {
+            Button({
+                classes("as-item-primary-action")
+                if (busy || processing) disabled()
+                attr("aria-expanded", matching.toString())
+                onClick { onMatchingChange(!matching) }
+            }) {
+                BiIcon("bi-search")
+                Text(if (matching) "Close matching" else "Choose match")
+            }
         }
-        if (item.verbState != ItemVerbState.HEALTHY) {
+        if (item.verbState != ItemVerbState.HEALTHY && ProblemFix.Retry !in fixes) {
             Button({
                 if (busy || processing) disabled()
                 onClick {
@@ -194,7 +202,7 @@ fun ItemActions(
                                         ToastAction("View file status", "/settings/library/items/${item.mediaLinkId.value}"),
                                     ) { client.activity.matchItem(item.mediaLinkId, remote) }
                                 ) {
-                                    matching = false
+                                    onMatchingChange(false)
                                 }
                                 onChanged()
                             }

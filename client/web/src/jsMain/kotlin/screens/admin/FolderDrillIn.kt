@@ -20,8 +20,10 @@ package anystream.screens.admin
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.client.util.CommandAction
 import anystream.client.util.CursorPage
@@ -64,10 +66,12 @@ fun FolderDrillIn(
         } ?: (null to null)
     }
 
-    val itemsPager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>("items", directoryId) { cursor ->
+    var problem by remember(directoryId) { mutableStateOf<anystream.models.ProblemCode?>(null) }
+    val itemsPager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>("items", directoryId, problem) { cursor ->
         val page = client.activity.listItems(
             directoryId = directoryId,
-            verbState = ItemVerbState.ATTENTION,
+            verbState = ItemVerbState.ATTENTION.takeIf { problem == null },
+            problem = problem,
             limit = 25,
             beforeUpdatedAt = cursor?.first,
             beforeMediaLinkId = cursor?.second,
@@ -108,6 +112,7 @@ fun FolderDrillIn(
     anystream.components.activity.FolderCard(
         folder,
         onOpenTasks = onOpenTasks,
+        onOpenProblem = { problem = it },
         onRescan = {
             scope.launch {
                 toaster.submit(CommandAction.Scan, folder.path) { client.library.scanDirectory(folder.directoryId) }
@@ -130,6 +135,7 @@ fun FolderDrillIn(
     )
 
     SectionTitle("Needs attention")
+    anystream.components.activity.ProblemGroups(directoryId = directoryId, selected = problem, onSelect = { problem = it })
     if (folderItems.isNotEmpty() || (!itemsPage.loading && !itemsPage.failed)) {
         ItemsInFolderSection(folderItems) { mediaLinkId ->
             router.navigate("/settings/library/items/${mediaLinkId.value}")

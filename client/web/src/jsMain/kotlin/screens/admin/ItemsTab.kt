@@ -22,18 +22,34 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.client.util.CommandAction
 import anystream.client.util.CursorPage
+import anystream.client.util.describe
+import anystream.client.util.text
+import anystream.components.LocalToaster
+import anystream.components.ToastAction
+import anystream.components.ToastLevel
 import anystream.components.activity.ItemStatePill
 import anystream.components.activity.PageControls
+import anystream.components.activity.ProblemCard
+import anystream.components.activity.ProblemGroups
 import anystream.components.activity.rememberActivityPager
+import anystream.components.submit
+import anystream.models.DirectoryId
 import anystream.models.MediaLinkId
+import anystream.models.ProblemCode
 import anystream.models.api.ItemDetailView
 import anystream.models.api.ItemSummaryView
 import anystream.models.api.ItemVerbState
 import anystream.util.relativeTimeAgo
 import app.softwork.routingcompose.Router
+import io.ktor.http.Url
+import kotlinx.browser.window
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.H2
@@ -62,6 +78,9 @@ private val VERB_CATEGORIES = listOf(
 fun ItemsTab() {
     val client = LocalAnyStreamClient.current
     val router = Router.current
+    val link = remember { Url(window.location.href).parameters }
+    val folder = remember { link["directoryId"]?.let(::DirectoryId) }
+    var problem by remember { mutableStateOf(link["problem"]?.let { code -> ProblemCode.entries.firstOrNull { it.name == code } }) }
     var filter by remember { mutableStateOf("attention") }
 
     val category = when (filter) {
@@ -72,9 +91,11 @@ fun ItemsTab() {
         "ok" -> ItemVerbState.HEALTHY
         else -> null
     }
-    val pager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>("items", category) { cursor ->
+    val pager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>("items", category, problem, folder) { cursor ->
         val page = client.activity.listItems(
-            verbState = category,
+            verbState = category.takeIf { problem == null },
+            problem = problem,
+            directoryId = folder,
             limit = 25,
             beforeUpdatedAt = cursor?.first,
             beforeMediaLinkId = cursor?.second,
@@ -85,15 +106,21 @@ fun ItemsTab() {
     val active = VERB_CATEGORIES.first { it.key == filter }
 
     H3({ classes("as-attention-title") }) { Text("Review library files") }
-    P({ classes("as-items-verb-descr") }) { Text(active.descr) }
+    P({ classes("as-items-verb-descr") }) { Text(problem?.text()?.explanation ?: active.descr) }
+    if (filter == "attention") {
+        ProblemGroups(directoryId = folder, selected = problem, onSelect = { problem = it })
+    }
     Div({ classes("as-activity-toolbar") }) {
         Div({ classes("as-items-verb-chips") }) {
             VERB_CATEGORIES.forEach { c ->
                 Button({
                     classes("as-items-verb-chip", "tone-${c.tone}")
-                    if (filter == c.key) classes("active")
-                    attr("aria-pressed", (filter == c.key).toString())
-                    onClick { filter = c.key }
+                    if (filter == c.key && problem == null) classes("active")
+                    attr("aria-pressed", (filter == c.key && problem == null).toString())
+                    onClick {
+                        filter = c.key
+                        problem = null
+                    }
                 }) {
                     Text(c.label)
                 }
@@ -153,10 +180,26 @@ fun ItemTable(
                     Div({ classes("as-item-hint") }) {
                         Text(
                             when (item.verbState) {
-                                ItemVerbState.UNMATCHED -> "Choose a matching title"
-                                ItemVerbState.BROKEN -> item.problems.firstOrNull()?.message ?: "Review the error and retry processing"
-                                ItemVerbState.IN_FLIGHT -> "Processing this file…"
-                                else -> "Ready to watch"
+                                ItemVerbState.UNMATCHED -> {
+                                    "Choose a matching title"
+                                }
+
+                                ItemVerbState.BROKEN -> {
+                                    item.problems
+                                        .firstOrNull()
+                                        ?.code
+                                        ?.text()
+                                        ?.title
+                                        ?: "Review the error and retry processing"
+                                }
+
+                                ItemVerbState.IN_FLIGHT -> {
+                                    "Processing this file…"
+                                }
+
+                                else -> {
+                                    "Ready to watch"
+                                }
                             },
                         )
                     }
@@ -192,6 +235,22 @@ fun ItemDrillIn(mediaLinkId: MediaLinkId) {
         return
     }
     val item = view.summary
+    val toaster = LocalToaster.current
+    val scope = rememberCoroutineScope()
+    var matching by remember(item.mediaLinkId) { mutableStateOf(false) }
+    var busy by remember(item.mediaLinkId) { mutableStateOf(false) }
+
+    fun act(request: suspend () -> Unit) {
+        scope.launch {
+            busy = true
+            try {
+                request()
+                client.activityStore.invalidate(item.libraryId)
+            } finally {
+                busy = false
+            }
+        }
+    }
     Div({
         classes("as-item-detail")
         attr("aria-busy", page.loading.toString())
@@ -207,21 +266,43 @@ fun ItemDrillIn(mediaLinkId: MediaLinkId) {
             if (item.metadataTitle != null) {
                 Div({ classes("as-item-drill-path") }) { Text(item.filePath.substringAfterLast('/')) }
             }
-            if (item.verbState == ItemVerbState.BROKEN) {
-                item.problems.firstOrNull()?.message?.let { err ->
-                    Div({ classes("as-item-drill-error") }) { Text(err) }
-                }
+            view.lastChange?.let { change ->
+                Div({ classes("as-item-last-change") }) { Text("${change.describe()} · ${relativeTimeAgo(change.at)}") }
             }
-            ItemActions(item) { client.activityStore.invalidate(item.libraryId) }
+            item.problems.forEach { problem ->
+                ProblemCard(
+                    problem,
+                    busy = busy || item.verbState == ItemVerbState.IN_FLIGHT,
+                    onRetry = {
+                        act {
+                            toaster.submit(
+                                CommandAction.RetryProcessing,
+                                item.metadataTitle ?: item.filePath.substringAfterLast('/'),
+                                ToastAction("View file status", "/settings/library/items/${item.mediaLinkId.value}"),
+                            ) { client.activity.retryProblem(problem.id) }
+                        }
+                    },
+                    onMatch = { matching = true },
+                    onConfirm = {
+                        act {
+                            try {
+                                client.activity.dismissProblem(problem.id)
+                                toaster.show("Match kept", ToastLevel.Success, item.metadataTitle)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                toaster.show("Couldn't keep the match", ToastLevel.Error, "Try again.")
+                            }
+                        }
+                    },
+                )
+            }
+            ItemActions(item, matching, onMatchingChange = { matching = it }) { client.activityStore.invalidate(item.libraryId) }
         }
         anystream.components.activity.Disclosure("Technical details") {
             Div({ classes("as-item-diagnostics") }) {
                 H3 { Text("File location") }
                 P({ classes("as-diagnostic-path") }) { Text(item.filePath) }
-                item.problems.forEach { problem ->
-                    H3 { Text("Current issue") }
-                    P { Text(problem.message ?: problem.code.name) }
-                }
             }
         }
         PageControls(pager, page, showLoading = false)

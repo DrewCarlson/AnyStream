@@ -151,6 +151,9 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
                                 folder,
                                 onOpenTasks = onOpenTasks,
                                 onOpen = { router.navigate("/settings/library/folders/${folder.directoryId.value}") },
+                                onOpenProblem = { code ->
+                                    router.navigate("/settings/library/items?problem=${code.name}&directoryId=${folder.directoryId.value}")
+                                },
                                 onRescan = {
                                     scope.launch {
                                         toaster.submit(

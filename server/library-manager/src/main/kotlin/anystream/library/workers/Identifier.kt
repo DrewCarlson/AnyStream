@@ -428,7 +428,7 @@ class Identifier(
     private suspend fun unmatched(linkId: MediaLinkId): WorkerOutcome<JobResult> {
         mediaLinkDao.setLifecycleState(linkId, LifecycleState.SCANNED)
         lifecycle.emit(LifecycleEvent.Discovered(linkId))
-        return WorkerOutcome.Success(JobResult(problem = JobProblem(ProblemCode.NO_MATCH, "No matching title found")))
+        return WorkerOutcome.Success(JobResult(problem = JobProblem(ProblemCode.NO_MATCH)))
     }
 
     private suspend fun enqueueRefresh(

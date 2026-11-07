@@ -18,17 +18,20 @@
 package anystream.screens.admin
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
-import anystream.components.activity.TasksDrawer
+import anystream.components.activity.RunDrawer
 import anystream.models.DirectoryId
 import anystream.models.MediaLinkId
 import anystream.models.api.OperationSummaryView
 import app.softwork.routingcompose.RouteBuilder
 import app.softwork.routingcompose.Router
+import io.ktor.http.Url
+import kotlinx.browser.window
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.H2
@@ -37,8 +40,15 @@ import org.jetbrains.compose.web.dom.Text
 
 @Composable
 fun RouteBuilder.ActivityRoutes() {
-    val state = rememberActivityState(LocalAnyStreamClient.current)
+    val client = LocalAnyStreamClient.current
+    val router = Router.current
+    val state = rememberActivityState(client)
     var drawerOp by remember { mutableStateOf<OperationSummaryView?>(null) }
+    val path by router.getPath("/")
+    LaunchedEffect(path) {
+        val run = Url(window.location.href).parameters["run"]?.toLongOrNull() ?: return@LaunchedEffect
+        drawerOp = runCatching { client.activity.operationDetail(run).summary }.getOrNull()
+    }
 
     route("folders") {
         string { directoryId ->
@@ -50,9 +60,6 @@ fun RouteBuilder.ActivityRoutes() {
         }
         noMatch { ActivityHome("activity", state) { drawerOp = it } }
     }
-    route("history") {
-        noMatch { ActivityHome("activity", state) { drawerOp = it } }
-    }
     route("items") {
         string { mediaLinkId -> ItemDrillIn(MediaLinkId(mediaLinkId)) }
         noMatch { ActivityHome("items", state) { drawerOp = it } }
@@ -60,7 +67,14 @@ fun RouteBuilder.ActivityRoutes() {
     noMatch { ActivityHome("activity", state) { drawerOp = it } }
 
     drawerOp?.let { op ->
-        TasksDrawer(operation = op, onClose = { drawerOp = null })
+        RunDrawer(
+            operation = op,
+            onClose = { drawerOp = null },
+            onOpenProblems = { run ->
+                drawerOp = null
+                router.navigate("/settings/library/items" + run.directoryId?.let { "?directoryId=${it.value}" }.orEmpty())
+            },
+        )
     }
 }
 

@@ -35,6 +35,7 @@ fun ActivitySidebarBlock(
     failed: Boolean,
     onRetry: () -> Unit,
     onOpen: () -> Unit,
+    onOpenRun: (OperationSummaryView) -> Unit = {},
 ) {
     Div({ classes("as-activity-sidebar-section") }) {
         Div({ classes("as-activity-sidebar-header") }) {
@@ -71,7 +72,7 @@ fun ActivitySidebarBlock(
 
             else -> {
                 Div({ classes("as-activity-sidebar-list") }) {
-                    activity.operations.forEach { ActivityScanLine(it) }
+                    activity.operations.forEach { op -> ActivityScanLine(op) { onOpenRun(op) } }
                     activity.previews.forEach {
                         ActivityLine("Generating preview · ${it.libraryName}", it.fileName, it.startedAt, null)
                     }
@@ -82,7 +83,10 @@ fun ActivitySidebarBlock(
 }
 
 @Composable
-fun ActivityScanLine(op: OperationSummaryView) {
+fun ActivityScanLine(
+    op: OperationSummaryView,
+    onOpen: (() -> Unit)? = null,
+) {
     val progress = if (op.discoveryComplete && op.filesTotal > 0 && op.filesProcessed < op.filesTotal) {
         (op.filesProcessed.toDouble() / op.filesTotal * 100).coerceIn(0.0, 100.0)
     } else {
@@ -105,7 +109,8 @@ fun ActivityScanLine(op: OperationSummaryView) {
         op.kind == OperationKindView.SCAN && !op.discoveryComplete -> "Checking folders"
         else -> "Processing"
     }
-    ActivityLine("${op.kind.label()} · ${op.libraryName ?: op.libraryId.value}", status, op.startedAt, progress)
+    val problems = if (op.itemsFailed > 0) " · ${op.itemsFailed} with problems" else ""
+    ActivityLine("${op.kind.label()} · ${op.libraryName ?: op.libraryId.value}", status + problems, op.startedAt, progress, onOpen)
 }
 
 @Composable
@@ -114,10 +119,18 @@ private fun ActivityLine(
     status: String,
     startedAt: Long,
     progress: Double?,
+    onOpen: (() -> Unit)? = null,
 ) {
     Div({
         classes("as-activity-sidebar-line")
         attr("title", "$status · Started ${relativeTimeAgo(startedAt)}")
+        if (onOpen != null) {
+            classes("clickable")
+            attr("role", "button")
+            attr("tabindex", "0")
+            onClick { onOpen() }
+            onKeyDown { if (it.key == "Enter") onOpen() }
+        }
     }) {
         Div({ classes("as-activity-sidebar-line-row") }) {
             Span({ classes("as-activity-sidebar-spinner") }) { BiIcon("bi-arrow-repeat") }

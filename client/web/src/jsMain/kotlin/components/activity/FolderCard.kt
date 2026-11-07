@@ -18,6 +18,9 @@
 package anystream.components.activity
 
 import androidx.compose.runtime.Composable
+import anystream.client.util.filesLabel
+import anystream.client.util.label
+import anystream.client.util.text
 import anystream.models.api.FolderView
 import anystream.models.api.OperationStateView
 import anystream.models.api.OperationSummaryView
@@ -31,6 +34,7 @@ fun FolderCard(
     onRescan: () -> Unit,
     onCancel: () -> Unit,
     onOpenTasks: (OperationSummaryView) -> Unit = {},
+    onOpenProblem: (anystream.models.ProblemCode) -> Unit = {},
 ) {
     val active = folder.activeOperation
     val scan = folder.latestScan
@@ -86,19 +90,33 @@ fun FolderCard(
                     }
                 }
                 Text(folder.lastScanCompletedAt?.let { "Checked ${relativeTimeAgo(it)}" } ?: "Scan this folder to find media files.")
+                scan?.let { Text(" · ${it.cause.label()}") }
                 if (result.isNotEmpty()) Text(" · " + result.joinToString(" · "))
             }
-            scan?.lastError?.let { error -> Div({ classes("as-folder-status-error") }) { Text(error) } }
+            scan?.lastError?.let { error -> Div({ classes("as-folder-status-error") }) { Text(runProblem(scan.lastProblemCode, error)) } }
         }
+        folder.problemCounts
+            .filterKeys { it.needsAttention }
+            .entries
+            .sortedByDescending { it.value }
+            .forEach { (code, count) ->
+                Button({
+                    classes("as-folder-status-problem")
+                    if (code.blocking) classes("blocking")
+                    onClick { onOpenProblem(code) }
+                }) { Text(code.filesLabel(count)) }
+            }
         folder.operationErrors.forEach { operation ->
-            Div({ classes("as-folder-status-error") }) { Text("${operation.kind.label()}: ${operation.lastError}") }
+            Div({ classes("as-folder-status-error") }) {
+                Text("${operation.kind.label()}: ${runProblem(operation.lastProblemCode, operation.lastError.orEmpty())}")
+            }
         }
         Div({ classes("as-folder-status-actions") }) {
             if (active != null) {
                 Button({
                     classes("as-btn-secondary")
                     onClick { onOpenTasks(active) }
-                }) { Text("Task details") }
+                }) { Text("Run details") }
                 Button({
                     classes("as-btn-secondary")
                     attr("title", "Cancel")
@@ -128,6 +146,11 @@ fun LibraryReadiness(folders: List<FolderView>) {
         it.lastScanCompletedAt != null && it.latestScan?.state !in setOf(OperationStateView.Failed, OperationStateView.Cancelled)
     }
     val failed = folders.count { it.latestScan?.state == OperationStateView.Failed || it.latestScan?.lastError != null }
+    val problems = folders
+        .flatMap { it.problemCounts.entries }
+        .filter { it.key.needsAttention }
+        .groupBy({ it.key }, { it.value })
+        .mapValues { it.value.sum() }
     val cancelled = folders.count { it.latestScan?.state == OperationStateView.Cancelled }
     val pending = (total - ready - issues).coerceAtLeast(0)
     val title = when {
@@ -163,7 +186,11 @@ fun LibraryReadiness(folders: List<FolderView>) {
         }
         Div({ classes("as-library-readiness-caption") }) {
             Text("$checked of ${folders.size} folders checked")
-            if (issues > 0) Text(" · $issues need attention")
+            if (issues > 0) {
+                Span({
+                    attr("title", problems.entries.joinToString("\n") { (code, count) -> code.filesLabel(count) })
+                }) { Text(" · $issues need attention") }
+            }
             if (pending > 0) Text(" · $pending not ready")
         }
     }
@@ -191,3 +218,8 @@ fun progressText(op: OperationSummaryView): String =
         op.filesTotal > 0 -> "${op.filesProcessed} of ${op.filesTotal} files processed"
         else -> op.kind.label() + "…"
     }
+
+private fun runProblem(
+    code: anystream.models.ProblemCode?,
+    message: String,
+): String = code?.let { "${it.text().title}: $message" } ?: message

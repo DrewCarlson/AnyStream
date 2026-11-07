@@ -75,6 +75,7 @@ class ActivityApiClient(
         beforeMediaLinkId: MediaLinkId? = null,
         verbState: anystream.models.api.ItemVerbState? = null,
         directoryId: DirectoryId? = null,
+        problem: anystream.models.ProblemCode? = null,
     ): ItemListView =
         core.http
             .get("/api/activity/items") {
@@ -85,7 +86,25 @@ class ActivityApiClient(
                 if (beforeMediaLinkId != null) parameter("beforeId", beforeMediaLinkId.value)
                 if (verbState != null) parameter("verbState", verbState.name)
                 if (directoryId != null) parameter("directoryId", directoryId.value)
+                if (problem != null) parameter("problem", problem.name)
             }.bodyOrThrow()
+
+    suspend fun problemCounts(
+        libraryId: LibraryId? = null,
+        directoryId: DirectoryId? = null,
+    ): anystream.models.api.ProblemCountsView =
+        core.http
+            .get("/api/activity/problems") {
+                if (libraryId != null) parameter("libraryId", libraryId.value)
+                if (directoryId != null) parameter("directoryId", directoryId.value)
+            }.bodyOrThrow()
+
+    suspend fun retryProblem(id: Long): anystream.commands.CommandAcceptance =
+        core.http.post("/api/activity/problems/$id/retry").bodyOrThrow()
+
+    suspend fun dismissProblem(id: Long) {
+        core.http.post("/api/activity/problems/$id/dismiss").orThrow()
+    }
 
     suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailView =
         core.http.get("/api/activity/items/${mediaLinkId.value}").bodyOrThrow()

@@ -20,14 +20,22 @@ package anystream
 import androidx.compose.runtime.*
 import androidx.compose.runtime.getValue
 import anystream.client.AnyStreamClient
+import anystream.client.util.filesLabel
+import anystream.client.util.text
+import anystream.components.LocalToaster
 import anystream.components.Navbar
 import anystream.components.SideMenu
+import anystream.components.ToastAction
+import anystream.components.ToastLevel
 import anystream.components.Toaster
 import anystream.components.ToasterContainer
+import anystream.components.activity.label
 import anystream.di.JsAppGraph
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.api.Notification
+import anystream.models.api.OperationStateView
 import anystream.presentation.app.AppProps
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
@@ -69,6 +77,35 @@ private fun ManageNotificationsClient(client: AnyStreamClient) {
     }
 }
 
+/** Tells the user when a run they started finishes with files that need attention. */
+@Composable
+private fun RunResultToasts(client: AnyStreamClient) {
+    val toaster = LocalToaster.current
+    val user by client.user.user.collectAsState(null)
+    val userId = user?.id ?: return
+    LaunchedEffect(userId) {
+        val shown = mutableSetOf<Long>()
+        client.notifications.notifications
+            .filterIsInstance<Notification.RunChanged>()
+            .collect { (run) ->
+                val failed = run.state == OperationStateView.Failed || run.itemsFailed > 0
+                if (run.requestedBy != userId || run.completedAt == null || !failed || !shown.add(run.rootJobId)) {
+                    return@collect
+                }
+                val folder = run.directoryId?.let { "?directoryId=${it.value}" }.orEmpty()
+                toaster.show(
+                    "${run.kind.label()} of ${run.libraryName ?: run.targetPath} finished with problems",
+                    ToastLevel.Warning,
+                    when {
+                        run.itemsFailed > 0 -> run.lastProblemCode?.filesLabel(run.itemsFailed) ?: "${run.itemsFailed} files need attention"
+                        else -> run.lastProblemCode?.text()?.title ?: run.lastError
+                    },
+                    ToastAction("Review files", "/settings/library/items$folder"),
+                )
+            }
+    }
+}
+
 fun webApp(appGraph: JsAppGraph) =
     renderComposable(rootElementId = "root") {
         Div(
@@ -86,6 +123,7 @@ fun webApp(appGraph: JsAppGraph) =
                 LocalMediaImageVersions provides imageVersions,
             ) {
                 ToasterContainer(toaster) {
+                    RunResultToasts(appGraph.client)
                     ContentContainer(appGraph = appGraph)
                 }
             }

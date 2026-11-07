@@ -19,6 +19,7 @@ package anystream.components.media
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.client.util.text
 import anystream.components.LinkedText
 import anystream.models.*
 import anystream.models.api.*
@@ -216,7 +217,19 @@ internal fun MediaFiles(
     response: MediaLookupResponse?,
     canManage: Boolean,
 ) {
+    val client = LocalAnyStreamClient.current
     val links = response?.mediaLinks.orEmpty().filter { it.descriptor.isMediaFileLink() }
+    val problems by produceState(emptyMap<MediaLinkId, List<ItemProblemView>>(), canManage, links.map { it.id }) {
+        if (canManage) {
+            value = links.associate { link ->
+                link.id to runCatching {
+                    client.activity
+                        .itemDetail(link.id)
+                        .summary.problems
+                }.getOrDefault(emptyList())
+            }
+        }
+    }
     if (links.isEmpty()) {
         MediaEmpty("No media files in your library for this selection.")
         return
@@ -243,7 +256,13 @@ internal fun MediaFiles(
                     }
                     MediaIcon("chevron-down")
                 }
+                val problem = problems[link.id].orEmpty().firstOrNull { it.code.needsAttention }
                 Div({ classes("as-media-file-details") }) {
+                    if (problem != null) {
+                        LinkedText("/settings/library/items/${link.id}", attrs = { classes("as-folder-status-problem", "blocking") }) {
+                            Text(problem.code.text().title)
+                        }
+                    }
                     P({ classes("as-media-file-path") }) { Text(link.filePath ?: link.filename) }
                     if (streams.isEmpty()) P { Text("Stream information is not available yet.") }
                     streams.forEach { stream ->

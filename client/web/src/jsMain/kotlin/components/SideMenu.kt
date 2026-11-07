@@ -297,6 +297,7 @@ private fun ActivitySidebarBlock() {
         failed = page.failed,
         onRetry = { scope.launch { pager.refresh() } },
         onOpen = { router.navigate("/settings/library") },
+        onOpenRun = { router.navigate("/settings/library/folders?run=${it.rootJobId}") },
     )
 }
 

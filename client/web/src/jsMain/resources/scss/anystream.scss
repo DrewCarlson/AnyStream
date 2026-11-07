@@ -2438,6 +2438,13 @@ video {
   padding: 8px 10px;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.03);
+
+  &.clickable {
+    cursor: pointer;
+
+    &:hover { background: rgba(255, 255, 255, 0.06); }
+  }
+
   border: 1px solid var(--bs-border-color);
   cursor: pointer;
   transition: background-color .12s ease;
@@ -3201,51 +3208,126 @@ $tone-good:      #7cf2a0;
   font-size: 12px;
 }
 
-// Item timeline (drill-in).
-.as-item-timeline {
-  border-radius: 10px;
-  border: 1px solid var(--bs-border-color);
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.012);
-}
-
-.as-item-timeline-row {
+// Problems: groups in Needs attention, cards on the file page.
+.as-problem-groups {
   display: grid;
-  grid-template-columns: 140px 110px 1fr 110px;
-  gap: 12px;
-  padding: 10px 14px;
+  gap: 8px;
+  margin: 12px 0 18px;
+}
+
+.as-problem-group {
+  display: flex;
   align-items: center;
-  font-size: 12px;
-  border-bottom: 1px solid var(--bs-border-color);
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, $tone-unmatched 30%, transparent);
+  background: color-mix(in oklab, $tone-unmatched 5%, transparent);
 
-  &:last-child { border-bottom: 0; }
+  &.blocking {
+    border-color: color-mix(in oklab, $tone-broken 30%, transparent);
+    background: color-mix(in oklab, $tone-broken 5%, transparent);
+  }
+
+  &.selected { outline: 2px solid color-mix(in oklab, $tone-inflight 60%, transparent); }
 }
 
-.as-item-timeline-stage {
+.as-problem-group-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.as-problem-group-title {
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.85);
+  font-size: 13px;
 }
 
-.as-item-timeline-event {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
+.as-problem-group-explanation,
+.as-problem-card-explanation {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.as-problem-card {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  margin: 10px 0;
+  border-radius: 8px;
+  border: 1px solid color-mix(in oklab, $tone-unmatched 40%, transparent);
+  background: color-mix(in oklab, $tone-unmatched 8%, transparent);
+
+  &.blocking {
+    border-color: color-mix(in oklab, $tone-broken 40%, transparent);
+    background: color-mix(in oklab, $tone-broken 8%, transparent);
+  }
+
+  > button { justify-self: start; }
+}
+
+.as-problem-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.as-problem-card-title { font-weight: 600; }
+
+.as-problem-card-meta,
+.as-item-last-change {
+  font-size: 12px;
   color: rgba(255, 255, 255, 0.5);
 }
 
-.as-item-timeline-detail {
-  color: rgba(255, 255, 255, 0.7);
+.as-problem-card-detail {
   font-family: ui-monospace, monospace;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.7);
+  overflow-wrap: anywhere;
 }
 
-.as-item-timeline-at {
-  text-align: right;
-  font-family: ui-monospace, monospace;
-  color: rgba(255, 255, 255, 0.45);
+.as-folder-status-problem {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: $tone-unmatched;
+  font-size: 12px;
+  text-align: left;
+
+  &.blocking { color: $tone-broken; }
+  &:hover { text-decoration: underline; }
+}
+
+.as-run-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.as-run-stages {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+
+.as-run-stage {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .as-poster-processing {
