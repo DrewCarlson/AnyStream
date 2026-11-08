@@ -81,18 +81,29 @@ class Discoverer(
         val trigger = job.row.trigger
         return try {
             when (job.row.targetKind) {
-                TargetKind.LIBRARY -> discoverLibrary(
-                    libraryId = LibraryId(job.row.targetId),
-                    path = job.row.payload
-                        .decodeJobPayload<JobPayload.AddLibraryRoot>()
-                        ?.path,
-                    rootJobId = rootJobId,
-                    trigger = trigger,
-                )
+                TargetKind.LIBRARY -> {
+                    discoverLibrary(
+                        libraryId = LibraryId(job.row.targetId),
+                        path = job.row.payload
+                            .decodeJobPayload<JobPayload.AddLibraryRoot>()
+                            ?.path,
+                        rootJobId = rootJobId,
+                        trigger = trigger,
+                    )
+                }
 
-                TargetKind.DIRECTORY -> discoverDirectory(DirectoryId(job.row.targetId), rootJobId, trigger)
+                TargetKind.DIRECTORY -> {
+                    val directoryId = DirectoryId(job.row.targetId)
+                    if (job.row.payload.decodeJobPayload<JobPayload.RemoveLibraryRoot>() != null) {
+                        removeDirectory(directoryId)
+                    } else {
+                        discoverDirectory(directoryId, rootJobId, trigger)
+                    }
+                }
 
-                else -> WorkerOutcome.Failure.UnsupportedMediaKind
+                else -> {
+                    WorkerOutcome.Failure.UnsupportedMediaKind
+                }
             }
         } catch (t: Throwable) {
             logger.error("Discoverer failed on ${job.row.targetKind}/${job.row.targetId}", t)
@@ -131,10 +142,14 @@ class Discoverer(
 
         val rootDirectories = libraryDao.fetchLibraryRootDirectories(libraryId)
         if (rootDirectories.isEmpty()) return WorkerOutcome.Failure.NoLibraryForTarget
-        rootDirectories.forEach { directory ->
-            val outcome = discoverDirectory(directory.id, rootJobId, trigger)
-            if (outcome is WorkerOutcome.Failure) return outcome
-        }
+        // An unavailable root must not stop the remaining roots from being scanned.
+        val outcomes = rootDirectories.map { directory -> discoverDirectory(directory.id, rootJobId, trigger) }
+        return outcomes.firstOrNull { it is WorkerOutcome.Failure } ?: WorkerOutcome.Success(JobResult.None)
+    }
+
+    private suspend fun removeDirectory(directoryId: DirectoryId): WorkerOutcome<JobResult> {
+        val directory = libraryDao.fetchDirectory(directoryId) ?: return WorkerOutcome.Success(JobResult.None)
+        scanner.remove(directory)
         return WorkerOutcome.Success(JobResult.None)
     }
 

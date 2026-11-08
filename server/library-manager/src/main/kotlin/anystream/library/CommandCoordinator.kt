@@ -216,6 +216,7 @@ class CommandCoordinator(
             is LibraryCommand.RematchMediaLink -> JobPayload.ManualMatch(command.remoteId).encode()
             is LibraryCommand.RefreshMetadata -> JobPayload.RefreshMetadata(command.depth).encode()
             is LibraryCommand.AddLibraryRoot -> JobPayload.AddLibraryRoot(command.path).encode()
+            is LibraryCommand.RemoveLibraryRoot -> JobPayload.RemoveLibraryRoot.encode()
             else -> null
         }
 

@@ -44,6 +44,10 @@ sealed interface JobPayload {
         val path: String,
     ) : JobPayload
 
+    /** DISCOVER: remove the target directory from the library instead of scanning it. */
+    @Serializable
+    data object RemoveLibraryRoot : JobPayload
+
     /** REFRESH_METADATA: how deep to fan out child refreshes. */
     @Serializable
     data class RefreshMetadata(

@@ -24,12 +24,14 @@ import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.library.jobs.ClaimedJob
+import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobRow
 import anystream.library.jobs.JobState
-import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
+import anystream.library.jobs.encode
+import anystream.library.jobs.testNewJobRow
 import anystream.library.observability.testMediaChangeNotifier
 import anystream.media.createMovieDirectory
 import anystream.media.scanner.MediaFileScanner
@@ -144,5 +146,57 @@ class DiscovererTest :
 
                 val outcome = discoverer.run(ClaimedJob(claimed.row))
                 outcome.shouldBeInstanceOf<WorkerOutcome.Failure.Cancelled>()
+            }
+
+        suspend fun discover(
+            targetKind: TargetKind,
+            targetId: String,
+            payload: String? = null,
+        ): WorkerOutcome<*> {
+            val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs, testMediaChangeNotifier())
+            val queue = SqliteJobQueue(SqliteJobDao(db))
+            queue.submit(
+                testNewJobRow(
+                    stage = Stage.DISCOVER,
+                    targetKind = targetKind,
+                    targetId = targetId,
+                    targetPath = "/x/$targetId",
+                    nextAttemptAt = 0,
+                    payload = payload,
+                ),
+            )
+            val claimed = queue.claimNext(Stage.DISCOVER, "test").shouldNotBeNull()
+            return Discoverer(scanner, libraryDao, mediaLinkDao, queue, LifecyclePublisher(), fs).run(claimed)
+        }
+
+        test("removing a library root deletes its records whether or not it is available")
+            .config(timeout = Duration.parse("10s")) {
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+                val (moviesRoot, _) = fs.createMovieDirectory()
+                val available = libraryDao.insertDirectory(null, library.id, moviesRoot.absolutePathString())
+                val missing = libraryDao.insertDirectory(null, library.id, "/missing")
+                discover(TargetKind.DIRECTORY, available.id.value).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+
+                val payload = JobPayload.RemoveLibraryRoot.encode()
+                listOf(available, missing).forEach { directory ->
+                    discover(TargetKind.DIRECTORY, directory.id.value, payload).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+                    libraryDao.fetchDirectory(directory.id) shouldBe null
+                }
+                mediaLinkDao.all().shouldHaveSize(0)
+            }
+
+        test("an unavailable root is reported without skipping the other roots")
+            .config(timeout = Duration.parse("10s")) {
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+                val missing = libraryDao.insertDirectory(null, library.id, "/missing")
+                val (moviesRoot, _) = fs.createMovieDirectory()
+                libraryDao.insertDirectory(null, library.id, moviesRoot.absolutePathString())
+
+                discover(TargetKind.LIBRARY, library.id.value).shouldBeInstanceOf<WorkerOutcome.Failure.IoFailure>()
+
+                libraryDao.fetchDirectory(missing.id).shouldNotBeNull()
+                mediaLinkDao.all().shouldNotBeEmpty()
             }
     })

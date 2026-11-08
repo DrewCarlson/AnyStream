@@ -125,7 +125,7 @@ class MediaFileScanner(
         if (path.exists()) {
             require(path.isDirectory()) { "scanDirectory path must be directory: $path" }
         } else {
-            return pruneAllPathRecords(path)
+            return pruneMissingPath(path)
         }
 
         val scanName = if (parentDirectory == null) {
@@ -196,32 +196,56 @@ class MediaFileScanner(
             ).merge(subResults)
     }
 
+    /** Remove the records of [directory] and everything below it, leaving files on disk. */
+    suspend fun remove(directory: Directory): MediaScanResult.Success {
+        val result = pruneAllPathRecords(fs.getPath(directory.filePath))
+        // The stored path may not be normalized.
+        libraryDao.deleteDirectory(directory.id)
+        return result
+    }
+
+    /** Prune the records of a missing [path], unless its library root is unavailable. */
+    private suspend fun pruneMissingPath(path: Path): MediaScanResult {
+        val root = libraryDao
+            .fetchLibraryRootDirectories()
+            .map { fs.getPath(it.filePath) }
+            .filter(path::startsWith)
+            .maxByOrNull { it.nameCount }
+        if (root != null && (path == root || !root.isAvailable())) {
+            logger.warn("Library root {} is unavailable, keeping records for {}", root, path)
+            return MediaScanResult.ErrorFileNotFound
+        }
+        return pruneAllPathRecords(path)
+    }
+
+    /** Unmounting usually leaves an empty mount point behind. */
+    private fun Path.isAvailable(): Boolean = runCatching { isDirectory() && listDirectoryEntries().isNotEmpty() }.getOrDefault(false)
+
     private suspend fun pruneAllPathRecords(path: Path): MediaScanResult.Success {
         val pathString = path.absolutePathString()
+        val nestedRoots = libraryDao
+            .fetchLibraryRootDirectories()
+            .map { fs.getPath(it.filePath) }
+            .filter { it != path && it.startsWith(path) }
+            .map { it.absolutePathString() }
         // Snapshot impacted root metadata ids and their library ids before
         // deleting so we can fire ItemRemoved for any root that loses its
         // last underlying file.
-        val priorLinks = mediaLinkDao.findByBasePath(pathString)
+        val priorLinks = mediaLinkDao.findByBasePath(pathString, nestedRoots)
         val rootInfo: Map<MetadataId, LibraryId?> = priorLinks
             .mapNotNull { link ->
                 val rootId = link.rootMetadataId ?: return@mapNotNull null
                 val libraryId = libraryDao.fetchDirectory(link.directoryId)?.libraryId
                 rootId to libraryId
             }.toMap()
-        val deletedMediaLinks = mediaLinkDao.deleteByBasePath(pathString)
+        val deletedMediaLinks = mediaLinkDao.deleteByBasePath(pathString, nestedRoots)
         rootInfo.forEach { (rootId, libraryId) ->
             if (libraryId == null) return@forEach
             if (mediaLinkDao.findByRootMetadataIds(listOf(rootId)).isEmpty()) {
                 mediaChangeNotifier.itemRemoved(libraryId)
             }
         }
-        val deletedIds = libraryDao
-            .fetchDirectoryByPath(pathString)
-            ?.run {
-                libraryDao
-                    .deleteDirectoriesByParent(id)
-                    .plus(listOfNotNull(id.takeIf { libraryDao.deleteDirectory(id) }))
-            }.orEmpty()
+        val deletedIds = libraryDao.deleteDirectoriesByBasePath(pathString, nestedRoots)
 
         return MediaScanResult.Success(
             directories = ContentIdContainer(removedIds = deletedIds.map { it.value }),
@@ -236,7 +260,7 @@ class MediaFileScanner(
         val existingMediaLink = mediaLinkDao.findByFilePath(path.absolutePathString())
         if (existingMediaLink != null) {
             if (!path.exists()) {
-                return pruneAllPathRecords(path)
+                return pruneMissingPath(path)
             }
 
             return MediaScanResult.Success(

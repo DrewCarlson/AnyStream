@@ -199,7 +199,7 @@ class MediaLinkDao(
     ): List<MediaLink> {
         return db
             .selectFrom(MEDIA_LINK)
-            .where(MEDIA_LINK.FILE_PATH.like("$basePath%"))
+            .where(MEDIA_LINK.FILE_PATH.isWithinPath(basePath))
             .and(MEDIA_LINK.DESCRIPTOR.eq(descriptor))
             .awaitInto()
     }
@@ -210,7 +210,7 @@ class MediaLinkDao(
     ): List<MediaLink> {
         return db
             .selectFrom(MEDIA_LINK)
-            .where(MEDIA_LINK.FILE_PATH.like("$basePath%"))
+            .where(MEDIA_LINK.FILE_PATH.isWithinPath(basePath))
             .and(MEDIA_LINK.DESCRIPTOR.`in`(descriptor))
             .awaitInto()
     }
@@ -256,10 +256,13 @@ class MediaLinkDao(
             .awaitInto()
     }
 
-    suspend fun findByBasePath(basePath: String): List<MediaLink> {
+    suspend fun findByBasePath(
+        basePath: String,
+        excludedPaths: List<String> = emptyList(),
+    ): List<MediaLink> {
         return db
             .selectFrom(MEDIA_LINK)
-            .where(MEDIA_LINK.FILE_PATH.like("$basePath%"))
+            .where(MEDIA_LINK.FILE_PATH.isWithinPath(basePath, excludedPaths))
             .awaitInto()
     }
 
@@ -269,12 +272,12 @@ class MediaLinkDao(
      * static stats — items, unmatched, broken — without the caller loading
      * every link into memory.
      *
-     * - `total`: any media-link whose file_path starts with [basePath].
+     * - `total`: any media-link at or below [basePath].
      * - `unmatched`: see [isUnmatched].
      * - `broken`: see [isBroken].
      */
     suspend fun countsByBasePath(basePath: String): MediaLinkBaseCounts {
-        val pathPredicate = MEDIA_LINK.FILE_PATH.startsWith(basePath.trimEnd('/') + "/")
+        val pathPredicate = MEDIA_LINK.FILE_PATH.isWithinPath(basePath)
         val total = db.fetchCountAsync(MEDIA_LINK, pathPredicate)
         val unmatched = db.fetchCountAsync(MEDIA_LINK, pathPredicate.and(isUnmatched()))
         val broken = db.fetchCountAsync(MEDIA_LINK, pathPredicate.and(isBroken()))
@@ -308,8 +311,11 @@ class MediaLinkDao(
             .awaitFirstOrNull()
     }
 
-    suspend fun deleteByBasePath(filePath: String): List<MediaLinkId> {
-        val filterCondition = MEDIA_LINK.FILE_PATH.like("$filePath%")
+    suspend fun deleteByBasePath(
+        filePath: String,
+        excludedPaths: List<String> = emptyList(),
+    ): List<MediaLinkId> {
+        val filterCondition = MEDIA_LINK.FILE_PATH.isWithinPath(filePath, excludedPaths)
         val ids: List<MediaLinkId> = db
             .select(MEDIA_LINK.ID)
             .from(MEDIA_LINK)

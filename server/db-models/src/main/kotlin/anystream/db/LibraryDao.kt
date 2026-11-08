@@ -179,17 +179,21 @@ class LibraryDao(
             .awaitFirstOrNull() == 1
     }
 
-    suspend fun deleteDirectoriesByParent(directoryId: DirectoryId): List<DirectoryId> {
+    /** Delete the directory at [basePath] and every directory nested below it. */
+    suspend fun deleteDirectoriesByBasePath(
+        basePath: String,
+        excludedPaths: List<String> = emptyList(),
+    ): List<DirectoryId> {
         val ids: List<DirectoryId> = db
             .select(DIRECTORY.ID)
             .from(DIRECTORY)
-            .where(DIRECTORY.PARENT_ID.eq(directoryId))
+            .where(DIRECTORY.FILE_PATH.isWithinPath(basePath, excludedPaths))
             .awaitInto()
 
         // TODO: verify list of removed ids and filter the results
         val deleted = db
             .deleteFrom(DIRECTORY)
-            .where(DIRECTORY.PARENT_ID.eq(directoryId))
+            .where(DIRECTORY.FILE_PATH.isWithinPath(basePath, excludedPaths))
             .awaitFirst() == ids.size
 
         return if (deleted) ids else emptyList()

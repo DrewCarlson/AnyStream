@@ -212,7 +212,7 @@ class FileSystemWatcher(
                     keyToDir.remove(key)
                     if (dir == root) {
                         // The watched root disappeared. Fire a final event so the
-                        // coordinator can prune, then exit.
+                        // rescan reports the path as unavailable, then exit.
                         events.trySend(root)
                         break
                     }

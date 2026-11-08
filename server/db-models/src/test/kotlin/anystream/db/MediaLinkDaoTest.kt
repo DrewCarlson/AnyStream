@@ -558,4 +558,29 @@ class MediaLinkDaoTest :
             mediaLinkDao.countMatchedUnmatchedByDirectoryIds(listOf(dir2)) shouldBe (0 to 2)
             mediaLinkDao.countMatchedUnmatchedByDirectoryIds(listOf(dir1, dir2)) shouldBe (0 to 3)
         }
+
+        test("base path only matches whole path segments") {
+            val dirId = setupLibraryAndDirectory()
+            val paths = listOf(
+                "/media/Movies/a.mp4",
+                "/media/Movies 4K/a.mp4",
+                "/media/movies/a.mp4",
+                "/media/My_Shows/a.mp4",
+                "/media/MyXShows/a.mp4",
+                "/media/100%/a.mp4",
+                "/media/100 more/a.mp4",
+            )
+            paths.forEach { mediaLinkDao.insertLink(createMediaLink(dirId, filePath = it)) }
+
+            suspend fun find(basePath: String) = mediaLinkDao.findByBasePath(basePath).map { it.filePath }
+            find("/media/Movies") shouldBe listOf("/media/Movies/a.mp4")
+            find("/media/Movies/") shouldBe listOf("/media/Movies/a.mp4")
+            find("/media/Movies/a.mp4") shouldBe listOf("/media/Movies/a.mp4")
+            find("/media/My_Shows") shouldBe listOf("/media/My_Shows/a.mp4")
+            find("/media/100%") shouldBe listOf("/media/100%/a.mp4")
+            find("/").shouldHaveSize(paths.size)
+
+            mediaLinkDao.deleteByBasePath("/media/Movies").shouldHaveSize(1)
+            mediaLinkDao.findAllFilePaths().shouldContainExactlyInAnyOrder(paths - "/media/Movies/a.mp4")
+        }
     })
