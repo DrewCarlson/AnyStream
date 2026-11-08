@@ -109,7 +109,6 @@ dependencies {
     implementation(libsServer.bundles.jooq)
     implementation(libsServer.jdbc.sqlite)
 
-    // implementation(libsServer.kjob.core)
 
     implementation(libsServer.jaffree)
 

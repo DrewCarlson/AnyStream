@@ -16,7 +16,6 @@ dependencies {
 
     implementation(libsServer.bundles.jooq)
 
-    //implementation(libsServer.kjob.core)
 
     implementation(libsServer.jaffree)
 }

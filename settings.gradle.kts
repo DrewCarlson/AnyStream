@@ -17,7 +17,6 @@ include(
     ":server:metadata-manager",
     ":server:shared",
     ":server:stream-service",
-    ":libs:preferences",
 )
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
@@ -27,7 +26,6 @@ pluginManagement {
     repositories {
         gradlePluginPortal()
         google()
-        maven("https://maven.pkg.jetbrains.space/public/p/compose/dev/")
     }
 }
 

@@ -22,7 +22,6 @@ jsPlainObjects = { id = "org.jetbrains.kotlin.plugin.js-plain-objects", version.
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
 downloadPlugin = "de.undercouch.download:5.7.0"
-kotest = { id = "io.kotest.multiplatform", version.ref = "kotest" }
 redacted = { id = "dev.zacsweers.redacted", version.ref = "redacted" }
 poko = { id = "dev.drewhamilton.poko", version.ref = "poko" }
 kotlinVite = "org.drewcarlson.kotlin-vite:0.1.0"
@@ -47,7 +46,6 @@ kotlin-gradle-conventions = "org.gradle.kotlin:gradle-kotlin-dsl-conventions:0.9
 ktor-serialization = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktorio" }
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktorio" }
 ktor-client-logging = { module = "io.ktor:ktor-client-logging", version.ref = "ktorio" }
-ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktorio" }
 ktor-client-js = { module = "io.ktor:ktor-client-js", version.ref = "ktorio" }
 ktor-client-cio = { module = "io.ktor:ktor-client-cio", version.ref = "ktorio" }
 ktor-client-apache = { module = "io.ktor:ktor-client-apache", version.ref = "ktorio" }

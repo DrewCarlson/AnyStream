@@ -42,8 +42,6 @@ allprojects {
     repositories {
         maven("https://repo1.maven.org/maven2/")
         google()
-        maven("https://maven.pkg.jetbrains.space/public/p/compose/dev")
-        maven("https://androidx.dev/storage/compose-compiler/repository/")
     }
 
     System.getenv("GITHUB_REF")?.let { ref ->
