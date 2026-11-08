@@ -125,8 +125,9 @@ class AuthScreenPresenter(
                 .observeOidcResult()
                 .filterIsInstance<OidcLaunchResult.LoginComplete>() // TODO: Handle oidc error type
                 .onEach { result ->
-                    client.user.completeOidcAuth(result.token)
-                    props.onAuthComplete(result.isNewUser)
+                    if (client.user.completeOidcAuth(result.code)) {
+                        props.onAuthComplete(result.isNewUser)
+                    }
                 }.collect()
         }
 

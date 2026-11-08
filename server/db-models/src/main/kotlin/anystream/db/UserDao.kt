@@ -103,6 +103,60 @@ class UserDao(
             .awaitFirstOrNull() == 1
     }
 
+    suspend fun fetchUserByIdentity(
+        issuer: String,
+        subject: String,
+    ): User? {
+        return db
+            .select(USER.asterisk())
+            .from(USER)
+            .join(USER_IDENTITY)
+            .on(USER_IDENTITY.USER_ID.eq(USER.ID))
+            .where(USER_IDENTITY.ISSUER.eq(issuer))
+            .and(USER_IDENTITY.SUBJECT.eq(subject))
+            .awaitFirstOrNullInto()
+    }
+
+    suspend fun hasIdentity(userId: UserId): Boolean {
+        return db.fetchCountAsync(USER_IDENTITY, USER_IDENTITY.USER_ID.eq(userId)) > 0
+    }
+
+    suspend fun insertIdentity(
+        userId: UserId,
+        issuer: String,
+        subject: String,
+    ) {
+        db
+            .insertInto(USER_IDENTITY)
+            .set(USER_IDENTITY.USER_ID, userId)
+            .set(USER_IDENTITY.ISSUER, issuer)
+            .set(USER_IDENTITY.SUBJECT, subject)
+            .set(USER_IDENTITY.CREATED_AT, Clock.System.now())
+            .awaitFirstOrNull()
+    }
+
+    /** Also deletes the user's sessions, which carry a copy of their permissions. */
+    suspend fun replacePermissions(
+        userId: UserId,
+        permissions: Set<Permission>,
+    ) {
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            tx
+                .deleteFrom(USER_PERMISSION)
+                .where(USER_PERMISSION.USER_ID.eq(userId))
+                .awaitFirstOrNull()
+            tx
+                .batchInsert(permissions.map { UserPermissionRecord(userId, it) })
+                .executeAsync()
+                .await()
+            tx
+                .deleteFrom(SESSION)
+                .where(SESSION.USER_ID.eq(userId))
+                .awaitFirstOrNull()
+        }
+    }
+
     suspend fun deleteUser(userId: UserId): Boolean {
         return db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()

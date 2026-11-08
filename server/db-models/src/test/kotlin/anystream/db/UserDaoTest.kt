@@ -187,4 +187,18 @@ class UserDaoTest :
             dao.fetchUser(user.id).shouldNotBeNull().displayName shouldBe "updated"
             dao.fetchUser(other.id) shouldBe other
         }
+
+        test("identities belong to one issuer and are removed with their user") {
+            val user = dao.insertUser(createUserObject(0), emptySet())
+            dao.insertUser(createUserObject(1), emptySet())
+            dao.insertIdentity(user.id, "https://idp", "subject")
+
+            dao.fetchUserByIdentity("https://idp", "subject") shouldBe user
+            dao.fetchUserByIdentity("https://other-idp", "subject").shouldBeNull()
+            dao.hasIdentity(user.id).shouldBeTrue()
+
+            dao.deleteUser(user.id).shouldBeTrue()
+            dao.fetchUserByIdentity("https://idp", "subject").shouldBeNull()
+            dao.hasIdentity(user.id) shouldBe false
+        }
     })

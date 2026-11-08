@@ -41,6 +41,7 @@ app {
 | `groups_field`    | `groups`                                   | The claim field in the OIDC user info response that contains group membership.                                                                                        |
 | `username_fields` | `["preferred_username", "username"]`       | A list of claim fields to try (in order) to determine the username.                                                                                                   |
 | `scopes`          | `["openid", "profile", "email", "groups"]` | The OAuth2 scopes to request from the provider.                                                                                                                       |
+| `link_by_username` | `false` | Link existing password accounts to the provider account with the same username. See [How It Works](#how-it-works). |
 
 ## Setting Up Your Provider
 
@@ -55,7 +56,8 @@ app {
 ### Base URL Requirement
 
 When using OIDC, you must set `BASE_URL` in your AnyStream configuration (or ensure proper forwarded headers
-are being passed) so that the callback URL is generated correctly.
+are being passed) so that the callback URL is generated correctly. Include the scheme, e.g. `https://stream.example.com`.
+The web client can only complete a login when it is opened from this address.
 
 ## How It Works
 
@@ -64,7 +66,12 @@ standard username/password login.
 
 - **New users**: When a user logs in via OIDC for the first time, an AnyStream account is created automatically.
   Permissions are assigned based on the user's group membership in the identity provider.
-- **Returning users**: On subsequent logins, a new session is created for the existing AnyStream account.
+- **Returning users**: The account is recognized by the provider's issuer and subject (`sub`), so it stays the same
+  when the username changes at the provider. Group membership is checked on every login. If it changed, the
+  account's permissions are updated and its other sessions are ended.
+- **Existing password accounts**: Logging in is denied if an account with the same username was created with a
+  password. Set `link_by_username` to `true` to link such accounts on their first OIDC login instead. Only do this if
+  users cannot choose their own username at the provider, otherwise they could take over someone else's account.
+  Linked accounts keep the permissions they have when logging in with their password.
 
-Users authenticated via OIDC use their provider's username (determined by `username_fields`). Permissions are
-assigned based on group membership at the time of account creation.
+New users get their provider's username (determined by `username_fields`), which must have 4 to 12 characters.

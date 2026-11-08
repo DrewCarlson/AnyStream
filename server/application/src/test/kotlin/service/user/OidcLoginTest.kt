@@ -1,0 +1,85 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.service.user
+
+import anystream.data.UserSession
+import anystream.models.UserId
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TestTimeSource
+
+class OidcLoginTest :
+    FunSpec({
+        val server = "https://stream.example.com"
+
+        listOf(
+            "anystream://auth/callback",
+            "https://stream.example.com/login",
+            "https://stream.example.com:443/login?a=b",
+            "http://127.0.0.1:43210/callback",
+            "http://localhost:3000/login",
+        ).forEach { url ->
+            test("redirect is trusted: $url") { isTrustedRedirect(url, server) shouldBe true }
+        }
+
+        listOf(
+            "https://evil.example/login",
+            "http://stream.example.com/login",
+            "https://stream.example.com:8443/login",
+            "https://stream.example.com.evil.example/",
+            "https://stream.example.com@evil.example/",
+            "https://evil.example\\@stream.example.com/",
+            "http://127.0.0.1.evil.example/",
+            "http://localhost@evil.example/",
+            "//evil.example/",
+            "javascript:alert(1)",
+            "anystream://evil/callback",
+            "/login",
+            "",
+        ).forEach { url ->
+            test("redirect is not trusted: '$url'") { isTrustedRedirect(url, server) shouldBe false }
+        }
+
+        test("codes work once and expire") {
+            val time = TestTimeSource()
+            val store = OidcLoginStore(time)
+            val session = UserSession(UserId("user"), emptySet())
+
+            val code = store.createCode(session)
+            store.redeemCode(code) shouldBe session
+            store.redeemCode(code) shouldBe null
+
+            val expired = store.createCode(session)
+            time += 2.minutes
+            store.redeemCode(expired) shouldBe null
+        }
+
+        test("pending logins work once and expire") {
+            val time = TestTimeSource()
+            val store = OidcLoginStore(time)
+
+            store.start("state", "http://localhost/")
+            store.finish("state")?.redirectUrl shouldBe "http://localhost/"
+            store.finish("state") shouldBe null
+
+            store.start("expired", null)
+            time += 11.minutes
+            store.finish("expired") shouldBe null
+        }
+    })

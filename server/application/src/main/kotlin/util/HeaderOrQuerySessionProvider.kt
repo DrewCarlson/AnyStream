@@ -17,14 +17,9 @@
  */
 package anystream.util
 
-import io.ktor.http.HttpHeaders
-import io.ktor.http.URLBuilder
 import io.ktor.server.application.*
 import io.ktor.server.response.*
 import io.ktor.server.sessions.*
-import io.ktor.util.AttributeKey
-
-val OidcRedirectUrl = AttributeKey<URLBuilder>("OidcRedirectUrl")
 
 inline fun <reified T : Any> SessionsConfig.headerOrQuery(
     key: String,
@@ -42,14 +37,6 @@ inline fun <reified T : Any> SessionsConfig.headerOrQuery(
                     value: String,
                 ) {
                     call.response.header(key, value)
-
-                    val redirectUrl = call.attributes.getOrNull(OidcRedirectUrl)
-                    if (redirectUrl != null) {
-                        val redirectUrlString = redirectUrl
-                            .apply { parameters["token"] = value }
-                            .buildString()
-                        call.response.header(HttpHeaders.Location, redirectUrlString)
-                    }
                 }
 
                 override fun clear(call: ApplicationCall) = Unit

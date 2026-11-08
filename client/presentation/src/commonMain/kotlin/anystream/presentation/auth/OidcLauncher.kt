@@ -42,11 +42,11 @@ abstract class BaseOidcLauncher : OidcLauncher {
 
     internal fun extractAuthResult(urlString: String): OidcLaunchResult? {
         val url = Url(urlString)
-        val token = url.parameters["token"]
+        val code = url.parameters["code"]
         val isNewUser = url.parameters["isNewUser"]?.toBoolean()
         return when {
-            token != null && isNewUser != null -> {
-                OidcLaunchResult.LoginComplete(token, isNewUser)
+            code != null && isNewUser != null -> {
+                OidcLaunchResult.LoginComplete(code, isNewUser)
             }
 
             else -> {
@@ -58,7 +58,7 @@ abstract class BaseOidcLauncher : OidcLauncher {
     override fun clearAuthResult(urlString: String): String {
         return URLBuilder(urlString)
             .apply {
-                parameters.remove("token")
+                parameters.remove("code")
                 parameters.remove("isNewUser")
             }.buildString()
     }
@@ -76,7 +76,7 @@ abstract class BaseOidcLauncher : OidcLauncher {
 
 sealed class OidcLaunchResult {
     data class LoginComplete(
-        val token: String,
+        val code: String,
         val isNewUser: Boolean,
     ) : OidcLaunchResult()
 

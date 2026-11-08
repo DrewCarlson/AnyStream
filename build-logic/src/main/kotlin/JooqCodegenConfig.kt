@@ -105,6 +105,7 @@ fun forcedTypes(): List<ForcedType> =
             includeExpression = listOf(
                 "user.id",
                 "user_permission.user_id",
+                "user_identity.user_id",
                 "session.user_id",
                 "invite_code.created_by_user_id",
                 "playback_state.user_id",

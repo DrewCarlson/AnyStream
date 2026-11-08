@@ -24,15 +24,14 @@ import anystream.di.ServerScope
 import anystream.json
 import anystream.models.*
 import anystream.models.api.*
-import anystream.oauthRedirectUrls
+import anystream.service.user.OidcLoginResult
 import anystream.service.user.OidcProviderService
 import anystream.service.user.UserService
-import anystream.util.OidcRedirectUrl
+import anystream.service.user.isTrustedRedirect
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.ktor.http.HttpStatusCode
 import io.ktor.http.HttpStatusCode.Companion.BadRequest
 import io.ktor.http.HttpStatusCode.Companion.Forbidden
 import io.ktor.http.HttpStatusCode.Companion.InternalServerError
@@ -49,9 +48,6 @@ import io.ktor.server.sessions.*
 import io.ktor.server.websocket.*
 import io.ktor.websocket.*
 import kotlinx.coroutines.delay
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
 import org.drewcarlson.ktor.permissions.withAnyPermission
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
@@ -110,6 +106,8 @@ class UserRoutes(
                     }
 
                     post("/paired") { createPairedSession() }
+
+                    post("/oidc") { createOidcSession() }
 
                     authenticate {
                         delete { deleteSession() }
@@ -211,48 +209,35 @@ class UserRoutes(
     }
 
     suspend fun RoutingContext.getOidcCallback() {
-        if (config.oidc.provider == null) return
-        val principal = call.principal<OAuthAccessTokenResponse.OAuth2>()!!
-        val body = oidcProviderService.getUserInfo(principal.accessToken)
+        val principal = call.principal<OAuthAccessTokenResponse.OAuth2>() ?: return call.respond(Unauthorized)
+        val login = principal.state?.let(oidcProviderService.logins::finish)
+            ?: return call.respond(BadRequest, "This login has expired, please try again.")
 
-        val username = config.oidc.provider.usernameFields
-            .firstNotNullOf { body[it]?.jsonPrimitive?.contentOrNull }
-            .lowercase()
-        val groups = body[config.oidc.provider.groupsField]
-            ?.jsonArray
-            ?.mapNotNull { it.jsonPrimitive.contentOrNull }
-            .orEmpty()
-
-        var isNewUser = false
-        val session = run {
-            val existingUser = userService.getUserByName(username)
-            if (existingUser == null) {
-                val result = userService.createOidcUser(username, groups)
-                isNewUser = true
-                (result as? CreateUserResponse.Success)?.let {
-                    UserSession(checkNotNull(it.user.id), it.permissions)
-                }
-            } else {
-                val result = userService.createOidcSession(username)
-                (result as? CreateSessionResponse.Success)?.let {
-                    UserSession(checkNotNull(it.user.id), it.permissions)
-                }
+        val identity = oidcProviderService.getIdentity(principal.accessToken)
+        when (val result = userService.loginWithOidc(identity)) {
+            is OidcLoginResult.Denied -> {
+                call.respond(Forbidden, result.message)
             }
-        } ?: run {
-            // TODO: Forward oidc session/user create error
-            return call.respond(InternalServerError)
+
+            is OidcLoginResult.Success -> {
+                val redirectUrl = login.redirectUrl ?: return call.respondRedirect("/")
+                val location = URLBuilder(redirectUrl).apply {
+                    parameters["code"] = oidcProviderService.logins.createCode(result.session)
+                    parameters["isNewUser"] = result.isNewUser.toString()
+                }
+                call.respondRedirect(location.buildString())
+            }
         }
+    }
+
+    suspend fun RoutingContext.createOidcSession() {
+        val body = runCatching { call.receiveNullable<CreateOidcSessionBody>() }
+            .getOrNull() ?: return call.respond(UnprocessableEntity)
+        val session = oidcProviderService.logins.redeemCode(body.code) ?: return call.respond(Forbidden)
+        val user = userService.getUser(session.userId) ?: return call.respond(Forbidden)
 
         call.sessions.set(session)
-        val customRedirect = oauthRedirectUrls.remove(principal.state)
-        if (customRedirect == null) {
-            call.respondRedirect("/")
-        } else {
-            val redirectUrl = URLBuilder(customRedirect)
-                .apply { parameters["isNewUser"] = isNewUser.toString() }
-            call.attributes.put(OidcRedirectUrl, redirectUrl)
-            call.respond(HttpStatusCode.TemporaryRedirect)
-        }
+        call.respond<CreateSessionResponse>(CreateSessionResponse.Success(user.toPublic(), session.permissions))
     }
 
     suspend fun RoutingContext.getSession() {
@@ -269,7 +254,10 @@ class UserRoutes(
         val sessionToken = call.request.queryParameters[UserSession.KEY]
             ?.let(::SessionId)
             ?: return call.respond(Unauthorized)
-        val redirectLocation = call.request.queryParameters["redirect"]
+        val redirectLocation = call.request.queryParameters["redirect"] ?: "/"
+        if (!isTrustedRedirect(redirectLocation, oidcProviderService.serverUrl(call)) && !isLocalPath(redirectLocation)) {
+            return call.respond(BadRequest)
+        }
 
         val sessionData: UserSession = sessionsDao
             .find(sessionToken)
@@ -277,9 +265,11 @@ class UserRoutes(
             ?: return call.respond(NotFound)
 
         call.sessions.set(sessionData)
-        // TODO: do same thing as oidc
-        call.respondRedirect(redirectLocation ?: "/")
+        call.respondRedirect(redirectLocation)
     }
+
+    // Browsers treat `//host` and `/\host` as links to another site.
+    private fun isLocalPath(location: String): Boolean = location.startsWith('/') && location.getOrNull(1).let { it != '/' && it != '\\' }
 
     suspend fun RoutingContext.createSession() {
         val body = runCatching { call.receiveNullable<CreateSessionBody>() }

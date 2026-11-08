@@ -24,15 +24,24 @@ import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
 import java.nio.file.FileSystem
+
+/** Answers requests to external services, or returns null to use the default response. */
+typealias ExternalHttpHandler = MockRequestHandleScope.(HttpRequestData) -> HttpResponseData?
 
 @BindingContainer
 class TestIOBindings(
     val fileSystem: FileSystem,
+    private val httpHandler: ExternalHttpHandler = { null },
 ) {
     @SingleIn(ServerScope::class)
     @Provides
@@ -47,13 +56,15 @@ class TestIOBindings(
                 wireHandler(this, request)
             } else {
                 // Image downloads or any other 3rd-party call: return empty 200.
-                respond(
+                httpHandler(request) ?: respond(
                     content = byteArrayOf(),
                     status = HttpStatusCode.OK,
                     headers = headersOf(HttpHeaders.ContentType, "application/octet-stream"),
                 )
             }
         }
-        return HttpClient(engine)
+        return HttpClient(engine) {
+            install(ContentNegotiation) { json() }
+        }
     }
 }

@@ -29,6 +29,13 @@ class CreateSessionBody(
     val password: String,
 )
 
+/** Exchanges the single-use [code] from an OIDC login redirect for a session. */
+@Poko
+@Serializable
+class CreateOidcSessionBody(
+    val code: String,
+)
+
 @Serializable
 sealed class CreateSessionResponse {
     @Poko

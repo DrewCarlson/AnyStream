@@ -51,7 +51,6 @@ import io.ktor.server.plugins.partialcontent.*
 import io.ktor.server.response.*
 import io.ktor.server.sessions.*
 import io.ktor.server.websocket.*
-import io.ktor.util.collections.ConcurrentMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -72,9 +71,6 @@ private val configFileSuffixes = listOf("yml", "yaml")
 private val yaml = Yaml {
     encodeDefaultValues = true
 }
-
-// TODO: add state expiration for incomplete auth flows
-val oauthRedirectUrls = ConcurrentMap<String, String>()
 
 suspend fun main() {
     val configFile = System

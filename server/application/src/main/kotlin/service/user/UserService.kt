@@ -26,12 +26,12 @@ import anystream.models.*
 import anystream.models.api.*
 import anystream.util.ObjectId
 import anystream.util.SqlSessionStorage
+import anystream.util.secureRandom
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import org.bouncycastle.crypto.generators.OpenBSDBCrypt
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.random.Random
 import kotlin.time.Clock
 
 private const val SALT_BYTES = 16
@@ -70,7 +70,7 @@ class UserService(
         permissions: Set<Permission>,
     ): InviteCode? {
         return inviteCodeDao.createInviteCode(
-            secret = Random.nextBytes(INVITE_CODE_SIZE).toHexString(),
+            secret = secureRandom.nextBytes(INVITE_CODE_SIZE).toHexString(),
             permissions = permissions,
             userId = userId,
         )
@@ -138,51 +138,59 @@ class UserService(
         return CreateUserResponse.Success(newUser.toPublic(), permissions)
     }
 
-    suspend fun createOidcUser(
-        username: String,
-        groups: List<String>,
-    ): CreateUserResponse {
-        checkNotNull(config.oidc.provider)
-        // todo: If preferred username is unusable, try email name before erroring
-        val usernameError = when {
-            username.isBlank() -> CreateUserResponse.UsernameError.BLANK
-            username.length < USERNAME_LENGTH_MIN -> CreateUserResponse.UsernameError.TOO_SHORT
-            username.length > USERNAME_LENGTH_MAX -> CreateUserResponse.UsernameError.TOO_LONG
-            queries.fetchUserByUsername(username) != null -> CreateUserResponse.UsernameError.ALREADY_EXISTS
-            else -> null
-        }
-
-        if (usernameError != null) {
-            return CreateUserResponse.Error(usernameError, null)
-        }
-
-        if (queries.countUsers() == 0 && !groups.contains(config.oidc.provider.adminGroup)) {
-            return CreateUserResponse.Error(
-                reason = CreateUserResponse.ErrorReason.MissingOidcGroup(
-                    groups = listOf(config.oidc.provider.adminGroup),
-                ),
-            )
-        }
-
+    /**
+     * Usernames are only used to link accounts that already used OIDC before
+     * identities were stored, or when `link_by_username` is enabled.
+     */
+    suspend fun loginWithOidc(identity: OidcIdentity): OidcLoginResult {
+        val provider = checkNotNull(config.oidc.provider)
+        val username = identity.username?.lowercase()
+        val linkedUser = queries.fetchUserByIdentity(identity.issuer, identity.subject)
         val permissions = when {
-            groups.contains(config.oidc.provider.adminGroup) -> {
+            provider.adminGroup in identity.groups -> {
                 setOf(Permission.Global)
             }
 
-            groups.contains(config.oidc.provider.viewerGroup) -> {
+            provider.viewerGroup in identity.groups -> {
                 setOf(Permission.ViewCollection)
             }
 
             else -> {
-                return CreateUserResponse.Error(
-                    reason = CreateUserResponse.ErrorReason.MissingOidcGroup(
-                        groups = listOf(
-                            config.oidc.provider.adminGroup,
-                            config.oidc.provider.viewerGroup,
-                        ),
-                    ),
-                )
+                if (linkedUser?.authSource == AuthSource.OIDC) {
+                    replaceOidcPermissions(linkedUser.id, emptySet())
+                }
+                return OidcLoginResult.Denied("You are not a member of a group that can access AnyStream.")
             }
+        }
+
+        if (linkedUser != null) return completeOidcLogin(linkedUser, permissions)
+
+        if (username == null || username.length !in USERNAME_LENGTH_MIN..USERNAME_LENGTH_MAX) {
+            return OidcLoginResult.Denied(
+                "Your username must have $USERNAME_LENGTH_MIN to $USERNAME_LENGTH_MAX characters.",
+            )
+        }
+
+        val existingUser = queries.fetchUserByUsername(username)
+        if (existingUser != null) {
+            val canLink = !queries.hasIdentity(existingUser.id) &&
+                (existingUser.authSource != AuthSource.INTERNAL || provider.linkByUsername)
+            if (!canLink) {
+                logger.warn("Denied OIDC login: username belongs to user {}, which is not linked to it.", existingUser.id)
+                return OidcLoginResult.Denied("An AnyStream account with your username already exists.")
+            }
+            logger.info("Linking user {} to their OIDC identity.", existingUser.id)
+            queries.insertIdentity(existingUser.id, identity.issuer, identity.subject)
+            val user = if (existingUser.authSource == AuthSource.INTERNAL) {
+                existingUser.copy(authSource = AuthSource.BOTH).also { queries.updateUser(it) }
+            } else {
+                existingUser
+            }
+            return completeOidcLogin(user, permissions)
+        }
+
+        if (queries.countUsers() == 0 && Permission.Global !in permissions) {
+            return OidcLoginResult.Denied("The first user must be a member of the '${provider.adminGroup}' group.")
         }
 
         val now = Clock.System.now()
@@ -198,24 +206,28 @@ class UserService(
             ),
             permissions = permissions,
         )
-
-        return CreateUserResponse.Success(newUser.toPublic(), permissions)
+        queries.insertIdentity(newUser.id, identity.issuer, identity.subject)
+        return OidcLoginResult.Success(UserSession(newUser.id, permissions), isNewUser = true)
     }
 
-    suspend fun createOidcSession(username: String): CreateSessionResponse {
-        val user = queries.fetchUserByUsername(username)
-            ?: return CreateSessionResponse.Error(
-                usernameError = CreateSessionResponse.UsernameError.NOT_FOUND,
-            )
-        if (user.authSource == AuthSource.INTERNAL) {
-            logger.info("Upgrading user ${user.id} with `OIDC` login support.")
-            queries.updateUser(user.copy(authSource = AuthSource.BOTH))
+    private suspend fun completeOidcLogin(
+        user: User,
+        permissions: Set<Permission>,
+    ): OidcLoginResult {
+        // Users with a password keep the permissions stored for it.
+        if (user.authSource == AuthSource.OIDC) {
+            replaceOidcPermissions(user.id, permissions)
         }
-        val permissions = queries.fetchPermissions(checkNotNull(user.id)).toSet()
-        return CreateSessionResponse.Success(
-            user = user.toPublic(),
-            permissions = permissions,
-        )
+        return OidcLoginResult.Success(UserSession(user.id, permissions), isNewUser = false)
+    }
+
+    private suspend fun replaceOidcPermissions(
+        userId: UserId,
+        permissions: Set<Permission>,
+    ) {
+        if (queries.fetchPermissions(userId) == permissions) return
+        queries.replacePermissions(userId, permissions)
+        sessionStorage.evictUser(userId)
     }
 
     suspend fun updateUser(
@@ -293,7 +305,7 @@ class UserService(
             return if (session.userId == user.id) {
                 pairingCodes[body.password] = PairingMessage.Authorized(
                     pairingCode = body.password,
-                    secret = Random.nextBytes(28).toHexString(),
+                    secret = secureRandom.nextBytes(28).toHexString(),
                     userId = session.userId.value,
                 )
                 CreateSessionResponse.Success(user.toPublic(), session.permissions)
@@ -336,7 +348,7 @@ class UserService(
         require(password.length in PASSWORD_LENGTH_MIN..PASSWORD_LENGTH_MAX) {
             "Expected password to be in $PASSWORD_LENGTH_MIN..$PASSWORD_LENGTH_MAX but was ${password.length}"
         }
-        val salt = Random.nextBytes(SALT_BYTES)
+        val salt = secureRandom.nextBytes(SALT_BYTES)
         return OpenBSDBCrypt.generate(password.encodeToByteArray(), salt, BCRYPT_COST)
     }
 

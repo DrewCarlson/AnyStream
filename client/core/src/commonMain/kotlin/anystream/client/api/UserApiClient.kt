@@ -23,6 +23,7 @@ import anystream.models.Permission
 import anystream.models.UpdateUserBody
 import anystream.models.UserPublic
 import anystream.models.api.AuthProviderType
+import anystream.models.api.CreateOidcSessionBody
 import anystream.models.api.CreateSessionBody
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.CreateUserBody
@@ -151,13 +152,14 @@ class UserApiClient(
             }
     }
 
-    suspend fun completeOidcAuth(token: String): Boolean {
-        val response = core.http.get("/api/users/session") {
-            header(AnyStreamApiCore.SESSION_KEY, token)
+    suspend fun completeOidcAuth(code: String): Boolean {
+        val response = core.http.post("/api/users/session/oidc") {
+            contentType(ContentType.Application.Json)
+            setBody(CreateOidcSessionBody(code))
         }
-        return if (response.status == OK) {
-            val body = response.body<CreateSessionResponse.Success>()
-            core.sessionManager.writeToken(token)
+        // The session token is stored from the response header.
+        val body = if (response.status == OK) response.body<CreateSessionResponse>() else null
+        return if (body is CreateSessionResponse.Success) {
             core.sessionManager.writeUser(body.user)
             core.sessionManager.writePermissions(body.permissions)
             true

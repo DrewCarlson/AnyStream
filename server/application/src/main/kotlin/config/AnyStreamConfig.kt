@@ -78,6 +78,8 @@ class AnyStreamConfig(
             @SerialName("username_fields")
             val usernameFields: List<String> = listOf("preferred_username", "username"),
             val scopes: List<String> = listOf("openid", "profile", "email", "groups"),
+            @SerialName("link_by_username")
+            val linkByUsername: Boolean = false,
         )
     }
 

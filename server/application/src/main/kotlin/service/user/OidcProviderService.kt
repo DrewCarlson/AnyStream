@@ -19,7 +19,6 @@ package anystream.service.user
 
 import anystream.config.AnyStreamConfig
 import anystream.di.ServerScope
-import anystream.oauthRedirectUrls
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.ktor.client.HttpClient
@@ -28,7 +27,6 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpMethod
-import io.ktor.http.decodeURLQueryComponent
 import io.ktor.http.isSuccess
 import io.ktor.http.takeFrom
 import io.ktor.server.application.ApplicationCall
@@ -39,9 +37,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
-import kotlin.collections.set
+import org.slf4j.LoggerFactory
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -50,6 +50,10 @@ class OidcProviderService(
     private val http: HttpClient,
     scope: CoroutineScope,
 ) {
+    private val logger = LoggerFactory.getLogger(this::class.java)
+
+    val logins = OidcLoginStore()
+
     private val discoveryData = scope.async(start = CoroutineStart.LAZY) {
         checkNotNull(config.oidc.provider)
         http
@@ -73,15 +77,16 @@ class OidcProviderService(
     }
 
     fun urlProvider(call: ApplicationCall): String {
-        return buildString {
-            if (config.baseUrl == null) {
-                append(call.request.baseUrl())
-            } else {
-                append(call.request.origin.scheme)
-                append("://")
-                append(config.baseUrl.trimEnd('/'))
-            }
-            append("/api/users/oidc/callback")
+        return "${serverUrl(call)}/api/users/oidc/callback"
+    }
+
+    /** The public url of this server, without a trailing slash. */
+    fun serverUrl(call: ApplicationCall): String {
+        val baseUrl = config.baseUrl?.trimEnd('/')
+        return when {
+            baseUrl == null -> call.request.baseUrl()
+            "://" in baseUrl -> baseUrl
+            else -> "${call.request.origin.scheme}://$baseUrl"
         }
     }
 
@@ -104,14 +109,33 @@ class OidcProviderService(
             defaultScopes = config.oidc.provider.scopes,
             onStateCreated = { call, state ->
                 val redirectUrl = call.request.queryParameters["redirect_url"]
-                if (redirectUrl != null) {
-                    oauthRedirectUrls[state] = redirectUrl.decodeURLQueryComponent()
+                val trustedRedirectUrl = redirectUrl?.takeIf { isTrustedRedirect(it, serverUrl(call)) }
+                if (redirectUrl != null && trustedRedirectUrl == null) {
+                    logger.warn("Ignoring untrusted OIDC redirect url, is `base_url` configured correctly?")
                 }
+                logins.start(state, trustedRedirectUrl)
             },
         )
     }
 
-    suspend fun getUserInfo(accessToken: String): JsonObject {
+    suspend fun getIdentity(accessToken: String): OidcIdentity {
+        val provider = checkNotNull(config.oidc.provider)
+        val userInfo = getUserInfo(accessToken)
+        return OidcIdentity(
+            issuer = requireNotNull(discoveryData.await()["issuer"]) {
+                "OIDC discovery result did not contain `issuer`"
+            }.jsonPrimitive.content,
+            subject = requireNotNull(userInfo["sub"]?.jsonPrimitive?.contentOrNull) {
+                "OIDC user info did not contain `sub`"
+            },
+            username = provider.usernameFields.firstNotNullOfOrNull { userInfo[it]?.jsonPrimitive?.contentOrNull },
+            groups = (userInfo[provider.groupsField] as? JsonArray)
+                ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                .orEmpty(),
+        )
+    }
+
+    private suspend fun getUserInfo(accessToken: String): JsonObject {
         checkNotNull(config.oidc.provider)
         val discovery = discoveryData.await()
         val userInfoUrl = checkNotNull(discovery["userinfo_endpoint"]) {

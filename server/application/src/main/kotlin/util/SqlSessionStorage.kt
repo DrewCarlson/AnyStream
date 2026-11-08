@@ -32,7 +32,6 @@ import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.NoSuchElementException
-import kotlin.random.Random
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -97,6 +96,6 @@ class SqlSessionStorage(
     }
 
     fun newId(): String {
-        return Random.nextBytes(28).toHexString()
+        return secureRandom.nextBytes(28).toHexString()
     }
 }

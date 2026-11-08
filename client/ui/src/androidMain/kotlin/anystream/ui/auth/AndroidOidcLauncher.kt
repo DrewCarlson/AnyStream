@@ -17,7 +17,6 @@
  */
 package anystream.ui.auth
 
-import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.net.toUri
 import anystream.client.AnyStreamClient
@@ -43,8 +42,7 @@ class AndroidOidcLauncher(
 ) : BaseOidcLauncher() {
     override fun launchOidcLogin() {
         val activity = activityProvider.activity ?: return
-        val redirectUrl = Uri.encode(MOBILE_CALLBACK_URI)
-        val url = client.user.getOidcLoginUrl(redirectUrl)
+        val url = client.user.getOidcLoginUrl(MOBILE_CALLBACK_URI)
         CustomTabsIntent
             .Builder()
             .setEphemeralBrowsingEnabled(true)

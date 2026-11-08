@@ -80,6 +80,8 @@ import kotlin.time.TimeSource
  */
 fun integrationTest(
     libraryFileTree: String? = null,
+    oidc: AnyStreamConfig.Oidc = AnyStreamConfig.Oidc(enable = false),
+    httpHandler: ExternalHttpHandler = { null },
     block: suspend IntegrationTestScope.() -> Unit,
 ) {
     WireFixtures.verifyFixturesAvailable()
@@ -105,6 +107,7 @@ fun integrationTest(
         ),
         databaseUrl = databaseUrl,
         libraries = librariesConfig,
+        oidc = oidc,
     )
 
     try {
@@ -115,7 +118,7 @@ fun integrationTest(
 
             application {
                 serverGraph = createDynamicGraphFactory<ServerGraph.Factory>(
-                    TestIOBindings(fs),
+                    TestIOBindings(fs, httpHandler),
                 ).create(testConfig, background)
                 module(serverGraph)
             }
