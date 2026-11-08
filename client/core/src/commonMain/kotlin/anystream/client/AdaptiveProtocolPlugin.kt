@@ -29,6 +29,9 @@ import io.ktor.util.AttributeKey
  */
 internal val ServerUrlAttribute = AttributeKey<String>("server_url")
 
+/** Keeps the current server's session token out of requests to other servers. */
+internal val OmitSessionAttribute = AttributeKey<Unit>("omit_session")
+
 /**
  * Upgrade or downgrade the requested protocol to match the
  * [ServerUrlAttribute]'s protocol security.

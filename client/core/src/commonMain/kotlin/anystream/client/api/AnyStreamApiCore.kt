@@ -19,6 +19,7 @@ package anystream.client.api
 
 import anystream.client.AdaptiveProtocolPlugin
 import anystream.client.AnyStreamClientException
+import anystream.client.OmitSessionAttribute
 import anystream.client.ServerUrlAttribute
 import anystream.client.SessionManager
 import anystream.client.json
@@ -50,6 +51,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.HttpStatusCode.Companion.Unauthorized
 import io.ktor.http.isSuccess
+import io.ktor.http.path
 import io.ktor.http.takeFrom
 import io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter
 import io.ktor.serialization.kotlinx.json.json
@@ -148,6 +150,11 @@ class AnyStreamApiCore(
             }
         }
         install("TokenHandler") {
+            requestPipeline.intercept(HttpRequestPipeline.State) {
+                if (context.attributes.contains(OmitSessionAttribute)) {
+                    context.headers.remove(SESSION_KEY)
+                }
+            }
             responsePipeline.intercept(HttpResponsePipeline.Receive) {
                 context.response.headers[SESSION_KEY]?.let { token ->
                     if (token != sessionManager.fetchToken()) {
@@ -171,17 +178,27 @@ class AnyStreamApiCore(
     }
 
     suspend fun verifyAndSetServerUrl(serverUrl: String): ServerValidation {
-        if (serverUrl.isBlank()) return ServerValidation.INVALID
+        val candidateUrl = serverUrl.trim().trimEnd('/')
+        if (!candidateUrl.startsWith("http://") && !candidateUrl.startsWith("https://")) {
+            return ServerValidation.INVALID
+        }
         return try {
-            val request = http.head("/api/users/auth-types") {
-                attributes[ServerUrlAttribute] = serverUrl
+            val request = http.head {
+                url.takeFrom(candidateUrl)
+                url.path("api", "users", "auth-types")
+                attributes[ServerUrlAttribute] = candidateUrl
+                if (!candidateUrl.equals(this@AnyStreamApiCore.serverUrl, ignoreCase = true)) {
+                    attributes[OmitSessionAttribute] = Unit
+                }
             }
             check(request.status == OK)
-            if (!this.serverUrl.equals(serverUrl, ignoreCase = true)) {
-                this.serverUrl = serverUrl
-                sessionManager.writeServerUrl(this.serverUrl.orEmpty())
+            if (!this.serverUrl.equals(candidateUrl, ignoreCase = true)) {
+                this.serverUrl = candidateUrl
+                sessionManager.writeServerUrl(candidateUrl)
             }
             ServerValidation.VALID
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             ServerValidation.INVALID
         }

@@ -42,7 +42,10 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.onEach
 import kotlin.collections.filterIsInstance
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+
+private val SERVER_URL_DEBOUNCE = 500.milliseconds
 
 data class AuthScreenProps(
     val serverUrl: String,
@@ -76,6 +79,10 @@ class AuthScreenPresenter(
 
         var serverUrl by remember(props.serverUrl) { mutableStateOf(props.serverUrl) }
         val serverValidation by produceState(ServerValidation.VALIDATING, serverUrl) {
+            if (serverUrl != client.core.serverUrl) {
+                value = ServerValidation.VALIDATING
+                delay(SERVER_URL_DEBOUNCE)
+            }
             value = client.core.verifyAndSetServerUrl(serverUrl)
         }
         val authProviders by produceState<List<AuthProviderType>?>(null, serverValidation) {
