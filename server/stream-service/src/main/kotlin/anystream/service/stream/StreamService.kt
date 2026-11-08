@@ -55,6 +55,7 @@ class StreamService(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val hlsPlaylistFactory = HlsPlaylistFactory()
+    private val streamTokens = StreamTokens()
 
     suspend fun getPlaybackSessions(): PlaybackSessions {
         val sessionKeys = transcodeSessionManager.allSessionIds()
@@ -155,11 +156,40 @@ class StreamService(
         )
     }
 
+    fun issueStreamToken(state: PlaybackState): String = streamTokens.issue(state)
+
+    /** Revoke [token], and stop the transcode session when no other player is using it. */
+    suspend fun releaseStreamToken(token: String) {
+        val grant = streamTokens.revoke(token) ?: return
+        if (!streamTokens.isInUse(grant.playbackStateId)) {
+            stopSession(grant.playbackStateId, deleteOutput = true)
+        }
+    }
+
+    /** Stops the session if it belongs to [userId], or any session when null. */
+    suspend fun stopSession(
+        tokenOrId: String,
+        userId: UserId?,
+        deleteOutput: Boolean,
+    ): Boolean {
+        val stateId = streamTokens.find(tokenOrId)?.playbackStateId ?: PlaybackStateId(tokenOrId)
+        if (!isSessionActive(stateId)) return false
+        if (userId != null) {
+            val state = queries.fetchPlaybackStateById(stateId)
+                ?: transcodeSessionManager.temporaryPlaybackStates().firstOrNull { it.id == stateId }
+            if (state?.userId != userId) return false
+        }
+        streamTokens.revokeAll(stateId)
+        stopSession(stateId, deleteOutput)
+        return true
+    }
+
     suspend fun getPlaylist(
         mediaLinkId: MediaLinkId,
-        token: PlaybackStateId,
+        token: String,
         clientCapabilities: ClientCapabilities,
     ): String? {
+        val playbackStateId = streamTokens.find(token, mediaLinkId)?.playbackStateId ?: return null
         val mediaLink = queries.fetchMediaLink(mediaLinkId) ?: return null
         val file = mediaLink.filePath?.run(fs::getPath) ?: return null
 
@@ -173,10 +203,10 @@ class StreamService(
 
         logger.debug("Media info for {}: codec={}, isHlsInFmp4={}", mediaLinkId, mediaInfo?.videoCodec, isHlsInFmp4)
 
-        if (!transcodeSessionManager.allSessionIds().contains(token)) {
-            val output = transcodePath.resolve(token.value).resolve(mediaLinkId.value)
+        if (!transcodeSessionManager.allSessionIds().contains(playbackStateId)) {
+            val output = transcodePath.resolve(playbackStateId.value).resolve(mediaLinkId.value)
             transcodeSessionManager.startTranscode(
-                token = token,
+                token = playbackStateId,
                 name = mediaLinkId.value,
                 mediaFile = file,
                 outputDir = output,
@@ -198,10 +228,12 @@ class StreamService(
     }
 
     suspend fun getFilePathForSegment(
-        token: PlaybackStateId,
+        mediaLinkId: MediaLinkId,
+        token: String,
         segmentFile: String,
     ): Path? {
-        return transcodeSessionManager.getFilePathForSegment(token, segmentFile)
+        val grant = streamTokens.find(token, mediaLinkId) ?: return null
+        return transcodeSessionManager.getFilePathForSegment(grant.playbackStateId, segmentFile)
     }
 
     fun isSessionActive(token: PlaybackStateId): Boolean {

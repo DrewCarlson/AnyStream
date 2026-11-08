@@ -543,6 +543,11 @@ class TranscodeSessionManager(
         segmentFile: String,
     ): Path? {
         val session = sessionMap[token] ?: return null
+        val validName = "${Regex.escape(session.mediaLinkId.value)}-(\\d+|init)\\.(ts|mp4)".toRegex()
+        if (!validName.matches(segmentFile)) return null
+        val outputDir = fs.getPath(session.outputPath).normalize()
+        val segmentPath = outputDir.resolve(segmentFile).normalize()
+        if (segmentPath.parent != outputDir) return null
 
         val segmentIndex = segmentFile
             .substringAfter("${session.mediaLinkId.value}-")
@@ -552,10 +557,7 @@ class TranscodeSessionManager(
         if (segmentIndex != null) {
             setSegmentTarget(token, segmentIndex)
         }
-        return fs
-            .getPath(session.outputPath)
-            .resolve(segmentFile)
-            .takeIf(Path::exists)
+        return segmentPath.takeIf(Path::exists)
     }
 
     private suspend fun stopTranscoding(token: PlaybackStateId) {
