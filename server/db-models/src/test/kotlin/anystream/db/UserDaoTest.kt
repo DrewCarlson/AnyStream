@@ -177,4 +177,14 @@ class UserDaoTest :
             }
             dao.countUsers() shouldBe 5
         }
+
+        test("update user only changes that user") {
+            val user = dao.insertUser(createUserObject(0), emptySet())
+            val other = dao.insertUser(createUserObject(1), emptySet())
+
+            dao.updateUser(user.copy(displayName = "updated", passwordHash = "updated-hash")).shouldBeTrue()
+
+            dao.fetchUser(user.id).shouldNotBeNull().displayName shouldBe "updated"
+            dao.fetchUser(other.id) shouldBe other
+        }
     })

@@ -99,6 +99,7 @@ class UserDao(
         return db
             .update(USER)
             .set(UserRecord(user.copy(updatedAt = Clock.System.now())))
+            .where(USER.ID.eq(user.id))
             .awaitFirstOrNull() == 1
     }
 
