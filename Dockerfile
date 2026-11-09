@@ -9,7 +9,7 @@ FROM azul/zulu-openjdk:21-jre-latest
 
 WORKDIR /app
 
-ENV FFMPEG_VERSION=7.1.3-3
+ENV FFMPEG_VERSION=8.1.3-2
 RUN apt-get update && apt-get install -y wget bash \
     && ARCH=$(dpkg --print-architecture) \
     && FFMPEG_MAJOR_VERSION=$(echo "$FFMPEG_VERSION" | cut -d'.' -f1)"_" \
