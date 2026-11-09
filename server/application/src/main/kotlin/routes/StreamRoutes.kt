@@ -108,7 +108,7 @@ class StreamRoutes(
     suspend fun RoutingContext.updatePlaybackState() {
         val session = checkNotNull(call.principal<UserSession>())
         val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
-        val state = runCatching { call.receiveNullable<PlaybackState>() }
+        val state = runCatching { call.receive<PlaybackState?>() }
             .getOrNull() ?: return call.respond(UnprocessableEntity)
 
         val actualState =

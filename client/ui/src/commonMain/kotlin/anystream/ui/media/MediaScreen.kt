@@ -57,7 +57,7 @@ import anystream.ui.generated.resources.tmdb_small
 import anystream.ui.util.LocalImageProvider
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.painterResource
 
@@ -598,7 +598,7 @@ private fun EpisodeList(
                     // TODO: proper datetime formatter
                     Text(
                         text = episode.airDate
-                            ?.toLocalDateTime(TimeZone.currentSystemDefault())
+                            ?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
                             ?.let {
                                 "${it.month.name.take(1)}${
                                     it.month.name.substring(1, 3).lowercase()

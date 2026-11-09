@@ -113,7 +113,7 @@ class MediaLinkRoutes(
     }
 
     suspend fun RoutingContext.getUnmappedFiles() {
-        val import = runCatching { call.receiveNullable<MediaScanRequest>() }
+        val import = runCatching { call.receive<MediaScanRequest?>() }
             .getOrNull() ?: return call.respond(UnprocessableEntity)
         call.respond(libraryReader.findUnmappedFiles(import))
     }

@@ -21,7 +21,7 @@ import androidx.compose.runtime.Composable
 import anystream.models.MetadataId
 import anystream.models.api.SearchResponse
 import app.softwork.routingcompose.Router
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.web.css.percent
 import org.jetbrains.compose.web.css.width
@@ -129,7 +129,7 @@ private fun ResultsState(
 
     response.movies.take(6).forEach { movie ->
         val year = movie.releaseDate
-            ?.toLocalDateTime(TimeZone.currentSystemDefault())
+            ?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
             ?.year
             ?.toString()
         ResultRow(
@@ -148,7 +148,7 @@ private fun ResultsState(
     }
     response.tvShows.take(6).forEach { result ->
         val year = result.tvShow.firstAirDate
-            ?.toLocalDateTime(TimeZone.currentSystemDefault())
+            ?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
             ?.year
             ?.toString()
         ResultRow(

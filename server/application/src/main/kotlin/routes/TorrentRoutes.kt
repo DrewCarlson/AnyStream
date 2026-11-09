@@ -129,7 +129,7 @@ class TorrentRoutes(
 
     private suspend fun RoutingContext.addTorrent() {
         val session = checkNotNull(call.principal<UserSession>())
-        val description = runCatching { call.receiveNullable<TorrentDescription2>() }
+        val description = runCatching { call.receive<TorrentDescription2?>() }
             .getOrNull() ?: return call.respond(UnprocessableEntity)
         try {
             qbtClient.getTorrentProperties(description.hash)

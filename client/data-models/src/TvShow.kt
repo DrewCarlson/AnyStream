@@ -20,6 +20,7 @@ package anystream.models
 import dev.drewhamilton.poko.Poko
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
@@ -42,7 +43,7 @@ class TvShow(
 ) {
     val releaseYear: String?
         get() = firstAirDate
-            ?.toLocalDateTime(TimeZone.currentSystemDefault())
+            ?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
             ?.year
             ?.toString()
 }

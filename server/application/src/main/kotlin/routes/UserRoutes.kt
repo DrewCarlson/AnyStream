@@ -140,7 +140,7 @@ class UserRoutes(
     }
 
     suspend fun RoutingContext.createUser() {
-        val body = runCatching { call.receiveNullable<CreateUserBody>() }
+        val body = runCatching { call.receive<CreateUserBody?>() }
             .getOrNull() ?: return call.respond(UnprocessableEntity)
         val createSession = call.parameters["createSession"]?.toBoolean() ?: true
 
@@ -169,7 +169,7 @@ class UserRoutes(
 
     suspend fun RoutingContext.createInviteCode() {
         val session = call.sessions.get<UserSession>()!!
-        val permissions = runCatching { call.receiveNullable<Set<Permission>>() }
+        val permissions = runCatching { call.receive<Set<Permission>?>() }
             .getOrNull() ?: setOf(Permission.ViewCollection)
 
         val inviteCode = userService.createInviteCode(session.userId, permissions)
@@ -231,7 +231,7 @@ class UserRoutes(
     }
 
     suspend fun RoutingContext.createOidcSession() {
-        val body = runCatching { call.receiveNullable<CreateOidcSessionBody>() }
+        val body = runCatching { call.receive<CreateOidcSessionBody?>() }
             .getOrNull() ?: return call.respond(UnprocessableEntity)
         val session = oidcProviderService.logins.redeemCode(body.code) ?: return call.respond(Forbidden)
         val user = userService.getUser(session.userId) ?: return call.respond(Forbidden)
@@ -272,7 +272,7 @@ class UserRoutes(
     private fun isLocalPath(location: String): Boolean = location.startsWith('/') && location.getOrNull(1).let { it != '/' && it != '\\' }
 
     suspend fun RoutingContext.createSession() {
-        val body = runCatching { call.receiveNullable<CreateSessionBody>() }
+        val body = runCatching { call.receive<CreateSessionBody?>() }
             .getOrNull() ?: return call.respond(UnprocessableEntity)
 
         val result = userService.createSession(body, call.principal())
@@ -330,7 +330,7 @@ class UserRoutes(
     suspend fun RoutingContext.updateUser() {
         val session = call.sessions.get<UserSession>()!!
         val userId = UserId(call.parameters["user_id"]!!)
-        val body = runCatching { call.receiveNullable<UpdateUserBody>() }
+        val body = runCatching { call.receive<UpdateUserBody?>() }
             .getOrNull() ?: return call.respond(UnprocessableEntity)
 
         if (userId == session.userId) {

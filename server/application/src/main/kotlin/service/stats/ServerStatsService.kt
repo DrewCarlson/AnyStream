@@ -79,7 +79,7 @@ class ServerStatsService(
         return MemoryStats(
             totalBytes = memory.total,
             usedBytes = memory.total - memory.available,
-            processBytes = process?.residentSetSize ?: 0L,
+            processBytes = process?.residentMemory ?: 0L,
         )
     }
 

@@ -1,13 +1,13 @@
 [versions]
 kotlin = { strictly = "2.3.21" }
-coroutines = "1.10.2"
+coroutines = "1.11.0"
 serialization = "1.11.0"
-ktorio = "3.4.3"
+ktorio = "3.6.3"
 kover = "0.9.8"
-datetime = "0.7.1"
+datetime = "0.9.1"
 spotless = "8.4.0"
 agp = "9.1.0"
-kotest = "6.1.11"
+kotest = "6.3.0"
 redacted = "1.16.0"
 poko = "0.22.1"
 ktlint = "1.8.0"

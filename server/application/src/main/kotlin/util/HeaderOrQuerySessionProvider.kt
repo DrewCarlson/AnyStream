@@ -46,7 +46,7 @@ inline fun <reified T : Any> SessionsConfig.headerOrQuery(
                         ?: call.request.headers[key]
                 }
             },
-            SessionTrackerById(T::class, serializer, storage, sessionIdProvider),
+            SessionTrackerById(T::class, serializer, storage) { sessionIdProvider() },
         ),
     )
 }

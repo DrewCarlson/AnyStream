@@ -19,7 +19,7 @@ package anystream.models
 
 import anystream.models.api.*
 import dev.drewhamilton.poko.Poko
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -55,7 +55,7 @@ class MediaItem(
 
     val releaseYear: String?
         get() = releaseDate
-            ?.toLocalDateTime(TimeZone.currentSystemDefault())
+            ?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
             ?.year
             ?.toString()
 

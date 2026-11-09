@@ -26,7 +26,7 @@ import app.softwork.routingcompose.Router
 import io.ktor.http.Url
 import kotlinx.browser.window
 import kotlinx.coroutines.delay
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.attributes.autoFocus
@@ -272,7 +272,7 @@ private fun collectMatches(response: SearchResponse): List<MediaEntry> {
     }
     val shows = response.tvShows.map { result ->
         val year = result.tvShow.firstAirDate
-            ?.toLocalDateTime(TimeZone.currentSystemDefault())
+            ?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
             ?.year
             ?.toString()
         MediaEntry(
