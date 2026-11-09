@@ -48,10 +48,10 @@ import org.jetbrains.compose.resources.painterResource
 @Composable
 internal fun AppTopBar(
     client: AnyStreamClient,
+    modifier: Modifier = Modifier,
     showBackButton: Boolean = false,
     onBackClick: () -> Unit = {},
     onPairDeviceClick: () -> Unit = {},
-    modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     val authed by client.user.authenticated.collectAsState(client.user.isAuthenticated())

@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "anystream.android"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         minSdk = 24
         targetSdk = 36

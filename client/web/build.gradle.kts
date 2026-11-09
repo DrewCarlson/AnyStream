@@ -14,6 +14,7 @@ plugins {
 val localProperties = gradleLocalProperties(rootDir, providers)
 
 kotlinVite {
+    viteVersion = "8.4.6"
     val anystreamUrl = localProperties.getProperty("anystream.serverUrl", "http://localhost:8888")
     environment["ANYSTREAM_SERVER_URL"] = anystreamUrl
 }
@@ -47,17 +48,13 @@ kotlin {
 
                 implementation(libsClient.kotlinjs.web)
                 implementation(libsClient.kotlinjs.browser)
-                implementation(devNpm("jquery", "3.7.1"))
-                implementation(devNpm("bootstrap", "5.3.8"))
-                implementation(devNpm("bootstrap-icons", "1.13.1"))
-                implementation(devNpm("@fontsource/open-sans", "5.2.7"))
+                implementation(devNpm("bootstrap", "5.3.9"))
+                implementation(devNpm("bootstrap-icons", "1.13.2"))
+                implementation(devNpm("@fontsource/open-sans", "5.3.1"))
                 implementation(devNpm("@popperjs/core", "2.11.8"))
-                implementation(devNpm("video.js", "8.6.1"))
-                implementation(devNpm("@videojs/http-streaming", "3.17.4"))
-                implementation(devNpm("mpd-parser", "1.3.1"))
-                implementation(devNpm("mux.js", "6.3.0"))
+                implementation(devNpm("video.js", "8.24.1"))
                 implementation(devNpm("qrcode", "1.5.4"))
-                implementation(devNpm("sass", "1.79.6"))
+                implementation(devNpm("sass", "1.109.0"))
             }
         }
     }

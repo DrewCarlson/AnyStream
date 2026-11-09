@@ -1,17 +1,17 @@
 [versions]
-zxing = "3.5.4"
-compose = "1.10.6"
-compose_foundation = "1.10.6"
-composejb = "1.11.0-beta02"
-composejb_material = "1.11.0-alpha06"
-composejb_lifecycle = "2.10.0"
-media3 = "1.10.0"
+zxing = "3.6.0"
+compose = "1.13.1"
+compose_foundation = "1.13.1"
+composejb = "1.13.0"
+composejb_material = "1.13.0"
+composejb_lifecycle = "2.11.0"
+media3 = "1.11.2"
 objectstore = "0.2.0"
 vlc = "3.0.23"
-kotlinjs = "2026.4.5"
-androidxCamera = "1.6.0"
+kotlinjs = "2026.12.4"
+androidxCamera = "1.7.0"
 haze = "2.0.0-alpha01"
-io-coil-kt-coil3 = "3.4.0"
+io-coil-kt-coil3 = "3.7.0"
 
 [plugins]
 composejb = { id = "org.jetbrains.compose", version.ref = "composejb" }
@@ -33,7 +33,7 @@ compose-ui-ui = { module = "androidx.compose.ui:ui", version.ref = "compose" }
 compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling", version.ref = "compose" }
 compose-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "compose_foundation" }
 compose-icons = "androidx.compose.material:material-icons-extended:1.7.8"
-compose-material = "androidx.compose.material3:material3:1.4.0"
+compose-material = "androidx.compose.material3:material3:1.5.0"
 compose-livedata = { module = "androidx.compose.runtime:runtime-livedata", version.ref = "compose" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview", version.ref = "compose" }
 compose-lifecycle = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "composejb_lifecycle" }
@@ -58,8 +58,8 @@ objectstore-fs = { module = "org.drewcarlson:objectstore-fs", version.ref = "obj
 objectstore-json = { module = "org.drewcarlson:objectstore-json", version.ref = "objectstore" }
 objectstore-secure = { module = "org.drewcarlson:objectstore-secure", version.ref = "objectstore" }
 vlcj = "uk.co.caprica:vlcj:4.12.1"
-jna = "net.java.dev.jna:jna:5.18.1"
-molecule = "app.cash.molecule:molecule-runtime:2.2.0"
+jna = "net.java.dev.jna:jna-jpms:5.19.1"
+molecule = "app.cash.molecule:molecule-runtime:2.3.0"
 
 [bundles]
 media3 = [

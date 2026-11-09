@@ -1,5 +1,3 @@
-import { defineConfig } from "vite";
-
 export default {
     server: {
         port: 3000,

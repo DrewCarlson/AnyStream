@@ -12,7 +12,7 @@ icu4j = "79.1"
 oshi = "7.9.0"
 
 [plugins]
-shadowjar = "com.gradleup.shadow:9.4.1"
+shadowjar = "com.gradleup.shadow:9.6.1"
 jooq = { id = "nu.studer.jooq", version.ref = "jooqGradle" }
 
 [libraries]

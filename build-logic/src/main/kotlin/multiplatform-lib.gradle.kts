@@ -40,8 +40,8 @@ kotlin {
             compilerOptions {
                 jvmTarget.set(JVM_TARGET_ANDROID)
             }
-            compileSdk { version = release(36) }
-            minSdk { version = release(23) }
+            compileSdk { version = release(37) { minorApiLevel = 1 } }
+            minSdk { version = release(24) }
             namespace = "anystream.${project.name.replace("-", "")}"
             packaging {
                 resources.excludes.add("META-INF/versions/*/*.bin")

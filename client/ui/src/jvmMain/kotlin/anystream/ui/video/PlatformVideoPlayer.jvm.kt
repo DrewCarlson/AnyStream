@@ -24,7 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.layout.onSizeChanged
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Rect
@@ -80,7 +80,7 @@ internal actual fun PlatformVideoPlayer(
                 if (outputRect == RECT_ZERO) {
                     outputRect = createOutputRect(currentFrame)
                 }
-                canvas.nativeCanvas.drawImageRect(currentFrame, outputRect)
+                canvas.skiaCanvas.drawImageRect(currentFrame, outputRect)
             }
         }
     }
