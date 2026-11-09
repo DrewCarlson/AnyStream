@@ -69,7 +69,8 @@ AnyStream requires Java 21 or later. Any compatible JDK or JRE distribution will
 ### FFmpeg
 
 [FFmpeg](https://ffmpeg.org/) is required to [transcode](https://en.wikipedia.org/wiki/Transcoding) your media library
-when streaming to certain devices and analyzing media files.
+when streaming to certain devices and analyzing media files. Version 6.1 or newer is required, some Linux
+distributions still provide older versions.
 
 AnyStream will automatically search for FFmpeg in common installation directories.
 If it cannot be found, set the `FFMPEG_PATH` environment variable or config option to the directory containing the

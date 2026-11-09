@@ -8,8 +8,8 @@ which is broadly supported across web browsers, mobile devices, and smart TVs.
 When you start playing media, AnyStream analyzes the media file and determines the best way to deliver it
 to your device:
 
-1. **Direct Stream** -- If your device supports the video and audio codecs in the file, AnyStream streams
-   it directly with no transcoding. This uses minimal server resources.
+1. **Direct Stream** -- If your device supports the video and audio codecs in the file, AnyStream repackages
+   them for streaming without transcoding. This uses minimal server resources.
 2. **Audio-only Transcode** -- If the video codec is supported but the audio is not, only the audio is transcoded.
 3. **Video-only Transcode** -- If the audio codec is supported but the video is not, only the video is transcoded.
 4. **Full Transcode** -- If neither the video nor audio codecs are supported, both are transcoded.
@@ -26,6 +26,9 @@ for compatibility detection:
 **Audio**: AAC, MP3, Opus, FLAC, Vorbis
 
 Files using other codecs will be fully transcoded to ensure playback.
+
+Only H.264 and H.265 video from MP4 and MKV files, and AAC, AC-3 and E-AC-3 audio, can be streamed without
+transcoding. Everything else is transcoded, even when your device supports the codec.
 
 ## FFmpeg Requirement
 

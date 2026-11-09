@@ -1,6 +1,6 @@
 /*
  * AnyStream
- * Copyright (C) 2025 AnyStream Maintainers
+ * Copyright (C) 2026 AnyStream Maintainers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -21,520 +21,156 @@ import anystream.di.ServerScope
 import anystream.models.MediaLinkId
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
-import anystream.models.TranscodeDecision
 import anystream.models.TranscodeSession
-import com.github.kokorin.jaffree.StreamType
-import com.github.kokorin.jaffree.ffmpeg.FFmpeg
-import com.github.kokorin.jaffree.ffmpeg.UrlInput
-import com.github.kokorin.jaffree.ffmpeg.UrlOutput
-import com.github.kokorin.jaffree.process.CommandSender
-import dev.drewhamilton.poko.Poko
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.*
-import kotlinx.coroutines.Dispatchers.Default
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.future.await
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
-import java.nio.file.FileSystem
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.coroutines.cancellation.CancellationException
-import kotlin.io.path.*
-import kotlin.math.ceil
-import kotlin.math.floor
+import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteIfExists
+import kotlin.io.path.deleteRecursively
+import kotlin.io.path.exists
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.moveTo
+import kotlin.io.path.name
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
-import kotlin.time.times
+
+/** Segments to prepare ahead of the last requested one, before pausing. */
+private const val SEGMENTS_AHEAD = 20
+
+/** Continue converting when fewer segments than this are ready. */
+private const val MIN_SEGMENTS_AHEAD = 10
+
+/** Wait for a running conversion to reach segments this close, restart it for others. */
+private const val MAX_SEGMENT_WAIT = 5
+
+private val SEGMENT_TIMEOUT = 90.seconds
+private val SEGMENT_POLL_INTERVAL = 100.milliseconds
+
+class StreamStartException(
+    message: String,
+) : Exception(message)
 
 @SingleIn(ServerScope::class)
 @Inject
 class TranscodeSessionManager(
-    private val ffmpeg: () -> FFmpeg,
-    private val mediaFileProbe: MediaFileProbe,
+    private val segmentEncoder: SegmentEncoder,
     private val queries: StreamServiceQueries,
-    private val fs: FileSystem,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Default)
+    private class Session(
+        val name: String,
+        val mediaFile: Path,
+        val outputDir: Path,
+        val plan: StreamPlan,
+        initialState: TranscodeSession,
+    ) {
+        val state = MutableStateFlow(initialState)
+        val mutex = Mutex()
+        var job: Job? = null
+        var runCount = 0
+
+        @Volatile
+        var pauseAfter = 0
+
+        /** Why the last conversion stopped early. */
+        @Volatile
+        var error: String? = null
+
+        /** Set when playback can't continue. */
+        @Volatile
+        var failure: String? = null
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + IO)
     private val logger = LoggerFactory.getLogger(this::class.java)
-    private val transcodeJobs = ConcurrentHashMap<PlaybackStateId, TranscodeJobHolder>()
-    private val hlsPlaylistFactory = HlsPlaylistFactory()
-    private val sessionMap = ConcurrentHashMap<PlaybackStateId, TranscodeSession>()
+    private val sessions = ConcurrentHashMap<PlaybackStateId, Session>()
     private val newPlaybackStates = ConcurrentHashMap<PlaybackStateId, PlaybackState>()
 
-    private val sessionUpdates = MutableSharedFlow<TranscodeSession>(
-        extraBufferCapacity = 50,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
-
-    fun allSessionIds(): List<PlaybackStateId> = sessionMap.keys.toList()
+    fun allSessionIds(): List<PlaybackStateId> = sessions.keys.toList()
 
     fun temporaryPlaybackStates(): List<PlaybackState> = newPlaybackStates.values.toList()
 
-    fun getSessionMap() = sessionMap.toMap()
+    fun getSessionMap(): Map<PlaybackStateId, TranscodeSession> = sessions.mapValues { it.value.state.value }
 
-    suspend fun startTranscode(
+    fun getPlan(token: PlaybackStateId): StreamPlan? = sessions[token]?.plan
+
+    fun getFailure(token: PlaybackStateId): String? = sessions[token]?.failure
+
+    /**
+     * Start converting at [startAt] and wait for the first segment.
+     *
+     * @throws StreamStartException when it can't be converted.
+     */
+    suspend fun startSession(
         token: PlaybackStateId,
-        name: String,
+        mediaLinkId: MediaLinkId,
         mediaFile: Path,
         outputDir: Path,
-        runtime: Duration,
-        segmentDuration: Duration,
-        startAt: Duration = ZERO,
-        stopAt: Duration = runtime,
-        transcodeDecision: TranscodeDecision,
-        isHlsInFmp4: Boolean,
-        initialState: PlaybackState? = null,
-    ): TranscodeSession {
-        logger.debug(
-            "Start Transcode: {}, runtime={}, startAt={}, stopAt={}, token={}, transcodeDecision={}",
-            name,
-            runtime,
-            startAt,
-            stopAt,
-            token,
-            transcodeDecision,
-        )
-        val existingSession = sessionMap[token]
-        if (existingSession?.isActive() == true) {
-            stopTranscoding(token)
-        }
-
-        outputDir.createDirectories()
-        initialState?.let { newPlaybackStates[token] = it }
-
-        val flags = createTranscodeFlags(
-            isHlsInFmp4 = isHlsInFmp4,
-            segmentDuration = segmentDuration,
-            startAt = startAt,
-            stopAt = stopAt,
-            runtime = runtime,
-            outputDir = outputDir,
-            name = name,
-        )
-
-        if (transcodeDecision == TranscodeDecision.DIRECT) {
-            logger.debug("Direct streaming enabled for {}, copying codecs without transcoding", name)
-        }
-
-        if (flags.startSegment > flags.finalSegmentIndex) {
-            // Occurs when all required segments are completed, create the session without transcoding
-            return sessionMap
-                .compute(token) { _, session ->
-                    session?.copy(
-                        startSegment = 0,
-                        endSegment = flags.finalSegmentIndex,
-                        startTime = 0.0,
-                        endTime = runtime.toDouble(SECONDS),
-                        lastTranscodedSegment = flags.finalSegmentIndex,
-                        state = TranscodeSession.State.COMPLETE,
-                        ffmpegCommand = "",
-                        transcodeDecision = transcodeDecision,
-                    ) ?: TranscodeSession(
-                        token = token,
-                        mediaLinkId = MediaLinkId(name),
-                        mediaPath = mediaFile.absolutePathString(),
-                        outputPath = outputDir.absolutePathString(),
-                        segmentCount = flags.segmentCount,
-                        ffmpegCommand = "",
-                        runtime = runtime.toDouble(SECONDS),
-                        segmentLength = segmentDuration.toInt(SECONDS),
-                        lastTranscodedSegment = flags.startSegment,
-                        state = TranscodeSession.State.COMPLETE,
-                        startTime = flags.startTime.toDouble(SECONDS),
-                        endTime = flags.endTime.toDouble(SECONDS),
-                        startSegment = flags.startSegment,
-                        endSegment = flags.endSegment,
-                        transcodedSegments = flags.completedSegments,
-                        transcodeDecision = transcodeDecision,
-                    )
-                }.run(::checkNotNull)
-        }
-
-        val command = ffmpeg().apply {
-            val startSeconds = flags.startTime.toDouble(SECONDS).toString()
-            val segmentSeconds = segmentDuration.toDouble(SECONDS).toString()
-            addArguments("-f", "hls")
-
-            // addArguments("-movflags", "+faststart")
-            // addArguments("-preset", "veryfast")
-
-            // addArguments("-force_key_frames", "expr:gte(t,$startSeconds+n_forced*$segmentSeconds)")
-            addArguments("-start_number", flags.startSegment.toString())
-            addArguments("-hls_flags", "temp_file+independent_segments")
-            addArguments("-hls_time", segmentSeconds)
-            addArguments("-hls_playlist_type", "vod")
-            addArguments("-hls_list_size", "0")
-            addArguments("-hls_segment_type", if (isHlsInFmp4) "fmp4" else "mpegts")
-            if (isHlsInFmp4) {
-                addArguments("-hls_fmp4_init_filename", "$name-init.${flags.segmentExtension}")
-            }
-            addArguments(
-                "-hls_segment_filename",
-                outputDir.resolve("$name-%01d.${flags.segmentExtension}").absolutePathString(),
-            )
-            addArguments("-avoid_negative_ts", "0")
-            addArguments("-vsync", "-1")
-            addArgument("-copyts")
-            addArgument("-start_at_zero")
-            addInput(
-                UrlInput.fromPath(mediaFile).apply {
-                    addArgument("-noaccurate_seek")
-                    addArguments("-ss", startSeconds)
-                },
-            )
-            logger.debug("Transcoding decision: {}", transcodeDecision)
-            addOutput(
-                UrlOutput.toPath(outputDir.resolve("$name.m3u8")).apply {
-                    if (transcodeDecision.shouldTranscodeVideo) {
-                        setCodec(StreamType.VIDEO, "libx264")
-                        addArguments("-profile:v", "main")
-                        addArguments("-pix_fmt", "yuv420p")
-                    } else {
-                        copyCodec(StreamType.VIDEO)
-                    }
-
-                    if (transcodeDecision.shouldTranscodeAudio) {
-                        setCodec(StreamType.AUDIO, "aac")
-                        addArguments("-b:a", "128000")
-                        addArguments("-ac:a", "2")
-                    } else {
-                        copyCodec(StreamType.AUDIO)
-                    }
-                },
-            )
-            setOverwriteOutput(false)
-        }
-        logger.debug("Constructed FFmpeg command: {}", command.buildCommandString())
-
-        val startSession = sessionMap.compute(token) { _, session ->
-            session?.copy(
-                startSegment = flags.startSegment,
-                endSegment = flags.endSegment,
-                startTime = flags.startTime.toDouble(SECONDS),
-                endTime = flags.endTime.toDouble(SECONDS),
-                lastTranscodedSegment = flags.startSegment,
-                ffmpegCommand = command.buildCommandString(),
-                state = TranscodeSession.State.RUNNING,
-            ) ?: TranscodeSession(
-                token = token,
-                mediaLinkId = MediaLinkId(name),
-                mediaPath = mediaFile.absolutePathString(),
-                outputPath = outputDir.absolutePathString(),
-                segmentCount = flags.segmentCount,
-                ffmpegCommand = command.buildCommandString(),
-                runtime = runtime.toDouble(SECONDS),
-                segmentLength = segmentDuration.toInt(SECONDS),
-                lastTranscodedSegment = flags.startSegment,
-                state = TranscodeSession.State.RUNNING,
-                startTime = flags.startTime.toDouble(SECONDS),
-                endTime = flags.endTime.toDouble(SECONDS),
-                startSegment = flags.startSegment,
-                endSegment = flags.endSegment,
-                transcodedSegments = flags.completedSegments,
-                transcodeDecision = transcodeDecision,
-            )
-        }
-        transcodeJobs[token] = createTranscodeJob(name, outputDir, token, command, flags.segmentExtension)
-
-        val waitForSegment = (flags.startSegment + 1).coerceAtMost(flags.endSegment)
-        return if (checkNotNull(startSession).isSegmentComplete(waitForSegment)) {
-            logger.debug("Target segment already completed")
-            startSession
-        } else {
-            logger.debug("Target segment not complete, waiting")
-            sessionUpdates
-                .onStart { sessionMap[token]?.let { emit(it) } }
-                .first { session ->
-                    if (session.isSegmentComplete(waitForSegment)) {
-                        logger.debug("Target segment completed, unlocking")
-                        true
-                    } else {
-                        false
-                    }
-                }
-        }
-    }
-
-    @Poko
-    class TranscodeFlags(
-        val startSegment: Int,
-        val endSegment: Int,
-        val startTime: Duration,
-        val endTime: Duration,
-        val segmentCount: Int,
-        val completedSegments: List<Int>,
-        val segmentExtension: String,
-        val finalSegmentIndex: Int,
-    )
-
-    private fun createTranscodeFlags(
-        isHlsInFmp4: Boolean,
-        runtime: Duration,
-        segmentDuration: Duration,
-        outputDir: Path,
-        name: String,
+        plan: StreamPlan,
         startAt: Duration,
-        stopAt: Duration,
-    ): TranscodeFlags {
-        val segmentExtension = if (isHlsInFmp4) "mp4" else "ts"
-        val (segmentCount, lastSegmentDuration) =
-            hlsPlaylistFactory.getSegmentCountAndFinalLength(runtime, segmentDuration)
-        val completedSegments = findExistingSegments(outputDir, name, segmentExtension)
-        val requestedStartTime = startAt.coerceIn(ZERO, (runtime - segmentDuration))
-        val requestedStartSegment =
-            floor(requestedStartTime / segmentDuration).toInt().coerceAtLeast(0)
-        val lastSegmentIndex = segmentCount - 1
-        val startSegment = if (completedSegments.contains(requestedStartSegment)) {
-            var nextRequiredSegment = requestedStartSegment + 1
-            while (completedSegments.contains(nextRequiredSegment)) {
-                nextRequiredSegment++
-            }
-            nextRequiredSegment
-        } else {
-            requestedStartSegment
-        }
-        val startOffset = startSegment - requestedStartSegment
-        val endSegment = if (stopAt < runtime) {
-            (ceil(stopAt / segmentDuration).toInt() + startOffset).coerceAtMost(lastSegmentIndex)
-        } else {
-            lastSegmentIndex
-        }
-
-        val startTime =
-            (startSegment * segmentDuration).coerceIn(ZERO, runtime - lastSegmentDuration)
-        val endTime = if (stopAt < runtime) {
-            ((startOffset + endSegment) * segmentDuration).coerceAtMost(runtime)
-        } else {
-            runtime
-        }
-
-        logger.debug(
-            "Transcoding range: segments={}..{}, time={}..{}",
-            startSegment,
-            endSegment,
-            startTime,
-            endTime,
-        )
-        return TranscodeFlags(
-            segmentExtension = segmentExtension,
-            startSegment = startSegment,
-            endSegment = endSegment,
-            startTime = startTime,
-            endTime = endTime,
-            segmentCount = segmentCount,
-            completedSegments = completedSegments,
-            finalSegmentIndex = lastSegmentIndex,
-        )
-    }
-
-    private suspend fun setSegmentTarget(
-        token: PlaybackStateId,
-        segment: Int,
+        initialState: PlaybackState?,
     ) {
-        val session = sessionMap[token] ?: return
-        val transcodeJob = transcodeJobs[token] ?: return
-        val segmentTime = (session.segmentLength * segment).seconds
-        val runtime = session.runtime.seconds
-        val stopAt = segmentTime + DEFAULT_THROTTLE_SECONDS
-
-        suspend fun restartTranscode() {
-            val mediaFile = fs.getPath(session.mediaPath)
-            val mediaInfo = mediaFileProbe.probeFile(mediaFile)
-            val isHlsInFmp4 = mediaInfo?.isHlsInFmp4 ?: false
-
-            logger.debug(
-                "Media info for {}: codec={}, isHlsInFmp4={}",
-                session.mediaLinkId,
-                mediaInfo?.videoCodec,
-                isHlsInFmp4,
-            )
-
-            startTranscode(
-                token = session.token,
-                name = session.mediaLinkId.value,
-                mediaFile = mediaFile,
-                outputDir = fs.getPath(session.outputPath),
-                runtime = runtime,
-                segmentDuration = session.segmentLength.seconds,
-                startAt = segmentTime,
-                stopAt = stopAt,
-                transcodeDecision = session.transcodeDecision,
-                isHlsInFmp4 = isHlsInFmp4,
-            )
-        }
-
-        if (session.isSegmentComplete(segment)) {
-            if (segment > session.lastTranscodedSegment && session.state != TranscodeSession.State.PAUSED) {
-                logger.debug(
-                    "Transcoding will resume from the first unavailable segment after {}, endSegment={}, token={}",
-                    segment,
-                    session.endSegment,
-                    token,
-                )
-                restartTranscode()
+        val startSegment = plan.segmentAt(startAt)
+        val newSession = Session(
+            name = mediaLinkId.value,
+            mediaFile = mediaFile,
+            outputDir = outputDir,
+            plan = plan,
+            initialState = TranscodeSession(
+                token = token,
+                mediaLinkId = mediaLinkId,
+                mediaPath = mediaFile.toString(),
+                outputPath = outputDir.toString(),
+                ffmpegCommand = "",
+                runtime = plan.runtime.toDouble(SECONDS),
+                segmentCount = plan.segmentStarts.size,
+                segmentLength = plan.segmentStarts.indices.maxOf { plan.segmentDuration(it).inWholeSeconds.toInt() },
+                startSegment = startSegment,
+                endSegment = startSegment,
+                startTime = plan.segmentStarts[startSegment].toDouble(SECONDS),
+                endTime = plan.runtime.toDouble(SECONDS),
+                lastTranscodedSegment = startSegment - 1,
+                state = TranscodeSession.State.IDLE,
+                transcodedSegments = emptyList(),
+                transcodeDecision = plan.decision,
+            ),
+        )
+        val session = sessions.putIfAbsent(token, newSession) ?: newSession
+        try {
+            if (session === newSession) {
+                initialState?.let { newPlaybackStates[token] = it }
+                // Segments left behind by a crash may have been cut differently.
+                outputDir.deleteRecursively()
+                outputDir.createDirectories()
             }
-            return
-        }
-
-        when (session.state) {
-            TranscodeSession.State.IDLE,
-            TranscodeSession.State.COMPLETE,
-            -> {
-                Unit
+            if (!awaitSegment(token, session, session.plan.segmentAt(startAt))) {
+                throw StreamStartException(session.failure ?: "The stream could not be started")
             }
-
-            TranscodeSession.State.RUNNING -> {
-                if (segment in session.startSegment..session.endSegment) {
-                    logger.debug("Segment {} for {} is in range, waiting", segment, token)
-                    sessionUpdates
-                        .filter { it.token == token }
-                        .onStart { sessionMap[token]?.let { emit(it) } }
-                        .onEach { sessionUpdate ->
-                            if (sessionUpdate.state == TranscodeSession.State.IDLE) {
-                                logger.debug("Session became idle, restarting transcode.")
-                                restartTranscode()
-                            }
-                        }.first { sessionUpdate ->
-                            sessionUpdate.token == token && sessionUpdate.isSegmentComplete(segment)
-                        }
-
-                    logger.debug("Segment {} ready for {}", segment, token)
-                    return
-                }
+        } catch (e: Throwable) {
+            if (session === newSession) {
+                withContext(NonCancellable) { stopSession(token, deleteOutput = true) }
             }
-
-            TranscodeSession.State.PAUSED -> {
-                val updatedSession = sessionMap.compute(token) { _, currentSession ->
-                    currentSession?.run {
-                        val endSegment = currentSession
-                            .run {
-                                lastTranscodedSegment + (endSegment - startSegment)
-                            }.coerceAtMost(currentSession.segmentCount)
-                        val endTime = (endSegment * currentSession.segmentLength.toDouble())
-                            .coerceAtMost(runtime.toDouble(SECONDS))
-                        copy(
-                            state = TranscodeSession.State.RUNNING,
-                            endSegment = endSegment,
-                            endTime = endTime,
-                        )
-                    }
-                }
-                logger.debug("Resuming transcode, retargeting {}", updatedSession?.endSegment)
-                transcodeJob.resume()
-                return
-            }
-        }
-        logger.debug("Segment request out of range, retargeting {}", segment)
-        restartTranscode()
-    }
-
-    private fun createTranscodeJob(
-        name: String,
-        outputDir: Path,
-        token: PlaybackStateId,
-        command: FFmpeg,
-        extension: String,
-    ): TranscodeJobHolder {
-        val commandSender = CommandSender()
-        val nameRegex = "$name-(\\d+)\\.$extension\$".toRegex()
-        val transcodeJob = scope.launch {
-            fs
-                .observeNewSegmentFiles(outputDir, nameRegex)
-                .onEach { completedSegmentIndex ->
-                    val currentSession = checkNotNull(sessionMap[token])
-                    val endSegment = currentSession.endSegment
-                    logger.trace(
-                        "Finished transcoding segment: {} of {} total={}, token={}",
-                        completedSegmentIndex,
-                        endSegment,
-                        currentSession.segmentCount,
-                        token,
-                    )
-                    val pause = endSegment == completedSegmentIndex
-                    if (pause) {
-                        logger.debug("Pausing transcode {}", token)
-                        checkNotNull(commandSender.sendCommand("p"))
-                    }
-                    val session = sessionMap.compute(token) { _, session ->
-                        session?.copy(
-                            endSegment = maxOf(session.endSegment, completedSegmentIndex),
-                            transcodedSegments = session.transcodedSegments + completedSegmentIndex,
-                            lastTranscodedSegment = completedSegmentIndex,
-                            state = if (pause) TranscodeSession.State.PAUSED else session.state,
-                        )
-                    }
-                    sessionUpdates.tryEmit(checkNotNull(session))
-                }.onCompletion {
-                    logger.debug("Progress tracking completed.")
-                }.flowOn(Default)
-                .launchIn(this)
-            val handle = command.executeAsync(commandSender)
-            val future = handle.toCompletableFuture()
-            try {
-                future.await()
-                logger.debug("FFmpeg process completed: token={}", token)
-            } catch (e: CancellationException) {
-                logger.debug("FFmpeg process cancelled: token={}", token)
-                throw e
-            } catch (e: Throwable) {
-                logger.error("FFmpeg process failed: token=$token", e)
-                stopSession(token, false)
-            } finally {
-                logger.debug("FFmpeg process is gone moving to IDLE: token={}", token)
-                handle.graceStop()
-                sessionMap.compute(token) { _, session ->
-                    session?.copy(state = TranscodeSession.State.IDLE)
-                }
-            }
-        }
-        return TranscodeJobHolder(transcodeJob, commandSender)
-    }
-
-    private fun findExistingSegments(
-        outputDir: Path,
-        name: String,
-        segmentExtension: String,
-    ): List<Int> {
-        val nameRegex = "$name-(\\d+)\\.$segmentExtension$".toRegex()
-        return outputDir
-            .listDirectoryEntries()
-            .mapNotNull {
-                nameRegex
-                    .find(it.name)
-                    ?.groupValues
-                    ?.lastOrNull()
-                    ?.toInt()
-            }.sorted()
-    }
-
-    suspend fun stopSession(
-        token: PlaybackStateId,
-        deleteOutput: Boolean,
-    ) {
-        logger.debug("Stopping session: token={}, deleteOutput=$deleteOutput", token)
-        newPlaybackStates.remove(token)
-        val session = sessionMap.remove(token) ?: return
-        // Stop ffmpeg and associated file tracking if still running
-        transcodeJobs.remove(token)?.cancel()
-
-        // Delete the PlaybackState if playback hasn't reached threshold
-        val state = queries.fetchPlaybackStateById(session.token)
-        if (state?.position?.isPastThreshold() == false) {
-            queries.deletePlaybackState(state.id)
-        }
-
-        if (deleteOutput) {
-            val sessionDir = fs.getPath(session.outputPath)
-            if (sessionDir.exists() && sessionDir.isDirectory()) {
-                sessionDir
-                    .listDirectoryEntries()
-                    .forEach { it.deleteRecursively() }
-                sessionDir.deleteRecursively()
-            }
+            throw e
         }
     }
 
@@ -542,29 +178,200 @@ class TranscodeSessionManager(
         token: PlaybackStateId,
         segmentFile: String,
     ): Path? {
-        val session = sessionMap[token] ?: return null
-        val validName = "${Regex.escape(session.mediaLinkId.value)}-(\\d+|init)\\.(ts|mp4)".toRegex()
-        if (!validName.matches(segmentFile)) return null
-        val outputDir = fs.getPath(session.outputPath).normalize()
-        val segmentPath = outputDir.resolve(segmentFile).normalize()
-        if (segmentPath.parent != outputDir) return null
-
-        val segmentIndex = segmentFile
-            .substringAfter("${session.mediaLinkId.value}-")
-            .substringBeforeLast(".")
-            .toIntOrNull()
-
-        if (segmentIndex != null) {
-            setSegmentTarget(token, segmentIndex)
-        }
-        return segmentPath.takeIf(Path::exists)
+        val session = sessions[token] ?: return null
+        val validName = "${Regex.escape(session.name)}-(\\d+|init)\\.${session.plan.segmentExtension}".toRegex()
+        val id = validName.matchEntire(segmentFile)?.groupValues?.get(1) ?: return null
+        if (id != "init" && !awaitSegment(token, session, id.toIntOrNull() ?: return null)) return null
+        return session.outputDir.resolve(segmentFile).takeIf(Path::exists)
     }
 
-    private suspend fun stopTranscoding(token: PlaybackStateId) {
-        transcodeJobs.remove(token)?.cancel()
-        sessionMap.computeIfPresent(token) { _, session ->
-            session.copy(state = TranscodeSession.State.IDLE)
+    /** Returns false when the segment will not become available. */
+    private suspend fun awaitSegment(
+        token: PlaybackStateId,
+        session: Session,
+        segment: Int,
+    ): Boolean {
+        if (segment !in session.plan.segmentStarts.indices) return false
+        val hadSegments = session.state.value.transcodedSegments
+            .isNotEmpty()
+        repeat(if (hadSegments) 2 else 1) {
+            val available = withTimeoutOrNull(SEGMENT_TIMEOUT) {
+                session.mutex.withLock {
+                    if (sessions[token] !== session) return@withTimeoutOrNull false
+                    prepareSegment(session, segment)
+                }
+                session.state
+                    .first { it.isSegmentComplete(segment) || !it.isActive() || !it.isWithinReach(segment) }
+                    .isSegmentComplete(segment)
+            }
+            when {
+                available == true -> {
+                    return true
+                }
+
+                sessions[token] !== session -> {
+                    return false
+                }
+
+                available == null -> {
+                    session.failure = "Timed out while converting the file"
+                    return false
+                }
+
+                // The player moved elsewhere or the file ended earlier than expected.
+                session.error == null -> {
+                    return false
+                }
+            }
         }
+        session.failure = "The file could not be converted"
+        return false
+    }
+
+    /** Make sure a conversion is running that will produce [segment] and enough of the following ones. */
+    private suspend fun prepareSegment(
+        session: Session,
+        segment: Int,
+    ) {
+        val state = session.state.value
+        val completed = state.transcodedSegments.toSet()
+        val needed = generateSequence(segment) { it + 1 }.first { it !in completed }
+        if (needed > session.plan.lastSegment || needed - segment > MIN_SEGMENTS_AHEAD) return
+
+        session.pauseAfter = segment + SEGMENTS_AHEAD
+        if (state.isActive() && state.isWithinReach(needed)) {
+            session.state.update { it.copy(endSegment = session.pauseAfter.coerceAtMost(session.plan.lastSegment)) }
+        } else {
+            startRun(session, needed)
+        }
+    }
+
+    private fun TranscodeSession.isWithinReach(segment: Int): Boolean {
+        return segment in startSegment..(lastTranscodedSegment + MAX_SEGMENT_WAIT)
+    }
+
+    private suspend fun startRun(
+        session: Session,
+        startSegment: Int,
+    ) {
+        session.job?.cancelAndJoin()
+        session.error = null
+        // Only finished segments are moved out of this directory.
+        val runDir = session.outputDir.resolve("run-${session.runCount++}").createDirectories()
+        val job = SegmentJob(session.mediaFile, session.plan, session.name, runDir, startSegment)
+        val process = segmentEncoder.start(job)
+        logger.debug("Started segment {} of {}: {}", startSegment, session.name, process.command)
+        session.state.update {
+            it.copy(
+                startSegment = startSegment,
+                endSegment = session.pauseAfter.coerceAtMost(session.plan.lastSegment),
+                startTime = session.plan.segmentStarts[startSegment].toDouble(SECONDS),
+                lastTranscodedSegment = startSegment - 1,
+                ffmpegCommand = process.command,
+                state = TranscodeSession.State.RUNNING,
+            )
+        }
+        session.job = scope.launch {
+            try {
+                followRun(session, runDir, process)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                logger.error("Failed to convert ${session.mediaFile}", e)
+                session.error = e.message ?: e.toString()
+            } finally {
+                withContext(NonCancellable) {
+                    process.kill()
+                    withTimeoutOrNull(5.seconds) { while (!process.isDone) delay(20.milliseconds) }
+                    runCatching { runDir.deleteRecursively() }
+                }
+                session.state.update { it.copy(state = TranscodeSession.State.IDLE) }
+            }
+        }
+    }
+
+    private suspend fun followRun(
+        session: Session,
+        runDir: Path,
+        process: SegmentProcess,
+    ) {
+        while (true) {
+            val isDone = process.isDone
+            if (isDone) process.checkResult()
+            publishSegments(session, runDir, isDone)
+            if (isDone) return
+
+            val state = session.state.value
+            val isPaused = state.state == TranscodeSession.State.PAUSED
+            val ready = state.lastTranscodedSegment
+            if (!isPaused && ready >= session.pauseAfter) {
+                process.setPaused(true)
+                session.state.update { it.copy(state = TranscodeSession.State.PAUSED) }
+            } else if (isPaused && ready < session.pauseAfter - MIN_SEGMENTS_AHEAD) {
+                process.setPaused(false)
+                session.state.update { it.copy(state = TranscodeSession.State.RUNNING) }
+            }
+            delay(SEGMENT_POLL_INTERVAL)
+        }
+    }
+
+    /** Segments are written in order, so all but the newest are finished. */
+    private fun publishSegments(
+        session: Session,
+        runDir: Path,
+        isDone: Boolean,
+    ) {
+        val extension = session.plan.segmentExtension
+        val segmentName = "${Regex.escape(session.name)}-(\\d+)\\.$extension".toRegex()
+        val segments = runDir
+            .listDirectoryEntries()
+            .mapNotNull { file ->
+                segmentName
+                    .matchEntire(file.name)
+                    ?.groupValues
+                    ?.get(1)
+                    ?.toInt()
+                    ?.let { it to file }
+            }.sortedBy { it.first }
+            .dropLast(if (isDone) 0 else 1)
+        if (segments.isEmpty()) return
+
+        val header = runDir.resolve("${session.name}-init.$extension")
+        if (header.exists()) header.publish(session.outputDir)
+        segments.forEach { (_, file) -> file.publish(session.outputDir) }
+        session.state.update { state ->
+            state.copy(
+                transcodedSegments = (state.transcodedSegments + segments.map { it.first }).distinct(),
+                lastTranscodedSegment = segments.last().first,
+            )
+        }
+    }
+
+    private fun Path.publish(directory: Path) {
+        val target = directory.resolve(name)
+        if (target.exists()) deleteIfExists() else moveTo(target)
+    }
+
+    suspend fun stopSession(
+        token: PlaybackStateId,
+        deleteOutput: Boolean,
+    ) {
+        logger.debug("Stopping session: token={}, deleteOutput={}", token, deleteOutput)
+        newPlaybackStates.remove(token)
+        val session = sessions.remove(token) ?: return
+        session.mutex.withLock { session.job?.cancelAndJoin() }
+
+        // Delete the PlaybackState if playback hasn't reached threshold
+        val state = queries.fetchPlaybackStateById(token)
+        if (state?.position?.isPastThreshold() == false) {
+            queries.deletePlaybackState(state.id)
+        }
+
+        if (deleteOutput) session.outputDir.deleteRecursively()
+    }
+
+    suspend fun stopAll() {
+        allSessionIds().forEach { stopSession(it, deleteOutput = true) }
     }
 
     fun updateState(

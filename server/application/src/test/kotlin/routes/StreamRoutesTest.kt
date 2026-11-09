@@ -28,6 +28,9 @@ import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
 import anystream.models.UserId
 import anystream.service.stream.MediaFileProbe
+import anystream.service.stream.MediaInfo
+import anystream.service.stream.SegmentEncoder
+import anystream.service.stream.SegmentProcess
 import anystream.service.stream.StreamService
 import anystream.service.stream.StreamServiceQueries
 import anystream.service.stream.TranscodeSessionManager
@@ -35,9 +38,13 @@ import anystream.util.WebsocketAuthorization
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.bearerAuth
@@ -51,7 +58,9 @@ import io.ktor.server.application.install
 import io.ktor.server.auth.Authentication
 import io.ktor.server.auth.bearer
 import io.ktor.server.routing.routing
+import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
@@ -98,18 +107,23 @@ class StreamRoutesTest :
             ) = get("/stream/$mediaLinkId/hls/playlist.m3u8?token=$token&capabilities=${capabilities.encodeURLParameter()}")
         }
 
-        /** Runs [block] with a connected player. All segments exist already, so ffmpeg is never started. */
-        fun withPlayer(block: suspend Player.() -> Unit) {
+        fun finishedProcess(error: Exception? = null) =
+            mockk<SegmentProcess>(relaxed = true) {
+                every { isDone } returns true
+                every { checkResult() } answers { error?.let { throw it } }
+            }
+
+        /** Runs [block] with a connected socket, using [encode] in place of ffmpeg. */
+        fun withSocket(
+            encode: () -> SegmentProcess = ::finishedProcess,
+            block: suspend ApplicationTestBuilder.(HttpClient, DefaultClientWebSocketSession) -> Unit,
+        ) {
             val fs = Jimfs.newFileSystem(Configuration.unix())
             fs
                 .getPath("/app/storage")
                 .createDirectories()
                 .resolve("anystream.db")
                 .writeText("SECRET")
-            val output = fs.getPath("/transcode/state/link").createDirectories()
-            repeat(2) { output.resolve("link-$it.ts").writeText("segment $it") }
-            output.resolve("notes.txt").writeText("SECRET")
-
             val mediaLink = mockk<MediaLink> {
                 every { filePath } returns "/movie.mkv"
                 every { metadataId } returns MetadataId("movie")
@@ -120,10 +134,19 @@ class StreamRoutesTest :
                 coEvery { fetchMediaLink(any()) } returns mediaLink
             }
             val probe = mockk<MediaFileProbe> {
-                coEvery { probeFile(any()) } returns null
-                coEvery { getFileDuration(any()) } returns 12.seconds
+                coEvery { probeFile(any()) } returns MediaInfo(
+                    formats = setOf("matroska"),
+                    runtime = 12.seconds,
+                    video = null,
+                    audio = MediaInfo.AudioTrack(0, "aac"),
+                )
             }
-            val manager = TranscodeSessionManager({ error("ffmpeg must not start") }, probe, queries, fs)
+            val encoder = SegmentEncoder { job ->
+                repeat(2) { job.outputDir.resolve("link-$it.ts").writeText("segment $it") }
+                fs.getPath("/transcode/state/link/notes.txt").writeText("SECRET")
+                encode()
+            }
+            val manager = TranscodeSessionManager(encoder, queries)
             val service = StreamService(queries, probe, manager, fs.getPath("/transcode"), fs)
 
             testApplication {
@@ -139,20 +162,38 @@ class StreamRoutesTest :
                 }
                 val client = createClient { install(ClientWebSockets) }
 
-                fun HttpRequestBuilder.auth(user: String?) = user?.let { bearerAuth(it) }
                 withTimeout(20.seconds) {
                     val socket = client.webSocketSession("/ws/stream/link/state")
                     socket.send("owner")
                     socket.send(capabilities)
-                    val received = json.decodeFromString<PlaybackState>((socket.incoming.receive() as Frame.Text).readText())
-                    Player(
-                        token = received.id.value,
-                        get = { path -> client.get(path).let { it.status to it.bodyAsText() } },
-                        stop = { id, user -> client.delete("/stream/stop/$id") { auth(user) }.status },
-                        disconnect = { socket.close() },
-                    ).block()
+                    block(client, socket)
                     socket.close()
                 }
+            }
+        }
+
+        /** Runs [block] with a connected player. */
+        fun withPlayer(block: suspend Player.() -> Unit) =
+            withSocket { client, socket ->
+                fun HttpRequestBuilder.auth(user: String?) = user?.let { bearerAuth(it) }
+                val received = json.decodeFromString<PlaybackState>((socket.incoming.receive() as Frame.Text).readText())
+                Player(
+                    token = received.id.value,
+                    get = { path -> client.get(path).let { it.status to it.bodyAsText() } },
+                    stop = { id, user -> client.delete("/stream/stop/$id") { auth(user) }.status },
+                    disconnect = { socket.close() },
+                ).block()
+            }
+
+        test("the socket is closed with a reason when the stream can't start") {
+            withSocket(encode = { finishedProcess(IllegalStateException("boom")) }) { _, socket ->
+                socket.incoming
+                    .receiveCatching()
+                    .getOrNull()
+                    .shouldBeNull()
+                val reason = socket.closeReason.await().shouldNotBeNull()
+                reason.knownReason shouldBe CloseReason.Codes.INTERNAL_ERROR
+                reason.message shouldBe "The file could not be converted"
             }
         }
 

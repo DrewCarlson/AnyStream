@@ -1,0 +1,309 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.service.stream
+
+import anystream.models.MediaLinkId
+import anystream.models.PlaybackStateId
+import anystream.models.TranscodeSession.State
+import io.kotest.assertions.nondeterministic.eventually
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.engine.spec.tempdir
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.mockk.mockk
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlin.io.path.exists
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+private class FakeEncoder(
+    var autoFinish: Boolean = true,
+) : SegmentEncoder {
+    val runs = mutableListOf<Run>()
+    var failOnStart = false
+
+    inner class Run(
+        val job: SegmentJob,
+    ) : SegmentProcess {
+        private var next = job.startSegment
+        private var error: Exception? = null
+
+        @Volatile
+        override var isDone = false
+            private set
+
+        @Volatile
+        var isPaused = false
+            private set
+
+        @Volatile
+        var isKilled = false
+            private set
+        override val command = "ffmpeg from ${job.startSegment}"
+
+        /** Write segments up to and including [last], leaving the one after it unfinished. */
+        fun writeUntil(last: Int) {
+            while (next <= minOf(last + 1, job.plan.lastSegment)) {
+                job.outputDir.resolve("link-$next.ts").writeText("${job.startSegment}:$next")
+                next++
+            }
+        }
+
+        fun finish() {
+            isDone = true
+        }
+
+        fun fail() {
+            error = IllegalStateException("boom")
+            isDone = true
+        }
+
+        override fun checkResult() {
+            error?.let { throw it }
+        }
+
+        override fun setPaused(paused: Boolean) {
+            isPaused = paused
+        }
+
+        override fun kill() {
+            isKilled = true
+            isDone = true
+        }
+    }
+
+    override fun start(job: SegmentJob): Run {
+        return Run(job).also {
+            runs += it
+            if (failOnStart) it.fail()
+            if (autoFinish) {
+                it.writeUntil(job.plan.lastSegment)
+                it.finish()
+            }
+        }
+    }
+}
+
+class TranscodeSessionManagerTest :
+    FunSpec({
+        val token = PlaybackStateId("state")
+        val output = tempdir().toPath().resolve("state/link")
+        val info = MediaInfo(setOf("matroska"), 600.seconds, video = null, audio = MediaInfo.AudioTrack(0, "aac"))
+        val plan = StreamPlan(info, copyVideo = false, copyAudio = false, planSegments(info, 6.seconds))
+
+        fun withManager(
+            encoder: FakeEncoder = FakeEncoder(autoFinish = false),
+            block: suspend TranscodeSessionManager.(FakeEncoder) -> Unit,
+        ): suspend () -> Unit =
+            {
+                val manager = TranscodeSessionManager(encoder, mockk(relaxed = true))
+                try {
+                    withTimeout(20.seconds) { manager.block(encoder) }
+                } finally {
+                    manager.stopAll()
+                }
+            }
+
+        suspend fun TranscodeSessionManager.start(position: Duration = ZERO) =
+            startSession(token, MediaLinkId("link"), output.resolve("movie.mkv"), output, plan, position, null)
+
+        suspend fun TranscodeSessionManager.segment(index: Int) = getFilePathForSegment(token, "link-$index.ts")?.readText()
+
+        /** Start a session with segments up to [last] ready. */
+        suspend fun TranscodeSessionManager.startUntil(
+            encoder: FakeEncoder,
+            last: Int,
+        ) = coroutineScope {
+            launch { start() }
+            eventually(5.seconds) { encoder.runs.single().writeUntil(last) }
+        }
+
+        fun TranscodeSessionManager.state() = getSessionMap().getValue(token)
+
+        test("starting fails when ffmpeg fails") {
+            withManager(FakeEncoder(autoFinish = false).apply { failOnStart = true }) {
+                shouldThrow<StreamStartException> { start() }
+                allSessionIds().shouldBeEmpty()
+                output.exists() shouldBe false
+            }()
+        }
+
+        test("starting fails when ffmpeg ends without a segment") {
+            withManager {
+                coroutineScope {
+                    launch { eventually(5.seconds) { it.runs.single().finish() } }
+                    shouldThrow<StreamStartException> { start() }
+                }
+            }()
+        }
+
+        test("a cancelled start does not leave ffmpeg running") {
+            withManager { encoder ->
+                coroutineScope {
+                    val start = launch { start() }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 1 }
+                    start.cancel()
+                }
+                allSessionIds().shouldBeEmpty()
+                encoder.runs.single().isKilled shouldBe true
+            }()
+        }
+
+        test("unfinished segments are not served") {
+            withManager { encoder ->
+                startUntil(encoder, 0)
+                segment(0) shouldBe "0:0"
+                output.resolve("link-1.ts").exists() shouldBe false
+                coroutineScope {
+                    val waiting = async { segment(1) }
+                    delay(300.milliseconds)
+                    waiting.isCompleted shouldBe false
+                    encoder.runs.single().writeUntil(1)
+                    waiting.await() shouldBe "0:1"
+                }
+            }()
+        }
+
+        test("converting pauses ahead of the player and resumes for it") {
+            withManager { encoder ->
+                startUntil(encoder, 20)
+                val run = encoder.runs.single()
+                eventually(5.seconds) { run.isPaused shouldBe true }
+                state().state shouldBe State.PAUSED
+
+                segment(5).shouldNotBeNull()
+                delay(300.milliseconds)
+                run.isPaused shouldBe true
+
+                segment(11).shouldNotBeNull()
+                eventually(5.seconds) { run.isPaused shouldBe false }
+                run.writeUntil(31)
+                eventually(5.seconds) { run.isPaused shouldBe true }
+                encoder.runs.size shouldBe 1
+            }()
+        }
+
+        test("the first segment after a pause is waited for") {
+            withManager { encoder ->
+                startUntil(encoder, 20)
+                val run = encoder.runs.single()
+                eventually(5.seconds) { run.isPaused shouldBe true }
+                coroutineScope {
+                    val waiting = async { segment(21) }
+                    eventually(5.seconds) { run.isPaused shouldBe false }
+                    run.writeUntil(21)
+                    waiting.await() shouldBe "0:21"
+                }
+            }()
+        }
+
+        test("seeking restarts ffmpeg and keeps finished segments") {
+            withManager { encoder ->
+                startUntil(encoder, 3)
+                coroutineScope {
+                    val waiting = async { segment(50) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[0].isKilled shouldBe true
+                    encoder.runs[1].writeUntil(50)
+                    waiting.await() shouldBe "50:50"
+                }
+                segment(2) shouldBe "0:2"
+                coroutineScope {
+                    val waiting = async { segment(4) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 3 }
+                    encoder.runs[2].writeUntil(4)
+                    waiting.await() shouldBe "4:4"
+                }
+            }()
+        }
+
+        test("a request from before a seek stops waiting and does not move ffmpeg back") {
+            withManager { encoder ->
+                startUntil(encoder, 0)
+                coroutineScope {
+                    val abandoned = async { segment(2) }
+                    delay(200.milliseconds)
+                    val seek = async { segment(50) }
+                    abandoned.await().shouldBeNull()
+                    encoder.runs.last().writeUntil(50)
+                    seek.await().shouldNotBeNull()
+                }
+                encoder.runs.size shouldBe 2
+            }()
+        }
+
+        test("ffmpeg is restarted once when it fails during playback") {
+            withManager { encoder ->
+                startUntil(encoder, 3)
+                coroutineScope {
+                    val waiting = async { segment(4) }
+                    delay(200.milliseconds)
+                    encoder.runs[0].fail()
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[1].writeUntil(4)
+                    waiting.await() shouldBe "4:4"
+                }
+                getFailure(token).shouldBeNull()
+
+                encoder.failOnStart = true
+                segment(60).shouldBeNull()
+                getFailure(token).shouldNotBeNull()
+            }()
+        }
+
+        test("a segment missing at the end of the file is not waited for") {
+            withManager { encoder ->
+                startUntil(encoder, plan.lastSegment - 2)
+                encoder.runs.single().finish()
+                segment(plan.lastSegment).shouldBeNull()
+                getFailure(token).shouldBeNull()
+            }()
+        }
+
+        test("every segment of a finished conversion is served") {
+            withManager(FakeEncoder()) { encoder ->
+                start(590.seconds)
+                coroutineScope { (98..99).map { async { segment(it) } }.awaitAll() } shouldBe listOf("98:98", "98:99")
+                segment(100).shouldBeNull()
+                segment(99999999).shouldBeNull()
+                encoder.runs.size shouldBe 1
+            }()
+        }
+
+        test("segments left by an earlier session are not reused") {
+            withManager(FakeEncoder()) {
+                start()
+                stopSession(token, deleteOutput = false)
+                output.resolve("link-0.ts").writeText("stale")
+                start()
+                segment(0) shouldBe "0:0"
+            }()
+        }
+    })

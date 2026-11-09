@@ -31,6 +31,7 @@ import anystream.metadata.core.RefreshCommandSink
 import anystream.metadata.core.RefreshScheduler
 import anystream.routes.RoutingControllers
 import anystream.service.stats.ServerTrafficMeter
+import anystream.service.stream.StreamService
 import anystream.service.user.OidcProviderService
 import anystream.util.SqlSessionStorage
 import com.github.kokorin.jaffree.ffmpeg.FFmpeg
@@ -70,6 +71,7 @@ interface ServerGraph {
     val routingControllers: RoutingControllers
     val oidcProviderService: OidcProviderService
     val trafficMeter: ServerTrafficMeter
+    val streamService: StreamService
 
     @Named(DATA_PATH)
     val dataPath: Path

@@ -22,6 +22,7 @@ import anystream.di.ServerScope
 import anystream.json
 import anystream.models.*
 import anystream.service.stream.StreamService
+import anystream.service.stream.StreamStartException
 import anystream.util.extractUserSession
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -128,11 +129,7 @@ class StreamRoutes(
         val token = call.parameters["token"]
             ?: return call.respond(Unauthorized)
 
-        val clientCapabilities = call.request.queryParameters["capabilities"]
-            ?.let { runCatching { json.decodeFromString<ClientCapabilities>(it) }.getOrNull() }
-            ?: return call.respond(UnprocessableEntity)
-
-        val playlist = streamService.getPlaylist(mediaLinkId, token, clientCapabilities)
+        val playlist = streamService.getPlaylist(mediaLinkId, token)
         if (playlist == null) {
             call.respond(NotFound)
         } else {
@@ -180,12 +177,11 @@ class StreamRoutes(
 
         val clientCapabilities = receiveDeserialized<ClientCapabilities>()
 
-        val state = streamService.getPlaybackState(
-            mediaLinkId = mediaLinkId,
-            userId = userId,
-            create = true,
-            clientCapabilities = clientCapabilities,
-        ) ?: return close()
+        val state = try {
+            checkNotNull(streamService.getPlaybackState(mediaLinkId, userId, create = true, clientCapabilities))
+        } catch (e: StreamStartException) {
+            return close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, e.message.orEmpty()))
+        }
 
         val streamToken = streamService.issueStreamToken(state)
         var finalState = state
@@ -197,8 +193,12 @@ class StreamRoutes(
                 // todo: provide flow from stream service, remove polling
                 while (true) {
                     delay(2.seconds)
+                    val failure = streamService.getSessionFailure(state.id)
+                    if (failure != null) {
+                        return@launch close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, failure))
+                    }
                     if (!streamService.isSessionActive(state.id)) {
-                        close(CloseReason(CloseReason.Codes.GOING_AWAY, "Session ended by server"))
+                        return@launch close(CloseReason(CloseReason.Codes.GOING_AWAY, "Session ended by server"))
                     }
                 }
             }

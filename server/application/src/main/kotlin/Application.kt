@@ -134,6 +134,7 @@ fun Application.module(serverGraph: ServerGraph) {
         runBlocking {
             runCatching { serverGraph.workerSupervisor.stop() }
             runCatching { serverGraph.fileSystemWatcher.stop() }
+            runCatching { serverGraph.streamService.stopAll() }
         }
     }
     registerJobs()

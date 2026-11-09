@@ -28,7 +28,6 @@ import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
-import org.slf4j.LoggerFactory
 import java.nio.file.FileSystem
 import java.nio.file.Path
 import kotlin.time.Clock
@@ -36,8 +35,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.seconds
 
-val DEFAULT_THROTTLE_SECONDS = 120.seconds
-private val DEFAULT_SEGMENT_DURATION = 6.seconds
+private val SEGMENT_DURATION = 6.seconds
 
 /** The required playback seconds to store PlaybackStates. */
 private val REMEMBER_STATE_THRESHOLD = 60.seconds
@@ -53,8 +51,6 @@ class StreamService(
     private val transcodePath: Path,
     private val fs: FileSystem,
 ) {
-    private val logger = LoggerFactory.getLogger(this::class.java)
-    private val hlsPlaylistFactory = HlsPlaylistFactory()
     private val streamTokens = StreamTokens()
 
     suspend fun getPlaybackSessions(): PlaybackSessions {
@@ -79,6 +75,11 @@ class StreamService(
         )
     }
 
+    /**
+     * Get the state of [mediaLinkId], and with [create] start streaming it when that isn't happening yet.
+     *
+     * @throws StreamStartException when the stream can't be started.
+     */
     suspend fun getPlaybackState(
         mediaLinkId: MediaLinkId,
         userId: UserId,
@@ -86,48 +87,40 @@ class StreamService(
         clientCapabilities: ClientCapabilities? = null,
     ): PlaybackState? {
         val state = queries.fetchPlaybackState(mediaLinkId, userId)
-        val mediaLink = checkNotNull(queries.fetchMediaLink(mediaLinkId))
-        val fileAndMetadataId = mediaLink.filePath?.let { filePath ->
-            fs.getPath(filePath) to checkNotNull(mediaLink.metadataId)
+        if (!create) return state
+        if (state != null && isSessionActive(state.id)) {
+            if (getSessionFailure(state.id) == null) return state
+            stopSession(state.id, deleteOutput = true)
         }
-        val newState = if (create && state == null) {
-            val (file, metadataId) = fileAndMetadataId ?: return null
-            val runtime = mediaFileProbe.getFileDuration(file)
-            PlaybackState(
-                id = PlaybackStateId(ObjectId.next()),
-                mediaLinkId = mediaLinkId,
-                position = ZERO,
-                userId = userId,
-                metadataId = metadataId,
-                runtime = runtime,
-                createdAt = Clock.System.now(),
-                updatedAt = Clock.System.now(),
-            )
-        } else {
-            checkNotNull(state)
-        }
-        if (create && !transcodeSessionManager.allSessionIds().contains(newState.id)) {
-            val (file, _) = fileAndMetadataId ?: return null
-            val output = transcodePath.resolve(newState.id.value).resolve(mediaLinkId.value)
 
-            val transcodeDecision = determineTranscodeDecision(file, clientCapabilities)
+        val mediaLink = queries.fetchMediaLink(mediaLinkId)
+        val file = mediaLink?.filePath?.run(fs::getPath)
+        val metadataId = mediaLink?.metadataId
+        if (file == null || metadataId == null) throw StreamStartException("The media is not available")
 
-            val mediaInfo = mediaFileProbe.probeFile(file)
-            val isHevcVideo = mediaInfo?.isHlsInFmp4 ?: false
-            transcodeSessionManager.startTranscode(
-                token = newState.id,
-                name = mediaLinkId.value,
-                mediaFile = file,
-                outputDir = output,
-                runtime = newState.runtime,
-                startAt = newState.position,
-                stopAt = newState.position + DEFAULT_THROTTLE_SECONDS,
-                segmentDuration = DEFAULT_SEGMENT_DURATION,
-                transcodeDecision = transcodeDecision,
-                isHlsInFmp4 = isHevcVideo,
-                initialState = if (state == null) newState else null,
-            )
-        }
+        val info = mediaFileProbe.probeFile(file)
+            ?: throw StreamStartException("The media file is missing or can't be read")
+        val newState = state ?: PlaybackState(
+            id = PlaybackStateId(ObjectId.next()),
+            mediaLinkId = mediaLinkId,
+            position = ZERO,
+            userId = userId,
+            metadataId = metadataId,
+            runtime = info.runtime,
+            createdAt = Clock.System.now(),
+            updatedAt = Clock.System.now(),
+        )
+        transcodeSessionManager.startSession(
+            token = newState.id,
+            mediaLinkId = mediaLinkId,
+            mediaFile = file,
+            outputDir = transcodePath.resolve(newState.id.value).resolve(mediaLinkId.value),
+            plan = createStreamPlan(info, clientCapabilities, SEGMENT_DURATION) {
+                mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
+            },
+            startAt = newState.position,
+            initialState = newState.takeIf { state == null },
+        )
         return newState
     }
 
@@ -184,47 +177,13 @@ class StreamService(
         return true
     }
 
-    suspend fun getPlaylist(
+    fun getPlaylist(
         mediaLinkId: MediaLinkId,
         token: String,
-        clientCapabilities: ClientCapabilities,
     ): String? {
-        val playbackStateId = streamTokens.find(token, mediaLinkId)?.playbackStateId ?: return null
-        val mediaLink = queries.fetchMediaLink(mediaLinkId) ?: return null
-        val file = mediaLink.filePath?.run(fs::getPath) ?: return null
-
-        val runtime = mediaFileProbe.getFileDuration(file)
-        val segmentDuration = DEFAULT_SEGMENT_DURATION
-
-        val transcodeDecision = determineTranscodeDecision(file, clientCapabilities)
-
-        val mediaInfo = mediaFileProbe.probeFile(file)
-        val isHlsInFmp4 = mediaInfo?.isHlsInFmp4 ?: false
-
-        logger.debug("Media info for {}: codec={}, isHlsInFmp4={}", mediaLinkId, mediaInfo?.videoCodec, isHlsInFmp4)
-
-        if (!transcodeSessionManager.allSessionIds().contains(playbackStateId)) {
-            val output = transcodePath.resolve(playbackStateId.value).resolve(mediaLinkId.value)
-            transcodeSessionManager.startTranscode(
-                token = playbackStateId,
-                name = mediaLinkId.value,
-                mediaFile = file,
-                outputDir = output,
-                runtime = runtime,
-                segmentDuration = segmentDuration,
-                transcodeDecision = transcodeDecision,
-                isHlsInFmp4 = isHlsInFmp4,
-            )
-        }
-
-        return hlsPlaylistFactory.createVariantPlaylist(
-            name = mediaLinkId.value,
-            mediaFile = file,
-            token = token,
-            runtime = runtime,
-            segmentDuration = segmentDuration,
-            isHlsInFmp4 = isHlsInFmp4,
-        )
+        val grant = streamTokens.find(token, mediaLinkId) ?: return null
+        val plan = transcodeSessionManager.getPlan(grant.playbackStateId) ?: return null
+        return createHlsPlaylist(mediaLinkId.value, token, plan)
     }
 
     suspend fun getFilePathForSegment(
@@ -247,22 +206,11 @@ class StreamService(
         return transcodeSessionManager.stopSession(token, deleteOutput)
     }
 
-    private suspend fun determineTranscodeDecision(
-        file: Path,
-        clientCapabilities: ClientCapabilities?,
-    ): TranscodeDecision {
-        if (clientCapabilities == null) {
-            return TranscodeDecision.FULL
-        }
+    /** Stop all sessions and delete their files. */
+    suspend fun stopAll() = transcodeSessionManager.stopAll()
 
-        val mediaInfo = mediaFileProbe.probeFile(file) ?: return TranscodeDecision.FULL
-        return mediaFileProbe.determineTranscodeNeeds(
-            mediaInfo,
-            clientCapabilities.supportedVideoCodecs,
-            clientCapabilities.supportedAudioCodecs,
-            clientCapabilities.supportedContainers,
-        )
-    }
+    /** Why an active session can't continue. */
+    fun getSessionFailure(token: PlaybackStateId): String? = transcodeSessionManager.getFailure(token)
 }
 
 fun Duration.isPastThreshold(): Boolean {
