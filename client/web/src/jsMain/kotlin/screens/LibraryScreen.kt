@@ -61,8 +61,17 @@ fun LibraryScreen(screenModel: LibraryScreenModel) {
             FullSizeCenteredLoader()
         }
 
-        LibraryScreenModel.LoadingFailed -> {
-            Text("Failed to load library")
+        is LibraryScreenModel.LoadingFailed -> {
+            Div({
+                classes("as-media-empty")
+                attr("role", "alert")
+            }) {
+                P { Text("Failed to load library") }
+                Button({
+                    classes("as-btn-secondary")
+                    onClick { screenModel.onRetry() }
+                }) { Text("Try again") }
+            }
         }
 
         LibraryScreenModel.NotFound -> {

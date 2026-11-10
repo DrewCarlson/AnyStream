@@ -22,7 +22,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,24 +65,6 @@ fun ProfileScreen(
         }
 
         ProfileOption(
-            label = "Settings",
-            icon = Res.drawable.ic_curved_settings,
-            onClick = { },
-            trailingIcon = Res.drawable.ic_arrow_right,
-        )
-        ProfileOption(
-            label = "Edit Profile",
-            icon = Res.drawable.ic_curved_profile,
-            onClick = { },
-            trailingIcon = Res.drawable.ic_arrow_right,
-        )
-        ProfileOption(
-            label = "Security",
-            icon = Res.drawable.ic_curved_shield_done,
-            onClick = { },
-            trailingIcon = Res.drawable.ic_arrow_right,
-        )
-        ProfileOption(
             label = "Pair Device",
             icon = Res.drawable.ic_curved_scan,
             onClick = model.onPairDeviceClicked,
@@ -102,8 +83,6 @@ private fun ProfileOption(
     icon: DrawableResource,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    trailingLabel: String? = null,
-    trailingIcon: DrawableResource? = null,
 ) {
     Row(
         modifier = modifier
@@ -131,25 +110,5 @@ private fun ProfileOption(
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.SemiBold,
         )
-
-        Spacer(Modifier.weight(1f))
-
-        if (trailingLabel != null) {
-            Text(
-                text = trailingLabel,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-
-        if (trailingIcon == null) {
-            Spacer(Modifier.size(20.dp))
-        } else {
-            Icon(
-                painterResource(trailingIcon),
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-        }
     }
 }

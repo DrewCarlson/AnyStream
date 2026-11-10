@@ -20,6 +20,8 @@ package anystream.presentation.media
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -70,10 +72,23 @@ class MediaScreenPresenter(
 
     @Composable
     override fun model(props: MediaScreenProps): MediaScreenModel {
-        val state by produceState<DataState>(DataState.Loading, props.mediaId) {
+        var retryTick by remember { mutableIntStateOf(0) }
+        val onRetry = remember { { retryTick += 1 } }
+        // Changing title or retrying starts over from Loading.
+        return key(props.mediaId, retryTick) { produceMediaState(props.mediaId, onRetry) }
+    }
+
+    @Composable
+    private fun produceMediaState(
+        mediaId: MetadataId,
+        onRetry: () -> Unit,
+    ): MediaScreenModel {
+        val state by produceState<DataState>(DataState.Loading) {
             value = try {
-                val response = client.library.lookupMedia(props.mediaId)
+                val response = client.library.lookupMedia(mediaId)
                 DataState.Loaded(response)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
                 DataState.LoadingFailed
             }
@@ -82,7 +97,7 @@ class MediaScreenPresenter(
         return when (val state = state) {
             is DataState.Loaded -> produceLoadedState(state.response)
             DataState.Loading -> MediaScreenModel.Loading
-            DataState.LoadingFailed -> MediaScreenModel.LoadingFailed
+            DataState.LoadingFailed -> MediaScreenModel.LoadingFailed(onRetry)
         }
     }
 

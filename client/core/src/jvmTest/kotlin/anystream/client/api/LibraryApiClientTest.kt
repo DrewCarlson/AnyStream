@@ -40,7 +40,6 @@ import io.ktor.http.fullPath
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.ByteReadChannel
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import java.io.IOException
@@ -110,21 +109,16 @@ class LibraryApiClientTest :
         }
 
         test("the stored library list is used when the server cannot be reached") {
-            val requested = CompletableDeferred<Unit>()
-            val (core, _) = fakeCore {
-                requested.complete(Unit)
-                throw IOException("offline")
-            }
+            val (core, _) = fakeCore { throw IOException("offline") }
             val dataStore = sessionDataStoreOf()
             dataStore.write("libraries", json.encodeToString(listOf(moviesLibrary)))
             core.sessionManager.writeUser(testUser)
 
             val library = LibraryApiClient(core, dataStore)
 
-            withTimeout(5.seconds) {
-                requested.await()
-                library.libraries.first { it.isNotEmpty() } shouldBe listOf(moviesLibrary)
-            }
+            withTimeout(5.seconds) { runCatching { library.getLibraries() } }
+            library.libraries.value shouldBe listOf(moviesLibrary)
+            json.decodeFromString<List<Library>>(dataStore.read("libraries")!!) shouldBe listOf(moviesLibrary)
         }
     })
 

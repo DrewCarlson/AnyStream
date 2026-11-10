@@ -60,8 +60,8 @@ fun HomeScreen(screenModel: HomeScreenModel) {
             HomeEmpty()
         }
 
-        HomeScreenModel.LoadingFailed -> {
-            HomeLoadFailed()
+        is HomeScreenModel.LoadingFailed -> {
+            HomeLoadFailed(screenModel.onRetry)
         }
 
         is HomeScreenModel.Loaded -> {
@@ -373,7 +373,7 @@ private fun HomeEmpty() {
 }
 
 @Composable
-private fun HomeLoadFailed() {
+private fun HomeLoadFailed(onRetry: () -> Unit) {
     Div({
         classes("overflow-auto")
         style {
@@ -388,6 +388,7 @@ private fun HomeLoadFailed() {
             title = "We couldn't load your home screen.",
             body = "Check your connection and try again. If the problem persists, your " +
                 "server may be temporarily unreachable.",
+            primary = EmptyAction(label = "Try again", onClick = onRetry),
         )
     }
 }

@@ -21,12 +21,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.api.Notification
@@ -55,18 +57,56 @@ class LibraryScreenPresenter(
     override fun model(props: LibraryScreenProps): LibraryScreenModel {
         val libraries by client.library.libraries.collectAsState()
         val library = libraries.firstOrNull { it.id == props.libraryId }
-            ?: return LibraryScreenModel.NotFound
+        var retryTick by remember { mutableIntStateOf(0) }
+        val onRetry = remember { { retryTick += 1 } }
 
-        var refetchTick by remember(library) { mutableIntStateOf(0) }
+        // Changing library or retrying starts over from Loading.
+        return key(props.libraryId, library, retryTick) {
+            if (library == null) {
+                findLibrary(props.libraryId, onRetry)
+            } else {
+                loadItems(library, onRetry)
+            }
+        }
+    }
+
+    /** The known list may be out of date, so ask the server before giving up. */
+    @Composable
+    private fun findLibrary(
+        libraryId: LibraryId,
+        onRetry: () -> Unit,
+    ): LibraryScreenModel {
+        val state by produceState<LibraryScreenModel>(LibraryScreenModel.Loading) {
+            value = try {
+                if (client.library.getLibraries().any { it.id == libraryId }) {
+                    LibraryScreenModel.Loading
+                } else {
+                    LibraryScreenModel.NotFound
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                LibraryScreenModel.LoadingFailed(onRetry)
+            }
+        }
+        return state
+    }
+
+    @Composable
+    private fun loadItems(
+        library: Library,
+        onRetry: () -> Unit,
+    ): LibraryScreenModel {
+        var refetchTick by remember { mutableIntStateOf(0) }
         @OptIn(FlowPreview::class)
-        LaunchedEffect(library) {
+        LaunchedEffect(Unit) {
             client.notifications.notifications
                 .filter { (it is Notification.MediaChanged && it.libraryId == library.id) || it is Notification.SessionReady }
                 .debounce(REFETCH_DEBOUNCE_MS)
                 .collect { refetchTick += 1 }
         }
 
-        val state by produceState<LibraryScreenModel>(LibraryScreenModel.Loading, library, refetchTick) {
+        val state by produceState<LibraryScreenModel>(LibraryScreenModel.Loading, refetchTick) {
             value = try {
                 val items = when (library.mediaKind) {
                     MediaKind.MOVIE -> client.library.getMovies(library.id).toMediaItems()
@@ -77,12 +117,12 @@ class LibraryScreenPresenter(
                 if (items != null) {
                     LibraryScreenModel.Loaded(library, items)
                 } else {
-                    LibraryScreenModel.LoadingFailed
+                    LibraryScreenModel.LoadingFailed(onRetry)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                LibraryScreenModel.LoadingFailed
+                LibraryScreenModel.LoadingFailed(onRetry)
             }
         }
         return state

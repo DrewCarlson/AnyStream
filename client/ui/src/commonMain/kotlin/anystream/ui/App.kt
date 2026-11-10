@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.Color
 import anystream.di.AppGraph
 import anystream.presentation.app.AppModel
@@ -140,7 +141,13 @@ private fun DisplayScreenModel(
     appUiModel: AppUiModel,
     padding: PaddingValues,
 ) {
-    when (val screenModel = appUiModel.screen) {
+    val screen = appUiModel.screen
+    @Suppress("DEPRECATION")
+    BackHandler(
+        enabled = screen is LibraryScreenModel || screen is MediaScreenModel || screen is PairingScannerScreenModel,
+        onBack = { appUiModel.goBack() },
+    )
+    when (val screenModel = screen) {
         is WelcomeScreenModel -> {
             WelcomeScreen(model = screenModel)
         }
@@ -223,6 +230,7 @@ private fun DisplayScreenModel(
                 onPlayMediaClick = { mediaLinkId ->
                     appUiModel.navigate(Routes.Player(mediaLinkId))
                 },
+                onBackClick = { appUiModel.goBack() },
             )
         }
 

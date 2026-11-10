@@ -1,6 +1,6 @@
 /*
  * AnyStream
- * Copyright (C) 2021 AnyStream Maintainers
+ * Copyright (C) 2023 AnyStream Maintainers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -18,42 +18,72 @@
 package anystream.ui.media
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.presentation.library.LibraryScreenModel
-import anystream.ui.components.LoadingScreen
+import anystream.ui.components.BackButton
+import anystream.ui.components.StatusScreen
 
 @Composable
 fun LibraryScreen(
     model: LibraryScreenModel,
     onMediaClick: (metadataId: MetadataId) -> Unit,
     onPlayMediaClick: (mediaLinkId: MediaLinkId) -> Unit,
+    onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    AnimatedContent(targetState = model) { targetState ->
-        when (targetState) {
-            is LibraryScreenModel.Loaded -> {
-                MediaItemGrid(
-                    modifier = modifier,
-                    mediaItems = targetState.mediaItems,
-                    onMediaClick = onMediaClick,
-                    onPlayMediaClick = onPlayMediaClick,
-                )
-            }
+    Column(modifier = modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BackButton(onClick = onBackClick)
+            Text(
+                text = (model as? LibraryScreenModel.Loaded)?.library?.name.orEmpty(),
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
 
-            LibraryScreenModel.Loading -> {
-                LoadingScreen()
-            }
+        AnimatedContent(targetState = model) { targetState ->
+            when (targetState) {
+                is LibraryScreenModel.Loaded -> {
+                    if (targetState.mediaItems.isEmpty()) {
+                        StatusScreen(message = "This library is empty.")
+                    } else {
+                        MediaItemGrid(
+                            mediaItems = targetState.mediaItems,
+                            onMediaClick = onMediaClick,
+                            onPlayMediaClick = onPlayMediaClick,
+                        )
+                    }
+                }
 
-            LibraryScreenModel.LoadingFailed -> {
-                Text("Failed to load...")
-            }
+                LibraryScreenModel.Loading -> {
+                    StatusScreen()
+                }
 
-            LibraryScreenModel.NotFound -> {
-                Text("Library not found...")
+                is LibraryScreenModel.LoadingFailed -> {
+                    StatusScreen(
+                        message = "Couldn't load this library.",
+                        onRetry = targetState.onRetry,
+                    )
+                }
+
+                LibraryScreenModel.NotFound -> {
+                    StatusScreen(message = "Library not found.")
+                }
             }
         }
     }

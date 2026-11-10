@@ -116,7 +116,7 @@ internal fun PosterCard(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     AnimatedVisibility(
-                        visible = showPlayButtonOverlay,
+                        visible = showPlayButtonOverlay && onPlayClick != null,
                         enter = fadeIn(tween(400)),
                         exit = fadeOut(tween(400)),
                     ) {

@@ -31,5 +31,7 @@ sealed interface LibraryScreenModel : ScreenModel {
 
     data object NotFound : LibraryScreenModel
 
-    data object LoadingFailed : LibraryScreenModel
+    data class LoadingFailed(
+        val onRetry: () -> Unit,
+    ) : LibraryScreenModel
 }

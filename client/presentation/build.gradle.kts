@@ -33,5 +33,27 @@ kotlin {
             dependencies {
             }
         }
+
+        val jvmTest by getting {
+            dependencies {
+                implementation(libsCommon.coroutines.test)
+                implementation(libsCommon.ktor.client.mock)
+                implementation(libsCommon.ktor.client.contentNegotiation)
+                implementation(libsCommon.ktor.serialization)
+                implementation(libsCommon.kotest.runner.junit5)
+                implementation(libsCommon.kotest.assertions.core)
+            }
+        }
     }
+}
+
+configurations.named("jvmTestRuntimeClasspath").configure {
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-test-junit")
+}
+configurations.named("jvmTestCompileClasspath").configure {
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-test-junit")
+}
+
+tasks.named<Test>("jvmTest") {
+    useJUnitPlatform()
 }

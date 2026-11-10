@@ -31,9 +31,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -48,9 +45,10 @@ import androidx.compose.ui.unit.dp
 import anystream.models.*
 import anystream.models.api.*
 import anystream.presentation.media.MediaScreenModel
-import anystream.ui.components.LoadingScreen
+import anystream.ui.components.BackButton
 import anystream.ui.components.PosterCard
 import anystream.ui.components.PosterCardWidth
+import anystream.ui.components.StatusScreen
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_play
 import anystream.ui.generated.resources.tmdb_small
@@ -71,26 +69,46 @@ fun MediaScreen(
 ) {
     when (model) {
         is MediaScreenModel.Loaded -> {
-            MediaScreen(
-                response = model.response,
-                onPlayClick = onPlayClick,
-                onMetadataClick = onMetadataClick,
-                onBackClick = onBackClick,
-                modifier = modifier,
-            )
+            // A new title must not inherit the scroll position of the previous one.
+            key(model.response) {
+                MediaScreen(
+                    response = model.response,
+                    onPlayClick = onPlayClick,
+                    onMetadataClick = onMetadataClick,
+                    onBackClick = onBackClick,
+                    modifier = modifier,
+                )
+            }
         }
 
         MediaScreenModel.Loading -> {
-            Box(modifier = modifier) {
-                LoadingScreen()
-            }
+            MediaStatusScreen(onBackClick = onBackClick, modifier = modifier)
         }
 
-        MediaScreenModel.LoadingFailed -> {
-            Box(modifier = modifier) {
-                Text("Failed to load...")
-            }
+        is MediaScreenModel.LoadingFailed -> {
+            MediaStatusScreen(
+                onBackClick = onBackClick,
+                modifier = modifier,
+                message = "Couldn't load this title.",
+                onRetry = model.onRetry,
+            )
         }
+    }
+}
+
+@Composable
+private fun MediaStatusScreen(
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    message: String? = null,
+    onRetry: (() -> Unit)? = null,
+) {
+    Box(modifier = modifier) {
+        StatusScreen(message = message, onRetry = onRetry)
+        BackButton(
+            onClick = onBackClick,
+            modifier = Modifier.padding(WindowInsets.statusBars.asPaddingValues()),
+        )
     }
 }
 
@@ -249,21 +267,7 @@ private fun BaseDetailsView(
                         .fillMaxWidth()
                         .padding(WindowInsets.statusBars.asPaddingValues()),
                 ) {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Return to previous screen",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    IconButton(onClick = { /*TODO*/ }) {
-                        Icon(
-                            Icons.Default.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
+                    BackButton(onClick = onBackClick)
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 Row(
@@ -285,28 +289,28 @@ private fun BaseDetailsView(
             }
         }
 
-        Button(
-            onClick = {
-                mediaItem.playableMediaLink?.run { onPlayClick(id) }
-            },
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color.Red,
-                contentColor = Color.White,
-            ),
-            modifier = Modifier
-                .padding(top = 24.dp, start = 16.dp)
-                .width(PosterCardWidth),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-        ) {
-            Icon(
-                painterResource(Res.drawable.ic_play),
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-            Text(
-                text = if (mediaItem.playbackState == null) "Play" else "Resume",
-                modifier = Modifier.padding(start = 4.dp),
-            )
+        mediaItem.playableMediaLink?.let { mediaLink ->
+            Button(
+                onClick = { onPlayClick(mediaLink.id) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.Red,
+                    contentColor = Color.White,
+                ),
+                modifier = Modifier
+                    .padding(top = 24.dp, start = 16.dp)
+                    .width(PosterCardWidth),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Icon(
+                    painterResource(Res.drawable.ic_play),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = if (mediaItem.playbackState == null) "Play" else "Resume",
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
         }
 
         ExpandableText(mediaItem.overview)
@@ -321,7 +325,7 @@ private fun BaseDetailsView(
                     prefix = prefix,
                 )
             }
-        val crewCreditStrings by remember {
+        val crewCreditStrings by remember(mediaItem) {
             derivedStateOf {
                 when (mediaItem.mediaType) {
                     MediaType.MOVIE -> {
@@ -451,7 +455,7 @@ private fun MediaMetadata(mediaItem: MediaItem) {
             text = mediaItem.contentTitle,
             style = MaterialTheme.typography.headlineMedium,
         )
-        val subtitles by remember {
+        val subtitles by remember(mediaItem) {
             derivedStateOf { listOfNotNull(mediaItem.subtitle1, mediaItem.subtitle2) }
         }
         subtitles.forEach { subtitle ->
@@ -520,7 +524,7 @@ private fun SeasonRow(
             title = season.name,
             mediaId = season.id,
             onClick = { onMetadataClick(season.id) },
-            onPlayClick = {},
+            onPlayClick = null,
         )
     }
 }

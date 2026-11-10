@@ -32,5 +32,7 @@ sealed interface MediaScreenModel : ScreenModel {
         val onFeedbackShown: () -> Unit = {},
     ) : MediaScreenModel
 
-    data object LoadingFailed : MediaScreenModel
+    data class LoadingFailed(
+        val onRetry: () -> Unit,
+    ) : MediaScreenModel
 }

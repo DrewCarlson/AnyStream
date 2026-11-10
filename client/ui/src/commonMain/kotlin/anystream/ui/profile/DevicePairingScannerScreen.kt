@@ -20,7 +20,9 @@ package anystream.ui.profile
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import anystream.presentation.pairing.PairingScannerScreenModel
+import anystream.ui.components.BackButton
 import anystream.ui.components.QrScanner
 
 @Composable
@@ -34,6 +36,11 @@ fun DevicePairingScannerScreen(
         QrScanner(
             onScan = model.onScanned,
             onClose = model.onCancelled,
+        )
+        BackButton(
+            onClick = model.onCancelled,
+            modifier = Modifier.padding(WindowInsets.statusBars.asPaddingValues()),
+            tint = Color.White,
         )
     }
 }

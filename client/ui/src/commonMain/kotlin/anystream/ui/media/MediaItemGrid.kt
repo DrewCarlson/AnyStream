@@ -65,7 +65,7 @@ internal fun MediaItemGrid(
                     mediaId = movie.mediaId,
                     onClick = { onMediaClick(movie.mediaId) },
                     modifier = Modifier,
-                    onPlayClick = { mediaLink?.run { onPlayMediaClick(id) } },
+                    onPlayClick = mediaLink?.let { link -> { onPlayMediaClick(link.id) } },
                 )
             }
         }

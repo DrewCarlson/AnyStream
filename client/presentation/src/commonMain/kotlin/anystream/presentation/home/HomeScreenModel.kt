@@ -35,5 +35,7 @@ sealed interface HomeScreenModel : ScreenModel {
 
     data object Empty : HomeScreenModel
 
-    data object LoadingFailed : HomeScreenModel
+    data class LoadingFailed(
+        val onRetry: () -> Unit,
+    ) : HomeScreenModel
 }

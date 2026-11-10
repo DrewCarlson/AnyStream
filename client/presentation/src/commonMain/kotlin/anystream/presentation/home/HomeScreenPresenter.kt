@@ -20,12 +20,14 @@ package anystream.presentation.home
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.models.api.HomeResponse
 import anystream.models.api.Notification
 import anystream.presentation.core.Presenter
 import dev.zacsweers.metro.AppScope
@@ -55,22 +57,44 @@ class HomeScreenPresenter(
                 .debounce(REFETCH_DEBOUNCE_MS)
                 .collect { refetchTick += 1 }
         }
+        var retryTick by remember { mutableIntStateOf(0) }
+        val onRetry = remember { { retryTick += 1 } }
+        // A retry starts over from Loading, a refetch keeps the current content.
+        return key(retryTick) { produceHomeState(refetchTick, onRetry) }
+    }
+
+    @Composable
+    private fun produceHomeState(
+        refetchTick: Int,
+        onRetry: () -> Unit,
+    ): HomeScreenModel {
         val state by produceState<HomeScreenModel>(HomeScreenModel.Loading, refetchTick) {
             value = try {
                 val homeData = client.library.getHomeData()
                 val libraries = client.library.getLibraries()
-                HomeScreenModel.Loaded(
-                    libraries = libraries,
-                    currentlyWatching = homeData.currentlyWatching,
-                    recentlyAdded = homeData.recentlyAdded,
-                    popular = homeData.popular,
-                )
+                if (homeData.isEmpty()) {
+                    HomeScreenModel.Empty
+                } else {
+                    HomeScreenModel.Loaded(
+                        libraries = libraries,
+                        currentlyWatching = homeData.currentlyWatching,
+                        recentlyAdded = homeData.recentlyAdded,
+                        popular = homeData.popular,
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                HomeScreenModel.LoadingFailed
+                HomeScreenModel.LoadingFailed(onRetry)
             }
         }
         return state
     }
+
+    private fun HomeResponse.isEmpty(): Boolean =
+        currentlyWatching.playbackStates.isEmpty() &&
+            recentlyAdded.movies.isEmpty() &&
+            recentlyAdded.tvShows.isEmpty() &&
+            popular.movies.isEmpty() &&
+            popular.tvShows.isEmpty()
 }

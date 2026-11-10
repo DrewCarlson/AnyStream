@@ -1,0 +1,247 @@
+/*
+ * AnyStream
+ * Copyright (C) 2023 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import anystream.client.AnyStreamClient
+import anystream.client.SessionDataStore
+import anystream.client.SessionManager
+import anystream.client.json
+import anystream.models.Library
+import anystream.models.LibraryId
+import anystream.models.MediaKind
+import anystream.models.MetadataId
+import anystream.models.TvShow
+import anystream.models.UserId
+import anystream.models.UserPublic
+import anystream.models.api.CurrentlyWatching
+import anystream.models.api.HomeResponse
+import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MoviesResponse
+import anystream.models.api.Popular
+import anystream.models.api.RecentlyAdded
+import anystream.models.api.TvShowResponse
+import anystream.presentation.home.HomeScreenModel
+import anystream.presentation.home.HomeScreenPresenter
+import anystream.presentation.home.HomeScreenProps
+import anystream.presentation.library.LibraryScreenModel
+import anystream.presentation.library.LibraryScreenPresenter
+import anystream.presentation.library.LibraryScreenProps
+import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.media.MediaScreenPresenter
+import anystream.presentation.media.MediaScreenProps
+import app.cash.molecule.RecompositionMode
+import app.cash.molecule.launchMolecule
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+
+private val movies = Library(LibraryId("movies"), MediaKind.MOVIE, "Movies")
+private val newLibrary = Library(LibraryId("new"), MediaKind.MOVIE, "New")
+private val emptyHome = HomeResponse(
+    currentlyWatching = CurrentlyWatching(emptyList(), emptyMap(), emptyMap(), emptyList()),
+    recentlyAdded = RecentlyAdded(emptyMap(), emptyList()),
+    popular = Popular(emptyMap(), emptyList()),
+)
+
+class ScreenPresenterTest :
+    FunSpec({
+        test("home reports an empty library") {
+            val server = FakeServer()
+            server.bodies["/api/home"] = { json.encodeToString(emptyHome) }
+
+            present({ HomeScreenPresenter(server.client()).model(HomeScreenProps) }) { models ->
+                models.awaitModel<HomeScreenModel.Empty>()
+            }
+        }
+
+        test("home recovers from a failure when retried") {
+            val server = FakeServer()
+            val home = HomeResponse(
+                currentlyWatching = emptyHome.currentlyWatching,
+                recentlyAdded = RecentlyAdded(emptyMap(), listOf(show("a"))),
+                popular = emptyHome.popular,
+            )
+
+            val presenter = HomeScreenPresenter(server.client())
+            present({ presenter.model(HomeScreenProps) }) { models ->
+                val failed = models.awaitModel<HomeScreenModel.LoadingFailed>()
+                server.bodies["/api/home"] = { json.encodeToString(home) }
+                failed.onRetry()
+                models
+                    .awaitModel<HomeScreenModel.Loaded>()
+                    .recentlyAdded.tvShows.size shouldBe 1
+            }
+        }
+
+        test("a library missing from the stored list is looked up on the server") {
+            val server = FakeServer(stored = listOf(movies))
+            server.libraries = listOf(movies, newLibrary)
+            server.bodies["/api/library/new"] = { emptyMovies() }
+
+            val presenter = LibraryScreenPresenter(server.client())
+            present({ presenter.model(LibraryScreenProps(newLibrary.id)) }) { models ->
+                models.awaitModel<LibraryScreenModel.Loaded>().library shouldBe newLibrary
+            }
+        }
+
+        test("a library the server does not know is not found") {
+            val server = FakeServer()
+
+            val presenter = LibraryScreenPresenter(server.client())
+            present({ presenter.model(LibraryScreenProps(newLibrary.id)) }) { models ->
+                models.awaitModel<LibraryScreenModel.NotFound>()
+            }
+        }
+
+        test("a library recovers from a failure when retried") {
+            val server = FakeServer()
+
+            val presenter = LibraryScreenPresenter(server.client())
+            present({ presenter.model(LibraryScreenProps(movies.id)) }) { models ->
+                val failed = models.awaitModel<LibraryScreenModel.LoadingFailed>()
+                server.bodies["/api/library/movies"] = { emptyMovies() }
+                failed.onRetry()
+                models.awaitModel<LibraryScreenModel.Loaded>().library shouldBe movies
+            }
+        }
+
+        test("details recovers from a failure when retried") {
+            val server = FakeServer()
+
+            val presenter = MediaScreenPresenter(server.client())
+            present({ presenter.model(MediaScreenProps(MetadataId("a"))) }) { models ->
+                val failed = models.awaitModel<MediaScreenModel.LoadingFailed>()
+                server.bodies["/api/media/a"] = { details("a") }
+                failed.onRetry()
+                models.awaitModel<MediaScreenModel.Loaded>().response.title shouldBe "a"
+            }
+        }
+
+        test("details shows loading instead of the previous title") {
+            val server = FakeServer()
+            val secondTitle = CompletableDeferred<String>()
+            server.bodies["/api/media/a"] = { details("a") }
+            server.bodies["/api/media/b"] = { secondTitle.await() }
+
+            val presenter = MediaScreenPresenter(server.client())
+            var mediaId by mutableStateOf(MetadataId("a"))
+            present({ presenter.model(MediaScreenProps(mediaId)) }) { models ->
+                models.awaitModel<MediaScreenModel.Loaded>().response.title shouldBe "a"
+                mediaId = MetadataId("b")
+                models.awaitModel<MediaScreenModel.Loading>()
+                secondTitle.complete(details("b"))
+                models.awaitModel<MediaScreenModel.Loaded>().response.title shouldBe "b"
+            }
+        }
+    })
+
+private fun show(id: String) =
+    TvShow(
+        id = MetadataId(id),
+        name = id,
+        tmdbId = 1,
+        overview = "",
+        firstAirDate = null,
+        createdAt = Instant.fromEpochSeconds(0),
+    )
+
+private fun details(id: String): String = json.encodeToString<MediaLookupResponse>(TvShowResponse(tvShow = show(id), seasons = emptyList()))
+
+private fun emptyMovies(): String = json.encodeToString(MoviesResponse(emptyList(), emptyMap(), 0, 0, 0))
+
+private suspend inline fun <reified T : Any> StateFlow<Any>.awaitModel(): T = withTimeout(5.seconds) { first { it is T } as T }
+
+private suspend fun present(
+    model: @Composable () -> Any,
+    block: suspend (StateFlow<Any>) -> Unit,
+) {
+    val scope = CoroutineScope(Dispatchers.Default)
+    try {
+        block(scope.launchMolecule(RecompositionMode.Immediate, body = model))
+    } finally {
+        scope.cancel()
+    }
+}
+
+/** Answers with the registered [bodies] by path, and an error for any other path. */
+private class FakeServer(
+    private val stored: List<Library>? = null,
+) {
+    @Volatile
+    var libraries: List<Library> = listOf(movies)
+    val bodies = java.util.concurrent.ConcurrentHashMap<String, suspend () -> String>().apply {
+        put("/api/library") { json.encodeToString(libraries) }
+    }
+
+    fun client(): AnyStreamClient {
+        val dataStore = InMemoryDataStore()
+        if (stored != null) dataStore.write("libraries", json.encodeToString(stored))
+        val sessionManager = SessionManager(dataStore)
+        sessionManager.writeToken("test-token")
+        sessionManager.writeUser(UserPublic(UserId("user"), "user", "User"))
+        val engine = MockEngine { request ->
+            val body = bodies[request.url.encodedPath]
+            respond(
+                content = body?.invoke().orEmpty(),
+                status = if (body == null) HttpStatusCode.InternalServerError else HttpStatusCode.OK,
+                headers = headersOf("Content-Type", "application/json"),
+            )
+        }
+        return AnyStreamClient(
+            serverUrl = "https://test.local",
+            httpClient = HttpClient(engine) { install(WebSockets) },
+            sessionManager = sessionManager,
+            dataStore = dataStore,
+        )
+    }
+}
+
+private class InMemoryDataStore : SessionDataStore {
+    private val data = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    override fun read(key: String): String? = data[key]
+
+    override fun write(
+        key: String,
+        value: String,
+    ) {
+        data[key] = value
+    }
+
+    override fun remove(key: String) {
+        data.remove(key)
+    }
+}

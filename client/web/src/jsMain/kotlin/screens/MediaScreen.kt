@@ -37,7 +37,7 @@ fun MediaScreen(screenModel: MediaScreenModel) {
             MediaLoading("Loading media details")
         }
 
-        MediaScreenModel.LoadingFailed -> {
+        is MediaScreenModel.LoadingFailed -> {
             Div({
                 classes("as-media-empty")
                 attr("role", "alert")
@@ -46,10 +46,7 @@ fun MediaScreen(screenModel: MediaScreenModel) {
                 P { Text("Check your connection and try again.") }
                 Button({
                     classes("as-btn-secondary")
-                    onClick {
-                        kotlinx.browser.window.location
-                            .reload()
-                    }
+                    onClick { screenModel.onRetry() }
                 }) { Text("Try again") }
             }
         }

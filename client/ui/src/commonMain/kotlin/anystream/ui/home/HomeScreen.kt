@@ -58,7 +58,7 @@ fun HomeScreen(
     AnimatedContent(model) { currentModel ->
         when (currentModel) {
             is HomeScreenModel.Loading -> {
-                LoadingScreen(modifier = modifier)
+                StatusScreen(modifier = modifier)
             }
 
             is HomeScreenModel.Loaded -> {
@@ -79,11 +79,18 @@ fun HomeScreen(
             }
 
             is HomeScreenModel.LoadingFailed -> {
-                Unit // TODO: add error view
+                StatusScreen(
+                    modifier = modifier,
+                    message = "Couldn't load your home screen.",
+                    onRetry = currentModel.onRetry,
+                )
             }
 
             HomeScreenModel.Empty -> {
-                Unit // TODO: add empty view
+                StatusScreen(
+                    modifier = modifier,
+                    message = "Your library is empty. Movies and shows will appear here once they are added.",
+                )
             }
         }
     }
@@ -108,18 +115,23 @@ private fun HomeScreenContent(
             .then(modifier), // NOTE: Applied after scroll for haze effect
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val pagerState = rememberPagerState { populars.count() }
+        if (populars.isEmpty()) {
+            // Only the carousel is meant to draw behind the status bar.
+            Spacer(Modifier.padding(WindowInsets.statusBars.asPaddingValues()))
+        } else {
+            val pagerState = rememberPagerState { populars.count() }
 
-        Box(
-            modifier = Modifier
-                .height(375.dp)
-                .fillMaxWidth(),
-        ) {
-            MediaCarousel(pagerState = pagerState, media = populars)
-            PagerIndicator(count = populars.count(), currentPage = pagerState.currentPage)
+            Box(
+                modifier = Modifier
+                    .height(375.dp)
+                    .fillMaxWidth(),
+            ) {
+                MediaCarousel(pagerState = pagerState, media = populars)
+                PagerIndicator(count = populars.count(), currentPage = pagerState.currentPage)
+            }
+
+            CarouselAutoPlayHandler(pagerState, populars.count())
         }
-
-        CarouselAutoPlayHandler(pagerState, populars.count())
 
         if (currentlyWatching.playbackStates.isNotEmpty()) {
             SectionHeader(title = "Continue Watching")
@@ -324,7 +336,7 @@ private fun MovieRow(
                     title = movie.title,
                     mediaId = movie.id,
                     onClick = { onMetadataClick(movie.id) },
-                    onPlayClick = { mediaLink?.run { onPlayClick(id) } },
+                    onPlayClick = mediaLink?.let { link -> { onPlayClick(link.id) } },
                 )
             }
 
