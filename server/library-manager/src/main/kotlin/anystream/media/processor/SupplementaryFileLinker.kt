@@ -19,73 +19,99 @@ package anystream.media.processor
 
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
+import anystream.media.file.ParsedFileNameResult
+import anystream.media.file.TvFileNameParser
 import anystream.models.Descriptor
+import anystream.models.DirectoryId
+import anystream.models.LifecycleState
+import anystream.models.MediaKind
 import anystream.models.MediaLink
-import anystream.models.MetadataId
 import anystream.models.filename
+import java.nio.file.Path
 
 /**
- * Associates sibling SUBTITLE / IMAGE files in the same directory with the
- * matched [video]'s metadata.
+ * Associates SUBTITLE / IMAGE files with the metadata of the video they belong
+ * to in the same directory.
  *
- * A subtitle/image is "supplementary" to a video when it lives in the same
- * `directory_id` and its filename stem starts with the video's stem. Allowed
- * trailing forms (case-insensitive):
- *   Subtitles: `.{ext}`, `.{lang}.{ext}`, `.{lang}.{forced|sdh|cc}.{ext}`
+ * A file belongs to the video with the longest stem that its own stem starts
+ * with. Allowed trailing forms (case-insensitive):
+ *   Subtitles: `.{ext}`, `.{lang}.{ext}`, `.{lang}.{forced|sdh|cc|hi}.{ext}`
  *     where ext ∈ {srt, vtt, ass, ssa, sub}
  *   Images:    `-poster.{ext}`, `-fanart.{ext}`, `-thumb.{ext}`,
  *              `.poster.{ext}`, `.fanart.{ext}`, `.thumb.{ext}`
  *
- * Anything else (e.g. `other-movie.srt` next to `movie.mkv`) is left alone.
+ * Otherwise a file naming a TV episode (e.g. `Show.S01E01.en.srt` next to
+ * `Show.S01E01.1080p.mkv`) belongs to the video of that episode.
+ *
+ * Any other name (e.g. `English.srt`) is only linked when every video in the
+ * directory has the same metadata, which includes directories with one video.
  */
 object SupplementaryFileLinker {
     private val subtitleExt = setOf("srt", "vtt", "ass", "ssa", "sub")
     private val imageMarkers = setOf("poster", "fanart", "thumb", "backdrop", "banner")
-    private val subtitleQualifiers = setOf("forced", "sdh", "cc", "default")
+    private val subtitleQualifiers = setOf("forced", "sdh", "cc", "hi", "default")
+    private val tvParser = TvFileNameParser()
 
     /**
-     * Given a [video] media link and its [siblings] in the same directory,
-     * return the supplementary subset that should inherit `metadataId`.
+     * Link the supplementary files in [directoryId] to their videos, replacing
+     * or clearing wrong links and leaving correct ones untouched.
      */
-    fun selectSupplementaryFiles(
-        video: MediaLink,
-        siblings: List<MediaLink>,
-    ): List<MediaLink> {
-        val videoStem = stemOf(video.filename) ?: return emptyList()
-        return siblings.filter { sibling ->
-            sibling.id != video.id &&
-                sibling.directoryId == video.directoryId &&
-                (sibling.descriptor == Descriptor.SUBTITLE || sibling.descriptor == Descriptor.IMAGE) &&
-                isSupplementaryName(videoStem, sibling.filename, sibling.descriptor)
+    suspend fun linkDirectory(
+        mediaLinkDao: MediaLinkDao,
+        directoryId: DirectoryId,
+    ) {
+        val (videos, others) = mediaLinkDao
+            .findByDirectoryId(directoryId)
+            .partition { it.descriptor.isMediaFileLink() }
+        if (videos.isEmpty()) return
+        val anyMatched = videos.any { it.metadataId != null }
+
+        others.forEach { file ->
+            val video = findVideo(file, videos)
+            val metadataId = video?.metadataId
+            val rootMetadataId = video?.rootMetadataId ?: metadataId
+            if (file.metadataId != metadataId || file.rootMetadataId != rootMetadataId) {
+                mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(file.id, metadataId, rootMetadataId))
+            }
+            // Files without a video are READY too, otherwise they are reported as unmatched media.
+            if (anyMatched && file.lifecycleState != LifecycleState.READY.name) {
+                mediaLinkDao.setLifecycleState(file.id, LifecycleState.READY)
+            }
         }
     }
 
-    /**
-     * Sweep siblings of [video] in the same directory and persist
-     * `metadata_id` / `root_metadata_id` for the matching supplementary files.
-     * No-op when [metadataId] is null. Returns the number of links updated.
-     */
-    suspend fun linkSiblings(
-        mediaLinkDao: MediaLinkDao,
-        video: MediaLink,
-        metadataId: MetadataId?,
-        rootMetadataId: MetadataId?,
-    ): Int {
-        if (metadataId == null) return 0
-        val siblings = mediaLinkDao.findByDirectoryId(video.directoryId)
-        val supplementary = selectSupplementaryFiles(video, siblings)
-        if (supplementary.isEmpty()) return 0
-        mediaLinkDao.updateMetadataIds(
-            supplementary.map { sib ->
-                MediaLinkMetadataUpdate(
-                    mediaLinkId = sib.id,
-                    metadataId = metadataId,
-                    rootMetadataId = rootMetadataId ?: metadataId,
-                )
-            },
-        )
-        return supplementary.size
+    /** Visible for testing. */
+    internal fun findVideo(
+        file: MediaLink,
+        videos: List<MediaLink>,
+    ): MediaLink? {
+        val named = videos
+            .filter { video ->
+                stemOf(video.filename)?.let { isSupplementaryName(it, file.filename, file.descriptor) } == true
+            }.maxWithOrNull(compareBy({ it.filename.substringBeforeLast('.').length }, { it.metadataId != null }))
+        if (named != null) return named
+
+        val episode = episodeOf(file)
+        val candidates = if (episode == null) {
+            videos
+        } else {
+            // Never fall back to a video of another episode, e.g. for a subtitle left behind by a deleted one.
+            videos.filter { episodeOf(it)?.isSameAs(episode) == true }.ifEmpty {
+                videos.takeIf { all -> all.all { episodeOf(it) == null } }.orEmpty()
+            }
+        }
+        return candidates.firstOrNull()?.takeIf { first -> candidates.all { it.metadataId == first.metadataId } }
     }
+
+    private fun episodeOf(link: MediaLink): ParsedFileNameResult.Tv.EpisodeFile? {
+        if (link.mediaKind != MediaKind.TV) return null
+        return tvParser.parseFileName(Path.of(link.filename)) as? ParsedFileNameResult.Tv.EpisodeFile
+    }
+
+    /** Names like `Show - 01 - Title` have no season number, which matches any season. */
+    private fun ParsedFileNameResult.Tv.EpisodeFile.isSameAs(other: ParsedFileNameResult.Tv.EpisodeFile): Boolean =
+        episodeNumber == other.episodeNumber &&
+            (seasonNumber == null || other.seasonNumber == null || seasonNumber == other.seasonNumber)
 
     /** Visible for testing. */
     internal fun isSupplementaryName(

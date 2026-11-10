@@ -237,6 +237,24 @@ class MetadataDbQueriesTest :
             page.total shouldBe 5
         }
 
+        test("findMovies returns the playable link when a movie has subtitles") {
+            val dirId = setupLibraryAndDirectory()
+            val movie = createMovie()
+            queries.insertMovie(movie, emptyList(), emptyList())
+            val video = createMediaLink(dirId, metadataId = movie.id)
+            mediaLinkDao.insertLink(video)
+            mediaLinkDao.insertLink(
+                createMediaLink(dirId, metadataId = movie.id, filePath = "/movies/a.srt", descriptor = Descriptor.SUBTITLE),
+            )
+            val audioItem = createMovie(tmdbId = 101)
+            queries.insertMovie(audioItem, emptyList(), emptyList())
+            val audio = createMediaLink(dirId, metadataId = audioItem.id, filePath = "/movies/a.flac", descriptor = Descriptor.AUDIO)
+            mediaLinkDao.insertLink(audio)
+
+            queries.findMovies(includeLinks = true).mediaLinks.mapValues { it.value.id } shouldBe
+                mapOf(movie.id to video.id, audioItem.id to audio.id)
+        }
+
         // -- findMovieByTmdbId / findMoviesByTmdbId --
 
         test("findMovieByTmdbId") {
@@ -474,6 +492,22 @@ class MetadataDbQueriesTest :
             response.season.seasonNumber shouldBe 1
             response.show.name shouldBe show.name
             response.episodes.shouldHaveSize(1)
+        }
+
+        test("findSeasonById returns the playable link when an episode has subtitles") {
+            val dirId = setupTvLibraryAndDirectory()
+            val show = createTvShow()
+            val showMeta = show.toMetadataDb()
+            val season = TvSeason(MetadataId(ObjectId.next()), "Season 1", "", 1, null, null)
+            val seasonMeta = season.fromTvSeason(showMeta)
+            val ep = Episode(MetadataId(ObjectId.next()), show.id, season.id, "Pilot", 1, "", null, 1, 1, null)
+            queries.insertTvShow(showMeta, listOf(seasonMeta), listOf(ep.fromTvEpisode(showMeta, seasonMeta)))
+            val video = createMediaLink(dirId, ep.id, show.id, "/tv/a.mkv", MediaKind.TV)
+            mediaLinkDao.insertLink(video)
+            mediaLinkDao.insertLink(createMediaLink(dirId, ep.id, show.id, "/tv/a.srt", MediaKind.TV, Descriptor.SUBTITLE))
+
+            val response = queries.findSeasonById(season.id, includeLinks = true).shouldNotBeNull()
+            response.mediaLinkMap.mapValues { it.value.id } shouldBe mapOf(ep.id to video.id)
         }
 
         test("findSeasonById returns null for nonexistent") {

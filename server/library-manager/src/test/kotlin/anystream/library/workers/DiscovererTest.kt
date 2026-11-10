@@ -20,6 +20,8 @@ package anystream.library.workers
 import anystream.commands.WorkerOutcome
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
+import anystream.db.MediaLinkMetadataUpdate
+import anystream.db.MetadataDao
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
@@ -37,16 +39,25 @@ import anystream.media.createMovieDirectory
 import anystream.media.scanner.MediaFileScanner
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
+import anystream.models.MediaType
+import anystream.models.Metadata
+import anystream.models.MetadataId
 import anystream.models.Stage
+import anystream.models.api.ItemVerbState
+import anystream.util.ObjectId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.jooq.DSLContext
 import kotlin.io.path.absolutePathString
+import kotlin.io.path.createDirectory
+import kotlin.io.path.createFile
+import kotlin.time.Clock
 import kotlin.time.Duration
 
 class DiscovererTest :
@@ -198,5 +209,60 @@ class DiscovererTest :
 
                 libraryDao.fetchDirectory(missing.id).shouldNotBeNull()
                 mediaLinkDao.all().shouldNotBeEmpty()
+            }
+
+        test("a rescan links late subtitles, repairs wrong links and leaves correct ones alone")
+            .config(timeout = Duration.parse("10s")) {
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+                val root = fs.getPath("/movies").createDirectory()
+                val directory = libraryDao.insertDirectory(null, library.id, root.absolutePathString())
+
+                suspend fun find(name: String) = mediaLinkDao.findByFilePath(root.resolve(name).absolutePathString()).shouldNotBeNull()
+
+                val names = listOf("Movie.mkv", "Movie 2.mkv", "Movie.srt", "Movie 2.srt", "English.srt")
+                names.forEach { root.resolve(it).createFile() }
+                discover(TargetKind.DIRECTORY, directory.id.value).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+
+                val (movie, movie2) = listOf("Movie", "Movie 2").map { title ->
+                    val now = Clock.System.now()
+                    val id = MetadataId(ObjectId.next())
+                    MetadataDao(db).insertMetadata(
+                        Metadata(
+                            id = id,
+                            title = title,
+                            mediaKind = MediaKind.MOVIE,
+                            mediaType = MediaType.MOVIE,
+                            createdAt = now,
+                            updatedAt = now,
+                        ),
+                    )
+                    id
+                }
+                mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(find("Movie.mkv").id, movie, movie))
+                // Every subtitle was linked to the video enriched last.
+                listOf("Movie 2.mkv", "Movie.srt", "Movie 2.srt", "English.srt").forEach { name ->
+                    mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(find(name).id, movie2, movie2))
+                }
+                names.forEach { mediaLinkDao.setLifecycleState(find(it).id, LifecycleState.READY) }
+                val correctLink = find("Movie 2.srt")
+
+                root.resolve("Movie.en.srt").createFile()
+                discover(TargetKind.DIRECTORY, directory.id.value).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+
+                listOf("Movie.srt", "Movie.en.srt").forEach { name ->
+                    val link = find(name)
+                    link.metadataId shouldBe movie
+                    link.rootMetadataId shouldBe movie
+                    link.lifecycleState shouldBe LifecycleState.READY.name
+                }
+                find("Movie 2.srt") shouldBe correctLink
+                find("English.srt").metadataId shouldBe null
+                // An unlinked subtitle is not a problem the user has to fix.
+                find("English.srt").lifecycleState shouldBe LifecycleState.READY.name
+                mediaLinkDao.countsByBasePath(directory.filePath).unmatched shouldBe 0
+                mediaLinkDao.countMatchedUnmatchedByDirectoryIds(listOf(directory.id)).second shouldBe 0
+                SqliteJobDao(db).listItems(verbState = ItemVerbState.ATTENTION).map { it.mediaLinkId } shouldNotContain
+                    find("English.srt").id
             }
     })

@@ -26,11 +26,12 @@ import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.pojos.toMediaLink
-import anystream.library.jobs.testNewJobRow
-import anystream.library.observability.testMediaChangeNotifier
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
+import anystream.library.jobs.testNewJobRow
+import anystream.library.observability.NotificationBus
+import anystream.library.observability.testMediaChangeNotifier
 import anystream.models.Descriptor
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
@@ -38,11 +39,17 @@ import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.Stage
+import anystream.models.api.Notification
 import anystream.util.ObjectId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import org.jooq.DSLContext
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectory
@@ -167,4 +174,65 @@ class EnricherTest :
                 enricher.run(claimed).shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
                 mediaLinkDao.getLifecycleState(videoLink.id) shouldBe LifecycleState.READY
             }
+
+        test("each subtitle follows its own video and does not hide the added item") {
+            libraryDao.insertDefaultLibraries().shouldBeTrue()
+            val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+            val root = fs.getPath("/movies").createDirectory()
+            val dir = libraryDao.insertDirectory(null, library.id, root.absolutePathString())
+
+            suspend fun insert(
+                name: String,
+                descriptor: Descriptor,
+            ) = root
+                .resolve(name)
+                .createFile()
+                .toMediaLink(MediaKind.MOVIE, descriptor, dir.id)
+                .also { mediaLinkDao.insertLink(it).shouldBeTrue() }
+
+            val movies = listOf("Movie", "Movie 2").map { title ->
+                val metadataId = MetadataId(ObjectId.next())
+                val now = Clock.System.now()
+                metadataDao.insertMetadata(
+                    Metadata(
+                        id = metadataId,
+                        title = title,
+                        mediaKind = MediaKind.MOVIE,
+                        mediaType = MediaType.MOVIE,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+                val video = insert("$title.mkv", Descriptor.VIDEO)
+                mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(video.id, metadataId, metadataId))
+                Triple(metadataId, video, insert("$title.en.srt", Descriptor.SUBTITLE))
+            }
+
+            val queue = SqliteJobQueue(SqliteJobDao(db))
+            val bus = NotificationBus()
+            val enricher = Enricher(mediaLinkDao, libraryDao, queue, LifecyclePublisher(), testMediaChangeNotifier(bus))
+            coroutineScope {
+                val changed = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(5_000) { bus.events.first() } }
+                movies.forEach { (_, video, _) ->
+                    queue.submit(
+                        testNewJobRow(
+                            stage = Stage.ENRICH,
+                            targetKind = TargetKind.MEDIA_LINK,
+                            targetId = video.id.value,
+                            targetPath = "/x/${video.id.value}",
+                            nextAttemptAt = 0,
+                        ),
+                    )
+                    enricher.run(queue.claimNext(Stage.ENRICH, "test")!!).shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+                }
+                changed.await() shouldBe Notification.MediaChanged(library.id, 2, 0)
+            }
+
+            movies.forEach { (metadataId, _, subtitle) ->
+                val linked = mediaLinkDao.findById(subtitle.id)!!
+                linked.metadataId shouldBe metadataId
+                linked.rootMetadataId shouldBe metadataId
+                linked.lifecycleState shouldBe LifecycleState.READY.name
+            }
+        }
     })

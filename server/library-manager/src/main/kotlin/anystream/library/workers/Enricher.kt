@@ -21,13 +21,13 @@ import anystream.commands.LifecycleEvent
 import anystream.commands.WorkerOutcome
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
-import anystream.db.MediaLinkMetadataUpdate
 import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.JobQueue
 import anystream.library.jobs.JobResult
 import anystream.library.jobs.TargetKind
 import anystream.library.observability.MediaChangeNotifier
+import anystream.media.processor.SupplementaryFileLinker
 import anystream.models.Descriptor
 import anystream.models.DirectoryId
 import anystream.models.LifecycleState
@@ -41,9 +41,9 @@ import dev.zacsweers.metro.binding
 import org.slf4j.LoggerFactory
 
 /**
- * `ENRICH` stage worker. Initial scope (Step 4b): pair sibling subtitle and
- * image files in the same directory as the video link by setting their
- * `metadata_id` / `root_metadata_id` / `directory_id` to match the video.
+ * `ENRICH` stage worker. Initial scope (Step 4b): pair subtitle and
+ * image files in the video's directory with their videos using
+ * [SupplementaryFileLinker].
  *
  * The terminal lifecycle transition for the pipeline lives here:
  * `ANALYZED → ENRICHED → READY`.
@@ -87,37 +87,18 @@ class Enricher(
 
         return try {
             if (metadataId != null) {
-                val siblings = mediaLinkDao
-                    .findByDirectoryId(video.directoryId)
-                    .filter {
-                        it.id != videoId &&
-                            (it.descriptor == Descriptor.SUBTITLE || it.descriptor == Descriptor.IMAGE)
-                    }
-                if (siblings.isNotEmpty()) {
-                    mediaLinkDao.updateMetadataIds(
-                        siblings.map { sib ->
-                            MediaLinkMetadataUpdate(
-                                mediaLinkId = sib.id,
-                                metadataId = metadataId,
-                                rootMetadataId = rootMetadataId,
-                            )
-                        },
-                    )
-                    siblings.forEach { sib ->
-                        mediaLinkDao.setLifecycleState(sib.id, LifecycleState.READY)
-                    }
-                }
+                SupplementaryFileLinker.linkDirectory(mediaLinkDao, video.directoryId)
             }
 
             mediaLinkDao.setLifecycleState(videoId, LifecycleState.ENRICHED)
             lifecycle.emit(LifecycleEvent.Enriched(videoId))
-            // First-time visibility: if no other link under this root is
+            // First-time visibility: if no other video under this root is
             // READY yet, this transition takes the show/movie's playable-link
             // count from 0 to 1, so emit ItemAdded for the root.
             val priorReadyCount = if (rootMetadataId != null) {
                 mediaLinkDao
                     .findByRootMetadataIds(listOf(rootMetadataId))
-                    .count { it.id != videoId && it.lifecycleState == LifecycleState.READY.name }
+                    .count { it.id != videoId && it.descriptor.isMediaFileLink() && it.lifecycleState == LifecycleState.READY.name }
             } else {
                 -1
             }

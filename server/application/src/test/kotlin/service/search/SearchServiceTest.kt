@@ -17,12 +17,17 @@
  */
 package anystream.service.search
 
+import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.SearchableContentDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.models.Descriptor
 import anystream.models.MediaKind
+import anystream.models.MediaLink
+import anystream.models.MediaLinkId
+import anystream.models.MediaLinkType
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
@@ -42,6 +47,7 @@ class SearchServiceTest :
         val metadataDao by bindForTest({ MetadataDao(db) })
         val searchDao by bindForTest({ SearchableContentDao(db) })
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
+        val libraryDao by bindForTest({ LibraryDao(db) })
         val searchService by bindForTest({
             SearchService(searchDao, metadataDao, mediaLinkDao)
         })
@@ -99,6 +105,30 @@ class SearchServiceTest :
 
             result.movies shouldHaveSize 1
             result.movies.first().title shouldBe "The Shawshank Redemption"
+        }
+
+        test("search returns the video of a movie with subtitles") {
+            val movie = createMovie("Subtitled")
+            metadataDao.insertMetadata(movie)
+            val now = Clock.System.now()
+            val directoryId = libraryDao.insertDirectory(null, libraryDao.insertLibrary(MediaKind.MOVIE).id, "/movies").id
+            listOf("video" to Descriptor.VIDEO, "subtitle" to Descriptor.SUBTITLE).forEach { (id, descriptor) ->
+                mediaLinkDao.insertLink(
+                    MediaLink(
+                        id = MediaLinkId(id),
+                        directoryId = directoryId,
+                        filePath = "/movies/$id",
+                        descriptor = descriptor,
+                        mediaKind = MediaKind.MOVIE,
+                        type = MediaLinkType.LOCAL,
+                        createdAt = now,
+                        updatedAt = now,
+                        metadataId = movie.id,
+                    ),
+                )
+            }
+
+            searchService.search("Subtitled", limit = 10).mediaLink[movie.id]?.id shouldBe MediaLinkId("video")
         }
 
         test("search finds tv shows") {

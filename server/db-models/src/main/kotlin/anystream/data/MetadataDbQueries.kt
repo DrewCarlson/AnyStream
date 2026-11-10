@@ -31,6 +31,8 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import org.jooq.DSLContext
 
+private val PLAYABLE_DESCRIPTORS = Descriptor.entries.filter(Descriptor::isMediaFileLink)
+
 @SingleIn(ServerScope::class)
 @Inject
 class MetadataDbQueries(
@@ -57,6 +59,7 @@ class MetadataDbQueries(
                 .select(MEDIA_LINK)
                 .from(MEDIA_LINK)
                 .where(MEDIA_LINK.METADATA_ID.`in`(records.map(Metadata::id)))
+                .and(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS))
                 .fetchAsync()
                 .thenApplyAsync {
                     it.map { row -> row.intoType<MediaLink>() }
@@ -186,6 +189,7 @@ class MetadataDbQueries(
                 .select(MEDIA_LINK)
                 .from(MEDIA_LINK)
                 .where(MEDIA_LINK.METADATA_ID.`in`(searchIds))
+                .and(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS))
                 .awaitInto<MediaLink>()
                 .associateBy { checkNotNull(it.metadataId) }
         } else {

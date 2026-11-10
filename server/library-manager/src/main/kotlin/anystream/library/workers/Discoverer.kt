@@ -30,6 +30,7 @@ import anystream.library.jobs.JobResult
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.decodeJobPayload
+import anystream.media.processor.SupplementaryFileLinker
 import anystream.media.scanner.MediaFileScanner
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
@@ -224,6 +225,13 @@ class Discoverer(
                 ),
             )
         }
+
+        // Covers files added after their video was processed and repairs wrong links.
+        current
+            .filterNot { it.descriptor.isMediaFileLink() }
+            .map { it.directoryId }
+            .distinct()
+            .forEach { SupplementaryFileLinker.linkDirectory(mediaLinkDao, it) }
 
         return WorkerOutcome.Success(JobResult.None)
     }

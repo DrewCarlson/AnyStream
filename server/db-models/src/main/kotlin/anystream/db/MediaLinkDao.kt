@@ -85,7 +85,8 @@ class MediaLinkDao(
 
     /**
      * Returns (matched, unmatched) counts for media links whose directory falls in [directoryIds].
-     * "Matched" is a link with a metadata row (itself or via its parent).
+     * "Matched" is a link with a metadata row (itself or via its parent). Only
+     * video and audio files count as unmatched.
      */
     suspend fun countMatchedUnmatchedByDirectoryIds(directoryIds: Collection<DirectoryId>): Pair<Int, Int> {
         if (directoryIds.isEmpty()) return 0 to 0
@@ -102,6 +103,7 @@ class MediaLinkDao(
             MEDIA_LINK,
             MEDIA_LINK.DIRECTORY_ID
                 .`in`(directoryIds)
+                .and(MEDIA_LINK.DESCRIPTOR.`in`(Descriptor.VIDEO, Descriptor.AUDIO))
                 .and(MEDIA_LINK.METADATA_ID.isNull)
                 .and(MEDIA_LINK.ROOT_METADATA_ID.isNull),
         )

@@ -79,7 +79,7 @@ class SearchService(
             val searchIds = movies.map(Movie::id) + episodes.map { it.episode.id }
             val mediaLinks = mediaLinkDao
                 .findByMetadataIds(searchIds)
-                .filter { it.metadataId != null }
+                .filter { it.metadataId != null && it.descriptor.isMediaFileLink() }
                 .associateBy { it.metadataId!! }
 
             SearchResponse(
