@@ -48,8 +48,6 @@ import kotlinx.coroutines.withContext
 import org.drewcarlson.ktor.permissions.withPermission
 import kotlin.time.Duration.Companion.seconds
 
-private const val PLAYBACK_COMPLETE_PERCENT = 90
-
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
     scope = ServerScope::class,
@@ -83,7 +81,7 @@ class StreamRoutes(
                 }
 
                 authenticate {
-                    delete("/stop/{token}") { stopSession() }
+                    delete("/stop/{id}") { stopSession() }
                 }
             }
             webSocket("/ws/stream/{mediaLinkId}/state") { wsPlaybackState() }
@@ -98,7 +96,7 @@ class StreamRoutes(
         val session = checkNotNull(call.principal<UserSession>())
         val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
         val playbackState =
-            streamService.getPlaybackState(mediaLinkId, session.userId, false)
+            streamService.getPlaybackState(mediaLinkId, session.userId)
         if (playbackState == null) {
             call.respond(NotFound)
         } else {
@@ -113,7 +111,7 @@ class StreamRoutes(
             .getOrNull() ?: return call.respond(UnprocessableEntity)
 
         val actualState =
-            streamService.getPlaybackState(mediaLinkId, session.userId, false)
+            streamService.getPlaybackState(mediaLinkId, session.userId)
 
         if (actualState == null) {
             call.respond(NotFound)
@@ -162,7 +160,7 @@ class StreamRoutes(
         val delete = call.parameters["delete"]?.toBoolean() ?: true
         val canStopAny = Permission.check(Permission.ConfigureSystem, session.permissions)
         val stopped = streamService.stopSession(
-            tokenOrId = call.parameters["token"]!!,
+            tokenOrId = call.parameters["id"]!!,
             userId = session.userId.takeUnless { canStopAny },
             deleteOutput = delete,
         )
@@ -170,34 +168,32 @@ class StreamRoutes(
     }
 
     suspend fun DefaultWebSocketServerSession.wsPlaybackState() {
-        val session = checkNotNull(extractUserSession())
-        check(Permission.check(Permission.ViewCollection, session.permissions))
-        val userId = session.userId
+        val userSession = checkNotNull(extractUserSession())
+        check(Permission.check(Permission.ViewCollection, userSession.permissions))
+        val userId = userSession.userId
         val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
 
-        val clientCapabilities = receiveDeserialized<ClientCapabilities>()
+        val request = receiveDeserialized<PlaybackRequest>()
 
-        val state = try {
-            checkNotNull(streamService.getPlaybackState(mediaLinkId, userId, create = true, clientCapabilities))
+        val session = try {
+            streamService.startPlayback(mediaLinkId, userId, request)
         } catch (e: StreamStartException) {
             return close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, e.message.orEmpty()))
         }
 
-        val streamToken = streamService.issueStreamToken(state)
-        var finalState = state
         try {
             // Clients build the playlist url from this id.
-            send(Frame.Text(json.encodeToString(state.copy(id = PlaybackStateId(streamToken)))))
+            send(Frame.Text(json.encodeToString(session.state.copy(id = PlaybackStateId(session.token)))))
 
             launch {
                 // todo: provide flow from stream service, remove polling
                 while (true) {
                     delay(2.seconds)
-                    val failure = streamService.getSessionFailure(state.id)
+                    val failure = streamService.getSessionFailure(session)
                     if (failure != null) {
                         return@launch close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, failure))
                     }
-                    if (!streamService.isSessionActive(state.id)) {
+                    if (!streamService.isSessionActive(session)) {
                         return@launch close(CloseReason(CloseReason.Codes.GOING_AWAY, "Session ended by server"))
                     }
                 }
@@ -205,17 +201,12 @@ class StreamRoutes(
 
             for (frame in incoming) {
                 if (frame is Frame.Text) {
-                    finalState = json.decodeFromString<PlaybackState>(frame.readText())
-                    streamService.updateStatePosition(state, finalState.position)
+                    val position = json.decodeFromString<PlaybackState>(frame.readText()).position
+                    streamService.updatePosition(session, position)
                 }
             }
         } finally {
-            withContext(NonCancellable) {
-                if (finalState.completedPercent >= PLAYBACK_COMPLETE_PERCENT) {
-                    streamService.deletePlaybackState(state.id)
-                }
-                streamService.releaseStreamToken(streamToken)
-            }
+            withContext(NonCancellable) { streamService.closeSession(session) }
         }
     }
 }

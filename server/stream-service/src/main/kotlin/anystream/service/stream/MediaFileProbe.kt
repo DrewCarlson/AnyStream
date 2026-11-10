@@ -22,6 +22,7 @@ import com.github.kokorin.jaffree.LogLevel
 import com.github.kokorin.jaffree.StreamType
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import com.github.kokorin.jaffree.ffprobe.FFprobeResult
+import com.github.kokorin.jaffree.ffprobe.Packet
 import com.github.kokorin.jaffree.ffprobe.Stream
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -30,14 +31,19 @@ import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.runInterruptible
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
+import java.util.Locale
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.DurationUnit.SECONDS
 
 private val PICTURE_CODECS = setOf("mjpeg", "png", "gif", "bmp", "webp")
 
 /** Containers with an index that ffprobe can use to jump between keyframes. */
 private val INDEXED_CONTAINERS = setOf("matroska", "webm", "mov", "mp4")
+
+private val TIME_TOLERANCE = 50.milliseconds
 
 /** The streams of a media file that are used for playback. */
 data class MediaInfo(
@@ -45,9 +51,13 @@ data class MediaInfo(
     val runtime: Duration,
     val video: VideoTrack?,
     val audio: AudioTrack?,
+    /** The timestamp of the first frame, all other times are relative to it. */
+    val start: Duration = ZERO,
 ) {
     /** Without an index, seeking isn't accurate enough to copy video. */
     val hasIndex: Boolean = formats.any(INDEXED_CONTAINERS::contains)
+
+    val isSeekAccurate: Boolean = hasIndex && start.absoluteValue <= TIME_TOLERANCE
 
     data class VideoTrack(
         val index: Int,
@@ -84,7 +94,7 @@ class MediaFileProbe(
                     .setShowFormat(true)
                     .setShowStreams(true)
                     .execute()
-            }.toMediaInfo()
+            }.toMediaInfo(path)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -95,7 +105,7 @@ class MediaFileProbe(
 
     /**
      * Find a keyframe near every [interval] by seeking, without reading the whole file.
-     * Returns null when the container has no reliable index.
+     * Returns null when the file can't be cut reliably on its keyframes.
      */
     suspend fun findKeyframes(
         path: Path,
@@ -106,24 +116,22 @@ class MediaFileProbe(
         if (!info.hasIndex) return null
         val intervals = generateSequence(ZERO) { it + interval }
             .takeWhile { it < info.runtime }
-            .joinToString(",") { "${it.inWholeSeconds}%+#1" }
+            .joinToString(",") { "${(it + info.start).inWholeSeconds}%+#1" }
         return try {
-            val result = runInterruptible(IO) {
-                ffprobe()
-                    .setLogLevel(LogLevel.QUIET)
-                    .setInput(path)
-                    .setSelectStreams(video.index.toString())
-                    .setReadIntervals(intervals)
-                    .setShowEntries("packet=pts_time,flags:format=start_time")
-                    .execute()
-            }
-            val fileStart = result.format?.startTime?.toDouble() ?: 0.0
-            result.packets
+            val keyframes = readPackets(path, video.index, intervals)
                 .filter { it.flags.orEmpty().startsWith("K") }
                 .mapNotNull { it.ptsTime }
-                .map { (it - fileStart).coerceAtLeast(0.0).seconds }
+                .map { it.toDouble().seconds - info.start }
                 .distinct()
                 .sorted()
+            // Trimmed files can start between keyframes, and seeking them is unreliable.
+            val startsWithKeyframe = keyframes.isNotEmpty() &&
+                (keyframes.first() - video.start).absoluteValue <= TIME_TOLERANCE
+            if (startsWithKeyframe && isSeekable(path, info, keyframes.last())) {
+                keyframes.map { it.coerceAtLeast(ZERO) }
+            } else {
+                null
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -132,20 +140,61 @@ class MediaFileProbe(
         }
     }
 
-    private fun FFprobeResult.toMediaInfo(): MediaInfo? {
+    /** Some fragmented mp4 files are seeked to an earlier keyframe than requested. */
+    private suspend fun isSeekable(
+        path: Path,
+        info: MediaInfo,
+        keyframe: Duration,
+    ): Boolean {
+        if ("mp4" !in info.formats) return true
+        val target = (info.start + keyframe + 10.milliseconds).toDouble(SECONDS)
+        val found = readPackets(path, info.video!!.index, "%.3f%%+#1".format(Locale.ROOT, target)).firstOrNull()?.ptsTime
+        return found != null && (found.toDouble().seconds - info.start - keyframe).absoluteValue <= TIME_TOLERANCE
+    }
+
+    private suspend fun readPackets(
+        path: Path,
+        streamIndex: Int,
+        intervals: String,
+    ): List<Packet> {
+        return runInterruptible(IO) {
+            ffprobe()
+                .setLogLevel(LogLevel.QUIET)
+                .setInput(path)
+                .setSelectStreams(streamIndex.toString())
+                .setReadIntervals(intervals)
+                .setShowEntries("packet=pts_time,flags")
+                .execute()
+        }.packets
+    }
+
+    private suspend fun FFprobeResult.toMediaInfo(path: Path): MediaInfo? {
         val fileStart = format.startTime?.toDouble() ?: 0.0
+        val formats = format.formatName
+            .orEmpty()
+            .split(",")
+            .toSet()
+        val isMatroska = "matroska" in formats
+        val fileDuration = format.duration?.toDouble() ?: return null
+        // Matroska reports the end of the file instead of its length.
+        val runtime = if (isMatroska && fileStart in 0.0..<fileDuration) fileDuration - fileStart else fileDuration
         val videoStreams = streams.filter { it.codecType == StreamType.VIDEO && it.disposition?.attachedPic != true }
         val video = videoStreams.filterNot { it.codecName in PICTURE_CODECS }.preferDefault()
             ?: videoStreams.preferDefault()
         val audio = streams.filter { it.codecType == StreamType.AUDIO && it.codecName != null }.preferDefault()
         if (video == null && audio == null) return null
         return MediaInfo(
-            formats = format.formatName
-                .orEmpty()
-                .split(",")
-                .toSet(),
-            runtime = (format.duration ?: return null).toDouble().seconds,
+            formats = formats,
+            runtime = runtime.seconds,
             video = video?.run {
+                val reportedStart = startTime?.toDouble() ?: fileStart
+                // Streams that start far into the file are reported to start at zero.
+                val firstFrame = readPackets(path, index, "%+#1")
+                    .firstOrNull()
+                    ?.ptsTime
+                    ?.toDouble()
+                    ?.takeIf { it - reportedStart > 1 }
+                val start = ((firstFrame ?: reportedStart) - fileStart).coerceAtLeast(0.0)
                 MediaInfo.VideoTrack(
                     index = index,
                     codec = codecName.orEmpty(),
@@ -153,12 +202,28 @@ class MediaFileProbe(
                     width = width,
                     height = height,
                     hasBFrames = (hasBFrames() ?: 0) > 0,
-                    start = ((startTime?.toDouble() ?: fileStart) - fileStart).coerceAtLeast(0.0).seconds,
-                    duration = duration?.toDouble()?.seconds,
+                    start = start.seconds,
+                    duration = (findMatroskaEnd(path, this, fileDuration)?.minus(fileStart + start) ?: duration?.toDouble())
+                        ?.seconds,
                 )
             },
             audio = audio?.run { MediaInfo.AudioTrack(index, codecName) },
+            start = fileStart.seconds,
         )
+    }
+
+    /** Matroska only stores when a track ends as a tag, formatted like 01:23:45.678000000. */
+    private suspend fun findMatroskaEnd(
+        path: Path,
+        stream: Stream,
+        fileDuration: Double,
+    ): Double? {
+        val parts = stream.getTag("DURATION")?.split(":")?.map { it.toDoubleOrNull() ?: return null } ?: return null
+        val end = parts.fold(0.0) { total, part -> total * 60 + part }
+        if (end > fileDuration / 2) return end
+        // Tools that don't know the tag leave the value of another file behind.
+        val lastKeyframe = readPackets(path, stream.index, "${fileDuration.toInt()}%+#1").firstOrNull()?.ptsTime ?: return end
+        return end.takeIf { lastKeyframe.toDouble() <= it }
     }
 
     private fun List<Stream>.preferDefault(): Stream? = firstOrNull { it.disposition?.default == true } ?: firstOrNull()

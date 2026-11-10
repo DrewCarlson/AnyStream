@@ -28,8 +28,13 @@ import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.nio.file.FileSystem
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
@@ -39,6 +44,8 @@ private val SEGMENT_DURATION = 6.seconds
 
 /** The required playback seconds to store PlaybackStates. */
 private val REMEMBER_STATE_THRESHOLD = 60.seconds
+
+private const val PLAYBACK_COMPLETE_PERCENT = 0.9f
 
 // HLS Spec https://datatracker.ietf.org/doc/html/rfc8216
 @SingleIn(ServerScope::class)
@@ -51,15 +58,24 @@ class StreamService(
     private val transcodePath: Path,
     private val fs: FileSystem,
 ) {
-    private val streamTokens = StreamTokens()
+    /** By token. */
+    private val sessions = ConcurrentHashMap<String, PlayerSession>()
+
+    /** Guards the position of a user and file, which several sessions can share. */
+    private val stateLock = Mutex()
 
     suspend fun getPlaybackSessions(): PlaybackSessions {
-        val sessionKeys = transcodeSessionManager.allSessionIds()
-        val storedPlaybackStates = queries.fetchPlaybackStatesByIds(sessionKeys)
-        val playbackStates = storedPlaybackStates + transcodeSessionManager.temporaryPlaybackStates()
-        val userIds = playbackStates.map(PlaybackState::userId).distinct()
-        val users = queries.fetchUsersByIds(userIds)
-        val mediaIds = playbackStates.map(PlaybackState::metadataId).distinct()
+        val activeSessions = activeSessions().sortedBy { it.id.value }.map { session ->
+            PlaybackSession(
+                id = session.id,
+                state = session.state,
+                method = session.method,
+                reasons = session.reasons,
+                transcode = transcodeSessionManager.getSession(session.id),
+            )
+        }
+        val users = queries.fetchUsersByIds(activeSessions.map { it.state.userId }.distinct())
+        val mediaIds = activeSessions.map { it.state.metadataId }.distinct()
         val mediaLookups = mediaIds.associateWith { id ->
             queries.fetchMovieById(id)?.run(::MovieResponse)
                 ?: queries.fetchEpisodeById(id)?.let { (episode, show) ->
@@ -68,31 +84,30 @@ class StreamService(
         }
         @Suppress("UNCHECKED_CAST")
         return PlaybackSessions(
-            playbackStates = playbackStates,
-            transcodeSessions = transcodeSessionManager.getSessionMap(),
+            sessions = activeSessions,
             users = users.map(User::toPublic).associateBy(UserPublic::id),
             mediaLookups = mediaLookups.filterValues { it != null } as Map<MetadataId, MediaLookupResponse>,
         )
     }
 
-    /**
-     * Get the state of [mediaLinkId], and with [create] start streaming it when that isn't happening yet.
-     *
-     * @throws StreamStartException when the stream can't be started.
-     */
+    // The collection changes while it is copied, which toList() can't handle.
+    private fun activeSessions(): List<PlayerSession> = ArrayList(sessions.values)
+
     suspend fun getPlaybackState(
         mediaLinkId: MediaLinkId,
         userId: UserId,
-        create: Boolean,
-        clientCapabilities: ClientCapabilities? = null,
-    ): PlaybackState? {
-        val state = queries.fetchPlaybackState(mediaLinkId, userId)
-        if (!create) return state
-        if (state != null && isSessionActive(state.id)) {
-            if (getSessionFailure(state.id) == null) return state
-            stopSession(state.id, deleteOutput = true)
-        }
+    ): PlaybackState? = queries.fetchPlaybackState(mediaLinkId, userId)
 
+    /**
+     * Start streaming [mediaLinkId] for one player. The session has to be ended with [closeSession].
+     *
+     * @throws StreamStartException when the stream can't be started.
+     */
+    suspend fun startPlayback(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+        request: PlaybackRequest,
+    ): PlayerSession {
         val mediaLink = queries.fetchMediaLink(mediaLinkId)
         val file = mediaLink?.filePath?.run(fs::getPath)
         val metadataId = mediaLink?.metadataId
@@ -100,63 +115,87 @@ class StreamService(
 
         val info = mediaFileProbe.probeFile(file)
             ?: throw StreamStartException("The media file is missing or can't be read")
-        val newState = state ?: PlaybackState(
-            id = PlaybackStateId(ObjectId.next()),
-            mediaLinkId = mediaLinkId,
-            position = ZERO,
-            userId = userId,
-            metadataId = metadataId,
-            runtime = info.runtime,
-            createdAt = Clock.System.now(),
-            updatedAt = Clock.System.now(),
-        )
-        transcodeSessionManager.startSession(
-            token = newState.id,
-            mediaLinkId = mediaLinkId,
-            mediaFile = file,
-            outputDir = transcodePath.resolve(newState.id.value).resolve(mediaLinkId.value),
-            plan = createStreamPlan(info, clientCapabilities, SEGMENT_DURATION) {
-                mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
-            },
-            startAt = newState.position,
-            initialState = newState.takeIf { state == null },
-        )
-        return newState
+        val plan = createStreamPlan(info, request, SEGMENT_DURATION) {
+            mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
+        }
+        val session = stateLock.withLock {
+            // Every session of a user and file has the same state id, so only one row is stored.
+            val state = queries.fetchPlaybackState(mediaLinkId, userId)
+                ?: findActiveState(mediaLinkId, userId)
+                ?: PlaybackState(
+                    id = PlaybackStateId(ObjectId.next()),
+                    mediaLinkId = mediaLinkId,
+                    position = ZERO,
+                    userId = userId,
+                    metadataId = metadataId,
+                    runtime = info.runtime,
+                    createdAt = Clock.System.now(),
+                    updatedAt = Clock.System.now(),
+                )
+            PlayerSession(PlaybackSessionId(ObjectId.next()), state, plan.method, plan.reasons)
+                .also { sessions[it.token] = it }
+        }
+        try {
+            request.replaces
+                ?.let(sessions::get)
+                ?.takeIf { it.state.userId == userId }
+                ?.let { endSession(it) }
+            transcodeSessionManager.startSession(
+                id = session.id,
+                mediaLinkId = mediaLinkId,
+                mediaFile = file,
+                outputDir = transcodePath.resolve(session.state.id.value),
+                plan = plan,
+                startAt = session.state.position,
+            )
+            if (!isSessionActive(session)) throw StreamStartException("The stream was stopped")
+        } catch (e: Throwable) {
+            endSession(session)
+            throw e
+        }
+        return session
     }
 
-    suspend fun deletePlaybackState(playbackStateId: PlaybackStateId): Boolean {
-        return queries.deletePlaybackState(playbackStateId)
-    }
+    /** Positions that are not stored yet are only known by the active sessions. */
+    private fun findActiveState(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+    ): PlaybackState? =
+        activeSessions()
+            .map(PlayerSession::state)
+            .filter { it.mediaLinkId == mediaLinkId && it.userId == userId }
+            .maxByOrNull(PlaybackState::updatedAt)
 
+    /** Move the stored position of a file that isn't playing. */
     suspend fun updateStatePosition(
         state: PlaybackState,
         position: Duration,
-    ): Boolean {
-        if (!position.isPastThreshold()) {
-            transcodeSessionManager.updateState(state.id, position)
-            return false
-        } else {
-            transcodeSessionManager.removeTemporaryState(state.id)
+    ): Boolean = stateLock.withLock { storePosition(state, position) }
+
+    /** Ignored once [session] has ended, so it can't bring back a position that was removed. */
+    suspend fun updatePosition(
+        session: PlayerSession,
+        position: Duration,
+    ) {
+        stateLock.withLock {
+            if (!isSessionActive(session)) return
+            session.state = session.state.copy(position = position, updatedAt = Clock.System.now())
+            storePosition(session.state, position)
         }
-        if (queries.updatePlaybackState(state.id, position)) {
-            return true
-        }
-        return queries.insertPlaybackState(
-            state.copy(
-                position = position,
-                updatedAt = Clock.System.now(),
-            ),
-        )
     }
 
-    fun issueStreamToken(state: PlaybackState): String = streamTokens.issue(state)
+    private suspend fun storePosition(
+        state: PlaybackState,
+        position: Duration,
+    ): Boolean {
+        if (!position.isPastThreshold()) return false
+        return queries.updatePlaybackState(state.id, position) ||
+            queries.insertPlaybackState(state.copy(position = position, updatedAt = Clock.System.now()))
+    }
 
-    /** Revoke [token], and stop the transcode session when no other player is using it. */
-    suspend fun releaseStreamToken(token: String) {
-        val grant = streamTokens.revoke(token) ?: return
-        if (!streamTokens.isInUse(grant.playbackStateId)) {
-            stopSession(grant.playbackStateId, deleteOutput = true)
-        }
+    /** End [session] when its player is gone. */
+    suspend fun closeSession(session: PlayerSession) {
+        finishSession(session, deleteOutput = true)
     }
 
     /** Stops the session if it belongs to [userId], or any session when null. */
@@ -165,24 +204,43 @@ class StreamService(
         userId: UserId?,
         deleteOutput: Boolean,
     ): Boolean {
-        val stateId = streamTokens.find(tokenOrId)?.playbackStateId ?: PlaybackStateId(tokenOrId)
-        if (!isSessionActive(stateId)) return false
-        if (userId != null) {
-            val state = queries.fetchPlaybackStateById(stateId)
-                ?: transcodeSessionManager.temporaryPlaybackStates().firstOrNull { it.id == stateId }
-            if (state?.userId != userId) return false
+        val session = sessions[tokenOrId] ?: activeSessions().firstOrNull { it.id.value == tokenOrId }
+        if (session == null || (userId != null && session.state.userId != userId)) return false
+        return finishSession(session, deleteOutput)
+    }
+
+    /** End [session] and forget its position when the media was watched. */
+    private suspend fun finishSession(
+        session: PlayerSession,
+        deleteOutput: Boolean,
+    ): Boolean {
+        if (!sessions.remove(session.token, session)) return false
+        withContext(NonCancellable) {
+            forgetIfWatched(session)
+            endSession(session, deleteOutput)
         }
-        streamTokens.revokeAll(stateId)
-        stopSession(stateId, deleteOutput)
         return true
+    }
+
+    private suspend fun forgetIfWatched(session: PlayerSession) {
+        if (session.state.completedPercent < PLAYBACK_COMPLETE_PERCENT) return
+        stateLock.withLock { queries.deletePlaybackState(session.state.id) }
+    }
+
+    private suspend fun endSession(
+        session: PlayerSession,
+        deleteOutput: Boolean = true,
+    ) {
+        sessions.remove(session.token)
+        withContext(NonCancellable) { transcodeSessionManager.stopSession(session.id, deleteOutput) }
     }
 
     fun getPlaylist(
         mediaLinkId: MediaLinkId,
         token: String,
     ): String? {
-        val grant = streamTokens.find(token, mediaLinkId) ?: return null
-        val plan = transcodeSessionManager.getPlan(grant.playbackStateId) ?: return null
+        val session = findSession(mediaLinkId, token) ?: return null
+        val plan = transcodeSessionManager.getPlan(session.id) ?: return null
         return createHlsPlaylist(mediaLinkId.value, token, plan)
     }
 
@@ -191,28 +249,29 @@ class StreamService(
         token: String,
         segmentFile: String,
     ): Path? {
-        val grant = streamTokens.find(token, mediaLinkId) ?: return null
-        return transcodeSessionManager.getFilePathForSegment(grant.playbackStateId, segmentFile)
+        val session = findSession(mediaLinkId, token) ?: return null
+        return transcodeSessionManager.getFilePathForSegment(session.id, segmentFile)
     }
 
-    fun isSessionActive(token: PlaybackStateId): Boolean {
-        return transcodeSessionManager.allSessionIds().contains(token)
-    }
+    private fun findSession(
+        mediaLinkId: MediaLinkId,
+        token: String,
+    ): PlayerSession? = sessions[token]?.takeIf { it.state.mediaLinkId == mediaLinkId }
 
-    suspend fun stopSession(
-        token: PlaybackStateId,
-        deleteOutput: Boolean,
-    ) {
-        return transcodeSessionManager.stopSession(token, deleteOutput)
-    }
+    fun isSessionActive(session: PlayerSession): Boolean = sessions.containsKey(session.token)
 
     /** Stop all sessions and delete their files. */
-    suspend fun stopAll() = transcodeSessionManager.stopAll()
+    suspend fun stopAll() {
+        val stopped = activeSessions()
+        sessions.clear()
+        transcodeSessionManager.stopAll()
+        stopped.forEach { forgetIfWatched(it) }
+    }
 
     /** Why an active session can't continue. */
-    fun getSessionFailure(token: PlaybackStateId): String? = transcodeSessionManager.getFailure(token)
+    fun getSessionFailure(session: PlayerSession): String? = transcodeSessionManager.getFailure(session.id)
 }
 
-fun Duration.isPastThreshold(): Boolean {
+private fun Duration.isPastThreshold(): Boolean {
     return this > REMEMBER_STATE_THRESHOLD
 }

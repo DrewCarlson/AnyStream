@@ -21,6 +21,8 @@ import anystream.client.createPlatformClientCapabilities
 import anystream.client.json
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
+import anystream.models.PlaybackRequest
+import anystream.models.PlaybackSessionId
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
 import anystream.models.api.PlaybackSessions
@@ -40,6 +42,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,10 +77,13 @@ class StreamApiClient(
     /**
      * Open a playback session for [mediaLinkId], ending it when [scope] is
      * cancelled or [PlaybackSessionHandle.close] is called.
+     *
+     * @param replaces the [PlaybackSessionHandle.token] of the previous attempt to play it.
      */
     fun playbackSession(
         scope: CoroutineScope,
         mediaLinkId: MediaLinkId,
+        replaces: String? = null,
     ): PlaybackSessionHandle {
         val clientCapabilities = createPlatformClientCapabilities()
         val initialState = CompletableDeferred<PlaybackState>()
@@ -96,7 +102,13 @@ class StreamApiClient(
             try {
                 core.http.wss(path = "/api/ws/stream/${mediaLinkId.value}/state") {
                     send(core.sessionManager.fetchToken()!!)
-                    sendSerialized(clientCapabilities)
+                    sendSerialized(
+                        PlaybackRequest(
+                            supportedVideoCodecs = clientCapabilities.supportedVideoCodecs,
+                            supportedAudioCodecs = clientCapabilities.supportedAudioCodecs,
+                            replaces = replaces,
+                        ),
+                    )
 
                     val state = receivePlaybackState()
                     initialState.complete(state)
@@ -202,7 +214,7 @@ class StreamApiClient(
             }.buildString()
     }
 
-    suspend fun stopStreamSession(id: PlaybackStateId): Boolean {
+    suspend fun stopStreamSession(id: PlaybackSessionId): Boolean {
         val result = core.http.delete("/api/stream/stop/${id.value}")
         return result.status == OK
     }
@@ -225,6 +237,15 @@ class PlaybackSessionHandle internal constructor(
     private val latestPosition: MutableStateFlow<Duration?>,
     private val closeRequested: CompletableDeferred<Unit>,
 ) {
+    /** Identifies the session at the server, null when it didn't start. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val token: String?
+        get() = initialPlaybackState
+            .takeIf { it.isCompleted && !it.isCancelled }
+            ?.getCompleted()
+            ?.id
+            ?.value
+
     /** Report the current position, this can be called as often as needed. */
     fun updatePosition(position: Duration) {
         latestPosition.value = position

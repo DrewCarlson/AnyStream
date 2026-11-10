@@ -68,15 +68,18 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
         var isInMiniMode by remember { mutableStateOf(false) }
         var attempt by remember { mutableStateOf(0) }
         var resumePosition by remember { mutableStateOf<Duration?>(null) }
+        var lastToken by remember { mutableStateOf<String?>(null) }
         // Every attempt gets a new session and video element.
         key(attempt) {
             Player(
                 mediaLinkId = mediaLinkId,
                 resumePosition = resumePosition,
+                replaces = lastToken,
                 isInMiniMode = isInMiniMode,
                 onMiniModeChange = { isInMiniMode = it },
-                onRetry = { position ->
+                onRetry = { position, token ->
                     resumePosition = position ?: resumePosition
+                    lastToken = token ?: lastToken
                     attempt += 1
                 },
             )
@@ -88,9 +91,10 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
 private fun Player(
     mediaLinkId: MediaLinkId,
     resumePosition: Duration?,
+    replaces: String?,
     isInMiniMode: Boolean,
     onMiniModeChange: (Boolean) -> Unit,
-    onRetry: (position: Duration?) -> Unit,
+    onRetry: (position: Duration?, token: String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val currentIsInMiniMode by rememberUpdatedState(isInMiniMode)
@@ -144,7 +148,7 @@ private fun Player(
         }
     }
     LaunchedEffect(Unit) {
-        val session = client.stream.playbackSession(this, mediaLinkId)
+        val session = client.stream.playbackSession(this, mediaLinkId, replaces)
         sessionHandle = session
         launch {
             onError(
@@ -370,7 +374,7 @@ private fun Player(
             PlayerErrorPanel(
                 message = message,
                 isInMiniMode = isInMiniMode,
-                onRetry = { onRetry(lastPosition) },
+                onRetry = { onRetry(lastPosition, sessionHandle?.token) },
                 onClose = { playerMediaLinkId.value = null },
             )
         }
@@ -405,7 +409,7 @@ private fun PlayerErrorPanel(
             classes("flex-column", "position-absolute", "top-50", "start-50", "translate-middle", "text-center", "rounded")
         }
         style {
-            backgroundColor(playerControlsColor)
+            backgroundColor(rgba(0, 0, 0, .8))
             gap(12.px)
         }
     }) {

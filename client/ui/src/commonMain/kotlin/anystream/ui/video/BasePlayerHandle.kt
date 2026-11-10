@@ -44,6 +44,9 @@ abstract class BasePlayerHandle(
     private var session: PlaybackSessionHandle? = null
     private var sessionJob: Job? = null
 
+    /** Of the last session for the current media that was started. */
+    private var lastToken: String? = null
+
     private val _progressFlow = MutableStateFlow(0.seconds)
     private val _durationFlow = MutableStateFlow(0.seconds)
     private val _bufferProgressFlow = MutableStateFlow(0.seconds)
@@ -98,7 +101,9 @@ abstract class BasePlayerHandle(
     final override fun loadMediaLink(mediaLinkId: MediaLinkId) {
         scope.launch {
             if (mediaLinkId == currentMediaLinkId) return@launch
+            endSession()
             currentMediaLinkId = mediaLinkId
+            lastToken = null
             emitDuration(ZERO)
             startSession(mediaLinkId, resumeAt = null)
         }
@@ -107,7 +112,9 @@ abstract class BasePlayerHandle(
     final override fun retry() {
         scope.launch {
             val mediaLinkId = currentMediaLinkId ?: return@launch
-            startSession(mediaLinkId, resumeAt = progressFlow.value.takeIf { it > ZERO })
+            val resumeAt = progressFlow.value.takeIf { it > ZERO }
+            endSession()
+            startSession(mediaLinkId, resumeAt)
         }
     }
 
@@ -115,14 +122,13 @@ abstract class BasePlayerHandle(
         mediaLinkId: MediaLinkId,
         resumeAt: Duration?,
     ) {
-        endSession()
         _errorMessageFlow.value = null
         _stateFlow.value = PlayerHandle.State.BUFFERING
         emitPlayWhenReady(true)
         emitProgress(resumeAt ?: ZERO)
         emitBufferProgress(ZERO)
 
-        val newSession = client.stream.playbackSession(scope, mediaLinkId)
+        val newSession = client.stream.playbackSession(scope, mediaLinkId, replaces = lastToken)
         session = newSession
         sessionJob = scope.launch {
             launch {
@@ -156,6 +162,7 @@ abstract class BasePlayerHandle(
     private fun endSession() {
         sessionJob?.cancel()
         session?.close()
+        lastToken = session?.token ?: lastToken
         session = null
         stopMedia()
     }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Close
@@ -384,7 +385,10 @@ private fun PlayerErrorPanel(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.padding(26.dp),
+        modifier = modifier
+            .padding(26.dp)
+            .background(Color.Black.copy(alpha = .8f), RoundedCornerShape(12.dp))
+            .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
@@ -396,7 +400,7 @@ private fun PlayerErrorPanel(
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = onRetry) { Text("Retry", color = Color.White) }
-            OutlinedButton(onClick = onClose) { Text("Close") }
+            OutlinedButton(onClick = onClose) { Text("Close", color = Color.White) }
         }
     }
 }

@@ -31,6 +31,7 @@ import anystream.metadata.core.RefreshCommandSink
 import anystream.metadata.core.RefreshScheduler
 import anystream.routes.RoutingControllers
 import anystream.service.stats.ServerTrafficMeter
+import anystream.service.stream.KillableFFmpeg
 import anystream.service.stream.StreamService
 import anystream.service.user.OidcProviderService
 import anystream.util.SqlSessionStorage
@@ -89,6 +90,11 @@ interface ServerGraph {
     @Provides
     fun provideFfmpeg(config: AnyStreamConfig): FFmpeg {
         return FFmpeg.atPath(config.paths.ffmpeg)
+    }
+
+    @Provides
+    fun provideKillableFfmpeg(config: AnyStreamConfig): KillableFFmpeg {
+        return KillableFFmpeg(config.paths.ffmpeg.resolve("ffmpeg"))
     }
 
     @Named(DATA_PATH)

@@ -17,7 +17,9 @@
  */
 package anystream.service.stream
 
-import anystream.models.ClientCapabilities
+import anystream.models.PlaybackMethod
+import anystream.models.PlaybackReason
+import anystream.models.PlaybackRequest
 import anystream.models.TranscodeDecision
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
@@ -30,10 +32,9 @@ import kotlin.time.Duration.Companion.seconds
 
 class StreamPlanTest :
     FunSpec({
-        val client = ClientCapabilities(
+        val client = PlaybackRequest(
             supportedVideoCodecs = listOf("h264", "h265", "vp8", "vp9", "av1"),
             supportedAudioCodecs = listOf("aac", "mp3", "opus", "flac"),
-            supportedContainers = listOf("mp4"),
         )
 
         fun info(
@@ -53,9 +54,9 @@ class StreamPlanTest :
 
         suspend fun plan(
             info: MediaInfo,
-            capabilities: ClientCapabilities? = client,
+            request: PlaybackRequest = client,
             keyframes: List<Duration>? = listOf(ZERO, 5.seconds, 11.seconds),
-        ) = createStreamPlan(info, capabilities, 6.seconds) { keyframes }
+        ) = createStreamPlan(info, request, 6.seconds) { keyframes }
 
         test("supported streams are copied and cut on keyframes") {
             val plan = plan(info())
@@ -66,7 +67,7 @@ class StreamPlanTest :
 
         test("hevc is copied into fmp4, but not when it is converted") {
             plan(info(video = "hevc", pixelFormat = "yuv420p10le")).isFmp4 shouldBe true
-            val converted = plan(info(video = "hevc"), ClientCapabilities(supportedAudioCodecs = listOf("aac")))
+            val converted = plan(info(video = "hevc"), PlaybackRequest(supportedAudioCodecs = listOf("aac")))
             converted.isFmp4 shouldBe false
             converted.decision shouldBe TranscodeDecision.VIDEO_ONLY
         }
@@ -89,6 +90,24 @@ class StreamPlanTest :
             plan(info(runtime = 90.seconds), keyframes = listOf(ZERO, 5.seconds)).copyVideo shouldBe false
         }
 
+        test("the method only depends on tracks that exist") {
+            plan(info()).method shouldBe PlaybackMethod.HLS_COPY
+            plan(info(audio = null)).method shouldBe PlaybackMethod.HLS_COPY
+            plan(info(audio = "dts")).method shouldBe PlaybackMethod.HLS_PARTIAL
+            plan(info("vp9")).method shouldBe PlaybackMethod.HLS_PARTIAL
+            plan(info("vp9", audio = "dts")).method shouldBe PlaybackMethod.HLS_FULL
+            plan(info("vp9", audio = null)).method shouldBe PlaybackMethod.HLS_FULL
+            plan(info(video = null, audio = "dts")).method shouldBe PlaybackMethod.HLS_FULL
+        }
+
+        test("the reasons for converting are known") {
+            plan(info()).reasons shouldBe emptySet()
+            plan(info("vp9", audio = "dts")).reasons shouldBe setOf(PlaybackReason.VIDEO_CODEC, PlaybackReason.AUDIO_CODEC)
+            plan(info("hevc"), PlaybackRequest(listOf("h264"), listOf("aac"))).reasons shouldBe setOf(PlaybackReason.VIDEO_CODEC)
+            plan(info(pixelFormat = "yuv420p10le")).reasons shouldBe setOf(PlaybackReason.VIDEO_PROFILE)
+            plan(info(), keyframes = null).reasons shouldBe setOf(PlaybackReason.KEYFRAMES)
+        }
+
         test("files without audio or video can be planned") {
             plan(info(audio = null)).decision shouldBe TranscodeDecision.DIRECT
             plan(info(video = null)).segmentStarts shouldBe listOf(ZERO, 6.seconds, 12.seconds, 18.seconds)
@@ -104,6 +123,11 @@ class StreamPlanTest :
         test("keyframes that are close together share a segment") {
             planCopiedSegments(listOf(ZERO, 1.seconds, 4.seconds, 5.seconds, 9.seconds), 12.seconds) shouldBe
                 listOf(ZERO, 4.seconds, 9.seconds)
+        }
+
+        test("the first segment contains the first frame") {
+            planCopiedSegments(listOf(3.seconds, 7.seconds), 12.seconds, firstFrame = 3.seconds) shouldBe
+                listOf(ZERO, 7.seconds)
         }
 
         test("a position belongs to the segment that contains it") {

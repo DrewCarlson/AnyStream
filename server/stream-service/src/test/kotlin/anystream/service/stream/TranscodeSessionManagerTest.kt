@@ -18,7 +18,7 @@
 package anystream.service.stream
 
 import anystream.models.MediaLinkId
-import anystream.models.PlaybackStateId
+import anystream.models.PlaybackSessionId
 import anystream.models.TranscodeSession.State
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
@@ -28,13 +28,18 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import java.nio.file.Path
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
@@ -43,10 +48,10 @@ import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-private class FakeEncoder(
+internal class FakeEncoder(
     var autoFinish: Boolean = true,
 ) : SegmentEncoder {
-    val runs = mutableListOf<Run>()
+    val runs = CopyOnWriteArrayList<Run>()
     var failOnStart = false
 
     inner class Run(
@@ -113,7 +118,7 @@ private class FakeEncoder(
 
 class TranscodeSessionManagerTest :
     FunSpec({
-        val token = PlaybackStateId("state")
+        val sessionId = PlaybackSessionId("session")
         val output = tempdir().toPath().resolve("state/link")
         val info = MediaInfo(setOf("matroska"), 600.seconds, video = null, audio = MediaInfo.AudioTrack(0, "aac"))
         val plan = StreamPlan(info, copyVideo = false, copyAudio = false, planSegments(info, 6.seconds))
@@ -123,7 +128,7 @@ class TranscodeSessionManagerTest :
             block: suspend TranscodeSessionManager.(FakeEncoder) -> Unit,
         ): suspend () -> Unit =
             {
-                val manager = TranscodeSessionManager(encoder, mockk(relaxed = true))
+                val manager = TranscodeSessionManager(encoder)
                 try {
                     withTimeout(20.seconds) { manager.block(encoder) }
                 } finally {
@@ -131,10 +136,15 @@ class TranscodeSessionManagerTest :
                 }
             }
 
-        suspend fun TranscodeSessionManager.start(position: Duration = ZERO) =
-            startSession(token, MediaLinkId("link"), output.resolve("movie.mkv"), output, plan, position, null)
+        suspend fun TranscodeSessionManager.start(
+            position: Duration = ZERO,
+            id: PlaybackSessionId = sessionId,
+        ) = startSession(id, MediaLinkId("link"), output.resolve("movie.mkv"), output, plan, position)
 
-        suspend fun TranscodeSessionManager.segment(index: Int) = getFilePathForSegment(token, "link-$index.ts")?.readText()
+        suspend fun TranscodeSessionManager.segment(
+            index: Int,
+            id: PlaybackSessionId = sessionId,
+        ) = getFilePathForSegment(id, "link-$index.ts")?.readText()
 
         /** Start a session with segments up to [last] ready. */
         suspend fun TranscodeSessionManager.startUntil(
@@ -145,7 +155,9 @@ class TranscodeSessionManagerTest :
             eventually(5.seconds) { encoder.runs.single().writeUntil(last) }
         }
 
-        fun TranscodeSessionManager.state() = getSessionMap().getValue(token)
+        fun TranscodeSessionManager.state() = getSession(sessionId).shouldNotBeNull()
+
+        fun TranscodeSessionManager.sessionDir() = Path.of(state().outputPath)
 
         test("starting fails when ffmpeg fails") {
             withManager(FakeEncoder(autoFinish = false).apply { failOnStart = true }) {
@@ -180,7 +192,7 @@ class TranscodeSessionManagerTest :
             withManager { encoder ->
                 startUntil(encoder, 0)
                 segment(0) shouldBe "0:0"
-                output.resolve("link-1.ts").exists() shouldBe false
+                sessionDir().resolve("link-1.ts").exists() shouldBe false
                 coroutineScope {
                     val waiting = async { segment(1) }
                     delay(300.milliseconds)
@@ -252,6 +264,7 @@ class TranscodeSessionManagerTest :
                     delay(200.milliseconds)
                     val seek = async { segment(50) }
                     abandoned.await().shouldBeNull()
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
                     encoder.runs.last().writeUntil(50)
                     seek.await().shouldNotBeNull()
                 }
@@ -270,11 +283,11 @@ class TranscodeSessionManagerTest :
                     encoder.runs[1].writeUntil(4)
                     waiting.await() shouldBe "4:4"
                 }
-                getFailure(token).shouldBeNull()
+                getFailure(sessionId).shouldBeNull()
 
                 encoder.failOnStart = true
                 segment(60).shouldBeNull()
-                getFailure(token).shouldNotBeNull()
+                getFailure(sessionId).shouldNotBeNull()
             }()
         }
 
@@ -283,7 +296,7 @@ class TranscodeSessionManagerTest :
                 startUntil(encoder, plan.lastSegment - 2)
                 encoder.runs.single().finish()
                 segment(plan.lastSegment).shouldBeNull()
-                getFailure(token).shouldBeNull()
+                getFailure(sessionId).shouldBeNull()
             }()
         }
 
@@ -297,13 +310,46 @@ class TranscodeSessionManagerTest :
             }()
         }
 
+        test("only one conversion is left running after quick seeks") {
+            repeat(20) {
+                withManager { encoder ->
+                    startUntil(encoder, 0)
+                    val requests = CoroutineScope(Dispatchers.IO)
+                    listOf(10, 80, 30, 60, 45).forEach { requests.launch { segment(it) } }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 6 }
+                    eventually(5.seconds) { encoder.runs.count { !it.isKilled } shouldBe 1 }
+                    requests.cancel()
+                    stopAll()
+                    encoder.runs.count { !it.isKilled } shouldBe 0
+                }()
+            }
+        }
+
+        test("sessions in the same directory do not delete each other's files") {
+            withManager(FakeEncoder()) { encoder ->
+                val other = PlaybackSessionId("other")
+                start()
+                start(id = other)
+                encoder.runs.size shouldBe 2
+                stopSession(sessionId, deleteOutput = true)
+                segment(0).shouldBeNull()
+                segment(0, other) shouldBe "0:0"
+
+                start()
+                stopSession(other, deleteOutput = true)
+                segment(0) shouldBe "0:0"
+            }()
+        }
+
         test("segments left by an earlier session are not reused") {
             withManager(FakeEncoder()) {
                 start()
-                stopSession(token, deleteOutput = false)
-                output.resolve("link-0.ts").writeText("stale")
+                stopSession(sessionId, deleteOutput = false)
+                val stale = output.resolve("old").createDirectories().resolve("link-0.ts")
+                stale.writeText("stale")
                 start()
                 segment(0) shouldBe "0:0"
+                stale.exists() shouldBe false
             }()
         }
     })

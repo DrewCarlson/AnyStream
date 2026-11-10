@@ -57,11 +57,6 @@ class StreamServiceQueriesJooq(
         return userDao.fetchUsers(ids)
     }
 
-    override suspend fun fetchPlaybackStatesByIds(ids: List<PlaybackStateId>): List<PlaybackState> {
-        if (ids.isEmpty()) return emptyList()
-        return playbackStatesDao.fetchByIds(ids)
-    }
-
     override suspend fun fetchMovieById(id: MetadataId): Movie? {
         return metadataDao.findByIdAndType(id, MediaType.MOVIE)?.toMovieModel()
     }
@@ -97,10 +92,6 @@ class StreamServiceQueriesJooq(
 
     override suspend fun fetchMediaLink(mediaLinkId: MediaLinkId): MediaLink? {
         return mediaLinkDao.findById(mediaLinkId)
-    }
-
-    override suspend fun fetchPlaybackStateById(id: PlaybackStateId): PlaybackState? {
-        return playbackStatesDao.fetchById(id)
     }
 
     override suspend fun fetchPlaybackState(

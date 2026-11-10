@@ -17,10 +17,9 @@
  */
 package anystream.service.stream
 
-import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
-import anystream.models.PlaybackStateId
-import com.github.kokorin.jaffree.ffmpeg.FFmpeg
+import anystream.models.PlaybackRequest
+import anystream.models.PlaybackSessionId
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Condition
@@ -34,6 +33,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import java.io.File
+import java.nio.ByteBuffer
 import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.readBytes
@@ -59,7 +59,9 @@ class SegmentTimingTest :
     FunSpec({
         val dir = tempdir().toPath()
         val probe = MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) }
-        val client = ClientCapabilities(listOf("h264", "h265"), listOf("aac"), listOf("mp4"))
+
+        fun clientFor(vararg videoCodecs: String) = PlaybackRequest(videoCodecs.toList(), listOf("aac"))
+        val client = clientFor("h264", "h265")
         val irregularKeyframes = listOf("-g", "9999", "-force_key_frames", "0,3.1,4,9.5,13,20.7,22,23,31,33")
 
         fun run(vararg command: String): String {
@@ -95,6 +97,16 @@ class SegmentTimingTest :
             return file
         }
 
+        /** The start of every fragment in an mp4 segment. */
+        fun decodeTimes(segment: Path): List<Long> {
+            val bytes = ByteBuffer.wrap(segment.readBytes())
+            val type = "tfdt".toByteArray().let { ByteBuffer.wrap(it).int }
+            return (4..bytes.limit() - 16)
+                .filter { bytes.getInt(it) == type && bytes.getInt(it - 4) == 20 }
+                .map { bytes.getLong(it + 8) }
+                .also { check(it.isNotEmpty()) }
+        }
+
         /** The time of the first video and audio frame. */
         fun firstFrames(
             header: Path?,
@@ -124,29 +136,39 @@ class SegmentTimingTest :
         /** Request every segment, in the order a player does after opening the file and seeking to each position. */
         suspend fun checkSegments(
             file: Path,
-            capabilities: ClientCapabilities = client,
+            request: PlaybackRequest = client,
             seekTo: List<Duration> = listOf(ZERO, 24.seconds, 8.seconds),
+            audioTolerance: Double = 0.3,
         ): StreamPlan {
+            val outputDir = dir.resolve("100% out")
             val info = probe.probeFile(file).shouldNotBeNull()
-            val plan = createStreamPlan(info, capabilities, 6.seconds) { probe.findKeyframes(file, info, 6.seconds) }
+            val plan = createStreamPlan(info, request, 6.seconds) { probe.findKeyframes(file, info, 6.seconds) }
             seekTo.forEach { position ->
-                val manager = TranscodeSessionManager(FFmpegSegmentEncoder { FFmpeg.atPath(FFMPEG_DIR) }, mockk(relaxed = true))
-                val token = PlaybackStateId("state")
-                manager.startSession(token, MediaLinkId("link"), file, dir.resolve("out"), plan, position, null)
-                val header = if (plan.isFmp4) manager.getFilePathForSegment(token, "link-init.mp4").shouldNotBeNull() else null
+                val manager = TranscodeSessionManager(FFmpegSegmentEncoder { KillableFFmpeg(FFMPEG_DIR!!.resolve("ffmpeg")) })
+                val sessionId = PlaybackSessionId("session")
+                manager.startSession(sessionId, MediaLinkId("link"), file, outputDir, plan, position)
+                val header = if (plan.isFmp4) manager.getFilePathForSegment(sessionId, "link-init.mp4").shouldNotBeNull() else null
                 for (index in plan.segmentAt(position)..plan.lastSegment) {
+                    if (plan.isFmp4) {
+                        val segment = manager.getFilePathForSegment(sessionId, "link-$index.mp4").shouldNotBeNull()
+                        withClue("${file.fileName} has negative times") { decodeTimes(segment).all { it >= 0 } shouldBe true }
+                    }
                     withClue("${file.fileName} from $position, segment $index of ${plan.segmentStarts}") {
                         val segment = manager
-                            .getFilePathForSegment(token, "link-$index.${plan.segmentExtension}")
+                            .getFilePathForSegment(sessionId, "link-$index.${plan.segmentExtension}")
                             .shouldNotBeNull()
                         val (video, audio) = firstFrames(header, segment)
-                        val expected = plan.segmentStarts[index].toDouble(SECONDS)
+                        val start = if (index == 0) info.video.shouldNotBeNull().start else plan.segmentStarts[index]
+                        val expected = start.toDouble(SECONDS)
                         video shouldBe (expected plusOrMinus 0.1)
-                        audio shouldBe (expected plusOrMinus 0.3)
+                        audio shouldBe (plan.segmentStarts[index].toDouble(SECONDS) plusOrMinus audioTolerance)
                     }
                 }
+                withClue("${file.fileName} has more segments than ${plan.segmentStarts}") {
+                    outputDir.resolve("link-${plan.lastSegment + 1}.${plan.segmentExtension}").exists() shouldBe false
+                }
                 manager.stopAll()
-                dir.resolve("out").exists() shouldBe false
+                outputDir.exists() shouldBe false
             }
             return plan
         }
@@ -200,6 +222,144 @@ class SegmentTimingTest :
         test("mpeg-ts files are converted") {
             val file = createFile("recording.ts", "-c:v", "libx264", "-g", "120", "-c:a", "aac")
             checkSegments(file).copyVideo shouldBe false
+        }
+
+        test("converted video with copied audio") {
+            listOf("mkv", "mp4").forEach { type ->
+                val file =
+                    createFile("hevc-aac.$type", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none", "-c:a", "aac")
+                val plan = checkSegments(file, clientFor("h264"))
+                plan.copyVideo shouldBe false
+                plan.copyAudio shouldBe true
+            }
+        }
+
+        test("losslessly trimmed mp4") {
+            val source = createFile("untrimmed.mp4", "-c:v", "libx264", "-g", "100", "-c:a", "aac")
+            val file = dir.resolve("trimmed.mp4")
+            run("$FFMPEG_DIR/ffmpeg", "-y", "-loglevel", "error", "-ss", "3.3", "-i", "$source", "-c", "copy", "$file")
+            checkSegments(file).copyVideo shouldBe false
+        }
+
+        test("video that starts later than the audio") {
+            listOf("3" to "copied", "8" to "converted").forEach { (delay, name) ->
+                val file = dir.resolve("late-$name.mkv")
+                run(
+                    "$FFMPEG_DIR/ffmpeg",
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-itsoffset",
+                    delay,
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=160x90:r=25:d=30",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=d=40",
+                    "-c:v",
+                    "libx264",
+                    "-g",
+                    "100",
+                    "-c:a",
+                    "aac",
+                    "$file",
+                )
+                checkSegments(file, if (name == "copied") client else clientFor()).copyVideo shouldBe (name == "copied")
+            }
+        }
+
+        test("video that ends before the audio") {
+            val file = dir.resolve("long-audio.mkv")
+            run(
+                "$FFMPEG_DIR/ffmpeg",
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=s=160x90:d=30",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=d=45",
+                "-c:v",
+                "libx264",
+                "-c:a",
+                "flac",
+                "$file",
+            )
+            val plan = checkSegments(file, clientFor())
+            plan.segmentStarts.last() shouldBe 24.seconds
+        }
+
+        test("files that don't start at zero") {
+            val source = createFile("zero.mkv", "-c:v", "libx264", "-g", "100", "-c:a", "aac")
+            listOf("mkv", "mp4").forEach { type ->
+                val file = dir.resolve("offset.$type")
+                run("$FFMPEG_DIR/ffmpeg", "-y", "-loglevel", "error", "-i", "$source", "-c", "copy", "-output_ts_offset", "7", "$file")
+                checkSegments(file)
+                checkSegments(file, clientFor()).copyAudio shouldBe true
+            }
+        }
+
+        test("audio stays with the video at low frame rates") {
+            val file = dir.resolve("slides.mkv")
+            run(
+                "$FFMPEG_DIR/ffmpeg",
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=s=160x90:r=1:d=60",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=d=60",
+                "-c:v",
+                "libx264",
+                "-c:a",
+                "aac",
+                "$file",
+            )
+            // Packets are ordered by decoding time, which is two frames early.
+            checkSegments(file, clientFor(), audioTolerance = 2.1)
+        }
+
+        test("late video that ends before the audio") {
+            val file = dir.resolve("late-short.mkv")
+            run(
+                "$FFMPEG_DIR/ffmpeg",
+                "-y",
+                "-loglevel",
+                "error",
+                "-itsoffset",
+                "8",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=s=160x90:r=25:d=22",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=d=70",
+                "-c:v",
+                "libx264",
+                "-c:a",
+                "aac",
+                "$file",
+            )
+            checkSegments(file, clientFor()).segmentStarts.last() shouldBe 24.seconds
+        }
+
+        test("fragmented mp4") {
+            val file = createFile("dash.mp4", "-c:v", "libx264", "-g", "48", "-c:a", "aac", "-movflags", "dash+global_sidx")
+            checkSegments(file)
         }
 
         test("a file shorter than a segment") {

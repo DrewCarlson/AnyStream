@@ -19,14 +19,17 @@ package anystream.routes
 
 import anystream.data.UserSession
 import anystream.json
-import anystream.models.ClientCapabilities
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Permission
+import anystream.models.PlaybackMethod
+import anystream.models.PlaybackReason
+import anystream.models.PlaybackRequest
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
 import anystream.models.UserId
+import anystream.models.api.PlaybackSessions
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
 import anystream.service.stream.SegmentEncoder
@@ -37,7 +40,9 @@ import anystream.service.stream.TranscodeSessionManager
 import anystream.util.WebsocketAuthorization
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -52,14 +57,20 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.encodeURLParameter
 import io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.auth.Authentication
 import io.ktor.server.auth.bearer
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import io.ktor.server.websocket.pingPeriod
+import io.ktor.server.websocket.timeout
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
@@ -71,9 +82,12 @@ import io.mockk.mockk
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
+import java.net.Socket
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import io.ktor.client.plugins.websocket.WebSockets as ClientWebSockets
@@ -82,6 +96,7 @@ import io.ktor.server.websocket.WebSockets as ServerWebSockets
 class StreamRoutesTest :
     FunSpec({
         val link = MediaLinkId("link")
+        val deletedStates = AtomicInteger()
         val state = PlaybackState(
             id = PlaybackStateId("state"),
             mediaLinkId = link,
@@ -92,19 +107,21 @@ class StreamRoutesTest :
             createdAt = Clock.System.now(),
             updatedAt = Clock.System.now(),
         )
-        val capabilities = json.encodeToString(ClientCapabilities())
-        val sessions = listOf("owner", "other").associateWith { UserSession(UserId(it), setOf(Permission.ViewCollection)) }
+        val request = json.encodeToString(PlaybackRequest())
+        val sessions = listOf("owner", "other").associateWith { UserSession(UserId(it), setOf(Permission.ViewCollection)) } +
+            ("admin" to UserSession(UserId("admin"), setOf(Permission.ConfigureSystem)))
 
         class Player(
             val token: String,
             val get: suspend (path: String) -> Pair<HttpStatusCode, String>,
+            val sessions: suspend () -> PlaybackSessions,
             val stop: suspend (id: String, user: String?) -> HttpStatusCode,
             val disconnect: suspend () -> Unit,
         ) {
             suspend fun playlist(
                 token: String = this.token,
                 mediaLinkId: String = "link",
-            ) = get("/stream/$mediaLinkId/hls/playlist.m3u8?token=$token&capabilities=${capabilities.encodeURLParameter()}")
+            ) = get("/stream/$mediaLinkId/hls/playlist.m3u8?token=$token")
         }
 
         fun finishedProcess(error: Exception? = null) =
@@ -113,11 +130,8 @@ class StreamRoutesTest :
                 every { checkResult() } answers { error?.let { throw it } }
             }
 
-        /** Runs [block] with a connected socket, using [encode] in place of ffmpeg. */
-        fun withSocket(
-            encode: () -> SegmentProcess = ::finishedProcess,
-            block: suspend ApplicationTestBuilder.(HttpClient, DefaultClientWebSocketSession) -> Unit,
-        ) {
+        /** A service that uses [encode] in place of ffmpeg. */
+        fun createService(encode: () -> SegmentProcess = ::finishedProcess): StreamService {
             val fs = Jimfs.newFileSystem(Configuration.unix())
             fs
                 .getPath("/app/storage")
@@ -129,9 +143,11 @@ class StreamRoutesTest :
                 every { metadataId } returns MetadataId("movie")
             }
             val queries = mockk<StreamServiceQueries>(relaxed = true) {
+                coEvery { deletePlaybackState(any()) } answers { deletedStates.incrementAndGet() > 0 }
                 coEvery { fetchPlaybackState(any(), any()) } returns state
-                coEvery { fetchPlaybackStateById(state.id) } returns state
                 coEvery { fetchMediaLink(any()) } returns mediaLink
+                coEvery { fetchMovieById(any()) } returns null
+                coEvery { fetchEpisodeById(any()) } returns null
             }
             val probe = mockk<MediaFileProbe> {
                 coEvery { probeFile(any()) } returns MediaInfo(
@@ -143,29 +159,48 @@ class StreamRoutesTest :
             }
             val encoder = SegmentEncoder { job ->
                 repeat(2) { job.outputDir.resolve("link-$it.ts").writeText("segment $it") }
-                fs.getPath("/transcode/state/link/notes.txt").writeText("SECRET")
+                job.outputDir.parent
+                    .resolve("notes.txt")
+                    .writeText("SECRET")
                 encode()
             }
-            val manager = TranscodeSessionManager(encoder, queries)
-            val service = StreamService(queries, probe, manager, fs.getPath("/transcode"), fs)
+            val manager = TranscodeSessionManager(encoder)
+            return StreamService(queries, probe, manager, fs.getPath("/transcode"), fs)
+        }
 
+        fun Application.streamModule(
+            service: StreamService,
+            pingPeriod: Duration? = null,
+        ) {
+            install(ServerWebSockets) {
+                contentConverter = KotlinxWebsocketSerializationConverter(json)
+                this.pingPeriod = pingPeriod
+                timeout = 200.milliseconds
+            }
+            install(ContentNegotiation) { json(json) }
+            install(Authentication) { bearer { authenticate { sessions[it.token] } } }
+            install(WebsocketAuthorization) { extractUserSession { sessions[it] } }
+            install(PermissionAuthorization) {
+                global(Permission.Global)
+                extract { (it as UserSession).permissions }
+            }
+            routing { StreamRoutes(service).init(this) }
+        }
+
+        /** Runs [block] with a connected socket. */
+        fun withSocket(
+            encode: () -> SegmentProcess = ::finishedProcess,
+            block: suspend ApplicationTestBuilder.(HttpClient, DefaultClientWebSocketSession) -> Unit,
+        ) {
+            val service = createService(encode)
             testApplication {
-                application {
-                    install(ServerWebSockets) { contentConverter = KotlinxWebsocketSerializationConverter(json) }
-                    install(Authentication) { bearer { authenticate { sessions[it.token] } } }
-                    install(WebsocketAuthorization) { extractUserSession { sessions[it] } }
-                    install(PermissionAuthorization) {
-                        global(Permission.Global)
-                        extract { (it as UserSession).permissions }
-                    }
-                    routing { StreamRoutes(service).init(this) }
-                }
+                application { streamModule(service) }
                 val client = createClient { install(ClientWebSockets) }
 
                 withTimeout(20.seconds) {
                     val socket = client.webSocketSession("/ws/stream/link/state")
                     socket.send("owner")
-                    socket.send(capabilities)
+                    socket.send(request)
                     block(client, socket)
                     socket.close()
                 }
@@ -180,6 +215,7 @@ class StreamRoutesTest :
                 Player(
                     token = received.id.value,
                     get = { path -> client.get(path).let { it.status to it.bodyAsText() } },
+                    sessions = { json.decodeFromString(client.get("/stream") { auth("admin") }.bodyAsText()) },
                     stop = { id, user -> client.delete("/stream/stop/$id") { auth(user) }.status },
                     disconnect = { socket.close() },
                 ).block()
@@ -194,6 +230,20 @@ class StreamRoutesTest :
                 val reason = socket.closeReason.await().shouldNotBeNull()
                 reason.knownReason shouldBe CloseReason.Codes.INTERNAL_ERROR
                 reason.message shouldBe "The file could not be converted"
+            }
+        }
+
+        test("the saved position is removed once the media is watched") {
+            mapOf(0.5 to 0, 0.95 to 1).forEach { (progress, expected) ->
+                deletedStates.set(0)
+                withSocket { client, socket ->
+                    val received = json.decodeFromString<PlaybackState>((socket.incoming.receive() as Frame.Text).readText())
+                    socket.send(json.encodeToString(received.copy(position = received.runtime * progress)))
+                    socket.close()
+                    val playlist = "/stream/link/hls/playlist.m3u8?token=${received.id}"
+                    eventually(5.seconds) { client.get(playlist).status shouldBe HttpStatusCode.NotFound }
+                    eventually(5.seconds) { deletedStates.get() shouldBe expected }
+                }
             }
         }
 
@@ -233,10 +283,27 @@ class StreamRoutesTest :
 
         test("only the owner can stop a session") {
             withPlayer {
-                stop(state.id.value, null) shouldBe HttpStatusCode.Unauthorized
-                stop(state.id.value, "other") shouldBe HttpStatusCode.NotFound
+                val id = sessions()
+                    .sessions
+                    .single()
+                    .id.value
+                stop(id, null) shouldBe HttpStatusCode.Unauthorized
+                stop(id, "other") shouldBe HttpStatusCode.NotFound
                 playlist().first shouldBe HttpStatusCode.OK
                 stop(token, "owner") shouldBe HttpStatusCode.OK
+                playlist().first shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("an admin can see and stop a session") {
+            withPlayer {
+                val session = sessions().sessions.single()
+                session.state.id shouldBe state.id
+                session.method shouldBe PlaybackMethod.HLS_FULL
+                session.reasons shouldBe setOf(PlaybackReason.AUDIO_CODEC)
+                session.transcode?.sessionId shouldBe session.id
+                stop(session.id.value, "admin") shouldBe HttpStatusCode.OK
+                sessions().sessions.shouldBeEmpty()
                 playlist().first shouldBe HttpStatusCode.NotFound
             }
         }
@@ -246,6 +313,39 @@ class StreamRoutesTest :
                 playlist().first shouldBe HttpStatusCode.OK
                 disconnect()
                 while (playlist().first != HttpStatusCode.NotFound) delay(20.milliseconds)
+            }
+        }
+
+        test("a player that vanishes without closing the socket loses its session") {
+            val service = createService()
+            val server = embeddedServer(
+                Netty,
+                port = 0,
+                host = "127.0.0.1",
+            ) { streamModule(service, pingPeriod = 200.milliseconds) }.start()
+            try {
+                val port = server.engine
+                    .resolvedConnectors()
+                    .single()
+                    .port
+                Socket("127.0.0.1", port).use { socket ->
+                    val output = socket.getOutputStream()
+                    output.write(
+                        "GET /ws/stream/link/state HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                            .plus("Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
+                            .toByteArray(),
+                    )
+                    socket.getInputStream().bufferedReader().readLine() shouldContain "101"
+                    listOf("owner", request).forEach { text ->
+                        // Masked with zeros.
+                        output.write(byteArrayOf(0x81.toByte(), (0x80 or text.length).toByte(), 0, 0, 0, 0) + text.toByteArray())
+                    }
+                    eventually(5.seconds) { service.getPlaybackSessions().sessions.size shouldBe 1 }
+                    // The connection stays open, but pings are not answered.
+                    eventually(5.seconds) { service.getPlaybackSessions().sessions.shouldBeEmpty() }
+                }
+            } finally {
+                server.stop()
             }
         }
     })

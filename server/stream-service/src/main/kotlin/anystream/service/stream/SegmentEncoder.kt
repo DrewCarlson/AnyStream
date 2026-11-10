@@ -24,11 +24,14 @@ import com.github.kokorin.jaffree.ffmpeg.FFmpeg
 import com.github.kokorin.jaffree.ffmpeg.UrlInput
 import com.github.kokorin.jaffree.ffmpeg.UrlOutput
 import com.github.kokorin.jaffree.process.CommandSender
+import com.github.kokorin.jaffree.process.Stopper
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import java.nio.file.Path
 import java.util.Locale
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
@@ -39,8 +42,8 @@ import kotlin.time.DurationUnit.SECONDS
 private val BFRAME_SEEK_OFFSET = (3_000.0 / 23).milliseconds
 private val SEEK_MARGIN = 10.milliseconds
 
-/** Files without an index are read from earlier, as decoding only starts at the next keyframe. */
-private val UNINDEXED_SEEK_MARGIN = 15.seconds
+/** Files that can't be seeked accurately are read from earlier and trimmed. */
+private val INACCURATE_SEEK_MARGIN = 15.seconds
 
 /** Forced keyframes land up to one frame after the requested time. */
 private val FORCED_KEYFRAME_MARGIN = 100.milliseconds
@@ -63,7 +66,36 @@ interface SegmentProcess {
     /** Only supported by jellyfin-ffmpeg, other builds ignore it. */
     fun setPaused(paused: Boolean)
 
+    /** Stop without finishing the current segment, also when the process has yet to start. */
     fun kill()
+}
+
+/** Unlike the default, stopping doesn't depend on ffmpeg reading its input. */
+class KillableFFmpeg(
+    executable: Path,
+) : FFmpeg(executable) {
+    private val stopper = object : Stopper {
+        private var process: Process? = null
+        private var isStopped = false
+
+        override fun graceStop() = forceStop()
+
+        @Synchronized
+        override fun forceStop() {
+            isStopped = true
+            process?.destroyForcibly()
+        }
+
+        @Synchronized
+        override fun setProcess(process: Process) {
+            this.process = process
+            if (isStopped) process.destroyForcibly()
+        }
+    }
+
+    override fun createStopper(): Stopper = stopper
+
+    fun kill() = stopper.forceStop()
 }
 
 fun interface SegmentEncoder {
@@ -74,20 +106,33 @@ fun interface SegmentEncoder {
 @ContributesBinding(ServerScope::class)
 @Inject
 class FFmpegSegmentEncoder(
-    private val ffmpeg: () -> FFmpeg,
+    private val ffmpeg: () -> KillableFFmpeg,
 ) : SegmentEncoder {
     override fun start(job: SegmentJob): SegmentProcess {
-        val command = ffmpeg()
+        val instance = ffmpeg()
+        val command = instance
             .addInput(createInput(job))
             .addOutput(createOutput(job))
             .setLogLevel(LogLevel.WARNING)
             .setOverwriteOutput(true)
         val commandString = command.buildCommandString()
         val commandSender = CommandSender()
-        val handle = command.executeAsync(commandSender)
+        val isFinished = AtomicBoolean()
+        val handle = command.executeAsync(
+            { runnable ->
+                thread(isDaemon = true, name = "ffmpeg-${job.name}") {
+                    try {
+                        runnable.run()
+                    } finally {
+                        isFinished.set(true)
+                    }
+                }
+            },
+            commandSender,
+        )
         return object : SegmentProcess {
             override val command: String = commandString
-            override val isDone: Boolean get() = handle.isDone
+            override val isDone: Boolean get() = isFinished.get()
 
             override fun checkResult() {
                 try {
@@ -101,7 +146,7 @@ class FFmpegSegmentEncoder(
                 commandSender.sendCommand(if (paused) "p" else "u")
             }
 
-            override fun kill() = handle.forceStop()
+            override fun kill() = instance.kill()
         }
     }
 
@@ -112,8 +157,8 @@ class FFmpegSegmentEncoder(
             if (job.plan.copyVideo && job.plan.info.video != null) {
                 input.addArgument("-noaccurate_seek")
                 input.addArguments("-ss", (start + job.plan.info.seekOffset()).toSeconds())
-            } else if (!job.plan.info.hasIndex) {
-                input.addArguments("-ss", (start - UNINDEXED_SEEK_MARGIN).coerceAtLeast(ZERO).toSeconds())
+            } else if (!job.plan.info.isSeekAccurate) {
+                input.addArguments("-ss", (start - INACCURATE_SEEK_MARGIN).coerceAtLeast(ZERO).toSeconds())
             } else {
                 input.addArguments("-ss", start.toSeconds())
             }
@@ -131,10 +176,13 @@ class FFmpegSegmentEncoder(
         val extension = plan.segmentExtension
         val start = plan.segmentStarts[job.startSegment]
         val laterStarts = plan.segmentStarts.drop(job.startSegment + 1)
-        val isTrimmed = start > ZERO && !plan.info.hasIndex
-        // Trimming moves the start to zero.
-        val timeOffset = if (isTrimmed) start else ZERO
-        return UrlOutput.toPath(job.outputDir.resolve("${job.name}-%d.$extension")).apply {
+        val isVideoCopied = plan.copyVideo && plan.info.video != null
+        val isTrimmed = start > ZERO && !isVideoCopied && !plan.info.isSeekAccurate
+        // Keyframes and cuts are timed from the first video frame.
+        val firstFrame = if (job.startSegment == 0) plan.info.video?.start ?: ZERO else start
+        val outputDir = job.outputDir.toString().replace("%", "%%")
+        val output = job.outputDir.fileSystem.getPath(outputDir, "${job.name}-%d.$extension")
+        return UrlOutput.toPath(output).apply {
             plan.info.video?.let { video ->
                 addMap(0, video.index.toString())
                 if (plan.copyVideo) {
@@ -149,7 +197,10 @@ class FFmpegSegmentEncoder(
                         addArguments("-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2")
                     }
                     if (laterStarts.isNotEmpty()) {
-                        addArguments("-force_key_frames", laterStarts.joinToString(",") { (it - timeOffset).toSeconds() })
+                        // Starts of encoded segments are evenly spaced, a list could exceed the command length on Windows.
+                        val first = (laterStarts.first() - firstFrame).toSeconds()
+                        val interval = laterStarts.getOrNull(1)?.minus(laterStarts.first()) ?: plan.runtime
+                        addArguments("-force_key_frames", "expr:gte(t,$first+n_forced*${interval.toSeconds()})")
                     }
                 }
             }
@@ -157,13 +208,20 @@ class FFmpegSegmentEncoder(
                 addMap(0, audio.index.toString())
                 if (plan.copyAudio) {
                     copyCodec(StreamType.AUDIO)
+                    // Copied audio would start at the keyframe before the seek position.
+                    if (!isVideoCopied) addArguments("-copypriorss:a", "0")
                 } else {
                     setCodec(StreamType.AUDIO, "aac")
                     addArguments("-b:a", "128000")
                     addArguments("-ac:a", "2")
                 }
             }
+            if (start == ZERO && !isVideoCopied) {
+                // Skips anything an edit list hides before the start.
+                addArguments("-ss", "0")
+            }
             if (isTrimmed) {
+                // Trimming moves the start to zero.
                 addArguments("-ss", start.toSeconds())
                 addArguments("-output_ts_offset", start.toSeconds())
             }
@@ -171,16 +229,19 @@ class FFmpegSegmentEncoder(
             addArgument("-copyts")
             addArgument("-start_at_zero")
 
+            // Low frame rates delay the video, audio has to wait for it to end up in the same segment.
+            if (!plan.copyVideo) addArguments("-max_interleave_delta", "0")
+
             // The hls muxer picks different cuts after every seek, the segment muxer follows the plan.
             addArguments("-f", "segment")
             addArguments("-segment_format", if (plan.isFmp4) "mp4" else "mpegts")
             addArguments("-segment_start_number", job.startSegment.toString())
-            // Times are relative to the first video frame.
-            val firstFrame = if (job.startSegment == 0) plan.info.video?.start ?: ZERO else start
             val margin = if (plan.copyVideo) SEEK_MARGIN else FORCED_KEYFRAME_MARGIN
             val times = laterStarts.ifEmpty { listOf(plan.runtime * 2) }
             addArguments("-segment_times", times.joinToString(",") { (it - firstFrame - margin).toSeconds() })
             if (plan.isFmp4) {
+                // Audio starts slightly before zero, which Android rejects.
+                if (plan.info.audio != null) addArguments("-bsf:a", "noise=drop=lt(pts\\,0)")
                 addArguments("-individual_header_trailer", "0")
                 addArguments("-segment_header_filename", job.outputDir.resolve("${job.name}-init.$extension").toString())
                 // frag_discont keeps the timestamps of the source when starting after a seek.
@@ -188,9 +249,14 @@ class FFmpegSegmentEncoder(
                     "-segment_format_options",
                     "movflags=+frag_custom+dash+delay_moov+frag_discont+negative_cts_offsets",
                 )
+            } else {
+                addArguments("-segment_format_options", "avoid_negative_ts=disabled")
             }
         }
     }
 
-    private fun Duration.toSeconds(): String = "%.3f".format(Locale.ROOT, toDouble(SECONDS))
+    /** Kept short, as Windows limits the length of a command. */
+    private fun Duration.toSeconds(): String {
+        return "%.3f".format(Locale.ROOT, toDouble(SECONDS)).trimEnd('0').trimEnd('.')
+    }
 }

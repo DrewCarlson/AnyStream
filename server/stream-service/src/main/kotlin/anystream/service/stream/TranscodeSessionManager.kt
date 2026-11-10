@@ -19,18 +19,22 @@ package anystream.service.stream
 
 import anystream.di.ServerScope
 import anystream.models.MediaLinkId
-import anystream.models.PlaybackState
-import anystream.models.PlaybackStateId
+import anystream.models.PlaybackSessionId
 import anystream.models.TranscodeSession
+import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -41,6 +45,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.createDirectories
@@ -75,11 +80,11 @@ class StreamStartException(
 @Inject
 class TranscodeSessionManager(
     private val segmentEncoder: SegmentEncoder,
-    private val queries: StreamServiceQueries,
 ) {
     private class Session(
         val name: String,
         val mediaFile: Path,
+        /** Not shared with other sessions, so they can't delete each other's files. */
         val outputDir: Path,
         val plan: StreamPlan,
         initialState: TranscodeSession,
@@ -103,18 +108,22 @@ class TranscodeSessionManager(
 
     private val scope = CoroutineScope(SupervisorJob() + IO)
     private val logger = LoggerFactory.getLogger(this::class.java)
-    private val sessions = ConcurrentHashMap<PlaybackStateId, Session>()
-    private val newPlaybackStates = ConcurrentHashMap<PlaybackStateId, PlaybackState>()
+    private val sessions = ConcurrentHashMap<PlaybackSessionId, Session>()
 
-    fun allSessionIds(): List<PlaybackStateId> = sessions.keys.toList()
+    /** Output directories that still belong to a session, also guards creating and deleting them. */
+    private val usedDirs = mutableSetOf<Path>()
 
-    fun temporaryPlaybackStates(): List<PlaybackState> = newPlaybackStates.values.toList()
+    // The collections change while they are copied, which toList() can't handle.
+    fun allSessionIds(): List<PlaybackSessionId> = ArrayList(sessions.keys)
 
-    fun getSessionMap(): Map<PlaybackStateId, TranscodeSession> = sessions.mapValues { it.value.state.value }
+    fun getSession(id: PlaybackSessionId): TranscodeSession? =
+        sessions[id]
+            ?.state
+            ?.value
 
-    fun getPlan(token: PlaybackStateId): StreamPlan? = sessions[token]?.plan
+    fun getPlan(id: PlaybackSessionId): StreamPlan? = sessions[id]?.plan
 
-    fun getFailure(token: PlaybackStateId): String? = sessions[token]?.failure
+    fun getFailure(id: PlaybackSessionId): String? = sessions[id]?.failure
 
     /**
      * Start converting at [startAt] and wait for the first segment.
@@ -122,25 +131,25 @@ class TranscodeSessionManager(
      * @throws StreamStartException when it can't be converted.
      */
     suspend fun startSession(
-        token: PlaybackStateId,
+        id: PlaybackSessionId,
         mediaLinkId: MediaLinkId,
         mediaFile: Path,
         outputDir: Path,
         plan: StreamPlan,
         startAt: Duration,
-        initialState: PlaybackState?,
     ) {
         val startSegment = plan.segmentAt(startAt)
-        val newSession = Session(
+        val sessionDir = outputDir.resolve(ObjectId.next())
+        val session = Session(
             name = mediaLinkId.value,
             mediaFile = mediaFile,
-            outputDir = outputDir,
+            outputDir = sessionDir,
             plan = plan,
             initialState = TranscodeSession(
-                token = token,
+                sessionId = id,
                 mediaLinkId = mediaLinkId,
                 mediaPath = mediaFile.toString(),
-                outputPath = outputDir.toString(),
+                outputPath = sessionDir.toString(),
                 ffmpegCommand = "",
                 runtime = plan.runtime.toDouble(SECONDS),
                 segmentCount = plan.segmentStarts.size,
@@ -155,39 +164,48 @@ class TranscodeSessionManager(
                 transcodeDecision = plan.decision,
             ),
         )
-        val session = sessions.putIfAbsent(token, newSession) ?: newSession
+        sessions[id] = session
         try {
-            if (session === newSession) {
-                initialState?.let { newPlaybackStates[token] = it }
-                // Segments left behind by a crash may have been cut differently.
-                outputDir.deleteRecursively()
-                outputDir.createDirectories()
-            }
-            if (!awaitSegment(token, session, session.plan.segmentAt(startAt))) {
+            createSessionDir(sessionDir)
+            if (!awaitSegment(id, session, startSegment)) {
                 throw StreamStartException(session.failure ?: "The stream could not be started")
             }
         } catch (e: Throwable) {
-            if (session === newSession) {
-                withContext(NonCancellable) { stopSession(token, deleteOutput = true) }
-            }
-            throw e
+            val error = if (e is IOException) StreamStartException("The stream could not be started") else e
+            if (e !== error) logger.error("Failed to start converting $mediaFile", e)
+            sessions.remove(id)
+            withContext(NonCancellable) { session.close(deleteOutput = true) }
+            throw error
+        }
+    }
+
+    private fun createSessionDir(sessionDir: Path) {
+        synchronized(usedDirs) {
+            // Remove what was left behind by a crash.
+            val outputDir = sessionDir.parent.createDirectories()
+            outputDir
+                .listDirectoryEntries()
+                .filter { it !in usedDirs }
+                .forEach { file -> runCatching { file.deleteRecursively() } }
+            usedDirs.add(sessionDir)
+            sessionDir.createDirectories()
         }
     }
 
     suspend fun getFilePathForSegment(
-        token: PlaybackStateId,
+        id: PlaybackSessionId,
         segmentFile: String,
     ): Path? {
-        val session = sessions[token] ?: return null
+        val session = sessions[id] ?: return null
         val validName = "${Regex.escape(session.name)}-(\\d+|init)\\.${session.plan.segmentExtension}".toRegex()
-        val id = validName.matchEntire(segmentFile)?.groupValues?.get(1) ?: return null
-        if (id != "init" && !awaitSegment(token, session, id.toIntOrNull() ?: return null)) return null
+        val segment = validName.matchEntire(segmentFile)?.groupValues?.get(1) ?: return null
+        if (segment != "init" && !awaitSegment(id, session, segment.toIntOrNull() ?: return null)) return null
         return session.outputDir.resolve(segmentFile).takeIf(Path::exists)
     }
 
     /** Returns false when the segment will not become available. */
     private suspend fun awaitSegment(
-        token: PlaybackStateId,
+        id: PlaybackSessionId,
         session: Session,
         segment: Int,
     ): Boolean {
@@ -197,7 +215,7 @@ class TranscodeSessionManager(
         repeat(if (hadSegments) 2 else 1) {
             val available = withTimeoutOrNull(SEGMENT_TIMEOUT) {
                 session.mutex.withLock {
-                    if (sessions[token] !== session) return@withTimeoutOrNull false
+                    if (sessions[id] !== session) return@withTimeoutOrNull false
                     prepareSegment(session, segment)
                 }
                 session.state
@@ -209,7 +227,7 @@ class TranscodeSessionManager(
                     return true
                 }
 
-                sessions[token] !== session -> {
+                sessions[id] !== session -> {
                     return false
                 }
 
@@ -250,6 +268,7 @@ class TranscodeSessionManager(
         return segment in startSegment..(lastTranscodedSegment + MAX_SEGMENT_WAIT)
     }
 
+    @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
     private suspend fun startRun(
         session: Session,
         startSegment: Int,
@@ -271,7 +290,8 @@ class TranscodeSessionManager(
                 state = TranscodeSession.State.RUNNING,
             )
         }
-        session.job = scope.launch {
+        // Atomic, as ffmpeg has to be stopped even when this is cancelled before it begins.
+        session.job = scope.launch(start = CoroutineStart.ATOMIC) {
             try {
                 followRun(session, runDir, process)
             } catch (e: CancellationException) {
@@ -353,37 +373,39 @@ class TranscodeSessionManager(
     }
 
     suspend fun stopSession(
-        token: PlaybackStateId,
+        id: PlaybackSessionId,
         deleteOutput: Boolean,
     ) {
-        logger.debug("Stopping session: token={}, deleteOutput={}", token, deleteOutput)
-        newPlaybackStates.remove(token)
-        val session = sessions.remove(token) ?: return
-        session.mutex.withLock { session.job?.cancelAndJoin() }
-
-        // Delete the PlaybackState if playback hasn't reached threshold
-        val state = queries.fetchPlaybackStateById(token)
-        if (state?.position?.isPastThreshold() == false) {
-            queries.deletePlaybackState(state.id)
-        }
-
-        if (deleteOutput) session.outputDir.deleteRecursively()
+        val session = sessions.remove(id) ?: return
+        logger.debug("Stopping session: id={}, deleteOutput={}", id, deleteOutput)
+        session.close(deleteOutput)
     }
 
-    suspend fun stopAll() {
-        allSessionIds().forEach { stopSession(it, deleteOutput = true) }
-    }
-
-    fun updateState(
-        id: PlaybackStateId,
-        position: Duration,
-    ) {
-        newPlaybackStates.computeIfPresent(id) { _, existing ->
-            existing.copy(position = position)
+    private suspend fun Session.close(deleteOutput: Boolean) {
+        try {
+            mutex.withLock { job?.cancelAndJoin() }
+        } finally {
+            if (deleteOutput) runCatching { outputDir.deleteRecursively() }
+            synchronized(usedDirs) {
+                usedDirs.remove(outputDir)
+                // Only succeeds when no other session is using it.
+                if (deleteOutput) runCatching { outputDir.parent.deleteIfExists() }
+            }
         }
     }
 
-    fun removeTemporaryState(id: PlaybackStateId) {
-        newPlaybackStates.remove(id)
-    }
+    suspend fun stopAll() =
+        coroutineScope {
+            allSessionIds().forEach { id ->
+                launch {
+                    try {
+                        stopSession(id, deleteOutput = true)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        logger.error("Failed to stop session $id", e)
+                    }
+                }
+            }
+        }
 }

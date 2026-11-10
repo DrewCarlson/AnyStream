@@ -23,6 +23,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import anystream.LocalAnyStreamClient
 import anystream.components.Avatar
+import anystream.models.PlaybackMethod
+import anystream.models.PlaybackSession
 import anystream.models.UserPublic
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
@@ -186,8 +188,8 @@ private fun ActiveStreamsTable() {
     Div({
         classes("border", "rounded-3", "overflow-hidden")
     }) {
-        val states = sessions.playbackStates
-        if (states.isEmpty()) {
+        val streams = sessions.sessions
+        if (streams.isEmpty()) {
             Div({
                 classes("text-center")
                 style {
@@ -197,21 +199,30 @@ private fun ActiveStreamsTable() {
                 }
             }) { Text("No active streams") }
         } else {
-            states.forEachIndexed { index, state ->
-                val user = sessions.users[state.userId] ?: return@forEachIndexed
-                val lookup = sessions.mediaLookups[state.metadataId] ?: return@forEachIndexed
-                val transcode = sessions.transcodeSessions[state.id]
+            streams.forEachIndexed { index, stream ->
+                val user = sessions.users[stream.state.userId] ?: return@forEachIndexed
+                val lookup = sessions.mediaLookups[stream.state.metadataId] ?: return@forEachIndexed
                 StreamRow(
                     user = user,
                     mediaLookup = lookup,
-                    transcodeLabel = transcode?.let {
-                        "Transcode (${it.transcodeDecision.name.substringBefore('_')})"
-                    } ?: "Direct Play",
-                    isDirectPlay = transcode == null,
-                    showDivider = index < states.size - 1,
+                    methodLabel = methodLabel(stream),
+                    reasons = stream.reasons.joinToString { it.name.lowercase().replace('_', ' ') },
+                    isEncoding = stream.method == PlaybackMethod.HLS_PARTIAL || stream.method == PlaybackMethod.HLS_FULL,
+                    showDivider = index < streams.size - 1,
                 )
             }
         }
+    }
+}
+
+private fun methodLabel(session: PlaybackSession): String {
+    val encodesVideo = session.transcode?.transcodeDecision?.shouldTranscodeVideo == true
+    return when (session.method) {
+        PlaybackMethod.DIRECT -> "Direct"
+        PlaybackMethod.HLS_COPY -> "Copy"
+        PlaybackMethod.HLS_PARTIAL -> if (encodesVideo) "Video encoded" else "Audio encoded"
+        PlaybackMethod.HLS_FULL -> "Encoded"
+        null -> "Unknown"
     }
 }
 
@@ -219,8 +230,9 @@ private fun ActiveStreamsTable() {
 private fun StreamRow(
     user: UserPublic,
     mediaLookup: MediaLookupResponse,
-    transcodeLabel: String,
-    isDirectPlay: Boolean,
+    methodLabel: String,
+    reasons: String,
+    isEncoding: Boolean,
     showDivider: Boolean,
 ) {
     val (title, subtitle) = remember(mediaLookup) { streamLabels(mediaLookup, user.displayName) }
@@ -247,12 +259,12 @@ private fun StreamRow(
             }) { Text(subtitle) }
         }
         Pill(tone = PillTone.Muted) { Text("Streaming") }
-        Span({
-            style {
-                fontSize(11.px)
-                color(Color(if (isDirectPlay) "#7cf2a0" else "#ffb347"))
+        Div({ style { fontSize(11.px) } }) {
+            Div({ style { color(Color(if (isEncoding) "#ffb347" else "#7cf2a0")) } }) { Text(methodLabel) }
+            if (reasons.isNotEmpty()) {
+                Div({ style { opacity(0.55) } }) { Text(reasons) }
             }
-        }) { Text(transcodeLabel) }
+        }
         A(attrs = { classes("as-iconbtn") }) {
             I({ classes("bi", "bi-three-dots") })
         }

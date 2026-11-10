@@ -81,6 +81,13 @@ value class PlaybackStateId(
 }
 
 @JvmInline @Serializable
+value class PlaybackSessionId(
+    override val value: String,
+) : IdBase {
+    override fun toString(): String = value
+}
+
+@JvmInline @Serializable
 value class StreamEncodingId(
     override val value: String,
 ) : IdBase {

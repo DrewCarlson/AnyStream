@@ -21,6 +21,7 @@ import anystream.client.SessionManager
 import anystream.client.json
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PlaybackRequest
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
 import anystream.models.UserId
@@ -162,11 +163,28 @@ class PlaybackSessionTest :
             }
         }
 
+        test("a retry names the session it replaces") {
+            val requests = Channel<PlaybackRequest>(Channel.UNLIMITED)
+            withSession(
+                server = {
+                    sendState()
+                    incoming.receiveCatching()
+                },
+                onRequest = { requests.send(json.decodeFromString(it)) },
+                replaces = "previous",
+            ) { handle, _ ->
+                requests.receive().replaces shouldBe "previous"
+                handle.initialPlaybackState.await()
+                handle.token shouldBe "token"
+            }
+        }
+
         test("a server that cannot be reached is a failure") {
             val (core, _) = fakeCore { error("unreachable") }
             val handle = StreamApiClient(core).playbackSession(core.scope, MEDIA_LINK_ID)
             withTimeout(10_000) {
                 shouldThrow<PlaybackSessionException> { handle.playbackUrl.await() }
+                handle.token shouldBe null
             }
             core.scope.cancel()
         }
@@ -218,6 +236,8 @@ private fun sendStateFrame(socket: Socket) {
 
 private suspend fun withSession(
     server: suspend DefaultWebSocketServerSession.() -> Unit,
+    onRequest: suspend (String) -> Unit = {},
+    replaces: String? = null,
     block: suspend (PlaybackSessionHandle, CoroutineScope) -> Unit,
 ) = testApplication {
     application {
@@ -225,7 +245,7 @@ private suspend fun withSession(
         routing {
             webSocket("/api/ws/stream/link/state") {
                 incoming.receive() // token
-                incoming.receive() // capabilities
+                onRequest((incoming.receive() as Frame.Text).readText())
                 server()
             }
         }
@@ -235,7 +255,7 @@ private suspend fun withSession(
     val scope = CoroutineScope(Dispatchers.Default + Job())
     try {
         withTimeout(10_000) {
-            block(StreamApiClient(core).playbackSession(scope, MEDIA_LINK_ID), scope)
+            block(StreamApiClient(core).playbackSession(scope, MEDIA_LINK_ID, replaces), scope)
         }
     } finally {
         scope.cancel()

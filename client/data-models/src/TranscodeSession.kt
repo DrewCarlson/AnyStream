@@ -21,7 +21,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class TranscodeSession(
-    val token: PlaybackStateId,
+    val sessionId: PlaybackSessionId,
     val mediaLinkId: MediaLinkId,
     val mediaPath: String,
     val outputPath: String,

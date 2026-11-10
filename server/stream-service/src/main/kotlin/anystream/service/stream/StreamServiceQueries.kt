@@ -23,8 +23,6 @@ import kotlin.time.Duration
 interface StreamServiceQueries {
     suspend fun fetchUsersByIds(ids: List<UserId>): List<User>
 
-    suspend fun fetchPlaybackStatesByIds(ids: List<PlaybackStateId>): List<PlaybackState>
-
     suspend fun fetchMovieById(id: MetadataId): Movie?
 
     suspend fun fetchEpisodeById(id: MetadataId): Pair<Episode, TvShow>?
@@ -35,8 +33,6 @@ interface StreamServiceQueries {
         mediaLinkId: MediaLinkId,
         userId: UserId,
     ): PlaybackState?
-
-    suspend fun fetchPlaybackStateById(id: PlaybackStateId): PlaybackState?
 
     suspend fun insertPlaybackState(playbackState: PlaybackState): Boolean
 

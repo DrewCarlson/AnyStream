@@ -17,7 +17,9 @@
  */
 package anystream.service.stream
 
-import anystream.models.ClientCapabilities
+import anystream.models.PlaybackMethod
+import anystream.models.PlaybackReason
+import anystream.models.PlaybackRequest
 import anystream.models.TranscodeDecision
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
@@ -27,6 +29,10 @@ private val MIN_SEGMENT_DURATION = 2.seconds
 
 /** Copied video with rarer keyframes is encoded, to keep segments reasonably short. */
 private val MAX_COPIED_SEGMENT_DURATION = 30.seconds
+
+/** Clients only report codec names, so other formats of these that decoders often reject are not copied. */
+private val COPYABLE_VIDEO = setOf("h264", "hevc")
+private val H264_PIXEL_FORMATS = setOf(null, "yuv420p", "yuvj420p")
 
 /** Audio that can be copied into the HLS segments of every client that supports the codec. */
 private val COPYABLE_AUDIO = setOf("aac", "ac3", "eac3")
@@ -38,6 +44,8 @@ data class StreamPlan(
     val copyAudio: Boolean,
     /** The start of every segment, which are keyframes when the video is copied. */
     val segmentStarts: List<Duration>,
+    /** Why tracks are not copied. */
+    val reasons: Set<PlaybackReason> = emptySet(),
 ) {
     val runtime: Duration get() = info.runtime
     val isFmp4: Boolean = copyVideo && info.video?.codec == "hevc"
@@ -51,6 +59,15 @@ data class StreamPlan(
         else -> TranscodeDecision.FULL
     }
 
+    val method: PlaybackMethod = run {
+        val copied = listOfNotNull(info.video?.let { copyVideo }, info.audio?.let { copyAudio })
+        when {
+            copied.all { it } -> PlaybackMethod.HLS_COPY
+            copied.none { it } -> PlaybackMethod.HLS_FULL
+            else -> PlaybackMethod.HLS_PARTIAL
+        }
+    }
+
     fun segmentAt(position: Duration): Int = segmentStarts.indexOfLast { it <= position }.coerceAtLeast(0)
 
     fun segmentDuration(index: Int): Duration = (segmentStarts.getOrNull(index + 1) ?: runtime) - segmentStarts[index]
@@ -59,33 +76,34 @@ data class StreamPlan(
 /** @param findKeyframes only called when the client can play the video as it is. */
 internal suspend fun createStreamPlan(
     info: MediaInfo,
-    capabilities: ClientCapabilities?,
+    request: PlaybackRequest,
     segmentDuration: Duration,
     findKeyframes: suspend () -> List<Duration>?,
 ): StreamPlan {
-    val videoCodecs = capabilities?.supportedVideoCodecs.orEmpty().map(::normalizeCodecName)
-    val audioCodecs = capabilities?.supportedAudioCodecs.orEmpty().map(::normalizeCodecName)
+    val videoCodecs = request.supportedVideoCodecs.map(::normalizeCodecName)
+    val audioCodecs = request.supportedAudioCodecs.map(::normalizeCodecName)
     val copyAudio = info.audio == null || info.audio.codec.let { it in audioCodecs && it in COPYABLE_AUDIO }
-    val copiedSegments = when {
+    val videoMismatch = when {
         info.video == null -> null
-        info.video.codec !in videoCodecs || !info.video.isCopyable() -> null
-        else -> findKeyframes()?.let { planCopiedSegments(it, info.runtime) }
+        info.video.codec !in videoCodecs || info.video.codec !in COPYABLE_VIDEO -> PlaybackReason.VIDEO_CODEC
+        info.video.codec == "h264" && info.video.pixelFormat !in H264_PIXEL_FORMATS -> PlaybackReason.VIDEO_PROFILE
+        else -> null
     }
+    val copiedSegments = when {
+        info.video == null || videoMismatch != null -> null
+        else -> findKeyframes()?.let { planCopiedSegments(it, info.runtime, info.video.start) }
+    }
+    val copyVideo = info.video == null || copiedSegments != null
     return StreamPlan(
         info = info,
-        copyVideo = info.video == null || copiedSegments != null,
+        copyVideo = copyVideo,
         copyAudio = copyAudio,
         segmentStarts = copiedSegments ?: planSegments(info, segmentDuration),
+        reasons = setOfNotNull(
+            if (copyVideo) null else videoMismatch ?: PlaybackReason.KEYFRAMES,
+            if (copyAudio) null else PlaybackReason.AUDIO_CODEC,
+        ),
     )
-}
-
-/** Clients only report codec names, so formats that decoders often reject are not copied. */
-private fun MediaInfo.VideoTrack.isCopyable(): Boolean {
-    return when (codec) {
-        "h264" -> pixelFormat == null || pixelFormat == "yuv420p" || pixelFormat == "yuvj420p"
-        "hevc" -> true
-        else -> false
-    }
 }
 
 internal fun planSegments(
@@ -93,18 +111,24 @@ internal fun planSegments(
     segmentDuration: Duration,
 ): List<Duration> {
     // Segments are cut on video frames, so none can start after the last one.
+    val firstFrame = info.video?.start ?: ZERO
     val end = info.video?.run { duration?.plus(start) }?.coerceAtMost(info.runtime) ?: info.runtime
     return listOf(ZERO) + generateSequence(segmentDuration) { it + segmentDuration }
         .takeWhile { end - it >= MIN_SEGMENT_DURATION }
+        .filter { it - firstFrame >= MIN_SEGMENT_DURATION || firstFrame == ZERO }
 }
 
 internal fun planCopiedSegments(
     keyframes: List<Duration>,
     runtime: Duration,
+    firstFrame: Duration = ZERO,
 ): List<Duration>? {
     if (keyframes.isEmpty()) return null
-    val starts = keyframes.fold(listOf(ZERO)) { starts, keyframe ->
-        if (keyframe - starts.last() >= MIN_SEGMENT_DURATION) starts + keyframe else starts
+    val starts = mutableListOf(ZERO)
+    keyframes.forEach { keyframe ->
+        // The first segment has to contain the first frame.
+        val previous = maxOf(starts.last(), firstFrame)
+        if (keyframe - previous >= MIN_SEGMENT_DURATION) starts += keyframe
     }
     val longest = (starts + runtime).zipWithNext { start, end -> end - start }.max()
     return starts.takeIf { longest <= MAX_COPIED_SEGMENT_DURATION }

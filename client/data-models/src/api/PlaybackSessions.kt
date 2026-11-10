@@ -18,9 +18,7 @@
 package anystream.models.api
 
 import anystream.models.MetadataId
-import anystream.models.PlaybackState
-import anystream.models.PlaybackStateId
-import anystream.models.TranscodeSession
+import anystream.models.PlaybackSession
 import anystream.models.UserId
 import anystream.models.UserPublic
 import dev.drewhamilton.poko.Poko
@@ -29,8 +27,7 @@ import kotlinx.serialization.Serializable
 @Poko
 @Serializable
 class PlaybackSessions(
-    val playbackStates: List<PlaybackState> = emptyList(),
-    val transcodeSessions: Map<PlaybackStateId, TranscodeSession> = emptyMap(),
+    val sessions: List<PlaybackSession> = emptyList(),
     val users: Map<UserId, UserPublic> = emptyMap(),
     val mediaLookups: Map<MetadataId, MediaLookupResponse> = emptyMap(),
 )
