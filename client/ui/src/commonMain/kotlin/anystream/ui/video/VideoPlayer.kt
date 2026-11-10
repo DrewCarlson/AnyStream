@@ -395,7 +395,7 @@ private fun PlayerErrorPanel(
             textAlign = TextAlign.Center,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = onRetry) { Text("Retry") }
+            Button(onClick = onRetry) { Text("Retry", color = Color.White) }
             OutlinedButton(onClick = onClose) { Text("Close") }
         }
     }

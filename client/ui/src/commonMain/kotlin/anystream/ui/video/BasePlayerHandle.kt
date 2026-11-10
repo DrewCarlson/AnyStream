@@ -28,6 +28,8 @@ import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
+private val FAILURE_REASON_TIMEOUT = 3.seconds
+
 @Suppress("MemberVisibilityCanBePrivate")
 abstract class BasePlayerHandle(
     private val client: AnyStreamClient,
@@ -158,13 +160,24 @@ abstract class BasePlayerHandle(
         stopMedia()
     }
 
-    /** End playback and show [message] until the user retries or closes the player. */
-    protected fun fail(message: String = PLAYBACK_FAILED) {
-        val failedSession = session
+    /**
+     * End playback and show [message] until the user retries or closes the player.
+     * Without a message the server gets a moment to report why the stream ended.
+     */
+    protected fun fail(message: String? = null) {
+        val failedSession = session ?: return
         // Player callbacks may not call back into the player.
         scope.launch {
-            if (failedSession == null || session !== failedSession) return@launch
-            _errorMessageFlow.value = message
+            val reason = message
+                ?: withTimeoutOrNull(FAILURE_REASON_TIMEOUT) {
+                    failedSession.failure
+                        .filterNotNull()
+                        .first()
+                        .message
+                }
+                ?: PLAYBACK_FAILED
+            if (session !== failedSession) return@launch
+            _errorMessageFlow.value = reason
             _stateFlow.value = PlayerHandle.State.ERROR
             endSession()
         }

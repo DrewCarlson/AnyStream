@@ -84,6 +84,8 @@ class VlcjPlayerHandle(
         }
         if (playWhenReadyFlow.value) {
             mediaPlayer.controls().play()
+        } else {
+            emitState(PlayerHandle.State.READY)
         }
     }
 

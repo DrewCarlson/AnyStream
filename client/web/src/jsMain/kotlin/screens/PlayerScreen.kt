@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLDivElement
@@ -91,6 +92,7 @@ private fun Player(
     onMiniModeChange: (Boolean) -> Unit,
     onRetry: (position: Duration?) -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
     val currentIsInMiniMode by rememberUpdatedState(isInMiniMode)
     val client = LocalAnyStreamClient.current
     var player: VjsPlayer? by remember { mutableStateOf(null) }
@@ -225,6 +227,7 @@ private fun Player(
                 }
                 // attr("poster", posterPath)
                 onClick {
+                    if (errorMessage != null) return@onClick
                     if (player?.paused() == true) {
                         player?.play()
                     } else {
@@ -252,7 +255,18 @@ private fun Player(
                     )
                     player?.on("error") {
                         println("[player] error ${player?.error()?.code}: ${player?.error()?.message}")
-                        onError(player?.error()?.message?.ifBlank { null } ?: "This video could not be played")
+                        val message = player?.error()?.message?.ifBlank { null } ?: "This video could not be played"
+                        scope.launch {
+                            // Give the server a moment to report why the stream ended.
+                            val reason = withTimeoutOrNull(3.seconds) {
+                                sessionHandle
+                                    ?.failure
+                                    ?.filterNotNull()
+                                    ?.first()
+                                    ?.message
+                            }
+                            onError(reason ?: message)
+                        }
                     }
                     element.onprogress = {
                         val timeSpans = List(element.buffered.length) { i ->
@@ -388,9 +402,10 @@ private fun PlayerErrorPanel(
         if (isInMiniMode) {
             classes("flex-grow-1")
         } else {
-            classes("flex-column", "position-absolute", "top-50", "start-50", "translate-middle", "text-center")
+            classes("flex-column", "position-absolute", "top-50", "start-50", "translate-middle", "text-center", "rounded")
         }
         style {
+            backgroundColor(playerControlsColor)
             gap(12.px)
         }
     }) {

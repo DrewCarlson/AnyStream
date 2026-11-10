@@ -48,13 +48,19 @@ class AvPlayerHandle(
         player.play()
     }
 
+    private var pendingSeek: Any? = null
+
     override fun pause() {
         emitPlayWhenReady(false)
         player.pause()
     }
 
     override fun seekTo(position: Duration) {
-        player.seekToTime(CMTimeMakeWithSeconds(position.toDouble(SECONDS), 1))
+        val seek = Any()
+        pendingSeek = seek
+        player.seekToTime(CMTimeMakeWithSeconds(position.toDouble(SECONDS), 1)) {
+            scope.launch { if (pendingSeek === seek) pendingSeek = null }
+        }
         emitProgress(position)
     }
 
@@ -67,6 +73,7 @@ class AvPlayerHandle(
         startPosition: Duration,
     ) {
         val item = AVPlayerItem.playerItemWithURL(checkNotNull(NSURL.URLWithString(url)))
+        pendingSeek = null
         player.replaceCurrentItemWithPlayerItem(item)
         while (item.status == AVPlayerItemStatusUnknown) {
             delay(PLAYER_STATE_UPDATE_INTERVAL)
@@ -114,7 +121,8 @@ class AvPlayerHandle(
             val progress = CMTimeGetSeconds(item.currentTime()).takeIf(Double::isFinite)?.seconds
             // The duration is not a number until it is known.
             val duration = CMTimeGetSeconds(item.duration).takeIf(Double::isFinite)?.seconds
-            progress?.let(::emitProgress)
+            // The old position is reported until a seek completes.
+            if (pendingSeek == null) progress?.let(::emitProgress)
             duration?.let(::emitDuration)
             emitBufferProgress(item.currentBufferedProgress() ?: ZERO)
             val isStopped = player.timeControlStatus == AVPlayerTimeControlStatusPaused

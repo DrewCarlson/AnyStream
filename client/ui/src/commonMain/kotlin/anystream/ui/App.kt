@@ -125,8 +125,9 @@ fun App(
                 },
             ) { padding ->
                 Box(
+                    // Video can't be drawn into the layer that is recorded for blurring.
                     modifier = Modifier
-                        .hazeSource(hazeState)
+                        .then(if (appModel.appUiModel.screen is VideoPlayerModel) Modifier else Modifier.hazeSource(hazeState))
                         .fillMaxSize(),
                 ) {
                     DisplayScreenModel(appModel.appUiModel, padding)
