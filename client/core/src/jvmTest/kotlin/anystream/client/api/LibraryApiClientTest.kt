@@ -22,6 +22,11 @@ import anystream.client.SessionManager
 import anystream.client.json
 import anystream.commands.CommandAcceptance
 import anystream.models.DirectoryId
+import anystream.models.Library
+import anystream.models.LibraryId
+import anystream.models.MediaKind
+import anystream.models.UserId
+import anystream.models.UserPublic
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -35,6 +40,11 @@ import io.ktor.http.fullPath
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
 
 private const val ACCEPTED_JSON =
     """{"type":"anystream.commands.CommandAcceptance.Accepted","jobId":3}"""
@@ -86,7 +96,41 @@ class LibraryApiClientTest :
                 .shouldBeInstanceOf<CommandAcceptance.Accepted>()
             engine.requestHistory[1].url.fullPath shouldBe "/api/medialink/file-1/matches"
         }
+
+        test("the stored library list is replaced by the server list") {
+            val (core, _) = fakeCore { respondJson(json.encodeToString(listOf(moviesLibrary, newLibrary))) }
+            val dataStore = sessionDataStoreOf()
+            dataStore.write("libraries", json.encodeToString(listOf(moviesLibrary)))
+            core.sessionManager.writeUser(testUser)
+
+            val library = LibraryApiClient(core, dataStore)
+
+            withTimeout(5.seconds) { library.libraries.first { newLibrary in it } }
+            json.decodeFromString<List<Library>>(dataStore.read("libraries")!!) shouldBe listOf(moviesLibrary, newLibrary)
+        }
+
+        test("the stored library list is used when the server cannot be reached") {
+            val requested = CompletableDeferred<Unit>()
+            val (core, _) = fakeCore {
+                requested.complete(Unit)
+                throw IOException("offline")
+            }
+            val dataStore = sessionDataStoreOf()
+            dataStore.write("libraries", json.encodeToString(listOf(moviesLibrary)))
+            core.sessionManager.writeUser(testUser)
+
+            val library = LibraryApiClient(core, dataStore)
+
+            withTimeout(5.seconds) {
+                requested.await()
+                library.libraries.first { it.isNotEmpty() } shouldBe listOf(moviesLibrary)
+            }
+        }
     })
+
+private val testUser = UserPublic(UserId("user"), "user", "User")
+private val moviesLibrary = Library(LibraryId("movies"), MediaKind.MOVIE, "Movies")
+private val newLibrary = Library(LibraryId("new"), MediaKind.TV, "New")
 
 private fun sessionDataStoreOf(): SessionDataStore =
     object : SessionDataStore {

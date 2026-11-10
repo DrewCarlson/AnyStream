@@ -85,10 +85,17 @@ external class VjsPlayer {
 
     fun dispose()
 
+    fun error(): VjsMediaError?
+
     fun on(
         event: String,
         callback: () -> Unit,
     )
+}
+
+external interface VjsMediaError {
+    val code: Int
+    val message: String?
 }
 
 @Suppress("UnsafeCastFromDynamic")

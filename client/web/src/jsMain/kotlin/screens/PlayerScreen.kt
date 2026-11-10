@@ -19,6 +19,7 @@ package anystream.screens
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
 import anystream.components.LinkedText
 import anystream.libs.*
@@ -41,13 +42,17 @@ import kotlinx.coroutines.await
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLDivElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.get
 import kotlin.io.encoding.Base64
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
@@ -58,10 +63,38 @@ private const val CONTROL_HIDE_DELAY = 2_750L
 
 @Composable
 fun PlayerScreen(mediaLinkId: MediaLinkId) {
+    key(mediaLinkId) {
+        var isInMiniMode by remember { mutableStateOf(false) }
+        var attempt by remember { mutableStateOf(0) }
+        var resumePosition by remember { mutableStateOf<Duration?>(null) }
+        // Every attempt gets a new session and video element.
+        key(attempt) {
+            Player(
+                mediaLinkId = mediaLinkId,
+                resumePosition = resumePosition,
+                isInMiniMode = isInMiniMode,
+                onMiniModeChange = { isInMiniMode = it },
+                onRetry = { position ->
+                    resumePosition = position ?: resumePosition
+                    attempt += 1
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Player(
+    mediaLinkId: MediaLinkId,
+    resumePosition: Duration?,
+    isInMiniMode: Boolean,
+    onMiniModeChange: (Boolean) -> Unit,
+    onRetry: (position: Duration?) -> Unit,
+) {
+    val currentIsInMiniMode by rememberUpdatedState(isInMiniMode)
     val client = LocalAnyStreamClient.current
     var player: VjsPlayer? by remember { mutableStateOf(null) }
     var playerIsPlaying by remember { mutableStateOf(false) }
-    var isInMiniMode by remember { mutableStateOf(false) }
     var isFullscreen by remember { mutableStateOf(document.fullscreenElement != null) }
     var setFullscreen by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var duration by remember { mutableStateOf(1.0) }
@@ -98,23 +131,31 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
             null
         }
     }
-    val playbackState by produceState<PlaybackState?>(null) {
-        var initialState: PlaybackState? = null
-        sessionHandle = client.stream.playbackSession(
-            scope = this,
-            mediaLinkId = mediaLinkId,
-            onClosed = { playerMediaLinkId.value = null },
-        ) { state ->
-            println("[player] $state")
-            if (initialState == null) {
-                initialState = state
-                player?.currentTime(state.position.toDouble(SECONDS))
-            }
-            value = state
+    var playbackState by remember { mutableStateOf<PlaybackState?>(null) }
+    var lastPosition by remember { mutableStateOf<Duration?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val onError = { message: String ->
+        if (errorMessage == null) {
+            errorMessage = message
+            player?.pause()
+            sessionHandle?.close()
         }
-        awaitDispose {
-            sessionHandle?.cancel?.invoke()
-            sessionHandle = null
+    }
+    LaunchedEffect(Unit) {
+        val session = client.stream.playbackSession(this, mediaLinkId)
+        sessionHandle = session
+        launch {
+            onError(
+                session.failure
+                    .filterNotNull()
+                    .first()
+                    .message,
+            )
+        }
+        try {
+            playbackState = session.initialPlaybackState.await()
+        } catch (_: PlaybackSessionException) {
+            // Reported by the failure flow
         }
     }
     Div({
@@ -168,7 +209,7 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                 MiniModeOverlay(
                     width = miniPlayerWidth,
                     height = miniPlayerHeight,
-                    onExitMiniMode = { isInMiniMode = false },
+                    onExitMiniMode = { onMiniModeChange(false) },
                 )
             }
             /*val posterPath by remember {
@@ -197,7 +238,7 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                 }
                 ref { element ->
                     window.document.onmousemove = {
-                        if (!isInMiniMode) {
+                        if (!currentIsInMiniMode) {
                             mouseMoveFlow.tryEmit(Unit)
                         }
                     }
@@ -209,6 +250,10 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                             loadingSpinner = false
                         },
                     )
+                    player?.on("error") {
+                        println("[player] error ${player?.error()?.code}: ${player?.error()?.message}")
+                        onError(player?.error()?.message?.ifBlank { null } ?: "This video could not be played")
+                    }
                     element.onprogress = {
                         val timeSpans = List(element.buffered.length) { i ->
                             element.buffered.start(i)..element.buffered.end(i)
@@ -224,11 +269,18 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                     }
                     element.onloadedmetadata = {
                         duration = player?.duration() ?: 1.0
-                        element.currentTime = playbackState?.position?.toDouble(SECONDS) ?: 0.0
+                        val startPosition = resumePosition ?: playbackState?.position ?: ZERO
+                        element.currentTime = startPosition.toDouble(SECONDS)
+                        lastPosition = startPosition
                         true
                     }
                     element.ontimeupdate = {
-                        sessionHandle?.update?.tryEmit(element.currentTime.seconds)
+                        // Ignore the element's own position until the start position is applied.
+                        if (lastPosition != null) {
+                            val position = element.currentTime.seconds
+                            lastPosition = position
+                            sessionHandle?.updatePosition(position)
+                        }
                         progress = player?.currentTime() ?: 0.0
                         true
                     }
@@ -242,6 +294,7 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                     }
 
                     onDispose {
+                        window.document.onmousemove = null
                         player?.dispose()
                         player = null
                         element.ontimeupdate = null
@@ -252,7 +305,6 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                 LaunchedEffect(playbackState?.id, player) {
                     playbackState?.also { state ->
                         val url = client.stream.createHlsStreamUrl(mediaLinkId, state.id)
-                        println("[player] $url")
                         player?.src(url)
                         player?.play()
                     }
@@ -265,10 +317,10 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                 areControlsVisible = areControlsVisible,
                 isFullscreen = isFullscreen,
                 onToggleFullscreen = { setFullscreen?.invoke(!isFullscreen) },
-                onToggleMiniMode = { isInMiniMode = !isInMiniMode },
+                onToggleMiniMode = { onMiniModeChange(!isInMiniMode) },
             )
 
-            if (!playerIsPlaying) {
+            if (!playerIsPlaying && errorMessage == null) {
                 I({
                     classes(
                         "bi",
@@ -300,7 +352,16 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
             }
         }
 
-        player?.also { currentPlayer ->
+        errorMessage?.also { message ->
+            PlayerErrorPanel(
+                message = message,
+                isInMiniMode = isInMiniMode,
+                onRetry = { onRetry(lastPosition) },
+                onClose = { playerMediaLinkId.value = null },
+            )
+        }
+
+        player?.takeIf { errorMessage == null }?.also { currentPlayer ->
             PlaybackControls(
                 areControlsVisible = areControlsVisible,
                 player = currentPlayer,
@@ -309,8 +370,45 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                 progressScale = progressScale,
                 bufferedPercent = bufferedProgress,
                 overlayMode = !isInMiniMode,
-                onEnterMiniMode = { isInMiniMode = true },
+                onEnterMiniMode = { onMiniModeChange(true) },
             )
+        }
+    }
+}
+
+@Composable
+private fun PlayerErrorPanel(
+    message: String,
+    isInMiniMode: Boolean,
+    onRetry: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Div({
+        classes("d-flex", "justify-content-center", "align-items-center", "p-3", "text-white")
+        if (isInMiniMode) {
+            classes("flex-grow-1")
+        } else {
+            classes("flex-column", "position-absolute", "top-50", "start-50", "translate-middle", "text-center")
+        }
+        style {
+            gap(12.px)
+        }
+    }) {
+        Div { Text(message) }
+        Div({
+            classes("d-flex", "flex-shrink-0")
+            style {
+                gap(8.px)
+            }
+        }) {
+            Button({
+                classes("btn", "btn-primary")
+                onClick { onRetry() }
+            }) { Text("Retry") }
+            Button({
+                classes("btn", "btn-secondary")
+                onClick { onClose() }
+            }) { Text("Close") }
         }
     }
 }
@@ -547,11 +645,14 @@ private fun PlaybackControls(
                 onClick {
                     if (isPlaying) player.pause() else player.play()
                 }
-                player.on("play") {
-                    isPlaying = true
-                }
-                player.on("pause") {
-                    isPlaying = false
+                ref {
+                    player.on("play") {
+                        isPlaying = true
+                    }
+                    player.on("pause") {
+                        isPlaying = false
+                    }
+                    onDispose { }
                 }
             }) {
                 I({
@@ -796,12 +897,13 @@ private fun SeekBar(
     val previewUrl by remember {
         derivedStateOf {
             val currentBif = bif
-            if (currentBif == null) {
+            val lastIndex = (currentBif?.header?.imageCount ?: 0) - 1
+            if (currentBif == null || lastIndex < 0) {
                 ""
             } else {
                 val index =
                     (mouseHoverProgress.inWholeSeconds / 5)
-                        .coerceIn(0, currentBif.header.imageCount.toLong())
+                        .coerceIn(0, lastIndex.toLong())
                         .toInt()
                 "data:image/webp;base64,${Base64.encode(currentBif.readFrame(index).bytes)}"
             }

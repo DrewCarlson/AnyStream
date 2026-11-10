@@ -17,8 +17,11 @@
  */
 package anystream.ui.video
 
+import anystream.client.AnyStreamClient
+import anystream.client.api.PlaybackSessionException
+import anystream.client.api.PlaybackSessionHandle
+import anystream.models.MediaLinkId
 import kotlinx.coroutines.*
-import kotlinx.coroutines.Dispatchers.Default
 import kotlinx.coroutines.flow.*
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
@@ -26,22 +29,32 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 @Suppress("MemberVisibilityCanBePrivate")
-abstract class BasePlayerHandle : PlayerHandle {
+abstract class BasePlayerHandle(
+    private val client: AnyStreamClient,
+    // Must run one task at a time, it guards the current session.
+    dispatcher: CoroutineDispatcher,
+) : PlayerHandle {
     private val skipInterval = 10.seconds
 
-    protected val scope = CoroutineScope(Default + SupervisorJob() + CoroutineName("PlayerHandle"))
+    protected val scope = CoroutineScope(dispatcher + SupervisorJob() + CoroutineName("PlayerHandle"))
+
+    private var currentMediaLinkId: MediaLinkId? = null
+    private var session: PlaybackSessionHandle? = null
+    private var sessionJob: Job? = null
 
     private val _progressFlow = MutableStateFlow(0.seconds)
     private val _durationFlow = MutableStateFlow(0.seconds)
     private val _bufferProgressFlow = MutableStateFlow(0.seconds)
     private val _playWhenReadyFlow = MutableStateFlow(true)
     private val _stateFlow = MutableStateFlow(PlayerHandle.State.IDLE)
+    private val _errorMessageFlow = MutableStateFlow<String?>(null)
 
     final override val progressFlow: StateFlow<Duration> = _progressFlow.asStateFlow()
     final override val durationFlow: StateFlow<Duration> = _durationFlow.asStateFlow()
     final override val bufferProgressFlow: StateFlow<Duration> = _bufferProgressFlow.asStateFlow()
     final override val playWhenReadyFlow: StateFlow<Boolean> = _playWhenReadyFlow.asStateFlow()
     final override val stateFlow: StateFlow<PlayerHandle.State> = _stateFlow.asStateFlow()
+    final override val errorMessageFlow: StateFlow<String?> = _errorMessageFlow.asStateFlow()
 
     final override val progressPercentFlow: StateFlow<Float> =
         combine(progressFlow, durationFlow) { progress, duration ->
@@ -71,8 +84,95 @@ abstract class BasePlayerHandle : PlayerHandle {
             .map { remaining -> remaining >= skipInterval }
             .stateIn(scope, SharingStarted.Eagerly, false)
 
+    /** Start playing [url] from [startPosition], returning once the player is positioned. */
+    protected abstract suspend fun openMedia(
+        url: String,
+        startPosition: Duration,
+    )
+
+    /** Stop playing and drop the current media, the player must stay usable. */
+    protected abstract fun stopMedia()
+
+    final override fun loadMediaLink(mediaLinkId: MediaLinkId) {
+        scope.launch {
+            if (mediaLinkId == currentMediaLinkId) return@launch
+            currentMediaLinkId = mediaLinkId
+            emitDuration(ZERO)
+            startSession(mediaLinkId, resumeAt = null)
+        }
+    }
+
+    final override fun retry() {
+        scope.launch {
+            val mediaLinkId = currentMediaLinkId ?: return@launch
+            startSession(mediaLinkId, resumeAt = progressFlow.value.takeIf { it > ZERO })
+        }
+    }
+
+    private fun startSession(
+        mediaLinkId: MediaLinkId,
+        resumeAt: Duration?,
+    ) {
+        endSession()
+        _errorMessageFlow.value = null
+        _stateFlow.value = PlayerHandle.State.BUFFERING
+        emitPlayWhenReady(true)
+        emitProgress(resumeAt ?: ZERO)
+        emitBufferProgress(ZERO)
+
+        val newSession = client.stream.playbackSession(scope, mediaLinkId)
+        session = newSession
+        sessionJob = scope.launch {
+            launch {
+                fail(
+                    newSession.failure
+                        .filterNotNull()
+                        .first()
+                        .message,
+                )
+            }
+            try {
+                val state = newSession.initialPlaybackState.await()
+                val startPosition = resumeAt ?: state.position
+                emitDuration(state.runtime)
+                emitProgress(startPosition)
+                openMedia(newSession.playbackUrl.await(), startPosition)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: PlaybackSessionException) {
+                // Reported by the failure flow
+                return@launch
+            } catch (e: Throwable) {
+                println("[player] failed to open media: $e")
+                fail(PLAYBACK_FAILED)
+                return@launch
+            }
+            progressFlow.collect(newSession::updatePosition)
+        }
+    }
+
+    private fun endSession() {
+        sessionJob?.cancel()
+        session?.close()
+        session = null
+        stopMedia()
+    }
+
+    /** End playback and show [message] until the user retries or closes the player. */
+    protected fun fail(message: String = PLAYBACK_FAILED) {
+        val failedSession = session
+        // Player callbacks may not call back into the player.
+        scope.launch {
+            if (failedSession == null || session !== failedSession) return@launch
+            _errorMessageFlow.value = message
+            _stateFlow.value = PlayerHandle.State.ERROR
+            endSession()
+        }
+    }
+
     override fun seekToPercent(percent: Float) {
         val duration = durationFlow.value
+        if (duration <= ZERO) return
         val durationMs = duration.inWholeMilliseconds
         val target = (durationMs * percent).toDouble().milliseconds
         seekTo(target.coerceIn(ZERO, duration))
@@ -103,7 +203,8 @@ abstract class BasePlayerHandle : PlayerHandle {
     }
 
     protected fun emitState(state: PlayerHandle.State) {
-        _stateFlow.update { state }
+        // Stopping a failed player reports idle, keep showing the error.
+        _stateFlow.update { if (it == PlayerHandle.State.ERROR) it else state }
     }
 
     protected fun emitPlayWhenReady(playWhenReady: Boolean) {

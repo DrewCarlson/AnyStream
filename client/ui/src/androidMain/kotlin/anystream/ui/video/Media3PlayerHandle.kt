@@ -18,36 +18,45 @@
 package anystream.ui.video
 
 import android.content.Context
+import android.util.Log
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import anystream.client.AnyStreamClient
-import anystream.models.MediaLinkId
-import kotlinx.coroutines.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
+private const val TAG = "PlayerHandle"
+
+@OptIn(UnstableApi::class)
 class Media3PlayerHandle(
     context: Context,
-    private val client: AnyStreamClient,
-) : BasePlayerHandle() {
+    client: AnyStreamClient,
+) : BasePlayerHandle(client, Dispatchers.Main) {
     val player = ExoPlayer.Builder(context).build()
 
     private var updateStateJob: Job? = null
-    private var currentMediaLinkId: MediaLinkId? = null
 
     init {
         player.addListener(PlayerListener())
-        if (player.isCommandAvailable(Player.COMMAND_PREPARE)) {
-            player.prepare()
-        }
     }
 
     private inner class PlayerListener : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
             updateStateJob?.cancel()
             if (state == Player.STATE_READY) {
-                updateStateJob = scope.launch(Dispatchers.Main) {
+                updateStateJob = scope.launch {
                     while (true) {
                         emitProgress(player.currentPosition.milliseconds)
                         emitBufferProgress(player.bufferedPosition.milliseconds)
@@ -71,61 +80,70 @@ class Media3PlayerHandle(
         ) {
             emitPlayWhenReady(playWhenReady)
         }
+
+        override fun onPlayerError(error: PlaybackException) {
+            Log.e(TAG, "Playback failed: ${error.errorCodeName}", error)
+            fail()
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            tracks.groups.forEach { group ->
+                repeat(group.length) { i ->
+                    if (group.isTrackSelected(i)) {
+                        val format = Format.toLogString(group.getTrackFormat(i))
+                        Log.i(TAG, "Selected track: $format supported=${group.isTrackSupported(i)}")
+                    }
+                }
+            }
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            Log.i(TAG, "Video size: ${videoSize.width}x${videoSize.height}")
+        }
+
+        override fun onRenderedFirstFrame() {
+            Log.i(TAG, "Rendered first frame")
+        }
     }
 
     override fun play() {
+        emitPlayWhenReady(true)
         player.playWhenReady = true
     }
 
     override fun pause() {
+        emitPlayWhenReady(false)
         player.playWhenReady = false
     }
 
     override fun skipTime(time: Duration) {
-        player.seekTo(
-            (player.currentPosition + time.inWholeMilliseconds)
-                .coerceIn(0L, player.duration),
-        )
+        val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
+        val target = (player.currentPosition + time.inWholeMilliseconds).coerceIn(0L, duration)
+        seekTo(target.milliseconds)
     }
 
     override fun seekTo(position: Duration) {
-        player.seekTo(player.currentMediaItemIndex, position.inWholeMilliseconds)
+        player.seekTo(position.inWholeMilliseconds)
+        emitProgress(position)
+    }
+
+    override suspend fun openMedia(
+        url: String,
+        startPosition: Duration,
+    ) {
+        player.setMediaItem(MediaItem.fromUri(url), startPosition.inWholeMilliseconds)
+        player.playWhenReady = playWhenReadyFlow.value
+        player.prepare()
+    }
+
+    override fun stopMedia() {
+        updateStateJob?.cancel()
+        player.stop()
+        player.clearMediaItems()
     }
 
     override fun dispose() {
-        player.release()
         super.dispose()
-    }
-
-    override fun loadMediaLink(mediaLinkId: MediaLinkId) {
-        if (mediaLinkId == currentMediaLinkId) {
-            return
-        }
-        currentMediaLinkId = mediaLinkId
-        val handle = client.stream.playbackSession(scope, mediaLinkId) { state ->
-            println("[PlayerHandle] $state")
-            emitDuration(state.runtime)
-            emitProgress(state.position)
-        }
-        scope.launch {
-            val url = handle.playbackUrl.await()
-            val startPosition = handle.initialPlaybackState.await().position
-            println("[PlayerHandle] $url")
-            withContext(Dispatchers.Main) {
-                player.setMediaItem(MediaItem.fromUri(url))
-                player.seekTo(player.currentMediaItemIndex, startPosition.inWholeMilliseconds)
-                player.play()
-            }
-
-            var lastSentProgress: Duration = startPosition
-            progressFlow.collect { progress ->
-                if (progress < lastSentProgress) {
-                    lastSentProgress = progress
-                } else if ((progress - lastSentProgress) >= PLAYER_STATE_REMOTE_UPDATE_INTERVAL) {
-                    lastSentProgress = progress
-                    handle.update.tryEmit(progress)
-                }
-            }
-        }
+        player.release()
     }
 }

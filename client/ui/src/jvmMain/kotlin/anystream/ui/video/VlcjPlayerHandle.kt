@@ -18,7 +18,9 @@
 package anystream.ui.video
 
 import anystream.client.AnyStreamClient
-import anystream.models.MediaLinkId
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.media.MediaRef
@@ -39,14 +41,13 @@ private val PLAYER_ARGS = listOf(
 )
 
 class VlcjPlayerHandle(
-    private val client: AnyStreamClient,
-) : BasePlayerHandle() {
+    client: AnyStreamClient,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
+) : BasePlayerHandle(client, dispatcher) {
     private val mediaPlayerFactory = MediaPlayerFactory(PLAYER_ARGS)
     val mediaPlayer = mediaPlayerFactory
         .mediaPlayers()
         .newEmbeddedMediaPlayer()
-
-    private var currentMediaLinkId: MediaLinkId? = null
 
     init {
         mediaPlayer.events().addMediaPlayerEventListener(VlcjEventHandler())
@@ -64,7 +65,7 @@ class VlcjPlayerHandle(
 
     override fun seekTo(position: Duration) {
         mediaPlayer.controls().setTime(position.inWholeMilliseconds)
-        emitProgress(mediaPlayer.status().time().milliseconds)
+        emitProgress(position)
     }
 
     override fun skipTime(time: Duration) {
@@ -72,47 +73,31 @@ class VlcjPlayerHandle(
         emitProgress(mediaPlayer.status().time().milliseconds)
     }
 
-    override fun loadMediaLink(mediaLinkId: MediaLinkId) {
-        if (mediaLinkId == currentMediaLinkId) {
-            return
+    override suspend fun openMedia(
+        url: String,
+        startPosition: Duration,
+    ) {
+        if (startPosition == ZERO) {
+            check(mediaPlayer.media().prepare(url))
+        } else {
+            check(mediaPlayer.media().prepare(url, ":start-time=${startPosition.toDouble(SECONDS)}"))
         }
-        currentMediaLinkId = mediaLinkId
-
-        val handle = client.stream.playbackSession(scope, mediaLinkId) { state ->
-            println("[player] $state")
-        }
-        scope.launch {
-            val url = handle.playbackUrl.await()
-            val startPosition = handle.initialPlaybackState.await().position
-            emitProgress(startPosition)
-            println("[player] $url")
-            if (startPosition == ZERO) {
-                check(mediaPlayer.media().prepare(url))
-            } else {
-                check(mediaPlayer.media().prepare(url, ":start-time=${startPosition.toDouble(SECONDS)}"))
-            }
-
-            mediaPlayer.controls().setPause(playWhenReadyFlow.value)
-            if (playWhenReadyFlow.value) {
-                mediaPlayer.controls().play()
-            }
-
-            var lastSentProgress: Duration = startPosition
-            progressFlow.collect { progress ->
-                if (progress < lastSentProgress) {
-                    lastSentProgress = progress
-                } else if ((progress - lastSentProgress) >= PLAYER_STATE_REMOTE_UPDATE_INTERVAL) {
-                    lastSentProgress = progress
-                    handle.update.tryEmit(progress)
-                }
-            }
+        if (playWhenReadyFlow.value) {
+            mediaPlayer.controls().play()
         }
     }
 
+    override fun stopMedia() {
+        mediaPlayer.controls().stop()
+    }
+
     override fun dispose() {
-        mediaPlayer.release()
-        mediaPlayerFactory.release()
         super.dispose()
+        // Runs after any player call that is still in progress.
+        CoroutineScope(dispatcher).launch {
+            mediaPlayer.release()
+            mediaPlayerFactory.release()
+        }
     }
 
     private inner class VlcjEventHandler : MediaPlayerEventListener {
@@ -130,10 +115,10 @@ class VlcjPlayerHandle(
             mediaPlayer: MediaPlayer,
             newCache: Float,
         ) {
-            if (newCache == 100f) {
-                emitState(PlayerHandle.State.BUFFERING)
-            } else {
+            if (newCache >= 100f) {
                 emitState(PlayerHandle.State.READY)
+            } else {
+                emitState(PlayerHandle.State.BUFFERING)
             }
         }
 
@@ -145,14 +130,15 @@ class VlcjPlayerHandle(
             mediaPlayer: MediaPlayer,
             newTime: Long,
         ) {
-            emitProgress(newTime.milliseconds)
+            // Zero is reported before the start position is applied.
+            if (newTime > 0) emitProgress(newTime.milliseconds)
         }
 
         override fun lengthChanged(
             mediaPlayer: MediaPlayer?,
             newLength: Long,
         ) {
-            emitDuration(newLength.milliseconds)
+            if (newLength > 0) emitDuration(newLength.milliseconds)
         }
 
         override fun mediaChanged(
@@ -267,6 +253,7 @@ class VlcjPlayerHandle(
         }
 
         override fun error(mediaPlayer: MediaPlayer?) {
+            fail()
         }
 
         override fun mediaPlayerReady(mediaPlayer: MediaPlayer?) {

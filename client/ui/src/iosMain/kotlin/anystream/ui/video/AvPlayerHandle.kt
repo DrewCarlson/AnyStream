@@ -18,31 +18,29 @@
 package anystream.ui.video
 
 import anystream.client.AnyStreamClient
-import anystream.models.MediaLinkId
-import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.readValue
 import kotlinx.cinterop.useContents
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import observer.ObserverProtocol
+import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.AVFoundation.*
 import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreMedia.CMTimeMakeWithSeconds
 import platform.CoreMedia.kCMTimeZero
 import platform.Foundation.*
-import platform.darwin.NSObject
+import kotlin.coroutines.resume
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
 
 class AvPlayerHandle(
-    private val client: AnyStreamClient,
-) : BasePlayerHandle() {
+    client: AnyStreamClient,
+) : BasePlayerHandle(client, Dispatchers.Main) {
     val player = AVPlayer()
 
-    private var currentMediaId: MediaLinkId? = null
     private var updateStateJob: Job? = null
 
     override fun play() {
@@ -57,79 +55,98 @@ class AvPlayerHandle(
 
     override fun seekTo(position: Duration) {
         player.seekToTime(CMTimeMakeWithSeconds(position.toDouble(SECONDS), 1))
+        emitProgress(position)
     }
 
     override fun skipTime(time: Duration) {
-        val currentPos = CMTimeGetSeconds(player.currentTime()).seconds
-        val newPos = CMTimeMakeWithSeconds((currentPos + time).toDouble(SECONDS), 1)
-        player.seekToTime(newPos)
+        seekTo((progressFlow.value + time).coerceAtLeast(ZERO))
     }
 
-    override fun loadMediaLink(mediaLinkId: MediaLinkId) {
-        if (mediaLinkId == currentMediaId) {
-            return
+    override suspend fun openMedia(
+        url: String,
+        startPosition: Duration,
+    ) {
+        val item = AVPlayerItem.playerItemWithURL(checkNotNull(NSURL.URLWithString(url)))
+        player.replaceCurrentItemWithPlayerItem(item)
+        while (item.status == AVPlayerItemStatusUnknown) {
+            delay(PLAYER_STATE_UPDATE_INTERVAL)
         }
-        currentMediaId = mediaLinkId
-        val handle = client.stream.playbackSession(scope, mediaLinkId) { state ->
-            println("[player] $state")
+        if (item.status == AVPlayerItemStatusReadyToPlay && startPosition > ZERO) {
+            item.seekToStart(startPosition)
         }
-        scope.launch {
-            val url = handle.playbackUrl.await()
-            val startPosition = handle.initialPlaybackState.await().position
-            println("[player] $url")
-            val observer = StatusObserver { status, error ->
-                updateStateJob?.cancel()
-                println("[player] error = ${error?.localizedDescription()}")
-                if (status == AVPlayerStatusReadyToPlay) {
-                    val currentItem = player.currentItem!!
-                    val time = CMTimeMakeWithSeconds(startPosition.toDouble(SECONDS), 1)
-                    val zero = kCMTimeZero.readValue()
-                    player.seekToTime(time, zero, zero)
-                    if (playWhenReadyFlow.value) {
-                        player.play()
-                    }
-                    emitDuration(CMTimeGetSeconds(currentItem.duration()).seconds)
-                    emitProgress(startPosition)
-                    updateStateJob = scope.launch {
-                        while (true) {
-                            val progress = CMTimeGetSeconds(currentItem.currentTime())
-                            emitProgress(progress.seconds)
-                            emitBufferProgress(currentItem.currentBufferedProgress() ?: ZERO)
-                            delay(PLAYER_STATE_UPDATE_INTERVAL)
-                        }
-                    }
-                }
+        if (playWhenReadyFlow.value) {
+            player.play()
+        }
+        updateStateJob = scope.launch {
+            val center = NSNotificationCenter.defaultCenter
+            val observer = center.addObserverForName(
+                name = AVPlayerItemFailedToPlayToEndTimeNotification,
+                `object` = item,
+                queue = NSOperationQueue.mainQueue,
+            ) { notification ->
+                val error = notification?.userInfo?.get(AVPlayerItemFailedToPlayToEndTimeErrorKey)
+                println("[player] playback stopped early: $error")
+                fail()
             }
-            val nsUrl = checkNotNull(NSURL.URLWithString(url))
-            val newItem = AVPlayerItem.playerItemWithURL(nsUrl).apply {
-                addObserver(
-                    observer = observer,
-                    forKeyPath = "status",
-                    options = NSKeyValueObservingOptionNew,
-                    context = null,
-                )
-            }
-            player.replaceCurrentItemWithPlayerItem(newItem)
             try {
-                while (true) {
-                    val currentItem = player.currentItem
-                    if (currentItem != null && player.status == AVPlayerStatusReadyToPlay) {
-                        val currentTime = CMTimeGetSeconds(currentItem.currentTime()).seconds
-                        handle.update.tryEmit(currentTime)
-                        emitProgress(currentTime)
-                    }
-                    delay(PLAYER_STATE_REMOTE_UPDATE_INTERVAL)
-                }
+                updateState(item)
             } finally {
-                newItem.removeObserver(observer, forKeyPath = "status")
+                center.removeObserver(observer)
             }
         }
+    }
+
+    private suspend fun AVPlayerItem.seekToStart(position: Duration) {
+        val time = CMTimeMakeWithSeconds(position.toDouble(SECONDS), 1)
+        val zero = kCMTimeZero.readValue()
+        suspendCancellableCoroutine { continuation ->
+            seekToTime(time, zero, zero) { continuation.resume(Unit) }
+        }
+    }
+
+    private suspend fun updateState(item: AVPlayerItem) {
+        while (true) {
+            if (item.status == AVPlayerItemStatusFailed) {
+                println("[player] playback failed: ${item.error}")
+                fail()
+                return
+            }
+            val progress = CMTimeGetSeconds(item.currentTime()).takeIf(Double::isFinite)?.seconds
+            // The duration is not a number until it is known.
+            val duration = CMTimeGetSeconds(item.duration).takeIf(Double::isFinite)?.seconds
+            progress?.let(::emitProgress)
+            duration?.let(::emitDuration)
+            emitBufferProgress(item.currentBufferedProgress() ?: ZERO)
+            val isStopped = player.timeControlStatus == AVPlayerTimeControlStatusPaused
+            val isAtEnd = progress != null && duration != null && progress >= duration - 1.seconds
+            emitState(
+                when {
+                    player.timeControlStatus == AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate -> {
+                        PlayerHandle.State.BUFFERING
+                    }
+
+                    isStopped && playWhenReadyFlow.value && isAtEnd -> {
+                        PlayerHandle.State.ENDED
+                    }
+
+                    else -> {
+                        PlayerHandle.State.READY
+                    }
+                },
+            )
+            delay(PLAYER_STATE_UPDATE_INTERVAL)
+        }
+    }
+
+    override fun stopMedia() {
+        updateStateJob?.cancel()
+        player.pause()
+        player.replaceCurrentItemWithPlayerItem(null)
     }
 
     override fun dispose() {
-        player.pause()
-        player.replaceCurrentItemWithPlayerItem(null)
         super.dispose()
+        stopMedia()
     }
 
     /**
@@ -149,39 +166,5 @@ class AvPlayerHandle(
             }.firstOrNull { progress in it }
             ?.endInclusive
             ?.seconds
-    }
-}
-
-private class StatusObserver(
-    private val handler: (status: AVPlayerStatus, error: NSError?) -> Unit,
-) : NSObject(),
-    ObserverProtocol {
-    override fun observeValueForKeyPath(
-        keyPath: String?,
-        ofObject: Any?,
-        change: Map<Any?, *>?,
-        context: COpaquePointer?,
-    ) {
-        val value = ofObject as? AVPlayerItem ?: return
-        handler(value.status, value.error)
-        val status = when (value.status) {
-            AVPlayerStatusFailed -> {
-                "AVPlayerStatusFailed"
-            }
-
-            AVPlayerStatusReadyToPlay -> {
-                "AVPlayerStatusReadyToPlay"
-            }
-
-            AVPlayerStatusUnknown -> {
-                "AVPlayerStatusUnknown"
-            }
-
-            else -> {
-                println("Unknown player status: ${value.status}")
-                null
-            }
-        }
-        println("Player Status: $status")
     }
 }

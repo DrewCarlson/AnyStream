@@ -52,44 +52,65 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.contentType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.retryWhen
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.time.Duration.Companion.seconds
+
+private const val LIBRARIES_KEY = "libraries"
 
 class LibraryApiClient(
     private val core: AnyStreamApiCore,
     private val dataStore: SessionDataStore,
 ) {
-    val libraries: StateFlow<List<Library>> =
-        core.sessionManager
-            .userFlow
-            .map { user ->
+    private val librariesState = MutableStateFlow<List<Library>>(emptyList())
+
+    /** Starts from the stored list and is replaced by every successful [getLibraries]. */
+    val libraries: StateFlow<List<Library>> = librariesState.asStateFlow()
+
+    init {
+        core.scope.launch {
+            core.sessionManager.userFlow.collectLatest { user ->
                 if (user == null) {
-                    dataStore.remove("libraries")
-                    emptyList()
+                    dataStore.remove(LIBRARIES_KEY)
+                    librariesState.value = emptyList()
                 } else {
-                    val cachedList: List<Library>? = try {
-                        dataStore
-                            .read("libraries")
-                            ?.run(json::decodeFromString)
-                    } catch (_: Throwable) {
-                        dataStore.remove("libraries")
-                        null
-                    }
-                    cachedList ?: getLibraries().also { newList ->
-                        dataStore.write("libraries", json.encodeToString(newList))
-                    }
+                    loadLibraries()
                 }
-            }.retryWhen { _, count ->
-                delay((2.seconds * count.toInt()).coerceAtMost(15.seconds))
-                true
-            }.stateIn(core.scope, SharingStarted.Eagerly, emptyList())
+            }
+        }
+    }
+
+    private suspend fun loadLibraries() {
+        val cached = readCachedLibraries()
+        if (cached != null) librariesState.value = cached
+        var attempt = 0
+        while (true) {
+            try {
+                getLibraries()
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                if (cached != null) return
+                delay((2.seconds * attempt++).coerceAtMost(15.seconds))
+            }
+        }
+    }
+
+    private fun readCachedLibraries(): List<Library>? =
+        try {
+            dataStore.read(LIBRARIES_KEY)?.run(json::decodeFromString)
+        } catch (_: Throwable) {
+            dataStore.remove(LIBRARIES_KEY)
+            null
+        }
 
     suspend fun getHomeData(): HomeResponse = core.http.get("/api/home").bodyOrThrow()
 
@@ -130,7 +151,13 @@ class LibraryApiClient(
             }.bodyOrThrow()
 
     suspend fun getLibraries(): List<Library> {
-        return core.http.get("/api/library").bodyOrThrow()
+        val newList: List<Library> = core.http.get("/api/library").bodyOrThrow()
+        // The user may have logged out while the request was running.
+        if (core.sessionManager.fetchUser() != null) {
+            dataStore.write(LIBRARIES_KEY, json.encodeToString(newList))
+            librariesState.value = newList
+        }
+        return newList
     }
 
     suspend fun addLibraryFolder(

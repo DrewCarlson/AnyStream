@@ -27,6 +27,7 @@ interface PlayerHandle {
         BUFFERING,
         READY,
         ENDED,
+        ERROR,
     }
 
     val progressFlow: StateFlow<Duration>
@@ -36,10 +37,16 @@ interface PlayerHandle {
     val bufferProgressPercentFlow: StateFlow<Float>
     val playWhenReadyFlow: StateFlow<Boolean>
     val stateFlow: StateFlow<State>
+
+    /** A short message for the user while in [State.ERROR]. */
+    val errorMessageFlow: StateFlow<String?>
     val canSkipForward: StateFlow<Boolean>
     val canSkipBackward: StateFlow<Boolean>
 
     fun loadMediaLink(mediaLinkId: MediaLinkId)
+
+    /** Load the current media again, continuing from the last position. */
+    fun retry()
 
     fun play()
 

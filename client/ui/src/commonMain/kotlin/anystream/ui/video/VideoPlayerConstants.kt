@@ -17,7 +17,5 @@
  */
 package anystream.ui.video
 
-import kotlin.time.Duration.Companion.seconds
-
 internal const val PLAYER_STATE_UPDATE_INTERVAL = 250L
-internal val PLAYER_STATE_REMOTE_UPDATE_INTERVAL = 5.seconds
+internal const val PLAYBACK_FAILED = "This video could not be played"

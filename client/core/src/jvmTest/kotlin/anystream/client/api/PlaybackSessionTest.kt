@@ -1,0 +1,245 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.client.api
+
+import anystream.client.SessionManager
+import anystream.client.json
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.PlaybackState
+import anystream.models.PlaybackStateId
+import anystream.models.UserId
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.server.application.install
+import io.ktor.server.routing.routing
+import io.ktor.server.testing.testApplication
+import io.ktor.server.websocket.DefaultWebSocketServerSession
+import io.ktor.server.websocket.webSocket
+import io.ktor.websocket.CloseReason
+import io.ktor.websocket.Frame
+import io.ktor.websocket.close
+import io.ktor.websocket.readText
+import io.ktor.websocket.send
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import java.net.ServerSocket
+import java.net.Socket
+import java.security.MessageDigest
+import java.util.Base64
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
+import io.ktor.client.plugins.websocket.WebSockets as ClientWebSockets
+import io.ktor.server.websocket.WebSockets as ServerWebSockets
+
+private val MEDIA_LINK_ID = MediaLinkId("link")
+
+class PlaybackSessionTest :
+    FunSpec({
+        test("a stream that cannot start fails with the server's reason") {
+            withSession(
+                server = { close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, "File is missing")) },
+            ) { handle, _ ->
+                shouldThrow<PlaybackSessionException> {
+                    handle.initialPlaybackState.await()
+                }.message shouldBe "File is missing"
+                shouldThrow<PlaybackSessionException> { handle.playbackUrl.await() }
+                handle.failure.value?.message shouldBe "File is missing"
+            }
+        }
+
+        test("a session ended by the server is reported") {
+            val stop = CompletableDeferred<Unit>()
+            withSession(
+                server = {
+                    sendState()
+                    stop.await()
+                    close(CloseReason(CloseReason.Codes.GOING_AWAY, "Session ended by server"))
+                },
+            ) { handle, _ ->
+                handle.initialPlaybackState.await().mediaLinkId shouldBe MEDIA_LINK_ID
+                handle.failure.value shouldBe null
+                stop.complete(Unit)
+                handle.failure
+                    .filterNotNull()
+                    .first()
+                    .message shouldBe "Session ended by server"
+            }
+        }
+
+        test("a dropped connection is reported") {
+            ServerSocket(0).use { server ->
+                val connection = launch(Dispatchers.IO) { server.accept().use(::sendStateFrame) }
+                val sessionManager = SessionManager(InMemoryDataStore()).apply { writeToken("token") }
+                val core = AnyStreamApiCore(
+                    "http://localhost:${server.localPort}",
+                    HttpClient(CIO) { install(ClientWebSockets) },
+                    sessionManager,
+                )
+                val handle = StreamApiClient(core).playbackSession(core.scope, MEDIA_LINK_ID)
+                withTimeout(10_000) {
+                    handle.initialPlaybackState.await().mediaLinkId shouldBe MEDIA_LINK_ID
+                    handle.failure
+                        .filterNotNull()
+                        .first()
+                        .message shouldBe "The connection to the server was lost"
+                }
+                connection.join()
+                core.http.close()
+                core.scope.cancel()
+            }
+        }
+
+        test("cancelling the caller's scope sends only the latest position and is not a failure") {
+            val positions = Channel<Duration>(Channel.UNLIMITED)
+            withSession(
+                server = {
+                    sendState()
+                    for (frame in incoming) {
+                        val text = (frame as Frame.Text).readText()
+                        positions.send(json.decodeFromString<PlaybackState>(text).position)
+                    }
+                    positions.close()
+                },
+            ) { handle, scope ->
+                handle.initialPlaybackState.await()
+                handle.updatePosition(1.seconds)
+                handle.updatePosition(2.seconds)
+                scope.cancel()
+                positions.receive() shouldBe 2.seconds
+                positions.receiveCatching().isClosed shouldBe true
+                handle.failure.value shouldBe null
+            }
+        }
+
+        test("closing before the stream starts disconnects without a failure") {
+            val connected = CompletableDeferred<Unit>()
+            val disconnected = CompletableDeferred<Unit>()
+            withSession(
+                server = {
+                    connected.complete(Unit)
+                    try {
+                        incoming.receiveCatching()
+                    } finally {
+                        disconnected.complete(Unit)
+                    }
+                },
+            ) { handle, _ ->
+                connected.await()
+                handle.close()
+                handle.initialPlaybackState.join()
+                handle.initialPlaybackState.isCancelled shouldBe true
+                disconnected.await()
+                handle.failure.value shouldBe null
+            }
+        }
+
+        test("a server that cannot be reached is a failure") {
+            val (core, _) = fakeCore { error("unreachable") }
+            val handle = StreamApiClient(core).playbackSession(core.scope, MEDIA_LINK_ID)
+            withTimeout(10_000) {
+                shouldThrow<PlaybackSessionException> { handle.playbackUrl.await() }
+            }
+            core.scope.cancel()
+        }
+    })
+
+private fun playbackStateJson(): String {
+    val now = Clock.System.now()
+    return json.encodeToString(
+        PlaybackState(
+            id = PlaybackStateId("token"),
+            mediaLinkId = MEDIA_LINK_ID,
+            metadataId = MetadataId("movie"),
+            userId = UserId("user"),
+            position = 0.seconds,
+            runtime = 1.hours,
+            createdAt = now,
+            updatedAt = now,
+        ),
+    )
+}
+
+private suspend fun DefaultWebSocketServerSession.sendState() = send(playbackStateJson())
+
+/** Accepts a websocket and sends the playback state, leaving out the close frame. */
+private fun sendStateFrame(socket: Socket) {
+    val key = socket
+        .getInputStream()
+        .bufferedReader()
+        .lineSequence()
+        .takeWhile { it.isNotEmpty() }
+        .first { it.startsWith("Sec-WebSocket-Key:", ignoreCase = true) }
+        .substringAfter(':')
+        .trim()
+    val accept = Base64.getEncoder().encodeToString(
+        MessageDigest.getInstance("SHA-1").digest("${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11".toByteArray()),
+    )
+    val body = playbackStateJson().toByteArray()
+    socket.getOutputStream().apply {
+        write(
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: $accept\r\n\r\n"
+                .toByteArray(),
+        )
+        write(byteArrayOf(0x81.toByte(), 126, (body.size shr 8).toByte(), body.size.toByte()))
+        write(body)
+        flush()
+    }
+    Thread.sleep(200)
+}
+
+private suspend fun withSession(
+    server: suspend DefaultWebSocketServerSession.() -> Unit,
+    block: suspend (PlaybackSessionHandle, CoroutineScope) -> Unit,
+) = testApplication {
+    application {
+        install(ServerWebSockets)
+        routing {
+            webSocket("/api/ws/stream/link/state") {
+                incoming.receive() // token
+                incoming.receive() // capabilities
+                server()
+            }
+        }
+    }
+    val sessionManager = SessionManager(InMemoryDataStore()).apply { writeToken("token") }
+    val core = AnyStreamApiCore("http://localhost", createClient { install(ClientWebSockets) }, sessionManager)
+    val scope = CoroutineScope(Dispatchers.Default + Job())
+    try {
+        withTimeout(10_000) {
+            block(StreamApiClient(core).playbackSession(scope, MEDIA_LINK_ID), scope)
+        }
+    } finally {
+        scope.cancel()
+        core.http.close()
+        core.scope.cancel()
+    }
+}

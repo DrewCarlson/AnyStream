@@ -22,11 +22,15 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,8 +41,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import anystream.client.AnyStreamClient
+import anystream.models.MediaLinkId
+import anystream.models.api.EpisodeResponse
+import anystream.models.api.MovieResponse
+import anystream.models.toMediaItem
 import anystream.presentation.player.VideoPlayerModel
 import anystream.ui.LocalAppGraph
 import anystream.ui.generated.resources.*
@@ -46,6 +59,7 @@ import anystream.ui.util.EnableFullscreen
 import anystream.ui.util.PLAYER_CONTROLS_VISIBILITY
 import anystream.ui.util.noRippleClickable
 import anystream.util.formatted
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.painterResource
 
@@ -55,17 +69,25 @@ internal fun VideoPlayer(
     modifier: Modifier = Modifier,
 ) {
     val appGraph = LocalAppGraph.current
-    val playerViewModel = viewModel { PlayerViewModel(playerHandle = appGraph.playerHandle()) }
+    // Scoped to this screen so leaving it disposes the player, but config changes do not.
+    val viewModelStoreOwner = rememberViewModelStoreOwner()
+    val playerViewModel = viewModel(viewModelStoreOwner) { PlayerViewModel(playerHandle = appGraph.playerHandle()) }
     val playerHandle = playerViewModel.playerHandle
     var shouldShowControls by remember { mutableStateOf(true) }
     val isPlaying by playerHandle.playWhenReadyFlow.collectAsState()
+    val playerState by playerHandle.stateFlow.collectAsState()
+    val errorMessage by playerHandle.errorMessageFlow.collectAsState()
+    val title by produceState<String?>(null, model.mediaLinkId) {
+        value = null
+        value = fetchTitle(appGraph.client, model.mediaLinkId)
+    }
 
     EnableFullscreen(isUserRequested = false)
 
-    LaunchedEffect(shouldShowControls) {
-        if (shouldShowControls) {
+    LaunchedEffect(shouldShowControls, isPlaying) {
+        if (shouldShowControls && isPlaying) {
             delay(PLAYER_CONTROLS_VISIBILITY)
-            shouldShowControls = !isPlaying
+            shouldShowControls = false
         }
     }
 
@@ -78,11 +100,17 @@ internal fun VideoPlayer(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(Unit) {
+            .then(
+                if (isPlaying && playerState.isActive) Modifier.keepScreenOn() else Modifier,
+            ).pointerInput(Unit) {
+                detectTapGestures { shouldShowControls = !shouldShowControls }
+            }.pointerInput(Unit) {
                 var lastPosition: Offset? = null
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
+                        // Touch moves are part of a tap, which toggles the controls.
+                        if (event.changes.first().type != PointerType.Mouse) continue
                         when (event.type) {
                             PointerEventType.Exit -> {
                                 shouldShowControls = false
@@ -94,10 +122,6 @@ internal fun VideoPlayer(
                                     shouldShowControls = true
                                     lastPosition = change.position
                                 }
-                            }
-
-                            PointerEventType.Press -> {
-                                shouldShowControls = true
                             }
 
                             else -> {
@@ -114,9 +138,21 @@ internal fun VideoPlayer(
                 .fillMaxSize(),
         )
 
+        if (playerState == PlayerHandle.State.BUFFERING) {
+            CircularProgressIndicator(color = Color.White)
+        }
+
+        errorMessage?.let { message ->
+            PlayerErrorPanel(
+                message = message,
+                onRetry = playerHandle::retry,
+                onClose = model.onClose,
+            )
+        }
+
         // Top bar controls
         AnimatedVisibility(
-            visible = shouldShowControls,
+            visible = shouldShowControls && errorMessage == null,
             modifier = Modifier
                 .align(Alignment.TopCenter),
             enter = slideInVertically { -it },
@@ -140,23 +176,13 @@ internal fun VideoPlayer(
                         .noRippleClickable(onClick = model.onClose),
                 )
 
-                /*Text(
-                    text = "TODO: Metadata title",
+                Text(
+                    text = title.orEmpty(),
                     style = MaterialTheme.typography.headlineSmall,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )*/
-
-                Spacer(Modifier.weight(1f))
-
-                Image(
-                    painterResource(Res.drawable.ic_cast),
-                    colorFilter = ColorFilter.tint(Color.White),
-                    contentDescription = "Cast playback to device",
-                    modifier = Modifier
-                        .size(38.dp)
-                        .noRippleClickable { },
+                    modifier = Modifier.weight(1f),
                 )
 
                 Image(
@@ -173,7 +199,7 @@ internal fun VideoPlayer(
 
         // Bottom bar controls
         AnimatedVisibility(
-            visible = shouldShowControls,
+            visible = shouldShowControls && errorMessage == null,
             modifier = Modifier
                 .padding(WindowInsets.navigationBars.asPaddingValues())
                 .align(Alignment.BottomCenter),
@@ -285,18 +311,6 @@ internal fun VideoPlayer(
                     val canSkipForward by playerHandle.canSkipForward.collectAsState()
                     val canSkipBackward by playerHandle.canSkipBackward.collectAsState()
 
-                    // Previous button
-                    Image(
-                        painter = painterResource(Res.drawable.ic_next),
-                        colorFilter = ColorFilter.tint(Color.White),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(24.dp)
-                            .alpha(disabledAlpha)
-                            .rotate(180f)
-                            .noRippleClickable {},
-                    )
-
                     // Backward button
                     Image(
                         painter = painterResource(Res.drawable.ic_backward),
@@ -335,19 +349,54 @@ internal fun VideoPlayer(
                             .size(24.dp)
                             .noRippleClickable { playerHandle.skipForward() },
                     )
-
-                    // Next button
-                    Image(
-                        painter = painterResource(Res.drawable.ic_next),
-                        colorFilter = ColorFilter.tint(Color.White),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .alpha(disabledAlpha)
-                            .size(24.dp)
-                            .noRippleClickable {},
-                    )
                 }
             }
+        }
+    }
+}
+
+private val PlayerHandle.State.isActive: Boolean
+    get() = this == PlayerHandle.State.BUFFERING || this == PlayerHandle.State.READY
+
+private suspend fun fetchTitle(
+    client: AnyStreamClient,
+    mediaLinkId: MediaLinkId,
+): String? {
+    val item = try {
+        when (val metadata = client.library.findMediaLink(mediaLinkId).metadata) {
+            is MovieResponse -> metadata.toMediaItem()
+            is EpisodeResponse -> metadata.toMediaItem(concise = true)
+            else -> null
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
+    }
+    return item?.run { listOfNotNull(contentTitle, subtitle1, subtitle2).joinToString(" · ") }
+}
+
+@Composable
+private fun PlayerErrorPanel(
+    message: String,
+    onRetry: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.padding(26.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        Text(
+            text = message,
+            color = Color.White,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = onRetry) { Text("Retry") }
+            OutlinedButton(onClick = onClose) { Text("Close") }
         }
     }
 }

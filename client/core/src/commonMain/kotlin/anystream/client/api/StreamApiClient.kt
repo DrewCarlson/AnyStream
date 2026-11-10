@@ -24,7 +24,7 @@ import anystream.models.MediaLinkId
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
 import anystream.models.api.PlaybackSessions
-import io.ktor.client.plugins.websocket.receiveDeserialized
+import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.sendSerialized
 import io.ktor.client.plugins.websocket.wss
 import io.ktor.client.request.delete
@@ -32,22 +32,37 @@ import io.ktor.client.request.get
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.URLBuilder
 import io.ktor.http.path
-import io.ktor.utils.io.CancellationException
+import io.ktor.websocket.Frame
+import io.ktor.websocket.close
+import io.ktor.websocket.readText
 import io.ktor.websocket.send
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.sample
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+private const val CONNECTION_LOST = "The connection to the server was lost"
+private const val ABNORMAL_CLOSE_CODE: Short = 1006
+private val START_TIMEOUT = 60.seconds
+private val CLOSE_TIMEOUT = 5.seconds
+private val POSITION_UPDATE_INTERVAL = 5.seconds
 
 class StreamApiClient(
     private val core: AnyStreamApiCore,
@@ -56,53 +71,117 @@ class StreamApiClient(
         return core.http.get("/api/stream").bodyOrThrow()
     }
 
+    /**
+     * Open a playback session for [mediaLinkId], ending it when [scope] is
+     * cancelled or [PlaybackSessionHandle.close] is called.
+     */
     fun playbackSession(
         scope: CoroutineScope,
         mediaLinkId: MediaLinkId,
-        onClosed: () -> Unit = {},
-        init: (state: PlaybackState) -> Unit,
     ): PlaybackSessionHandle {
-        val currentState = MutableStateFlow<PlaybackState?>(null)
-        val progressFlow = MutableSharedFlow<Duration>(0, 1, BufferOverflow.DROP_OLDEST)
         val clientCapabilities = createPlatformClientCapabilities()
-        val job = scope.launch {
+        val initialState = CompletableDeferred<PlaybackState>()
+        val playbackUrl = CompletableDeferred<String>()
+        val failure = MutableStateFlow<PlaybackSessionException?>(null)
+        val latestPosition = MutableStateFlow<Duration?>(null)
+        val closeRequested = CompletableDeferred<Unit>()
+
+        // Outlives the caller's scope so the last position can still be sent.
+        val job = core.scope.launch {
+            val connection = coroutineContext.job
+            val startGuard = launch {
+                closeRequested.await()
+                if (!initialState.isCompleted) connection.cancel()
+            }
             try {
                 core.http.wss(path = "/api/ws/stream/${mediaLinkId.value}/state") {
                     send(core.sessionManager.fetchToken()!!)
-
                     sendSerialized(clientCapabilities)
 
-                    val playbackState = receiveDeserialized<PlaybackState>()
-                    currentState.value = playbackState
-                    init(playbackState)
-                    progressFlow
-                        .sample(5000)
-                        .distinctUntilChanged()
-                        .collect { progress ->
-                            currentState.update { it?.copy(position = progress) }
-                            sendSerialized(currentState.value!!)
-                        }
+                    val state = receivePlaybackState()
+                    initialState.complete(state)
+                    playbackUrl.complete(createHlsStreamUrl(state.mediaLinkId, state.id, clientCapabilities))
+                    syncPosition(state, latestPosition, closeRequested)
                 }
             } catch (e: Throwable) {
-                // TODO: this will need to signal the consumer so it can:
-                //   - display error message to user
-                //   - enter idle state and prepare for new playback
-                if (e !is CancellationException) {
-                    println("Playback session failed: ${e.message}")
-                    e.printStackTrace()
+                if (!closeRequested.isCompleted) {
+                    val error = e as? PlaybackSessionException
+                        ?: PlaybackSessionException(CONNECTION_LOST, e)
+                    failure.value = error
+                    initialState.completeExceptionally(error)
+                    playbackUrl.completeExceptionally(error)
                 }
+            } finally {
+                startGuard.cancel()
             }
         }
-        job.invokeOnCompletion { onClosed() }
+        job.invokeOnCompletion {
+            initialState.cancel()
+            playbackUrl.cancel()
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                job.join()
+            } finally {
+                closeRequested.complete(Unit)
+            }
+        }
         return PlaybackSessionHandle(
-            update = progressFlow,
-            cancel = { job.cancel() },
-            initialPlaybackState = scope.async { currentState.filterNotNull().first() },
-            playbackUrl = scope.async {
-                currentState
-                    .filterNotNull()
-                    .map { createHlsStreamUrl(it.mediaLinkId, it.id, clientCapabilities) }
-                    .first()
+            initialPlaybackState = initialState,
+            playbackUrl = playbackUrl,
+            failure = failure.asStateFlow(),
+            latestPosition = latestPosition,
+            closeRequested = closeRequested,
+        )
+    }
+
+    private suspend fun DefaultClientWebSocketSession.receivePlaybackState(): PlaybackState {
+        val frame = withTimeoutOrNull(START_TIMEOUT) { incoming.receiveCatching() }
+            ?: throw PlaybackSessionException("The server took too long to start playback")
+        return (frame.getOrNull() as? Frame.Text)
+            ?.let { json.decodeFromString<PlaybackState>(it.readText()) }
+            ?: throw closedByServer("The server could not start playback")
+    }
+
+    /** Sends position updates until the client closes the session, throws when the server ends it. */
+    private suspend fun DefaultClientWebSocketSession.syncPosition(
+        state: PlaybackState,
+        latestPosition: StateFlow<Duration?>,
+        closeRequested: Deferred<Unit>,
+    ) = coroutineScope {
+        val updates = latestPosition
+            .filterNotNull()
+            .sample(POSITION_UPDATE_INTERVAL)
+            .onEach { sendSerialized(state.copy(position = it)) }
+            // A failed send means the socket closed, which is handled below.
+            .catch { }
+            .launchIn(this)
+        val serverClosed = incoming
+            .consumeAsFlow()
+            .catch { }
+            .launchIn(this)
+        select {
+            closeRequested.onAwait { }
+            serverClosed.onJoin { }
+        }
+        updates.cancelAndJoin()
+        if (!closeRequested.isCompleted) {
+            throw closedByServer("The server ended playback")
+        }
+        withTimeoutOrNull(CLOSE_TIMEOUT) {
+            latestPosition.value?.let { sendSerialized(state.copy(position = it)) }
+            close()
+            serverClosed.join()
+        }
+        serverClosed.cancel()
+    }
+
+    private suspend fun DefaultClientWebSocketSession.closedByServer(defaultMessage: String): PlaybackSessionException {
+        val reason = withTimeoutOrNull(CLOSE_TIMEOUT) { runCatching { closeReason.await() }.getOrNull() }
+        return PlaybackSessionException(
+            when {
+                reason == null || reason.code == ABNORMAL_CLOSE_CODE -> CONNECTION_LOST
+                else -> reason.message.ifBlank { defaultMessage }
             },
         )
     }
@@ -129,9 +208,30 @@ class StreamApiClient(
     }
 }
 
-class PlaybackSessionHandle(
+/** A playback session that could not start or ended without the client closing it. */
+class PlaybackSessionException(
+    override val message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)
+
+/**
+ * [initialPlaybackState] and [playbackUrl] throw the [failure] if the session
+ * cannot start, and are cancelled if it is closed first.
+ */
+class PlaybackSessionHandle internal constructor(
     val initialPlaybackState: Deferred<PlaybackState>,
     val playbackUrl: Deferred<String>,
-    val update: MutableSharedFlow<Duration>,
-    val cancel: () -> Unit,
-)
+    val failure: StateFlow<PlaybackSessionException?>,
+    private val latestPosition: MutableStateFlow<Duration?>,
+    private val closeRequested: CompletableDeferred<Unit>,
+) {
+    /** Report the current position, this can be called as often as needed. */
+    fun updatePosition(position: Duration) {
+        latestPosition.value = position
+    }
+
+    /** End the session after sending the latest position. */
+    fun close() {
+        closeRequested.complete(Unit)
+    }
+}
