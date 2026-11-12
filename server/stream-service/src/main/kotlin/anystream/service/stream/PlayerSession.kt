@@ -21,7 +21,12 @@ import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.PlaybackSessionId
 import anystream.models.PlaybackState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import java.nio.file.Path
 import java.security.SecureRandom
+import kotlin.io.path.fileSize
+import kotlin.io.path.getLastModifiedTime
 
 private const val STREAM_TOKEN_BYTES = 32
 
@@ -36,7 +41,12 @@ class PlayerSession internal constructor(
     val hasVideo: Boolean,
     val hasAudio: Boolean,
     val audioTrack: Int?,
+    /** Only for [PlaybackMethod.DIRECT]. */
+    val original: OriginalFile? = null,
 ) {
+    /** Ends with the session, parent of everything that only exists for it. */
+    val job: Job = SupervisorJob()
+
     /** Authorizes stream requests, where players cannot send a session header. */
     val token: String = ByteArray(STREAM_TOKEN_BYTES).also(random::nextBytes).toHexString()
 
@@ -44,4 +54,20 @@ class PlayerSession internal constructor(
     @Volatile
     var state: PlaybackState = initialState
         internal set
+
+    internal fun end() = job.cancel()
+}
+
+/** A media file that is played as it is. */
+class OriginalFile internal constructor(
+    val path: Path,
+    /** One of [MediaInfo.container]. */
+    val container: String,
+) {
+    /** Another one means that the file was replaced. */
+    val version: String = readVersion()
+
+    internal fun isUnchanged(): Boolean = runCatching { readVersion() }.getOrNull() == version
+
+    private fun readVersion() = "${path.fileSize()}-${path.getLastModifiedTime().toMillis()}"
 }

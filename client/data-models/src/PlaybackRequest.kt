@@ -28,4 +28,7 @@ data class PlaybackRequest(
     val capabilities: ClientCapabilities? = null,
     /** The token of the previous session of this player, which the server ends first. */
     val replaces: String? = null,
+    /** What the player couldn't play, only later methods are chosen. */
+    @Serializable(with = PlaybackMethodSerializer::class)
+    val failedMethod: PlaybackMethod? = null,
 )

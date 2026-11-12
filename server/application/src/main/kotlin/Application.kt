@@ -64,6 +64,7 @@ import kotlin.io.path.absolutePathString
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 private val configFileSuffixes = listOf("yml", "yaml")
@@ -100,14 +101,26 @@ suspend fun main() {
 
     embeddedServer(
         Netty,
-        port = config.port,
-        host = config.host,
+        configure = { configureEngine(config.host, config.port) },
     ) {
         val serverGraph = createGraphFactory<ServerGraph.Factory>()
             .create(config, this)
         installStatusPages()
         module(serverGraph)
     }.startSuspend(wait = true)
+}
+
+internal fun NettyApplicationEngine.Configuration.configureEngine(
+    host: String,
+    port: Int,
+) {
+    connector {
+        this.host = host
+        this.port = port
+    }
+    // A paused player stops reading its file, the default closes the connection after 10 seconds.
+    responseWriteTimeoutSeconds = 30.minutes.inWholeSeconds.toInt()
+    tcpKeepAlive = true
 }
 
 fun Application.module(serverGraph: ServerGraph) {

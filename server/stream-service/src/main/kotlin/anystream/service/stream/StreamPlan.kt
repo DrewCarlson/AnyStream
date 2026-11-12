@@ -74,16 +74,17 @@ internal suspend fun createStreamPlan(
     info: MediaInfo,
     capabilities: ClientCapabilities,
     segmentDuration: Duration,
+    failedMethod: PlaybackMethod? = null,
     findKeyframes: suspend () -> List<Duration>?,
 ): StreamPlan {
-    val preferred = choosePlayback(info, capabilities)
+    val preferred = choosePlayback(info, capabilities, failedMethod)
     val copiedSegments = when {
         info.video == null || !preferred.copyVideo -> null
         else -> findKeyframes()?.let { planCopiedSegments(it, info.runtime, info.video.start) }
     }
     val choice = when {
         info.video == null || !preferred.copyVideo || copiedSegments != null -> preferred
-        else -> choosePlayback(info, capabilities, allowVideoCopy = false)
+        else -> choosePlayback(info, capabilities, failedMethod, allowVideoCopy = false)
     }
     return StreamPlan(
         info = info,

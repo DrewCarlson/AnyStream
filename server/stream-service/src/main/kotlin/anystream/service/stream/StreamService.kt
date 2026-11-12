@@ -28,11 +28,13 @@ import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.nio.file.FileSystem
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -118,12 +120,20 @@ class StreamService(
 
         val info = mediaFileProbe.probeFile(file)
             ?: throw StreamStartException("The media file is missing or can't be read")
-        // Original files can't be served yet.
-        val capabilities = request.toCapabilities().copy(direct = emptyList())
-        val plan = createStreamPlan(info, capabilities, SEGMENT_DURATION) {
-            mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
+        val capabilities = request.toCapabilities()
+        val original = info.container
+            ?.takeIf { choosePlayback(info, capabilities, request.failedMethod).isDirect }
+            ?.let { openOriginal(file, it) }
+        val plan = if (original != null) {
+            null
+        } else {
+            createStreamPlan(info, capabilities, SEGMENT_DURATION, request.failedMethod) {
+                mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
+            }
         }
-        logger.debug("Playing {} as {}, reasons: {}", file, plan.method, plan.reasons)
+        val method = plan?.method ?: PlaybackMethod.DIRECT
+        val reasons = plan?.reasons.orEmpty()
+        logger.debug("Playing {} as {}, reasons: {}", file, method, reasons)
         val session = stateLock.withLock {
             // Every session of a user and file has the same state id, so only one row is stored.
             val state = queries.fetchPlaybackState(mediaLinkId, userId)
@@ -141,11 +151,12 @@ class StreamService(
             PlayerSession(
                 id = PlaybackSessionId(ObjectId.next()),
                 initialState = state,
-                method = plan.method,
-                reasons = plan.reasons,
+                method = method,
+                reasons = reasons,
                 hasVideo = info.video != null,
                 hasAudio = info.audio != null,
                 audioTrack = info.audio?.position,
+                original = original,
             ).also { sessions[it.token] = it }
         }
         try {
@@ -153,14 +164,16 @@ class StreamService(
                 ?.let(sessions::get)
                 ?.takeIf { it.state.userId == userId }
                 ?.let { endSession(it) }
-            transcodeSessionManager.startSession(
-                id = session.id,
-                mediaLinkId = mediaLinkId,
-                mediaFile = file,
-                outputDir = transcodePath.resolve(session.state.id.value),
-                plan = plan,
-                startAt = session.state.position,
-            )
+            if (plan != null) {
+                transcodeSessionManager.startSession(
+                    id = session.id,
+                    mediaLinkId = mediaLinkId,
+                    mediaFile = file,
+                    outputDir = transcodePath.resolve(session.state.id.value),
+                    plan = plan,
+                    startAt = session.state.position,
+                )
+            }
             if (!isSessionActive(session)) throw StreamStartException("The stream was stopped")
         } catch (e: Throwable) {
             endSession(session)
@@ -168,6 +181,16 @@ class StreamService(
         }
         return session
     }
+
+    private suspend fun openOriginal(
+        file: Path,
+        container: String,
+    ): OriginalFile =
+        try {
+            withContext(IO) { OriginalFile(file, container) }
+        } catch (_: IOException) {
+            throw StreamStartException("The media file is missing or can't be read")
+        }
 
     /** Positions that are not stored yet are only known by the active sessions. */
     private fun findActiveState(
@@ -227,7 +250,7 @@ class StreamService(
         session: PlayerSession,
         deleteOutput: Boolean,
     ): Boolean {
-        if (!sessions.remove(session.token, session)) return false
+        if (!removeSession(session)) return false
         withContext(NonCancellable) {
             forgetIfWatched(session)
             endSession(session, deleteOutput)
@@ -244,8 +267,24 @@ class StreamService(
         session: PlayerSession,
         deleteOutput: Boolean = true,
     ) {
-        sessions.remove(session.token)
+        removeSession(session)
         withContext(NonCancellable) { transcodeSessionManager.stopSession(session.id, deleteOutput) }
+    }
+
+    private fun removeSession(session: PlayerSession): Boolean {
+        val isRemoved = sessions.remove(session.token, session)
+        session.end()
+        return isRemoved
+    }
+
+    /** Null unless the session plays the original file, and when that was replaced since. */
+    suspend fun getOriginalSession(
+        mediaLinkId: MediaLinkId,
+        token: String,
+    ): PlayerSession? {
+        val session = findSession(mediaLinkId, token) ?: return null
+        val original = session.original ?: return null
+        return session.takeIf { withContext(IO) { original.isUnchanged() } }
     }
 
     fun getPlaylist(
@@ -276,7 +315,7 @@ class StreamService(
     /** Stop all sessions and delete their files. */
     suspend fun stopAll() {
         val stopped = activeSessions()
-        sessions.clear()
+        stopped.forEach { removeSession(it) }
         transcodeSessionManager.stopAll()
         stopped.forEach { forgetIfWatched(it) }
     }

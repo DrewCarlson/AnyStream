@@ -24,6 +24,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.PlayableFormat
 import anystream.models.PlaybackMethod
+import anystream.models.PlaybackReason
 import anystream.models.PlaybackRequest
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
@@ -32,6 +33,7 @@ import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
+import io.kotest.engine.spec.tempfile
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
@@ -103,12 +105,13 @@ class StreamServiceTest :
             updatedAt = Clock.System.now(),
         )
 
-        val queries = FakeQueries(
+        fun createMediaLink(path: String) =
             mockk<MediaLink> {
-                every { filePath } returns "/movie.mkv"
+                every { filePath } returns path
                 every { metadataId } returns savedState.metadataId
-            },
-        )
+            }
+
+        val queries = FakeQueries(createMediaLink("/movie.mkv"))
         val rows = queries.rows
         val probe = mockk<MediaFileProbe> {
             coEvery { probeFile(any()) } returns
@@ -120,8 +123,14 @@ class StreamServiceTest :
             rows += savedState
         }
 
-        fun serviceFor(encoder: FakeEncoder = FakeEncoder()) =
-            StreamService(queries, probe, TranscodeSessionManager(encoder), tempdir().toPath(), FileSystems.getDefault())
+        val playsOriginal = PlaybackRequest(
+            capabilities = ClientCapabilities(direct = listOf(PlayableFormat(setOf("mkv"), audio = listOf(AudioFormat("aac"))))),
+        )
+
+        fun serviceFor(
+            encoder: FakeEncoder = FakeEncoder(),
+            storage: StreamServiceQueries = queries,
+        ) = StreamService(storage, probe, TranscodeSessionManager(encoder), tempdir().toPath(), FileSystems.getDefault())
 
         suspend fun StreamService.start(
             request: PlaybackRequest = client,
@@ -270,13 +279,62 @@ class StreamServiceTest :
             service.stopAll()
         }
 
-        test("original files are not used yet") {
-            val service = serviceFor()
+        test("an original file is played without converting it") {
+            val file = tempfile(suffix = ".mkv").apply { writeText("movie") }
+            val encoder = FakeEncoder()
+            val service = serviceFor(encoder, FakeQueries(createMediaLink(file.path)))
+            val direct = service.start(playsOriginal)
+            direct.method shouldBe PlaybackMethod.DIRECT
+            direct.reasons shouldBe emptySet()
+            service.getPlaylist(linkId, direct.token).shouldBeNull()
+            encoder.runs.shouldBeEmpty()
+
+            // Another player of the file still gets its own stream.
+            val converted = service.start()
+            converted.method shouldBe PlaybackMethod.HLS_FULL
+            converted.state.id shouldBe direct.state.id
+            service.getOriginalSession(linkId, converted.token).shouldBeNull()
+            service.closeSession(converted)
+            service.getOriginalSession(linkId, direct.token) shouldBe direct
+
+            service
+                .getPlaybackSessions()
+                .sessions
+                .single()
+                .transcode
+                .shouldBeNull()
+            direct.job.isActive shouldBe true
+            service.closeSession(direct)
+            direct.job.isActive shouldBe false
+            service.getOriginalSession(linkId, direct.token).shouldBeNull()
+        }
+
+        test("a method that failed is not chosen again") {
+            val file = tempfile(suffix = ".mkv").apply { writeText("movie") }
+            val service = serviceFor(storage = FakeQueries(createMediaLink(file.path)))
             val formats = listOf(PlayableFormat(setOf("mkv", "ts"), audio = listOf(AudioFormat("aac"))))
-            val session = service.start(PlaybackRequest(capabilities = ClientCapabilities(direct = formats, hls = formats)))
-            session.method shouldBe PlaybackMethod.HLS_COPY
-            session.reasons shouldBe emptySet()
+            var session = service.start(PlaybackRequest(capabilities = ClientCapabilities(formats, formats)))
+            val played = mutableListOf(session.method)
+            repeat(2) {
+                session = service.start(
+                    PlaybackRequest(
+                        capabilities = ClientCapabilities(formats, formats),
+                        replaces = session.token,
+                        failedMethod = session.method,
+                    ),
+                )
+                played += session.method
+                session.reasons shouldBe setOf(PlaybackReason.PLAYER_FAILED)
+            }
+            played shouldBe listOf(PlaybackMethod.DIRECT, PlaybackMethod.HLS_COPY, PlaybackMethod.HLS_FULL)
+            service.getPlaybackSessions().sessions.map { it.id } shouldBe listOf(session.id)
             service.stopAll()
+        }
+
+        test("an original file that can't be read doesn't start") {
+            val service = serviceFor()
+            shouldThrow<StreamStartException> { service.start(playsOriginal) }
+            service.getPlaybackSessions().sessions.shouldBeEmpty()
         }
 
         test("a player can't replace the stream of another user") {

@@ -21,6 +21,7 @@ import anystream.data.UserSession
 import anystream.di.ServerScope
 import anystream.json
 import anystream.models.*
+import anystream.service.stream.OriginalFile
 import anystream.service.stream.PlayerSession
 import anystream.service.stream.StreamService
 import anystream.service.stream.StreamStartException
@@ -35,13 +36,17 @@ import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.HttpStatusCode.Companion.Unauthorized
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
+import io.ktor.http.content.*
 import io.ktor.server.auth.*
 import io.ktor.server.http.content.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.websocket.*
+import io.ktor.util.cio.readChannel
 import io.ktor.websocket.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -53,6 +58,38 @@ import org.drewcarlson.ktor.permissions.withPermission
 import kotlin.time.Duration.Companion.seconds
 
 private val HLS_CONTENT_TYPE = ContentType("application", "vnd.apple.mpegURL")
+
+/** All of them are video types, which are never compressed. */
+private val ORIGINAL_CONTENT_TYPES = mapOf(
+    "mp4" to ContentType.Video.MP4,
+    "mov" to ContentType.Video.QuickTime,
+    "mkv" to ContentType("video", "x-matroska"),
+    "webm" to ContentType("video", "webm"),
+    "avi" to ContentType("video", "x-msvideo"),
+    "ts" to ContentType("video", "mp2t"),
+)
+
+private val OriginalFile.contentType: ContentType get() = ORIGINAL_CONTENT_TYPES.getValue(container)
+
+/** Reading [original] fails once [job] ends, also in the middle of a response. */
+private class OriginalFileContent(
+    private val original: OriginalFile,
+    job: Job,
+) : OutgoingContent.ReadChannelContent() {
+    private val file = original.path.toFile()
+    private val context = Dispatchers.IO + job
+
+    init {
+        versions += EntityTagVersion(original.version)
+    }
+
+    override val contentType get() = original.contentType
+    override val contentLength = file.length()
+
+    override fun readFrom() = file.readChannel(coroutineContext = context)
+
+    override fun readFrom(range: LongRange) = file.readChannel(range.first, range.last, context)
+}
 
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -84,6 +121,8 @@ class StreamRoutes(
                         get("/playlist.m3u8") { getHlsPlaylist() }
                         get("/{segmentFile}") { getHlsSegment() }
                     }
+                    // Some players only recognize the format by the file name.
+                    get("/direct/{name}") { getOriginalFile() }
                 }
 
                 authenticate {
@@ -161,6 +200,21 @@ class StreamRoutes(
         }
     }
 
+    suspend fun RoutingContext.getOriginalFile() {
+        val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
+        val token = call.parameters["token"]
+            ?: return call.respond(Unauthorized)
+
+        val session = streamService.getOriginalSession(mediaLinkId, token)
+        val original = session?.original
+        if (original == null) {
+            call.respond(NotFound)
+        } else {
+            call.response.header(HttpHeaders.CacheControl, "private, no-store")
+            call.respond(OriginalFileContent(original, session.job))
+        }
+    }
+
     suspend fun RoutingContext.stopSession() {
         val session = checkNotNull(call.principal<UserSession>())
         val delete = call.parameters["delete"]?.toBoolean() ?: true
@@ -173,15 +227,17 @@ class StreamRoutes(
         call.respond(if (stopped) OK else NotFound)
     }
 
-    private fun PlayerSession.toSource() =
-        PlaybackSource(
-            url = "/api/stream/${state.mediaLinkId}/hls/playlist.m3u8?token=$token",
-            mimeType = HLS_CONTENT_TYPE.toString(),
+    private fun PlayerSession.toSource(): PlaybackSource {
+        val path = original?.run { "direct/video.$container" } ?: "hls/playlist.m3u8"
+        return PlaybackSource(
+            url = "/api/stream/${state.mediaLinkId}/$path?token=$token",
+            mimeType = (original?.contentType ?: HLS_CONTENT_TYPE).toString(),
             method = method,
             hasVideo = hasVideo,
             hasAudio = hasAudio,
             audioTrack = audioTrack,
         )
+    }
 
     suspend fun DefaultWebSocketServerSession.wsPlaybackState() {
         val userSession = checkNotNull(extractUserSession())
