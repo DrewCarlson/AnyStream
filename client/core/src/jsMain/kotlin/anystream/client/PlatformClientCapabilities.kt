@@ -17,9 +17,9 @@
  */
 package anystream.client
 
-import anystream.models.ClientCapabilities
+import anystream.models.PlaybackRequest
 
-actual fun createPlatformClientCapabilities(): ClientCapabilities {
+actual fun createPlatformClientCapabilities(): PlaybackRequest {
     val supportedVideoCodecs = listOf(
         "h264",
         "vp8",
@@ -35,14 +35,8 @@ actual fun createPlatformClientCapabilities(): ClientCapabilities {
         "vorbis",
     )
 
-    val supportedContainers = listOf(
-        "mp4",
-        "webm",
-    )
-
-    return ClientCapabilities(
+    return PlaybackRequest(
         supportedVideoCodecs = supportedVideoCodecs,
         supportedAudioCodecs = supportedAudioCodecs,
-        supportedContainers = supportedContainers,
     )
 }

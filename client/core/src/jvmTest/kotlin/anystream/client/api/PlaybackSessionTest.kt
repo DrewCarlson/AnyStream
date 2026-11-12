@@ -21,13 +21,16 @@ import anystream.client.SessionManager
 import anystream.client.json
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PlaybackMethod
 import anystream.models.PlaybackRequest
+import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
 import anystream.models.UserId
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldStartWith
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.server.application.install
@@ -72,7 +75,7 @@ class PlaybackSessionTest :
                 shouldThrow<PlaybackSessionException> {
                     handle.initialPlaybackState.await()
                 }.message shouldBe "File is missing"
-                shouldThrow<PlaybackSessionException> { handle.playbackUrl.await() }
+                shouldThrow<PlaybackSessionException> { handle.source.await() }
                 handle.failure.value?.message shouldBe "File is missing"
             }
         }
@@ -179,11 +182,44 @@ class PlaybackSessionTest :
             }
         }
 
+        test("the stream chosen by the server is played") {
+            val source = PlaybackSource("/api/stream/link/x.m3u8?token=a", "video/mp4", PlaybackMethod.HLS_COPY, hasAudio = false)
+
+            suspend fun receiveSource(sourceJson: String): PlaybackSource {
+                val received = CompletableDeferred<PlaybackSource>()
+                withSession(
+                    server = {
+                        send(playbackStateJson().dropLast(1) + ""","source":$sourceJson}""")
+                        incoming.receiveCatching()
+                    },
+                ) { handle, _ -> received.complete(handle.source.await()) }
+                return received.await()
+            }
+
+            val resolved = source.copy(url = "http://localhost/api/stream/link/x.m3u8?token=a")
+            val sourceJson = json.encodeToString(source)
+            receiveSource(sourceJson) shouldBe resolved
+            receiveSource(sourceJson.replace("HLS_COPY", "TELEPATHY")) shouldBe resolved.copy(method = null)
+        }
+
+        test("the hls url is built for servers that do not send one") {
+            withSession(
+                server = {
+                    sendState()
+                    incoming.receiveCatching()
+                },
+            ) { handle, _ ->
+                val source = handle.source.await()
+                source.url shouldStartWith "http://localhost/api/stream/link/hls/playlist.m3u8?token=token&capabilities="
+                source.method shouldBe null
+            }
+        }
+
         test("a server that cannot be reached is a failure") {
             val (core, _) = fakeCore { error("unreachable") }
             val handle = StreamApiClient(core).playbackSession(core.scope, MEDIA_LINK_ID)
             withTimeout(10_000) {
-                shouldThrow<PlaybackSessionException> { handle.playbackUrl.await() }
+                shouldThrow<PlaybackSessionException> { handle.source.await() }
                 handle.token shouldBe null
             }
             core.scope.cancel()

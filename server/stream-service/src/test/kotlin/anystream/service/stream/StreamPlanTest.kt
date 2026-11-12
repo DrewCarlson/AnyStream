@@ -17,10 +17,12 @@
  */
 package anystream.service.stream
 
+import anystream.models.ClientCapabilities
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.PlaybackRequest
 import anystream.models.TranscodeDecision
+import anystream.models.VideoLimit
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -40,14 +42,26 @@ class StreamPlanTest :
         fun info(
             video: String? = "h264",
             audio: String? = "aac",
-            pixelFormat: String? = "yuv420p",
+            profile: String? = "High",
+            bitDepth: Int? = 8,
+            rotation: Int = 0,
             runtime: Duration = 20.seconds,
             videoDuration: Duration? = null,
         ) = MediaInfo(
             formats = setOf("matroska", "webm"),
             runtime = runtime,
             video = video?.let {
-                MediaInfo.VideoTrack(0, it, pixelFormat, 1920, 1080, hasBFrames = true, duration = videoDuration)
+                MediaInfo.VideoTrack(
+                    index = 0,
+                    codec = it,
+                    width = 1920,
+                    height = 1080,
+                    hasBFrames = true,
+                    duration = videoDuration,
+                    profile = profile,
+                    bitDepth = bitDepth,
+                    rotation = rotation,
+                )
             },
             audio = audio?.let { MediaInfo.AudioTrack(1, it) },
         )
@@ -56,7 +70,7 @@ class StreamPlanTest :
             info: MediaInfo,
             request: PlaybackRequest = client,
             keyframes: List<Duration>? = listOf(ZERO, 5.seconds, 11.seconds),
-        ) = createStreamPlan(info, request, 6.seconds) { keyframes }
+        ) = createStreamPlan(info, request.toCapabilities(), 6.seconds) { keyframes }
 
         test("supported streams are copied and cut on keyframes") {
             val plan = plan(info())
@@ -66,14 +80,14 @@ class StreamPlanTest :
         }
 
         test("hevc is copied into fmp4, but not when it is converted") {
-            plan(info(video = "hevc", pixelFormat = "yuv420p10le")).isFmp4 shouldBe true
+            plan(info(video = "hevc", profile = "Main 10", bitDepth = 10)).isFmp4 shouldBe true
             val converted = plan(info(video = "hevc"), PlaybackRequest(supportedAudioCodecs = listOf("aac")))
             converted.isFmp4 shouldBe false
             converted.decision shouldBe TranscodeDecision.VIDEO_ONLY
         }
 
         test("video that hls segments or decoders can't handle is converted") {
-            listOf(info("vp8"), info("vp9"), info("av1"), info(pixelFormat = "yuv420p10le")).forEach {
+            listOf(info("vp8"), info("vp9"), info("av1"), info(profile = "High 10", bitDepth = 10)).forEach {
                 plan(it).decision shouldBe TranscodeDecision.VIDEO_ONLY
             }
         }
@@ -104,8 +118,50 @@ class StreamPlanTest :
             plan(info()).reasons shouldBe emptySet()
             plan(info("vp9", audio = "dts")).reasons shouldBe setOf(PlaybackReason.VIDEO_CODEC, PlaybackReason.AUDIO_CODEC)
             plan(info("hevc"), PlaybackRequest(listOf("h264"), listOf("aac"))).reasons shouldBe setOf(PlaybackReason.VIDEO_CODEC)
-            plan(info(pixelFormat = "yuv420p10le")).reasons shouldBe setOf(PlaybackReason.VIDEO_PROFILE)
+            plan(info(profile = "High 4:4:4 Predictive")).reasons shouldBe setOf(PlaybackReason.VIDEO_PROFILE)
+            plan(info(profile = "High 10", bitDepth = 10)).reasons shouldBe
+                setOf(PlaybackReason.VIDEO_PROFILE, PlaybackReason.VIDEO_BIT_DEPTH)
             plan(info(), keyframes = null).reasons shouldBe setOf(PlaybackReason.KEYFRAMES)
+        }
+
+        test("the codec names of older clients are understood") {
+            val old = PlaybackRequest(listOf("AVC1", "hevc"), listOf("ec-3", "ac-3", "aac-lc"))
+            listOf("aac", "ac3", "eac3", "eac3_joc").forEach {
+                plan(info(audio = it), old).method shouldBe PlaybackMethod.HLS_COPY
+            }
+            plan(info("hevc"), old).method shouldBe PlaybackMethod.HLS_COPY
+        }
+
+        test("capabilities replace the codec names") {
+            val request = client.copy(capabilities = ClientCapabilities())
+            request.toCapabilities() shouldBe ClientCapabilities()
+            plan(info(), request).method shouldBe PlaybackMethod.HLS_FULL
+        }
+
+        test("rotated video is only copied into fmp4") {
+            val rotated = plan(info(rotation = -90))
+            rotated.copyVideo shouldBe false
+            rotated.reasons shouldBe setOf(PlaybackReason.VIDEO_ROTATION)
+            plan(info("hevc", rotation = -90)).copyVideo shouldBe true
+        }
+
+        test("encoded video is only filtered when needed") {
+            val limit = VideoLimit(1280, 720, 60)
+
+            fun filters(
+                limit: VideoLimit? = null,
+                change: MediaInfo.VideoTrack.() -> MediaInfo.VideoTrack,
+            ) = createVideoFilters(info().video!!.change(), limit)
+
+            filters { this } shouldBe emptyList()
+            filters(limit) { copy(width = 1280, height = 720, frameRate = 59.94) } shouldBe emptyList()
+            filters(limit) { copy(width = null, height = null) } shouldBe emptyList()
+            filters { copy(width = 161) } shouldBe listOf("crop=trunc(iw/2)*2:trunc(ih/2)*2")
+            filters(limit) { this } shouldBe listOf("scale=1280:720")
+            filters(limit) { copy(rotation = 90) } shouldBe listOf("scale=720:1280")
+            filters(limit) { copy(width = 1080, height = 1920) } shouldBe listOf("scale=720:1280")
+            filters(limit) { copy(frameRate = 120.0, isInterlaced = true) } shouldBe
+                listOf("bwdif=mode=send_frame:deint=interlaced", "fps=60", "scale=1280:720")
         }
 
         test("files without audio or video can be planned") {

@@ -19,13 +19,17 @@ package anystream.routes
 
 import anystream.data.UserSession
 import anystream.json
+import anystream.models.AudioFormat
+import anystream.models.ClientCapabilities
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Permission
+import anystream.models.PlayableFormat
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.PlaybackRequest
+import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
 import anystream.models.UserId
@@ -81,6 +85,9 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicInteger
@@ -154,7 +161,7 @@ class StreamRoutesTest :
                     formats = setOf("matroska"),
                     runtime = 12.seconds,
                     video = null,
-                    audio = MediaInfo.AudioTrack(0, "aac"),
+                    audio = MediaInfo.AudioTrack(0, "aac", position = 1),
                 )
             }
             val encoder = SegmentEncoder { job ->
@@ -190,6 +197,7 @@ class StreamRoutesTest :
         /** Runs [block] with a connected socket. */
         fun withSocket(
             encode: () -> SegmentProcess = ::finishedProcess,
+            startMessage: String = request,
             block: suspend ApplicationTestBuilder.(HttpClient, DefaultClientWebSocketSession) -> Unit,
         ) {
             val service = createService(encode)
@@ -200,7 +208,7 @@ class StreamRoutesTest :
                 withTimeout(20.seconds) {
                     val socket = client.webSocketSession("/ws/stream/link/state")
                     socket.send("owner")
-                    socket.send(request)
+                    socket.send(startMessage)
                     block(client, socket)
                     socket.close()
                 }
@@ -254,6 +262,37 @@ class StreamRoutesTest :
                 status shouldBe HttpStatusCode.OK
                 playlist shouldContain "$token-link-0.ts"
                 get("/stream/link/hls/$token-link-1.ts") shouldBe (HttpStatusCode.OK to "segment 1")
+            }
+        }
+
+        test("a player gets the url and format of its stream") {
+            withSocket { client, socket ->
+                val reply = json.parseToJsonElement((socket.incoming.receive() as Frame.Text).readText()).jsonObject
+                val source = json.decodeFromJsonElement<PlaybackSource>(reply.getValue("source"))
+                source.copy(url = "") shouldBe
+                    PlaybackSource(
+                        url = "",
+                        mimeType = "application/vnd.apple.mpegURL",
+                        method = PlaybackMethod.HLS_FULL,
+                        hasVideo = false,
+                        hasAudio = true,
+                        audioTrack = 1,
+                    )
+                source.url shouldBe "/api/stream/link/hls/playlist.m3u8?token=${reply.getValue("id").jsonPrimitive.content}"
+                client.get(source.url.removePrefix("/api")).status shouldBe HttpStatusCode.OK
+            }
+        }
+
+        test("codec names of older clients and capabilities are understood") {
+            val format = PlayableFormat(setOf("ts"), audio = listOf(AudioFormat("aac")))
+            listOf(
+                """{"supportedVideoCodecs":["h264"],"supportedAudioCodecs":["aac"],"supportedContainers":["mp4"]}""",
+                json.encodeToString(PlaybackRequest(capabilities = ClientCapabilities(hls = listOf(format)))),
+            ).forEach { message ->
+                withSocket(startMessage = message) { _, socket ->
+                    val reply = json.parseToJsonElement((socket.incoming.receive() as Frame.Text).readText()).jsonObject
+                    json.decodeFromJsonElement<PlaybackSource>(reply.getValue("source")).method shouldBe PlaybackMethod.HLS_COPY
+                }
             }
         }
 

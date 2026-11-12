@@ -18,6 +18,7 @@
 package anystream.ui.video
 
 import anystream.client.AnyStreamClient
+import anystream.models.PlaybackSource
 import kotlinx.cinterop.readValue
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.Dispatchers
@@ -69,10 +70,10 @@ class AvPlayerHandle(
     }
 
     override suspend fun openMedia(
-        url: String,
+        source: PlaybackSource,
         startPosition: Duration,
     ) {
-        val item = AVPlayerItem.playerItemWithURL(checkNotNull(NSURL.URLWithString(url)))
+        val item = AVPlayerItem.playerItemWithURL(checkNotNull(NSURL.URLWithString(source.url)))
         pendingSeek = null
         player.replaceCurrentItemWithPlayerItem(item)
         while (item.status == AVPlayerItemStatusUnknown) {

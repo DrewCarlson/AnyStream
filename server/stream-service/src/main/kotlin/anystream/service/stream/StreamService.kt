@@ -32,6 +32,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.slf4j.LoggerFactory
 import java.nio.file.FileSystem
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -58,6 +59,8 @@ class StreamService(
     private val transcodePath: Path,
     private val fs: FileSystem,
 ) {
+    private val logger = LoggerFactory.getLogger(this::class.java)
+
     /** By token. */
     private val sessions = ConcurrentHashMap<String, PlayerSession>()
 
@@ -115,9 +118,12 @@ class StreamService(
 
         val info = mediaFileProbe.probeFile(file)
             ?: throw StreamStartException("The media file is missing or can't be read")
-        val plan = createStreamPlan(info, request, SEGMENT_DURATION) {
+        // Original files can't be served yet.
+        val capabilities = request.toCapabilities().copy(direct = emptyList())
+        val plan = createStreamPlan(info, capabilities, SEGMENT_DURATION) {
             mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
         }
+        logger.debug("Playing {} as {}, reasons: {}", file, plan.method, plan.reasons)
         val session = stateLock.withLock {
             // Every session of a user and file has the same state id, so only one row is stored.
             val state = queries.fetchPlaybackState(mediaLinkId, userId)
@@ -132,8 +138,15 @@ class StreamService(
                     createdAt = Clock.System.now(),
                     updatedAt = Clock.System.now(),
                 )
-            PlayerSession(PlaybackSessionId(ObjectId.next()), state, plan.method, plan.reasons)
-                .also { sessions[it.token] = it }
+            PlayerSession(
+                id = PlaybackSessionId(ObjectId.next()),
+                initialState = state,
+                method = plan.method,
+                reasons = plan.reasons,
+                hasVideo = info.video != null,
+                hasAudio = info.audio != null,
+                audioTrack = info.audio?.position,
+            ).also { sessions[it.token] = it }
         }
         try {
             request.replaces

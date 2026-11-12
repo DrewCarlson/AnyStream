@@ -18,6 +18,7 @@
 package anystream.ui.video
 
 import anystream.client.AnyStreamClient
+import anystream.models.PlaybackSource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,13 +75,13 @@ class VlcjPlayerHandle(
     }
 
     override suspend fun openMedia(
-        url: String,
+        source: PlaybackSource,
         startPosition: Duration,
     ) {
         if (startPosition == ZERO) {
-            check(mediaPlayer.media().prepare(url))
+            check(mediaPlayer.media().prepare(source.url))
         } else {
-            check(mediaPlayer.media().prepare(url, ":start-time=${startPosition.toDouble(SECONDS)}"))
+            check(mediaPlayer.media().prepare(source.url, ":start-time=${startPosition.toDouble(SECONDS)}"))
         }
         if (playWhenReadyFlow.value) {
             mediaPlayer.controls().play()

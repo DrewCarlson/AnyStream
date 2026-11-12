@@ -17,11 +17,7 @@
  */
 package anystream.client
 
-import anystream.models.ClientCapabilities
+import anystream.models.PlaybackRequest
 
-/**
- * Creates platform-specific ClientCapabilities.
- * Each platform will provide its own implementation to detect supported
- * codecs and container formats.
- */
-expect fun createPlatformClientCapabilities(): ClientCapabilities
+/** A request with the codecs that this platform supports. */
+expect fun createPlatformClientCapabilities(): PlaybackRequest

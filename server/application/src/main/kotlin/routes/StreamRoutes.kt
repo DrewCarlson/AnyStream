@@ -21,6 +21,7 @@ import anystream.data.UserSession
 import anystream.di.ServerScope
 import anystream.json
 import anystream.models.*
+import anystream.service.stream.PlayerSession
 import anystream.service.stream.StreamService
 import anystream.service.stream.StreamStartException
 import anystream.util.extractUserSession
@@ -45,8 +46,13 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import org.drewcarlson.ktor.permissions.withPermission
 import kotlin.time.Duration.Companion.seconds
+
+private val HLS_CONTENT_TYPE = ContentType("application", "vnd.apple.mpegURL")
 
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -131,7 +137,7 @@ class StreamRoutes(
         if (playlist == null) {
             call.respond(NotFound)
         } else {
-            call.respondText(playlist, ContentType("application", "vnd.apple.mpegURL"))
+            call.respondText(playlist, HLS_CONTENT_TYPE)
         }
     }
 
@@ -167,6 +173,16 @@ class StreamRoutes(
         call.respond(if (stopped) OK else NotFound)
     }
 
+    private fun PlayerSession.toSource() =
+        PlaybackSource(
+            url = "/api/stream/${state.mediaLinkId}/hls/playlist.m3u8?token=$token",
+            mimeType = HLS_CONTENT_TYPE.toString(),
+            method = method,
+            hasVideo = hasVideo,
+            hasAudio = hasAudio,
+            audioTrack = audioTrack,
+        )
+
     suspend fun DefaultWebSocketServerSession.wsPlaybackState() {
         val userSession = checkNotNull(extractUserSession())
         check(Permission.check(Permission.ViewCollection, userSession.permissions))
@@ -182,8 +198,10 @@ class StreamRoutes(
         }
 
         try {
-            // Clients build the playlist url from this id.
-            send(Frame.Text(json.encodeToString(session.state.copy(id = PlaybackStateId(session.token)))))
+            // Older clients only read the state and build the playlist url from its id.
+            val state = json.encodeToJsonElement(session.state.copy(id = PlaybackStateId(session.token)))
+            val source = json.encodeToJsonElement(session.toSource())
+            send(Frame.Text(JsonObject(state.jsonObject + ("source" to source)).toString()))
 
             launch {
                 // todo: provide flow from stream service, remove polling

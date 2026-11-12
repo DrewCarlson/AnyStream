@@ -1,0 +1,35 @@
+/*
+ * AnyStream
+ * Copyright (C) 2023 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.models
+
+import kotlinx.serialization.Serializable
+
+/** What to play, sent as an extra `source` key next to the first [PlaybackState]. */
+@Serializable
+data class PlaybackSource(
+    /** Relative to the server when it is sent. */
+    val url: String,
+    val mimeType: String,
+    /** Null when it isn't known, there is no other method to try then. */
+    @Serializable(with = PlaybackMethodSerializer::class)
+    val method: PlaybackMethod? = null,
+    val hasVideo: Boolean = true,
+    val hasAudio: Boolean = true,
+    /** The position among the audio tracks of the original file. HLS streams only contain this track. */
+    val audioTrack: Int? = null,
+)

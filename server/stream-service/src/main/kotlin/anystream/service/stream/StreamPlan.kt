@@ -17,10 +17,11 @@
  */
 package anystream.service.stream
 
+import anystream.models.ClientCapabilities
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
-import anystream.models.PlaybackRequest
 import anystream.models.TranscodeDecision
+import anystream.models.VideoLimit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.seconds
@@ -30,13 +31,6 @@ private val MIN_SEGMENT_DURATION = 2.seconds
 /** Copied video with rarer keyframes is encoded, to keep segments reasonably short. */
 private val MAX_COPIED_SEGMENT_DURATION = 30.seconds
 
-/** Clients only report codec names, so other formats of these that decoders often reject are not copied. */
-private val COPYABLE_VIDEO = setOf("h264", "hevc")
-private val H264_PIXEL_FORMATS = setOf(null, "yuv420p", "yuvj420p")
-
-/** Audio that can be copied into the HLS segments of every client that supports the codec. */
-private val COPYABLE_AUDIO = setOf("aac", "ac3", "eac3")
-
 /** How a file is converted and where it is cut into segments. */
 data class StreamPlan(
     val info: MediaInfo,
@@ -44,8 +38,10 @@ data class StreamPlan(
     val copyAudio: Boolean,
     /** The start of every segment, which are keyframes when the video is copied. */
     val segmentStarts: List<Duration>,
-    /** Why tracks are not copied. */
+    /** Why the file isn't played as it is. */
     val reasons: Set<PlaybackReason> = emptySet(),
+    /** What encoded video has to fit into. */
+    val encodeLimit: VideoLimit? = null,
 ) {
     val runtime: Duration get() = info.runtime
     val isFmp4: Boolean = copyVideo && info.video?.codec == "hevc"
@@ -76,33 +72,26 @@ data class StreamPlan(
 /** @param findKeyframes only called when the client can play the video as it is. */
 internal suspend fun createStreamPlan(
     info: MediaInfo,
-    request: PlaybackRequest,
+    capabilities: ClientCapabilities,
     segmentDuration: Duration,
     findKeyframes: suspend () -> List<Duration>?,
 ): StreamPlan {
-    val videoCodecs = request.supportedVideoCodecs.map(::normalizeCodecName)
-    val audioCodecs = request.supportedAudioCodecs.map(::normalizeCodecName)
-    val copyAudio = info.audio == null || info.audio.codec.let { it in audioCodecs && it in COPYABLE_AUDIO }
-    val videoMismatch = when {
-        info.video == null -> null
-        info.video.codec !in videoCodecs || info.video.codec !in COPYABLE_VIDEO -> PlaybackReason.VIDEO_CODEC
-        info.video.codec == "h264" && info.video.pixelFormat !in H264_PIXEL_FORMATS -> PlaybackReason.VIDEO_PROFILE
-        else -> null
-    }
+    val preferred = choosePlayback(info, capabilities)
     val copiedSegments = when {
-        info.video == null || videoMismatch != null -> null
+        info.video == null || !preferred.copyVideo -> null
         else -> findKeyframes()?.let { planCopiedSegments(it, info.runtime, info.video.start) }
     }
-    val copyVideo = info.video == null || copiedSegments != null
+    val choice = when {
+        info.video == null || !preferred.copyVideo || copiedSegments != null -> preferred
+        else -> choosePlayback(info, capabilities, allowVideoCopy = false)
+    }
     return StreamPlan(
         info = info,
-        copyVideo = copyVideo,
-        copyAudio = copyAudio,
+        copyVideo = choice.copyVideo,
+        copyAudio = choice.copyAudio,
         segmentStarts = copiedSegments ?: planSegments(info, segmentDuration),
-        reasons = setOfNotNull(
-            if (copyVideo) null else videoMismatch ?: PlaybackReason.KEYFRAMES,
-            if (copyAudio) null else PlaybackReason.AUDIO_CODEC,
-        ),
+        reasons = choice.reasons,
+        encodeLimit = choice.encodeLimit,
     )
 }
 
@@ -132,17 +121,4 @@ internal fun planCopiedSegments(
     }
     val longest = (starts + runtime).zipWithNext { start, end -> end - start }.max()
     return starts.takeIf { longest <= MAX_COPIED_SEGMENT_DURATION }
-}
-
-/** Map client codec names to the names used by ffmpeg. */
-private fun normalizeCodecName(name: String): String {
-    val codec = name.lowercase()
-    return when {
-        codec.startsWith("h265") || codec.startsWith("hevc") -> "hevc"
-        codec.startsWith("avc") || codec.startsWith("h264") -> "h264"
-        codec == "ac-3" -> "ac3"
-        codec == "ec-3" || codec == "e-ac-3" -> "eac3"
-        codec.startsWith("aac") -> "aac"
-        else -> codec
-    }
 }

@@ -21,6 +21,7 @@ import anystream.client.AnyStreamClient
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
 import anystream.models.MediaLinkId
+import anystream.models.PlaybackSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlin.time.Duration
@@ -89,9 +90,9 @@ abstract class BasePlayerHandle(
             .map { remaining -> remaining >= skipInterval }
             .stateIn(scope, SharingStarted.Eagerly, false)
 
-    /** Start playing [url] from [startPosition], returning once the player is positioned. */
+    /** Start playing [source] from [startPosition], returning once the player is positioned. */
     protected abstract suspend fun openMedia(
-        url: String,
+        source: PlaybackSource,
         startPosition: Duration,
     )
 
@@ -144,7 +145,7 @@ abstract class BasePlayerHandle(
                 val startPosition = resumeAt ?: state.position
                 emitDuration(state.runtime)
                 emitProgress(startPosition)
-                openMedia(newSession.playbackUrl.await(), startPosition)
+                openMedia(newSession.source.await(), startPosition)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: PlaybackSessionException) {

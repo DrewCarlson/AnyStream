@@ -17,13 +17,70 @@
  */
 package anystream.models
 
-import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.Serializable
 
-@Poko
+/** What a player can play, separately for original files and HLS streams. */
 @Serializable
-class ClientCapabilities(
-    val supportedVideoCodecs: List<String> = emptyList(),
-    val supportedAudioCodecs: List<String> = emptyList(),
-    val supportedContainers: List<String> = emptyList(),
+data class ClientCapabilities(
+    val direct: List<PlayableFormat> = emptyList(),
+    val hls: List<PlayableFormat> = emptyList(),
+    /** Whether the player plays [PlaybackSource.audioTrack] of an original file, instead of picking one itself. */
+    val selectsAudioTrack: Boolean = false,
 )
+
+/** The container, video and audio have to match within the same entry. */
+@Serializable
+data class PlayableFormat(
+    /** direct: mp4, mov, mkv, webm, avi. hls: ts, fmp4. */
+    val containers: Set<String>,
+    val video: List<VideoFormat> = emptyList(),
+    val audio: List<AudioFormat> = emptyList(),
+)
+
+/** Names and levels are the ones ffprobe uses, a null limit is not checked. */
+@Serializable
+data class VideoFormat(
+    val codec: String,
+    /** Like "High", "Main 10" or "Profile 0". */
+    val profiles: Set<String>? = null,
+    /** 5.1 is 51 for h264, 153 for hevc and 13 for av1. Never known for vp8 and vp9. */
+    val maxLevel: Int? = null,
+    val maxBitDepth: Int? = null,
+    /** One of them has to fit. */
+    val limits: List<VideoLimit>? = null,
+    /** What the player accepts, whatever the display can show. */
+    val dynamicRanges: Set<DynamicRange> = setOf(DynamicRange.SDR),
+    /** Only checked for mp4 and mov files. */
+    val codecTags: Set<String>? = null,
+    val interlaced: Boolean = true,
+)
+
+/** The sides are interchangeable, for portrait video. */
+@Serializable
+data class VideoLimit(
+    val width: Int,
+    val height: Int,
+    val frameRate: Int,
+)
+
+@Serializable
+data class AudioFormat(
+    /** eac3 with Atmos is "eac3_joc" and all kinds of PCM are "pcm". */
+    val codec: String,
+    val maxChannels: Int? = null,
+    val profiles: Set<String>? = null,
+)
+
+/** Older servers can't read new values, add an optional field to [VideoFormat] instead. */
+@Serializable
+enum class DynamicRange {
+    SDR,
+
+    /** Also HDR10+. */
+    HDR10,
+
+    HLG,
+
+    /** Without a base layer that other decoders can show. */
+    DOLBY_VISION,
+}

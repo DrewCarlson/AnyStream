@@ -25,6 +25,7 @@ import anystream.components.LinkedText
 import anystream.libs.*
 import anystream.models.MediaItem
 import anystream.models.MediaLinkId
+import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MovieResponse
@@ -138,6 +139,7 @@ private fun Player(
         }
     }
     var playbackState by remember { mutableStateOf<PlaybackState?>(null) }
+    var source by remember { mutableStateOf<PlaybackSource?>(null) }
     var lastPosition by remember { mutableStateOf<Duration?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val onError = { message: String ->
@@ -160,6 +162,7 @@ private fun Player(
         }
         try {
             playbackState = session.initialPlaybackState.await()
+            source = session.source.await()
         } catch (_: PlaybackSessionException) {
             // Reported by the failure flow
         }
@@ -320,10 +323,9 @@ private fun Player(
                     }
                 }
             }) {
-                LaunchedEffect(playbackState?.id, player) {
-                    playbackState?.also { state ->
-                        val url = client.stream.createHlsStreamUrl(mediaLinkId, state.id)
-                        player?.src(url)
+                LaunchedEffect(source, player) {
+                    source?.also { source ->
+                        player?.src(source.url)
                         player?.play()
                     }
                 }

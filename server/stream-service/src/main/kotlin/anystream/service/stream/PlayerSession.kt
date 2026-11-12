@@ -33,6 +33,9 @@ class PlayerSession internal constructor(
     initialState: PlaybackState,
     val method: PlaybackMethod,
     val reasons: Set<PlaybackReason>,
+    val hasVideo: Boolean,
+    val hasAudio: Boolean,
+    val audioTrack: Int?,
 ) {
     /** Authorizes stream requests, where players cannot send a session header. */
     val token: String = ByteArray(STREAM_TOKEN_BYTES).also(random::nextBytes).toHexString()

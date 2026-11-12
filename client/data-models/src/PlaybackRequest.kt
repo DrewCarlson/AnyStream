@@ -22,8 +22,10 @@ import kotlinx.serialization.Serializable
 /** The first message of a player after it is authorized. */
 @Serializable
 data class PlaybackRequest(
+    /** Codec names for older servers, newer ones only use them without [capabilities]. */
     val supportedVideoCodecs: List<String> = emptyList(),
     val supportedAudioCodecs: List<String> = emptyList(),
+    val capabilities: ClientCapabilities? = null,
     /** The token of the previous session of this player, which the server ends first. */
     val replaces: String? = null,
 )

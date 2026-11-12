@@ -18,6 +18,7 @@
 package anystream.service.stream
 
 import anystream.di.ServerScope
+import anystream.models.DynamicRange
 import com.github.kokorin.jaffree.LogLevel
 import com.github.kokorin.jaffree.StreamType
 import com.github.kokorin.jaffree.ffprobe.FFprobe
@@ -32,6 +33,7 @@ import kotlinx.coroutines.runInterruptible
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.util.Locale
+import kotlin.io.path.extension
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
@@ -43,6 +45,11 @@ private val PICTURE_CODECS = setOf("mjpeg", "png", "gif", "bmp", "webp")
 /** Containers with an index that ffprobe can use to jump between keyframes. */
 private val INDEXED_CONTAINERS = setOf("matroska", "webm", "mov", "mp4")
 
+private val INTERLACED_FIELD_ORDERS = setOf("tt", "bb", "tb", "bt")
+
+/** The suffix of pixel formats like yuv420p10le and p010le, those with 8 bits have none. */
+private val BIT_DEPTH_SUFFIX = "(\\d+)[lb]e$".toRegex()
+
 private val TIME_TOLERANCE = 50.milliseconds
 
 /** The streams of a media file that are used for playback. */
@@ -53,6 +60,8 @@ data class MediaInfo(
     val audio: AudioTrack?,
     /** The timestamp of the first frame, all other times are relative to it. */
     val start: Duration = ZERO,
+    /** mp4, mov, mkv, webm, avi, ts, or null for all others. */
+    val container: String? = null,
 ) {
     /** Without an index, seeking isn't accurate enough to copy video. */
     val hasIndex: Boolean = formats.any(INDEXED_CONTAINERS::contains)
@@ -62,18 +71,31 @@ data class MediaInfo(
     data class VideoTrack(
         val index: Int,
         val codec: String,
-        val pixelFormat: String?,
+        /** As stored, without the [rotation]. */
         val width: Int?,
         val height: Int?,
         val hasBFrames: Boolean,
         /** When the first frame is shown, relative to the start of the file. */
         val start: Duration = ZERO,
         val duration: Duration? = null,
+        val profile: String? = null,
+        val level: Int? = null,
+        val bitDepth: Int? = null,
+        val frameRate: Double? = null,
+        val codecTag: String? = null,
+        val dynamicRange: DynamicRange = DynamicRange.SDR,
+        val isInterlaced: Boolean = false,
+        /** In degrees, decoders don't apply it. */
+        val rotation: Int = 0,
     )
 
     data class AudioTrack(
         val index: Int,
         val codec: String,
+        /** Among the audio tracks of the file. */
+        val position: Int = 0,
+        val channels: Int? = null,
+        val profile: String? = null,
     )
 }
 
@@ -181,7 +203,8 @@ class MediaFileProbe(
         val videoStreams = streams.filter { it.codecType == StreamType.VIDEO && it.disposition?.attachedPic != true }
         val video = videoStreams.filterNot { it.codecName in PICTURE_CODECS }.preferDefault()
             ?: videoStreams.preferDefault()
-        val audio = streams.filter { it.codecType == StreamType.AUDIO && it.codecName != null }.preferDefault()
+        val audioStreams = streams.filter { it.codecType == StreamType.AUDIO }
+        val audio = audioStreams.filter { it.codecName != null }.preferDefault()
         if (video == null && audio == null) return null
         return MediaInfo(
             formats = formats,
@@ -198,19 +221,79 @@ class MediaFileProbe(
                 MediaInfo.VideoTrack(
                     index = index,
                     codec = codecName.orEmpty(),
-                    pixelFormat = pixFmt,
                     width = width,
                     height = height,
                     hasBFrames = (hasBFrames() ?: 0) > 0,
                     start = start.seconds,
                     duration = (findMatroskaEnd(path, this, fileDuration)?.minus(fileStart + start) ?: duration?.toDouble())
                         ?.seconds,
+                    profile = knownProfile,
+                    level = level?.takeIf { it >= 0 },
+                    bitDepth = pixFmt?.let { format ->
+                        BIT_DEPTH_SUFFIX
+                            .find(format)
+                            ?.groupValues
+                            ?.get(1)
+                            ?.toInt() ?: 8
+                    },
+                    frameRate = avgFrameRate?.toDouble()?.takeIf { it.isFinite() && it > 0 },
+                    codecTag = codecTagString,
+                    dynamicRange = dynamicRange,
+                    isInterlaced = fieldOrder in INTERLACED_FIELD_ORDERS,
+                    rotation = sideDataList.orEmpty().firstNotNullOfOrNull { it.rotation } ?: 0,
                 )
             },
-            audio = audio?.run { MediaInfo.AudioTrack(index, codecName) },
+            audio = audio?.run {
+                MediaInfo.AudioTrack(
+                    index = index,
+                    codec = when {
+                        codecName.startsWith("pcm_") -> "pcm"
+
+                        // Some decoders of eac3 reject Atmos.
+                        codecName == "eac3" && "Atmos" in knownProfile.orEmpty() -> "eac3_joc"
+
+                        else -> codecName
+                    },
+                    position = audioStreams.indexOf(this),
+                    channels = channels,
+                    profile = knownProfile,
+                )
+            },
             start = fileStart.seconds,
+            container = findContainer(formats, path),
         )
     }
+
+    private fun FFprobeResult.findContainer(
+        formats: Set<String>,
+        path: Path,
+    ): String? =
+        when {
+            // Files without a brand are older than mp4.
+            "mov" in formats -> if ((format.getTag("major_brand") ?: "qt").trim() == "qt") "mov" else "mp4"
+
+            "matroska" in formats -> if (path.extension.equals("webm", ignoreCase = true)) "webm" else "mkv"
+
+            "avi" in formats -> "avi"
+
+            "mpegts" in formats -> "ts"
+
+            else -> null
+        }
+
+    private val Stream.knownProfile: String?
+        get() = profile.takeUnless { it == "unknown" }
+
+    private val Stream.dynamicRange: DynamicRange
+        get() {
+            val compatibility = sideDataList.orEmpty().firstNotNullOfOrNull { it.getLong("dv_bl_signal_compatibility_id") }
+            return when {
+                compatibility == 0L -> DynamicRange.DOLBY_VISION
+                colorTransfer == "smpte2084" -> DynamicRange.HDR10
+                colorTransfer == "arib-std-b67" -> DynamicRange.HLG
+                else -> DynamicRange.SDR
+            }
+        }
 
     /** Matroska only stores when a track ends as a tag, formatted like 01:23:45.678000000. */
     private suspend fun findMatroskaEnd(

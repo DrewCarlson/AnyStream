@@ -17,9 +17,12 @@
  */
 package anystream.service.stream
 
+import anystream.models.AudioFormat
+import anystream.models.ClientCapabilities
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PlayableFormat
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackRequest
 import anystream.models.PlaybackState
@@ -109,7 +112,7 @@ class StreamServiceTest :
         val rows = queries.rows
         val probe = mockk<MediaFileProbe> {
             coEvery { probeFile(any()) } returns
-                MediaInfo(setOf("matroska"), 100.minutes, video = null, audio = MediaInfo.AudioTrack(0, "aac"))
+                MediaInfo(setOf("matroska"), 100.minutes, video = null, audio = MediaInfo.AudioTrack(0, "aac"), container = "mkv")
         }
 
         beforeTest {
@@ -264,6 +267,15 @@ class StreamServiceTest :
             val new = startWith(PlaybackRequest(replaces = old.token))
             service.isSessionActive(old) shouldBe false
             service.firstSegment(new).shouldNotBeNull()
+            service.stopAll()
+        }
+
+        test("original files are not used yet") {
+            val service = serviceFor()
+            val formats = listOf(PlayableFormat(setOf("mkv", "ts"), audio = listOf(AudioFormat("aac"))))
+            val session = service.start(PlaybackRequest(capabilities = ClientCapabilities(direct = formats, hls = formats)))
+            session.method shouldBe PlaybackMethod.HLS_COPY
+            session.reasons shouldBe emptySet()
             service.stopAll()
         }
 

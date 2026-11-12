@@ -56,10 +56,30 @@ enum class PlaybackMethod {
 }
 
 enum class PlaybackReason {
+    CONTAINER,
     VIDEO_CODEC,
     VIDEO_PROFILE,
+    VIDEO_LEVEL,
+    VIDEO_BIT_DEPTH,
+
+    /** The resolution or the frame rate. */
+    VIDEO_SIZE,
+    VIDEO_DYNAMIC_RANGE,
+    VIDEO_TAG,
+    VIDEO_INTERLACED,
+    VIDEO_ROTATION,
     AUDIO_CODEC,
+    AUDIO_PROFILE,
+    AUDIO_CHANNELS,
+
+    /** The player would pick another audio track. */
+    AUDIO_TRACK,
+
+    /** The video can't be cut into segments without encoding it. */
     KEYFRAMES,
+
+    /** The player couldn't play a previous method. */
+    PLAYER_FAILED,
 }
 
 /** Newer servers can send methods that are not known here. */

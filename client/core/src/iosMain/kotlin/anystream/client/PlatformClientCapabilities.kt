@@ -17,13 +17,9 @@
  */
 package anystream.client
 
-import anystream.models.ClientCapabilities
-import platform.AVFoundation.AVAssetExportPresetHighestQuality
-import platform.AVFoundation.AVAssetExportSession
-import platform.AVFoundation.AVFileTypeMPEG4
-import platform.AVFoundation.AVFileTypeQuickTimeMovie
+import anystream.models.PlaybackRequest
 
-actual fun createPlatformClientCapabilities(): ClientCapabilities {
+actual fun createPlatformClientCapabilities(): PlaybackRequest {
     val supportedVideoCodecs = listOf(
         "h264",
         "h265",
@@ -35,14 +31,8 @@ actual fun createPlatformClientCapabilities(): ClientCapabilities {
         "alac",
     )
 
-    val supportedContainers = listOf(
-        "mp4",
-        "mov",
-    )
-
-    return ClientCapabilities(
+    return PlaybackRequest(
         supportedVideoCodecs = supportedVideoCodecs,
         supportedAudioCodecs = supportedAudioCodecs,
-        supportedContainers = supportedContainers,
     )
 }

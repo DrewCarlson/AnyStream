@@ -17,9 +17,14 @@
  */
 package anystream.service.stream
 
+import anystream.models.AudioFormat
+import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
+import anystream.models.PlayableFormat
 import anystream.models.PlaybackRequest
 import anystream.models.PlaybackSessionId
+import anystream.models.VideoFormat
+import anystream.models.VideoLimit
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Condition
@@ -43,7 +48,7 @@ import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
 
-private val FFMPEG_DIR: Path? = System
+internal val FFMPEG_DIR: Path? = System
     .getenv("PATH")
     .split(File.pathSeparator)
     .map { Path.of(it) }
@@ -60,7 +65,7 @@ class SegmentTimingTest :
         val dir = tempdir().toPath()
         val probe = MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) }
 
-        fun clientFor(vararg videoCodecs: String) = PlaybackRequest(videoCodecs.toList(), listOf("aac"))
+        fun clientFor(vararg videoCodecs: String) = PlaybackRequest(videoCodecs.toList(), listOf("aac")).toCapabilities()
         val client = clientFor("h264", "h265")
         val irregularKeyframes = listOf("-g", "9999", "-force_key_frames", "0,3.1,4,9.5,13,20.7,22,23,31,33")
 
@@ -76,6 +81,7 @@ class SegmentTimingTest :
             vararg options: String,
             size: String = "160x90",
             duration: Int = 40,
+            frameRate: String = "24000/1001",
         ): Path {
             val file = dir.resolve(name)
             run(
@@ -86,7 +92,7 @@ class SegmentTimingTest :
                 "-f",
                 "lavfi",
                 "-i",
-                "testsrc2=s=$size:r=24000/1001:d=$duration",
+                "testsrc2=s=$size:r=$frameRate:d=$duration",
                 "-f",
                 "lavfi",
                 "-i",
@@ -133,16 +139,34 @@ class SegmentTimingTest :
             return video to audio
         }
 
+        fun describeVideo(segment: Path): String {
+            val lines = run(
+                "$FFMPEG_DIR/ffprobe",
+                "-loglevel",
+                "quiet",
+                "-select_streams",
+                "v",
+                "-show_entries",
+                "stream=field_order,width,height,avg_frame_rate",
+                "-of",
+                "default=nw=1",
+                segment.toString(),
+            ).lines().filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
+            return listOf("field_order", "width", "height", "avg_frame_rate").joinToString(",") { lines.getValue(it) }
+        }
+
         /** Request every segment, in the order a player does after opening the file and seeking to each position. */
         suspend fun checkSegments(
             file: Path,
-            request: PlaybackRequest = client,
+            capabilities: ClientCapabilities = client,
             seekTo: List<Duration> = listOf(ZERO, 24.seconds, 8.seconds),
             audioTolerance: Double = 0.3,
+            /** Width, height and frame rate of the segments. */
+            expectedVideo: Triple<Int, Int, Int>? = null,
         ): StreamPlan {
             val outputDir = dir.resolve("100% out")
             val info = probe.probeFile(file).shouldNotBeNull()
-            val plan = createStreamPlan(info, request, 6.seconds) { probe.findKeyframes(file, info, 6.seconds) }
+            val plan = createStreamPlan(info, capabilities, 6.seconds) { probe.findKeyframes(file, info, 6.seconds) }
             seekTo.forEach { position ->
                 val manager = TranscodeSessionManager(FFmpegSegmentEncoder { KillableFFmpeg(FFMPEG_DIR!!.resolve("ffmpeg")) })
                 val sessionId = PlaybackSessionId("session")
@@ -161,6 +185,10 @@ class SegmentTimingTest :
                         val start = if (index == 0) info.video.shouldNotBeNull().start else plan.segmentStarts[index]
                         val expected = start.toDouble(SECONDS)
                         video shouldBe (expected plusOrMinus 0.1)
+                        if (expectedVideo != null) {
+                            val (width, height, frameRate) = expectedVideo
+                            describeVideo(segment) shouldBe "progressive,$width,$height,$frameRate/1"
+                        }
                         audio shouldBe (plan.segmentStarts[index].toDouble(SECONDS) plusOrMinus audioTolerance)
                     }
                 }
@@ -412,6 +440,69 @@ class SegmentTimingTest :
             val plan = createStreamPlan(info, client, 6.seconds) { probe.findKeyframes(file, info, 6.seconds) }
             plan.copyAudio shouldBe false
             plan.decision.name shouldBeIn listOf("AUDIO_ONLY")
+        }
+
+        fun clientLimitedTo(vararg limits: VideoLimit) =
+            ClientCapabilities(
+                hls = listOf(
+                    PlayableFormat(
+                        containers = setOf("ts"),
+                        video = listOf(VideoFormat("h264", limits = limits.toList())),
+                        audio = listOf(AudioFormat("aac")),
+                    ),
+                ),
+            )
+
+        val fast = arrayOf("-c:v", "libx264", "-preset", "ultrafast", "-g", "9999", "-c:a", "aac")
+
+        test("high frame rates are reduced") {
+            listOf("120", "240").forEach { frameRate ->
+                val file = createFile("fast-$frameRate.mkv", *fast, duration = 20, frameRate = frameRate)
+                checkSegments(
+                    file,
+                    clientFor(),
+                    seekTo = listOf(ZERO, 12.seconds),
+                    expectedVideo = Triple(160, 90, 60),
+                ).segmentStarts shouldBe listOf(ZERO, 6.seconds, 12.seconds, 18.seconds)
+            }
+        }
+
+        test("video larger than 4K is scaled down") {
+            val file = createFile("huge.mkv", *fast, size = "5120x2160", duration = 8, frameRate = "24")
+            checkSegments(file, clientFor(), seekTo = listOf(ZERO, 7.seconds), expectedVideo = Triple(3840, 1620, 24))
+        }
+
+        test("video is scaled to the limit of the client") {
+            val file = createFile("scaled.mkv", *fast, size = "1280x720", duration = 14, frameRate = "50")
+            val limited = clientLimitedTo(VideoLimit(640, 360, 25), VideoLimit(320, 200, 60))
+            checkSegments(file, limited, seekTo = listOf(ZERO, 7.seconds), expectedVideo = Triple(320, 180, 50))
+        }
+
+        test("rotated video is turned and scaled") {
+            val source = createFile("unrotated.mp4", *fast, size = "640x360", duration = 14, frameRate = "25")
+            val file = dir.resolve("rotated.mp4")
+            run("$FFMPEG_DIR/ffmpeg", "-y", "-loglevel", "error", "-display_rotation", "90", "-i", "$source", "-c", "copy", "$file")
+            val seekTo = listOf(ZERO, 7.seconds)
+            checkSegments(file, seekTo = seekTo, expectedVideo = Triple(360, 640, 25)).copyVideo shouldBe false
+            checkSegments(file, clientLimitedTo(VideoLimit(320, 180, 30)), seekTo, expectedVideo = Triple(180, 320, 25))
+        }
+
+        test("interlaced video is deinterlaced when it is encoded") {
+            val file = createFile(
+                "interlaced.mkv",
+                "-c:v",
+                "libx264",
+                "-flags",
+                "+ildct+ilme",
+                "-x264-params",
+                "tff=1",
+                "-c:a",
+                "aac",
+                size = "160x96",
+                duration = 14,
+                frameRate = "25",
+            )
+            checkSegments(file, clientFor(), seekTo = listOf(ZERO, 7.seconds), expectedVideo = Triple(160, 96, 25))
         }
 
         test("a missing file can't be probed") {

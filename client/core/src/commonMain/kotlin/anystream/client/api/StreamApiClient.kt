@@ -19,12 +19,11 @@ package anystream.client.api
 
 import anystream.client.createPlatformClientCapabilities
 import anystream.client.json
-import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
 import anystream.models.PlaybackRequest
 import anystream.models.PlaybackSessionId
+import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
-import anystream.models.PlaybackStateId
 import anystream.models.api.PlaybackSessions
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.sendSerialized
@@ -34,6 +33,7 @@ import io.ktor.client.request.get
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.URLBuilder
 import io.ktor.http.path
+import io.ktor.http.takeFrom
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
@@ -58,6 +58,9 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -85,9 +88,9 @@ class StreamApiClient(
         mediaLinkId: MediaLinkId,
         replaces: String? = null,
     ): PlaybackSessionHandle {
-        val clientCapabilities = createPlatformClientCapabilities()
+        val request = createPlatformClientCapabilities()
         val initialState = CompletableDeferred<PlaybackState>()
-        val playbackUrl = CompletableDeferred<String>()
+        val source = CompletableDeferred<PlaybackSource>()
         val failure = MutableStateFlow<PlaybackSessionException?>(null)
         val latestPosition = MutableStateFlow<Duration?>(null)
         val closeRequested = CompletableDeferred<Unit>()
@@ -102,17 +105,17 @@ class StreamApiClient(
             try {
                 core.http.wss(path = "/api/ws/stream/${mediaLinkId.value}/state") {
                     send(core.sessionManager.fetchToken()!!)
-                    sendSerialized(
-                        PlaybackRequest(
-                            supportedVideoCodecs = clientCapabilities.supportedVideoCodecs,
-                            supportedAudioCodecs = clientCapabilities.supportedAudioCodecs,
-                            replaces = replaces,
-                        ),
-                    )
+                    sendSerialized(request.copy(replaces = replaces))
 
-                    val state = receivePlaybackState()
+                    val reply = receiveReply()
+                    val state = json.decodeFromJsonElement<PlaybackState>(reply)
                     initialState.complete(state)
-                    playbackUrl.complete(createHlsStreamUrl(state.mediaLinkId, state.id, clientCapabilities))
+                    source.complete(
+                        reply["source"]
+                            ?.let { json.decodeFromJsonElement<PlaybackSource?>(it) }
+                            ?.run { copy(url = URLBuilder(core.serverUrl.orEmpty()).takeFrom(url).buildString()) }
+                            ?: createHlsSource(state, request),
+                    )
                     syncPosition(state, latestPosition, closeRequested)
                 }
             } catch (e: Throwable) {
@@ -121,7 +124,7 @@ class StreamApiClient(
                         ?: PlaybackSessionException(CONNECTION_LOST, e)
                     failure.value = error
                     initialState.completeExceptionally(error)
-                    playbackUrl.completeExceptionally(error)
+                    source.completeExceptionally(error)
                 }
             } finally {
                 startGuard.cancel()
@@ -129,7 +132,7 @@ class StreamApiClient(
         }
         job.invokeOnCompletion {
             initialState.cancel()
-            playbackUrl.cancel()
+            source.cancel()
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -140,18 +143,18 @@ class StreamApiClient(
         }
         return PlaybackSessionHandle(
             initialPlaybackState = initialState,
-            playbackUrl = playbackUrl,
+            source = source,
             failure = failure.asStateFlow(),
             latestPosition = latestPosition,
             closeRequested = closeRequested,
         )
     }
 
-    private suspend fun DefaultClientWebSocketSession.receivePlaybackState(): PlaybackState {
+    private suspend fun DefaultClientWebSocketSession.receiveReply(): JsonObject {
         val frame = withTimeoutOrNull(START_TIMEOUT) { incoming.receiveCatching() }
             ?: throw PlaybackSessionException("The server took too long to start playback")
         return (frame.getOrNull() as? Frame.Text)
-            ?.let { json.decodeFromString<PlaybackState>(it.readText()) }
+            ?.let { json.parseToJsonElement(it.readText()).jsonObject }
             ?: throw closedByServer("The server could not start playback")
     }
 
@@ -198,20 +201,17 @@ class StreamApiClient(
         )
     }
 
-    fun createHlsStreamUrl(
-        mediaLinkId: MediaLinkId,
-        token: PlaybackStateId,
-        clientCapabilities: ClientCapabilities? = createPlatformClientCapabilities(),
-    ): String {
-        return URLBuilder(core.serverUrl.orEmpty())
-            .apply {
-                path("api", "stream", mediaLinkId.value, "hls", "playlist.m3u8")
-                parameters["token"] = token.toString()
-
-                if (clientCapabilities != null) {
-                    parameters["capabilities"] = json.encodeToString(clientCapabilities)
-                }
-            }.buildString()
+    /** For older servers, which leave it to the client to know the url. */
+    private fun createHlsSource(
+        state: PlaybackState,
+        request: PlaybackRequest,
+    ): PlaybackSource {
+        val url = URLBuilder(core.serverUrl.orEmpty()).apply {
+            path("api", "stream", state.mediaLinkId.value, "hls", "playlist.m3u8")
+            parameters["token"] = state.id.value
+            parameters["capabilities"] = json.encodeToString(request)
+        }
+        return PlaybackSource(url.buildString(), mimeType = "application/vnd.apple.mpegURL")
     }
 
     suspend fun stopStreamSession(id: PlaybackSessionId): Boolean {
@@ -227,12 +227,13 @@ class PlaybackSessionException(
 ) : Exception(message, cause)
 
 /**
- * [initialPlaybackState] and [playbackUrl] throw the [failure] if the session
+ * [initialPlaybackState] and [source] throw the [failure] if the session
  * cannot start, and are cancelled if it is closed first.
  */
 class PlaybackSessionHandle internal constructor(
     val initialPlaybackState: Deferred<PlaybackState>,
-    val playbackUrl: Deferred<String>,
+    /** With an absolute url. */
+    val source: Deferred<PlaybackSource>,
     val failure: StateFlow<PlaybackSessionException?>,
     private val latestPosition: MutableStateFlow<Duration?>,
     private val closeRequested: CompletableDeferred<Unit>,

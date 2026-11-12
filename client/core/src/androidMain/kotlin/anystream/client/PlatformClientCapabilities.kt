@@ -21,9 +21,9 @@ import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
-import anystream.models.ClientCapabilities
+import anystream.models.PlaybackRequest
 
-actual fun createPlatformClientCapabilities(): ClientCapabilities {
+actual fun createPlatformClientCapabilities(): PlaybackRequest {
     val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
     val codecInfos = codecList.codecInfos
 
@@ -49,7 +49,7 @@ actual fun createPlatformClientCapabilities(): ClientCapabilities {
 
     val supportedFormats = findSupportedFormats(codecInfos)
 
-    return ClientCapabilities(
+    return PlaybackRequest(
         supportedVideoCodecs = videoFormatToCodec
             .filterKeys { it in supportedFormats }
             .values
@@ -58,7 +58,6 @@ actual fun createPlatformClientCapabilities(): ClientCapabilities {
             .filterKeys { it in supportedFormats }
             .values
             .toList(),
-        supportedContainers = listOf("mp4", "webm", "mkv", "mp3", "aac"),
     )
 }
 

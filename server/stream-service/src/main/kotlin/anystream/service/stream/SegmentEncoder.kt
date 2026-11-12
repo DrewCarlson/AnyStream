@@ -18,6 +18,7 @@
 package anystream.service.stream
 
 import anystream.di.ServerScope
+import anystream.models.VideoLimit
 import com.github.kokorin.jaffree.LogLevel
 import com.github.kokorin.jaffree.StreamType
 import com.github.kokorin.jaffree.ffmpeg.FFmpeg
@@ -32,6 +33,7 @@ import java.util.Locale
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
@@ -193,9 +195,8 @@ class FFmpegSegmentEncoder(
                     addArguments("-profile:v", "main")
                     addArguments("-pix_fmt", "yuv420p")
                     addArguments("-sc_threshold", "0")
-                    if ((video.width ?: 0) % 2 != 0 || (video.height ?: 0) % 2 != 0) {
-                        addArguments("-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2")
-                    }
+                    val filters = createVideoFilters(video, plan.encodeLimit)
+                    if (filters.isNotEmpty()) addArguments("-vf", filters.joinToString(","))
                     if (laterStarts.isNotEmpty()) {
                         // Starts of encoded segments are evenly spaced, a list could exceed the command length on Windows.
                         val first = (laterStarts.first() - firstFrame).toSeconds()
@@ -259,4 +260,31 @@ class FFmpegSegmentEncoder(
     private fun Duration.toSeconds(): String {
         return "%.3f".format(Locale.ROOT, toDouble(SECONDS)).trimEnd('0').trimEnd('.')
     }
+}
+
+internal fun createVideoFilters(
+    video: MediaInfo.VideoTrack,
+    limit: VideoLimit?,
+): List<String> {
+    val scale = limit?.scaleFor(video) ?: 1.0
+    val size = listOfNotNull(video.width, video.height)
+    return listOfNotNull(
+        "bwdif=mode=send_frame:deint=interlaced".takeIf { video.isInterlaced },
+        limit?.takeIf { it.isExceededBy(video.frameRate) }?.let { "fps=${it.frameRate}" },
+        when {
+            scale < 1 -> {
+                val (width, height) = size.map { ((it * scale).roundToInt() / 2 * 2).coerceAtLeast(2) }
+                // ffmpeg rotates the video before it is filtered.
+                if (video.rotation % 180 == 0) "scale=$width:$height" else "scale=$height:$width"
+            }
+
+            size.any { it % 2 != 0 } -> {
+                "crop=trunc(iw/2)*2:trunc(ih/2)*2"
+            }
+
+            else -> {
+                null
+            }
+        },
+    )
 }

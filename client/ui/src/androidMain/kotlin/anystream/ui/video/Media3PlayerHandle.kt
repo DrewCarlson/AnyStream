@@ -30,6 +30,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import anystream.client.AnyStreamClient
+import anystream.models.PlaybackSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -128,10 +129,10 @@ class Media3PlayerHandle(
     }
 
     override suspend fun openMedia(
-        url: String,
+        source: PlaybackSource,
         startPosition: Duration,
     ) {
-        player.setMediaItem(MediaItem.fromUri(url), startPosition.inWholeMilliseconds)
+        player.setMediaItem(MediaItem.fromUri(source.url), startPosition.inWholeMilliseconds)
         player.playWhenReady = playWhenReadyFlow.value
         player.prepare()
     }
