@@ -23,14 +23,21 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import anystream.client.AnyStreamClient
+import anystream.models.ClientCapabilities
+import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -40,14 +47,28 @@ import kotlin.time.Duration.Companion.milliseconds
 
 private const val TAG = "PlayerHandle"
 
+/** Otherwise surround sound is never selected on devices that play stereo. */
+@OptIn(UnstableApi::class)
+private val trackSelectionParameters = DefaultTrackSelector.Parameters
+    .Builder()
+    .setConstrainAudioChannelCountToDeviceCapabilities(false)
+    .build()
+
 @OptIn(UnstableApi::class)
 class Media3PlayerHandle(
-    context: Context,
+    private val context: Context,
     client: AnyStreamClient,
 ) : BasePlayerHandle(client, Dispatchers.Main) {
-    val player = ExoPlayer.Builder(context).build()
+    val player = ExoPlayer
+        .Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+        .setTrackSelector(DefaultTrackSelector(context, trackSelectionParameters))
+        .build()
 
     private var updateStateJob: Job? = null
+
+    private var source: PlaybackSource? = null
+    private var playsExpectedTracks = false
+    private var hasRenderedFrame = false
 
     init {
         player.addListener(PlayerListener())
@@ -73,6 +94,7 @@ class Media3PlayerHandle(
                 else -> error("[Media3PlayerHandle] unhandled player state: $state")
             }
             emitState(handleState)
+            confirmIfPlaying()
         }
 
         override fun onPlayWhenReadyChanged(
@@ -84,7 +106,7 @@ class Media3PlayerHandle(
 
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "Playback failed: ${error.errorCodeName}", error)
-            fail()
+            fail(isUnplayable = error.isUnplayable)
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -96,6 +118,7 @@ class Media3PlayerHandle(
                     }
                 }
             }
+            checkTracks(tracks)
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -104,7 +127,40 @@ class Media3PlayerHandle(
 
         override fun onRenderedFirstFrame() {
             Log.i(TAG, "Rendered first frame")
+            hasRenderedFrame = true
+            confirmIfPlaying()
         }
+    }
+
+    private fun checkTracks(tracks: Tracks) {
+        val source = source ?: return
+        if (tracks.isEmpty) return
+        val audio = tracks.findChosenAudio(source)
+        if (audio != null) {
+            val parameters = player.trackSelectionParameters
+            player.trackSelectionParameters = parameters
+                .buildUpon()
+                .setOverrideForType(TrackSelectionOverride(audio.mediaTrackGroup, 0))
+                .build()
+            // The tracks change again once it is selected.
+            if (!audio.isSelected && player.trackSelectionParameters != parameters) return
+        }
+        // Matroska files without an index can only be played from the start.
+        val canSeek = source.method != PlaybackMethod.DIRECT || player.isCurrentMediaItemSeekable
+        playsExpectedTracks = canSeek && tracks.canPlay(source)
+        if (playsExpectedTracks) {
+            confirmIfPlaying()
+        } else {
+            Log.w(TAG, "Can't play every track, seekable=$canSeek")
+            player.stop()
+            fail(isUnplayable = true)
+        }
+    }
+
+    private fun confirmIfPlaying() {
+        val source = source ?: return
+        val showsVideo = hasRenderedFrame || !source.hasVideo
+        if (player.playbackState == Player.STATE_READY && playsExpectedTracks && showsVideo) confirmPlayback()
     }
 
     override fun play() {
@@ -128,19 +184,38 @@ class Media3PlayerHandle(
         emitProgress(position)
     }
 
-    override suspend fun capabilities() = media3Capabilities()
+    override suspend fun capabilities(): ClientCapabilities =
+        try {
+            findMedia3Capabilities(context)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to detect the playable formats", e)
+            ClientCapabilities()
+        }
 
     override suspend fun openMedia(
         source: PlaybackSource,
         startPosition: Duration,
     ) {
-        player.setMediaItem(MediaItem.fromUri(source.url), startPosition.inWholeMilliseconds)
+        this.source = source
+        playsExpectedTracks = false
+        hasRenderedFrame = false
+        // Media3 only knows one of the names for HLS.
+        val mimeType = if (source.method == PlaybackMethod.DIRECT) source.mimeType else MimeTypes.APPLICATION_M3U8
+        val mediaItem = MediaItem
+            .Builder()
+            .setUri(source.url)
+            .setMimeType(mimeType)
+            .build()
+        player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
         player.playWhenReady = playWhenReadyFlow.value
         player.prepare()
     }
 
     override fun stopMedia() {
         updateStateJob?.cancel()
+        source = null
         player.stop()
         player.clearMediaItems()
     }

@@ -25,6 +25,9 @@ kotlin {
     if (hasAndroidSdk) {
         configure<com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget> {
             androidResources { enable = true }
+            compilations.withType<com.android.build.api.dsl.KotlinMultiplatformAndroidHostTestCompilation> {
+                isReturnDefaultValues = true
+            }
         }
     }
 
