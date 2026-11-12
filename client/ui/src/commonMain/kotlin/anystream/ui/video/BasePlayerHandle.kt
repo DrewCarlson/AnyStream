@@ -18,18 +18,19 @@
 package anystream.ui.video
 
 import anystream.client.AnyStreamClient
+import anystream.client.PlaybackAttempts
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
+import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
 import anystream.models.PlaybackSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-
-private val FAILURE_REASON_TIMEOUT = 3.seconds
 
 @Suppress("MemberVisibilityCanBePrivate")
 abstract class BasePlayerHandle(
@@ -47,6 +48,9 @@ abstract class BasePlayerHandle(
 
     /** Of the last session for the current media that was started. */
     private var lastToken: String? = null
+
+    @Volatile
+    private var attempts = PlaybackAttempts()
 
     private val _progressFlow = MutableStateFlow(0.seconds)
     private val _durationFlow = MutableStateFlow(0.seconds)
@@ -90,7 +94,13 @@ abstract class BasePlayerHandle(
             .map { remaining -> remaining >= skipInterval }
             .stateIn(scope, SharingStarted.Eagerly, false)
 
-    /** Start playing [source] from [startPosition], returning once the player is positioned. */
+    /** What this player can play, called on a background thread and it must not throw. */
+    protected abstract suspend fun capabilities(): ClientCapabilities
+
+    /**
+     * Prepare [source] at [startPosition], returning once the player is positioned.
+     * It starts playing only if that is wanted by [playWhenReadyFlow].
+     */
     protected abstract suspend fun openMedia(
         source: PlaybackSource,
         startPosition: Duration,
@@ -105,7 +115,9 @@ abstract class BasePlayerHandle(
             endSession()
             currentMediaLinkId = mediaLinkId
             lastToken = null
+            attempts = PlaybackAttempts()
             emitDuration(ZERO)
+            emitPlayWhenReady(true)
             startSession(mediaLinkId, resumeAt = null)
         }
     }
@@ -115,6 +127,8 @@ abstract class BasePlayerHandle(
             val mediaLinkId = currentMediaLinkId ?: return@launch
             val resumeAt = progressFlow.value.takeIf { it > ZERO }
             endSession()
+            attempts = PlaybackAttempts()
+            emitPlayWhenReady(true)
             startSession(mediaLinkId, resumeAt)
         }
     }
@@ -125,11 +139,16 @@ abstract class BasePlayerHandle(
     ) {
         _errorMessageFlow.value = null
         _stateFlow.value = PlayerHandle.State.BUFFERING
-        emitPlayWhenReady(true)
         emitProgress(resumeAt ?: ZERO)
         emitBufferProgress(ZERO)
 
-        val newSession = client.stream.playbackSession(scope, mediaLinkId, replaces = lastToken)
+        val newSession = client.stream.playbackSession(
+            scope = scope,
+            mediaLinkId = mediaLinkId,
+            capabilities = ::capabilities,
+            replaces = lastToken,
+            failedMethod = attempts.failedMethod,
+        )
         session = newSession
         sessionJob = scope.launch {
             launch {
@@ -145,7 +164,13 @@ abstract class BasePlayerHandle(
                 val startPosition = resumeAt ?: state.position
                 emitDuration(state.runtime)
                 emitProgress(startPosition)
-                openMedia(newSession.source.await(), startPosition)
+                val source = newSession.source.await()
+                if (!attempts.begin(source, startPosition)) return@launch fail(PLAYBACK_FAILED)
+                launch {
+                    attempts.awaitStartTimeout(playWhenReadyFlow)
+                    endAttempt(isUnplayable = true, isTimeout = true)
+                }
+                openMedia(source, startPosition)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: PlaybackSessionException) {
@@ -169,25 +194,48 @@ abstract class BasePlayerHandle(
     }
 
     /**
+     * Has to be called for every opened source once a frame was shown and the expected tracks play,
+     * original files are given up without it. Can be called more than once and from any thread.
+     */
+    protected fun confirmPlayback() = attempts.confirm()
+
+    /**
      * End playback and show [message] until the user retries or closes the player.
      * Without a message the server gets a moment to report why the stream ended.
+     *
+     * @param isUnplayable the player can't handle the format, so another method is tried before
+     * showing an error. Not for network problems.
      */
-    protected fun fail(message: String? = null) {
+    protected fun fail(
+        message: String? = null,
+        isUnplayable: Boolean = false,
+    ) = endAttempt(message, isUnplayable)
+
+    private fun endAttempt(
+        message: String? = null,
+        isUnplayable: Boolean,
+        isTimeout: Boolean = false,
+    ) {
         val failedSession = session ?: return
         // Player callbacks may not call back into the player.
         scope.launch {
-            val reason = message
-                ?: withTimeoutOrNull(FAILURE_REASON_TIMEOUT) {
-                    failedSession.failure
-                        .filterNotNull()
-                        .first()
-                        .message
-                }
-                ?: PLAYBACK_FAILED
+            if (isUnplayable && !isTimeout && session === failedSession) emitState(PlayerHandle.State.BUFFERING)
+            val reason = message ?: failedSession.awaitFailure()?.message
+            val source = attempts.source?.takeIf { reason == null && isUnplayable && attempts.hasNext }
+            val canContinue = source != null && client.stream.isReachable(source)
             if (session !== failedSession) return@launch
-            _errorMessageFlow.value = reason
-            _stateFlow.value = PlayerHandle.State.ERROR
-            endSession()
+            // It started after all while the server was asked.
+            if (isTimeout && attempts.isConfirmed) return@launch
+            val resumeAt = if (canContinue) attempts.next(progressFlow.value) else null
+            val mediaLinkId = currentMediaLinkId
+            if (resumeAt != null && mediaLinkId != null) {
+                endSession()
+                startSession(mediaLinkId, resumeAt)
+            } else {
+                _errorMessageFlow.value = reason ?: PLAYBACK_FAILED
+                _stateFlow.value = PlayerHandle.State.ERROR
+                endSession()
+            }
         }
     }
 
@@ -196,19 +244,26 @@ abstract class BasePlayerHandle(
         if (duration <= ZERO) return
         val durationMs = duration.inWholeMilliseconds
         val target = (durationMs * percent).toDouble().milliseconds
-        seekTo(target.coerceIn(ZERO, duration))
+        val position = target.coerceIn(ZERO, duration)
+        attempts.seekTo(position)
+        seekTo(position)
     }
 
     override fun skipBackward() {
         if (canSkipBackward.value) {
-            skipTime(-skipInterval)
+            skip(-skipInterval)
         }
     }
 
     override fun skipForward() {
         if (canSkipForward.value) {
-            skipTime(skipInterval)
+            skip(skipInterval)
         }
+    }
+
+    private fun skip(time: Duration) {
+        attempts.seekTo((progressFlow.value + time).coerceAtLeast(ZERO))
+        skipTime(time)
     }
 
     protected fun emitProgress(progress: Duration) {

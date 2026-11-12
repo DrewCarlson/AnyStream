@@ -161,7 +161,7 @@ class StreamPlanTest :
             filters(limit) { copy(rotation = 90) } shouldBe listOf("scale=720:1280")
             filters(limit) { copy(width = 1080, height = 1920) } shouldBe listOf("scale=720:1280")
             filters(limit) { copy(frameRate = 120.0, isInterlaced = true) } shouldBe
-                listOf("bwdif=mode=send_frame:deint=interlaced", "fps=60", "scale=1280:720")
+                listOf("bwdif=mode=send_frame:deint=interlaced", "scale=1280:720")
         }
 
         test("files without audio or video can be planned") {

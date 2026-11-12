@@ -26,6 +26,7 @@ import anystream.models.VideoFormat
 import anystream.models.VideoLimit
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 private const val FRAME_RATE_TOLERANCE = 0.5
 
@@ -190,7 +191,7 @@ internal fun VideoLimit.scaleFor(video: MediaInfo.VideoTrack): Double {
     )
 }
 
-/** The limit that keeps the most of the frame rate, then of the size. */
+/** The limit that keeps the most of the frame rate, as far as it is visible, then of the size. */
 private fun chooseEncodeLimit(
     video: MediaInfo.VideoTrack,
     formats: List<PlayableFormat>,
@@ -203,7 +204,7 @@ private fun chooseEncodeLimit(
         .ifEmpty { listOf(DEFAULT_ENCODE_LIMIT) }
         .maxWith(
             compareBy(
-                { if (it.isExceededBy(video.frameRate)) it.frameRate.toDouble() else video.frameRate },
+                { minOf(it.frameRate, DEFAULT_ENCODE_LIMIT.frameRate, video.frameRate?.roundToInt() ?: 0) },
                 { it.scaleFor(video) },
                 { it.width * it.height },
             ),

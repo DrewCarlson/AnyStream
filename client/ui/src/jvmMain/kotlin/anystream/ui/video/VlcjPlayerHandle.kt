@@ -74,6 +74,8 @@ class VlcjPlayerHandle(
         emitProgress(mediaPlayer.status().time().milliseconds)
     }
 
+    override suspend fun capabilities() = vlcjCapabilities()
+
     override suspend fun openMedia(
         source: PlaybackSource,
         startPosition: Duration,

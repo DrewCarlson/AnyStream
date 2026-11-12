@@ -91,5 +91,27 @@ kotlin {
                 implementation(libsClient.vlcj)
             }
         }
+
+        named("jvmTest") {
+            dependencies {
+                implementation(libsCommon.ktor.client.contentNegotiation)
+                implementation(libsCommon.ktor.serialization)
+                implementation(libsCommon.ktor.server.tests)
+                implementation(libsCommon.ktor.server.websockets)
+                implementation(libsCommon.kotest.runner.junit5)
+                implementation(libsCommon.kotest.assertions.core)
+            }
+        }
     }
+}
+
+configurations.named("jvmTestRuntimeClasspath").configure {
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-test-junit")
+}
+configurations.named("jvmTestCompileClasspath").configure {
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-test-junit")
+}
+
+tasks.named<Test>("jvmTest") {
+    useJUnitPlatform()
 }

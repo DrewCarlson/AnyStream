@@ -256,6 +256,7 @@ class PlaybackChoiceTest :
             limitFor(3840, 2160, 24.0, hd, uhd) shouldBe uhd
             limitFor(3840, 2160, 60.0, hd, uhd) shouldBe hd
             limitFor(3840, 2160, 240.0, hd, uhd) shouldBe hd
+            limitFor(3840, 2160, 120.0, hd, VideoLimit(1280, 720, 120)) shouldBe hd
             limitFor(null, null, null, hd, uhd) shouldBe uhd
             // Slightly more than the limit is not a reason for a smaller one.
             limitFor(3840, 2160, 30.2, uhd, VideoLimit(1280, 720, 120)) shouldBe uhd

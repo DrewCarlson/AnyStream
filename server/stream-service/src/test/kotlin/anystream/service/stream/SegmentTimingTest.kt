@@ -478,6 +478,20 @@ class SegmentTimingTest :
             checkSegments(file, limited, seekTo = listOf(ZERO, 7.seconds), expectedVideo = Triple(320, 180, 50))
         }
 
+        test("a variable frame rate is limited") {
+            val file = createFile(
+                "variable.mp4",
+                *fast,
+                "-vf",
+                "select=eq(mod(n\\,9)\\,0)+eq(mod(n\\,9)\\,4)",
+                "-fps_mode",
+                "vfr",
+                duration = 14,
+                frameRate = "120",
+            )
+            checkSegments(file, clientFor(), seekTo = listOf(ZERO, 7.seconds), expectedVideo = Triple(160, 90, 60))
+        }
+
         test("rotated video is turned and scaled") {
             val source = createFile("unrotated.mp4", *fast, size = "640x360", duration = 14, frameRate = "25")
             val file = dir.resolve("rotated.mp4")

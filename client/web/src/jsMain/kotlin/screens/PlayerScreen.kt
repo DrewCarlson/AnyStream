@@ -19,6 +19,7 @@ package anystream.screens
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.client.PlaybackAttempts
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
 import anystream.components.LinkedText
@@ -34,6 +35,7 @@ import anystream.playerMediaLinkId
 import anystream.util.BifFileReader
 import anystream.util.formatProgressAndRuntime
 import anystream.util.formatted
+import anystream.util.videoJsCapabilities
 import io.ktor.client.fetch.*
 import js.objects.unsafeJso
 import kotlinx.browser.document
@@ -47,7 +49,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLDivElement
@@ -63,6 +64,13 @@ private val playerControlsColor = rgba(35, 36, 38, .45)
 
 private const val CONTROL_HIDE_DELAY = 2_750L
 
+private const val PLAYBACK_FAILED = "This video could not be played"
+
+private const val ERROR_DECODE = 3
+
+/** Also reported when the url can't be loaded, so this only counts as unplayable if the server still delivers it. */
+private const val ERROR_NOT_SUPPORTED = 4
+
 @Composable
 fun PlayerScreen(mediaLinkId: MediaLinkId) {
     key(mediaLinkId) {
@@ -70,6 +78,13 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
         var attempt by remember { mutableStateOf(0) }
         var resumePosition by remember { mutableStateOf<Duration?>(null) }
         var lastToken by remember { mutableStateOf<String?>(null) }
+        var attempts by remember { mutableStateOf(PlaybackAttempts()) }
+        var playWhenReady by remember { mutableStateOf(true) }
+        val restart = { position: Duration?, token: String? ->
+            resumePosition = position ?: resumePosition
+            lastToken = token ?: lastToken
+            attempt += 1
+        }
         // Every attempt gets a new session and video element.
         key(attempt) {
             Player(
@@ -78,10 +93,16 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                 replaces = lastToken,
                 isInMiniMode = isInMiniMode,
                 onMiniModeChange = { isInMiniMode = it },
+                attempts = attempts,
+                playWhenReady = playWhenReady,
                 onRetry = { position, token ->
-                    resumePosition = position ?: resumePosition
-                    lastToken = token ?: lastToken
-                    attempt += 1
+                    attempts = PlaybackAttempts()
+                    playWhenReady = true
+                    restart(position, token)
+                },
+                onFallback = { position, token, isPlaying ->
+                    playWhenReady = isPlaying
+                    restart(position, token)
                 },
             )
         }
@@ -95,7 +116,10 @@ private fun Player(
     replaces: String?,
     isInMiniMode: Boolean,
     onMiniModeChange: (Boolean) -> Unit,
+    attempts: PlaybackAttempts,
+    playWhenReady: Boolean,
     onRetry: (position: Duration?, token: String?) -> Unit,
+    onFallback: (position: Duration, token: String?, isPlaying: Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val currentIsInMiniMode by rememberUpdatedState(isInMiniMode)
@@ -149,8 +173,29 @@ private fun Player(
             sessionHandle?.close()
         }
     }
+    // Gives the server a moment to report why the stream ended, then tries another method.
+    val onPlayerError: suspend (String, Boolean) -> Unit = { message, isUnplayable ->
+        val reason = sessionHandle?.awaitFailure()?.message
+        val source = attempts.source?.takeIf { reason == null && isUnplayable && attempts.hasNext }
+        val canContinue = source != null && client.stream.isReachable(source)
+        if (errorMessage == null) {
+            val resumeAt = if (canContinue) attempts.next(lastPosition ?: ZERO) else null
+            if (resumeAt == null) {
+                onError(reason ?: message)
+            } else {
+                sessionHandle?.close()
+                onFallback(resumeAt, sessionHandle?.token, player?.paused() == false)
+            }
+        }
+    }
     LaunchedEffect(Unit) {
-        val session = client.stream.playbackSession(this, mediaLinkId, replaces)
+        val session = client.stream.playbackSession(
+            scope = this,
+            mediaLinkId = mediaLinkId,
+            capabilities = ::videoJsCapabilities,
+            replaces = replaces,
+            failedMethod = attempts.failedMethod,
+        )
         sessionHandle = session
         launch {
             onError(
@@ -161,8 +206,16 @@ private fun Player(
             )
         }
         try {
-            playbackState = session.initialPlaybackState.await()
-            source = session.source.await()
+            val state = session.initialPlaybackState.await()
+            val newSource = session.source.await()
+            playbackState = state
+            if (attempts.begin(newSource, resumePosition ?: state.position)) {
+                source = newSource
+                attempts.awaitStartTimeout(snapshotFlow { playerIsPlaying })
+                onPlayerError(PLAYBACK_FAILED, true)
+            } else {
+                onError(PLAYBACK_FAILED)
+            }
         } catch (_: PlaybackSessionException) {
             // Reported by the failure flow
         }
@@ -261,19 +314,10 @@ private fun Player(
                         },
                     )
                     player?.on("error") {
-                        println("[player] error ${player?.error()?.code}: ${player?.error()?.message}")
-                        val message = player?.error()?.message?.ifBlank { null } ?: "This video could not be played"
-                        scope.launch {
-                            // Give the server a moment to report why the stream ended.
-                            val reason = withTimeoutOrNull(3.seconds) {
-                                sessionHandle
-                                    ?.failure
-                                    ?.filterNotNull()
-                                    ?.first()
-                                    ?.message
-                            }
-                            onError(reason ?: message)
-                        }
+                        val code = player?.error()?.code
+                        println("[player] error $code: ${player?.error()?.message}")
+                        val message = player?.error()?.message?.ifBlank { null } ?: PLAYBACK_FAILED
+                        scope.launch { onPlayerError(message, code == ERROR_DECODE || code == ERROR_NOT_SUPPORTED) }
                     }
                     element.onprogress = {
                         val timeSpans = List(element.buffered.length) { i ->
@@ -309,6 +353,10 @@ private fun Player(
                         playerIsPlaying = true
                         true
                     }
+                    element.onplaying = {
+                        attempts.confirm()
+                        true
+                    }
                     element.onpause = {
                         playerIsPlaying = false
                         true
@@ -326,7 +374,7 @@ private fun Player(
                 LaunchedEffect(source, player) {
                     source?.also { source ->
                         player?.src(source.url)
-                        player?.play()
+                        if (playWhenReady) player?.play()
                     }
                 }
             }

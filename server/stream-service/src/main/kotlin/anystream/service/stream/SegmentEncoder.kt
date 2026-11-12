@@ -197,6 +197,8 @@ class FFmpegSegmentEncoder(
                     addArguments("-sc_threshold", "0")
                     val filters = createVideoFilters(video, plan.encodeLimit)
                     if (filters.isNotEmpty()) addArguments("-vf", filters.joinToString(","))
+                    // Files with a variable frame rate can be encoded at far more than their average.
+                    plan.encodeLimit?.let { addArguments("-fpsmax", it.frameRate.toString()) }
                     if (laterStarts.isNotEmpty()) {
                         // Starts of encoded segments are evenly spaced, a list could exceed the command length on Windows.
                         val first = (laterStarts.first() - firstFrame).toSeconds()
@@ -270,7 +272,6 @@ internal fun createVideoFilters(
     val size = listOfNotNull(video.width, video.height)
     return listOfNotNull(
         "bwdif=mode=send_frame:deint=interlaced".takeIf { video.isInterlaced },
-        limit?.takeIf { it.isExceededBy(video.frameRate) }?.let { "fps=${it.frameRate}" },
         when {
             scale < 1 -> {
                 val (width, height) = size.map { ((it * scale).roundToInt() / 2 * 2).coerceAtLeast(2) }

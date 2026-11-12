@@ -83,6 +83,7 @@ import io.ktor.websocket.send
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -90,6 +91,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
@@ -138,7 +140,10 @@ class StreamRoutesTest :
             }
 
         /** A service that uses [encode] in place of ffmpeg. */
-        fun createService(encode: () -> SegmentProcess = ::finishedProcess): StreamService {
+        fun createService(
+            writeSegments: Boolean = true,
+            encode: () -> SegmentProcess = ::finishedProcess,
+        ): StreamService {
             val fs = Jimfs.newFileSystem(Configuration.unix())
             fs
                 .getPath("/app/storage")
@@ -165,7 +170,7 @@ class StreamRoutesTest :
                 )
             }
             val encoder = SegmentEncoder { job ->
-                repeat(2) { job.outputDir.resolve("link-$it.ts").writeText("segment $it") }
+                if (writeSegments) repeat(2) { job.outputDir.resolve("link-$it.ts").writeText("segment $it") }
                 job.outputDir.parent
                     .resolve("notes.txt")
                     .writeText("SECRET")
@@ -198,9 +203,10 @@ class StreamRoutesTest :
         fun withSocket(
             encode: () -> SegmentProcess = ::finishedProcess,
             startMessage: String = request,
+            writeSegments: Boolean = true,
             block: suspend ApplicationTestBuilder.(HttpClient, DefaultClientWebSocketSession) -> Unit,
         ) {
-            val service = createService(encode)
+            val service = createService(writeSegments, encode)
             testApplication {
                 application { streamModule(service) }
                 val client = createClient { install(ClientWebSockets) }
@@ -238,6 +244,24 @@ class StreamRoutesTest :
                 val reason = socket.closeReason.await().shouldNotBeNull()
                 reason.knownReason shouldBe CloseReason.Codes.INTERNAL_ERROR
                 reason.message shouldBe "The file could not be converted"
+            }
+        }
+
+        test("a player that leaves during the start stops the encoder") {
+            val isKilled = AtomicBoolean()
+            val encode = {
+                mockk<SegmentProcess>(relaxed = true) {
+                    every { isDone } answers { isKilled.get() }
+                    every { kill() } answers { isKilled.set(true) }
+                }
+            }
+            val isStarted = CompletableDeferred<Unit>()
+            withSocket(encode = { encode().also { isStarted.complete(Unit) } }, writeSegments = false) { client, socket ->
+                isStarted.await()
+                socket.close()
+                eventually(5.seconds) { isKilled.get() shouldBe true }
+                val sessions = client.get("/stream") { bearerAuth("admin") }.bodyAsText()
+                json.decodeFromString<PlaybackSessions>(sessions).sessions.shouldBeEmpty()
             }
         }
 

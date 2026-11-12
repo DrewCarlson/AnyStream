@@ -48,6 +48,7 @@ import io.ktor.websocket.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -247,11 +248,22 @@ class StreamRoutes(
 
         val request = receiveDeserialized<PlaybackRequest>()
 
-        val session = try {
-            streamService.startPlayback(mediaLinkId, userId, request)
+        var startedSession: PlayerSession? = null
+        try {
+            coroutineScope {
+                val start = launch { startedSession = streamService.startPlayback(mediaLinkId, userId, request) }
+                // A player that is gone must not keep the encoder busy.
+                val disconnect = launch {
+                    closeReason.join()
+                    start.cancel()
+                }
+                start.join()
+                disconnect.cancel()
+            }
         } catch (e: StreamStartException) {
             return close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, e.message.orEmpty()))
         }
+        val session = startedSession ?: return
 
         try {
             // Older clients only read the state and build the playlist url from its id.

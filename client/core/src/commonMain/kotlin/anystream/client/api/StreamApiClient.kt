@@ -17,9 +17,10 @@
  */
 package anystream.client.api
 
-import anystream.client.createPlatformClientCapabilities
 import anystream.client.json
+import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
+import anystream.models.PlaybackMethod
 import anystream.models.PlaybackRequest
 import anystream.models.PlaybackSessionId
 import anystream.models.PlaybackSource
@@ -30,8 +31,12 @@ import io.ktor.client.plugins.websocket.sendSerialized
 import io.ktor.client.plugins.websocket.wss
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.prepareGet
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.URLBuilder
+import io.ktor.http.isSuccess
 import io.ktor.http.path
 import io.ktor.http.takeFrom
 import io.ktor.websocket.Frame
@@ -51,6 +56,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.sample
@@ -69,6 +75,10 @@ private const val ABNORMAL_CLOSE_CODE: Short = 1006
 private val START_TIMEOUT = 60.seconds
 private val CLOSE_TIMEOUT = 5.seconds
 private val POSITION_UPDATE_INTERVAL = 5.seconds
+private val REACHABLE_TIMEOUT = 5.seconds
+
+/** The server notices within 2 seconds that a session ended. */
+private val FAILURE_REASON_TIMEOUT = 3.seconds
 
 class StreamApiClient(
     private val core: AnyStreamApiCore,
@@ -81,14 +91,17 @@ class StreamApiClient(
      * Open a playback session for [mediaLinkId], ending it when [scope] is
      * cancelled or [PlaybackSessionHandle.close] is called.
      *
+     * @param capabilities called in the background for every session, as displays and audio devices can change.
      * @param replaces the [PlaybackSessionHandle.token] of the previous attempt to play it.
+     * @param failedMethod what the player couldn't play, see [anystream.client.PlaybackAttempts].
      */
     fun playbackSession(
         scope: CoroutineScope,
         mediaLinkId: MediaLinkId,
+        capabilities: suspend () -> ClientCapabilities,
         replaces: String? = null,
+        failedMethod: PlaybackMethod? = null,
     ): PlaybackSessionHandle {
-        val request = createPlatformClientCapabilities()
         val initialState = CompletableDeferred<PlaybackState>()
         val source = CompletableDeferred<PlaybackSource>()
         val failure = MutableStateFlow<PlaybackSessionException?>(null)
@@ -103,9 +116,10 @@ class StreamApiClient(
                 if (!initialState.isCompleted) connection.cancel()
             }
             try {
+                val request = createRequest(capabilities(), replaces, failedMethod)
                 core.http.wss(path = "/api/ws/stream/${mediaLinkId.value}/state") {
                     send(core.sessionManager.fetchToken()!!)
-                    sendSerialized(request.copy(replaces = replaces))
+                    sendSerialized(request)
 
                     val reply = receiveReply()
                     val state = json.decodeFromJsonElement<PlaybackState>(reply)
@@ -149,6 +163,32 @@ class StreamApiClient(
             closeRequested = closeRequested,
         )
     }
+
+    private fun createRequest(
+        capabilities: ClientCapabilities,
+        replaces: String?,
+        failedMethod: PlaybackMethod?,
+    ) = PlaybackRequest(
+        supportedVideoCodecs = capabilities.hls
+            .flatMap { it.video }
+            .map { it.codec }
+            .distinct(),
+        supportedAudioCodecs = capabilities.hls
+            .flatMap { it.audio }
+            .map { it.codec }
+            .distinct(),
+        capabilities = capabilities,
+        replaces = replaces,
+        failedMethod = failedMethod,
+    )
+
+    /** Whether the server still delivers [source], otherwise trying another method doesn't help. */
+    suspend fun isReachable(source: PlaybackSource): Boolean =
+        withTimeoutOrNull(REACHABLE_TIMEOUT) {
+            core.http
+                .prepareGet(source.url) { header(HttpHeaders.Range, "bytes=0-0") }
+                .execute { it.status.isSuccess() }
+        } ?: false
 
     private suspend fun DefaultClientWebSocketSession.receiveReply(): JsonObject {
         val frame = withTimeoutOrNull(START_TIMEOUT) { incoming.receiveCatching() }
@@ -209,7 +249,7 @@ class StreamApiClient(
         val url = URLBuilder(core.serverUrl.orEmpty()).apply {
             path("api", "stream", state.mediaLinkId.value, "hls", "playlist.m3u8")
             parameters["token"] = state.id.value
-            parameters["capabilities"] = json.encodeToString(request)
+            parameters["capabilities"] = json.encodeToString(request.copy(capabilities = null))
         }
         return PlaybackSource(url.buildString(), mimeType = "application/vnd.apple.mpegURL")
     }
@@ -246,6 +286,9 @@ class PlaybackSessionHandle internal constructor(
             ?.getCompleted()
             ?.id
             ?.value
+
+    /** After a player error the server gets a moment to report why the stream ended. */
+    suspend fun awaitFailure(): PlaybackSessionException? = withTimeoutOrNull(FAILURE_REASON_TIMEOUT) { failure.filterNotNull().first() }
 
     /** Report the current position, this can be called as often as needed. */
     fun updatePosition(position: Duration) {

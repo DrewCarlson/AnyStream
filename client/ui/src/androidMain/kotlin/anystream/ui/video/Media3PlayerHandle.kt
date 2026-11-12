@@ -128,6 +128,8 @@ class Media3PlayerHandle(
         emitProgress(position)
     }
 
+    override suspend fun capabilities() = media3Capabilities()
+
     override suspend fun openMedia(
         source: PlaybackSource,
         startPosition: Duration,

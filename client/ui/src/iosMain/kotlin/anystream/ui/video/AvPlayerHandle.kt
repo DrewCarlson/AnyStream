@@ -69,6 +69,8 @@ class AvPlayerHandle(
         seekTo((progressFlow.value + time).coerceAtLeast(ZERO))
     }
 
+    override suspend fun capabilities() = avPlayerCapabilities()
+
     override suspend fun openMedia(
         source: PlaybackSource,
         startPosition: Duration,

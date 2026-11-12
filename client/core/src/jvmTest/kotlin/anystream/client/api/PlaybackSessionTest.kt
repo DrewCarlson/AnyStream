@@ -19,20 +19,28 @@ package anystream.client.api
 
 import anystream.client.SessionManager
 import anystream.client.json
+import anystream.models.AudioFormat
+import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PlayableFormat
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackRequest
 import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
 import anystream.models.UserId
+import anystream.models.VideoFormat
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldStartWith
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.engine.mock.MockRequestHandler
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.install
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
@@ -65,6 +73,13 @@ import io.ktor.client.plugins.websocket.WebSockets as ClientWebSockets
 import io.ktor.server.websocket.WebSockets as ServerWebSockets
 
 private val MEDIA_LINK_ID = MediaLinkId("link")
+
+private val CAPABILITIES = ClientCapabilities(
+    hls = listOf(
+        PlayableFormat(setOf("ts"), listOf(VideoFormat("h264")), listOf(AudioFormat("aac"))),
+        PlayableFormat(setOf("fmp4"), listOf(VideoFormat("hevc")), listOf(AudioFormat("aac"))),
+    ),
+)
 
 class PlaybackSessionTest :
     FunSpec({
@@ -108,7 +123,7 @@ class PlaybackSessionTest :
                     HttpClient(CIO) { install(ClientWebSockets) },
                     sessionManager,
                 )
-                val handle = StreamApiClient(core).playbackSession(core.scope, MEDIA_LINK_ID)
+                val handle = StreamApiClient(core).playbackSession(core.scope, MEDIA_LINK_ID, { CAPABILITIES })
                 withTimeout(10_000) {
                     handle.initialPlaybackState.await().mediaLinkId shouldBe MEDIA_LINK_ID
                     handle.failure
@@ -166,7 +181,7 @@ class PlaybackSessionTest :
             }
         }
 
-        test("a retry names the session it replaces") {
+        test("the server is told what the player supports, replaces and could not play") {
             val requests = Channel<PlaybackRequest>(Channel.UNLIMITED)
             withSession(
                 server = {
@@ -175,8 +190,16 @@ class PlaybackSessionTest :
                 },
                 onRequest = { requests.send(json.decodeFromString(it)) },
                 replaces = "previous",
+                failedMethod = PlaybackMethod.HLS_COPY,
             ) { handle, _ ->
-                requests.receive().replaces shouldBe "previous"
+                requests.receive() shouldBe
+                    PlaybackRequest(
+                        supportedVideoCodecs = listOf("h264", "hevc"),
+                        supportedAudioCodecs = listOf("aac"),
+                        capabilities = CAPABILITIES,
+                        replaces = "previous",
+                        failedMethod = PlaybackMethod.HLS_COPY,
+                    )
                 handle.initialPlaybackState.await()
                 handle.token shouldBe "token"
             }
@@ -215,9 +238,25 @@ class PlaybackSessionTest :
             }
         }
 
+        test("a source is reachable while the server delivers it") {
+            val source = PlaybackSource("https://test.local/api/stream/link/direct/video.mkv?token=a", "video/x-matroska")
+
+            suspend fun isReachable(respond: MockRequestHandler): Boolean {
+                val (core, _) = fakeCore { request ->
+                    request.url.toString() shouldBe source.url
+                    request.headers[HttpHeaders.Range] shouldBe "bytes=0-0"
+                    respond(request)
+                }
+                return StreamApiClient(core).isReachable(source).also { core.scope.cancel() }
+            }
+            isReachable { respond("a", HttpStatusCode.PartialContent) } shouldBe true
+            isReachable { respond("", HttpStatusCode.NotFound) } shouldBe false
+            isReachable { error("unreachable") } shouldBe false
+        }
+
         test("a server that cannot be reached is a failure") {
             val (core, _) = fakeCore { error("unreachable") }
-            val handle = StreamApiClient(core).playbackSession(core.scope, MEDIA_LINK_ID)
+            val handle = StreamApiClient(core).playbackSession(core.scope, MEDIA_LINK_ID, { CAPABILITIES })
             withTimeout(10_000) {
                 shouldThrow<PlaybackSessionException> { handle.source.await() }
                 handle.token shouldBe null
@@ -274,6 +313,7 @@ private suspend fun withSession(
     server: suspend DefaultWebSocketServerSession.() -> Unit,
     onRequest: suspend (String) -> Unit = {},
     replaces: String? = null,
+    failedMethod: PlaybackMethod? = null,
     block: suspend (PlaybackSessionHandle, CoroutineScope) -> Unit,
 ) = testApplication {
     application {
@@ -291,7 +331,7 @@ private suspend fun withSession(
     val scope = CoroutineScope(Dispatchers.Default + Job())
     try {
         withTimeout(10_000) {
-            block(StreamApiClient(core).playbackSession(scope, MEDIA_LINK_ID, replaces), scope)
+            block(StreamApiClient(core).playbackSession(scope, MEDIA_LINK_ID, { CAPABILITIES }, replaces, failedMethod), scope)
         }
     } finally {
         scope.cancel()
