@@ -1,6 +1,6 @@
 /*
  * AnyStream
- * Copyright (C) 2023 AnyStream Maintainers
+ * Copyright (C) 2026 AnyStream Maintainers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -23,17 +23,54 @@ import anystream.models.DynamicRange
 import anystream.models.PlayableFormat
 import anystream.models.VideoFormat
 
-/** Only HLS so far, original files are not requested. */
+// Decoded by the plugins of the bundled libvlc 3.0.23, Linux uses the installed VLC.
+private val VIDEO_CODECS = listOf(
+    "h264",
+    "hevc",
+    "av1",
+    "vp8",
+    "vp9",
+    "mpeg4",
+    "mpeg2video",
+    "vc1",
+    "prores",
+)
+
+private val HLS_AUDIO_CODECS = listOf("aac", "ac3", "eac3", "eac3_joc")
+
+private val AUDIO_CODECS = HLS_AUDIO_CODECS +
+    listOf("mp3", "mp2", "dts", "opus", "vorbis", "flac", "alac", "pcm")
+
+private val H264_HLS_PROFILES = setOf("Constrained Baseline", "Baseline", "Main", "High")
+
+// HDR is shown without tone mapping. Dolby Vision without a base layer would get wrong colors.
+private val DYNAMIC_RANGES = setOf(DynamicRange.SDR, DynamicRange.HDR10, DynamicRange.HLG)
+
+/**
+ * What VLC plays, it can't be asked. There are no size limits because a slow
+ * software decoder is still better than encoding the same size on the server.
+ */
 internal fun vlcjCapabilities(): ClientCapabilities {
-    val dynamicRanges = DynamicRange.entries.toSet()
-    val h264Profiles = setOf("Baseline", "Constrained Baseline", "Main", "High")
-    val format = PlayableFormat(
-        containers = setOf("ts", "fmp4"),
-        video = listOf(
-            VideoFormat("h264", profiles = h264Profiles, maxBitDepth = 8, dynamicRanges = dynamicRanges),
-            VideoFormat("hevc", dynamicRanges = dynamicRanges),
+    val video = VIDEO_CODECS.map(::videoFormat)
+    val audio = AUDIO_CODECS.map(::AudioFormat)
+    val hlsAudio = HLS_AUDIO_CODECS.map(::AudioFormat)
+    return ClientCapabilities(
+        // Without ts, VLC can't seek it by time over http.
+        direct = listOf(
+            PlayableFormat(setOf("mkv", "webm", "avi"), video, audio + AudioFormat("truehd")),
+            // VLC finds no TrueHD track in mp4 files and would play them without sound.
+            PlayableFormat(setOf("mp4", "mov"), video, audio),
         ),
-        audio = listOf(AudioFormat("aac")),
+        hls = listOf(
+            PlayableFormat(
+                containers = setOf("ts"),
+                video = listOf(VideoFormat("h264", profiles = H264_HLS_PROFILES, maxBitDepth = 8)),
+                audio = hlsAudio,
+            ),
+            PlayableFormat(setOf("fmp4"), listOf(videoFormat("hevc")), hlsAudio),
+        ),
+        selectsAudioTrack = true,
     )
-    return ClientCapabilities(hls = listOf(format))
 }
+
+private fun videoFormat(codec: String) = VideoFormat(codec, dynamicRanges = DYNAMIC_RANGES)

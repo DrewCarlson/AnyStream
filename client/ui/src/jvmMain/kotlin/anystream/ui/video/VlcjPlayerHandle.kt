@@ -18,10 +18,13 @@
 package anystream.ui.video
 
 import anystream.client.AnyStreamClient
+import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.media.MediaRef
@@ -31,6 +34,7 @@ import uk.co.caprica.vlcj.player.base.MediaPlayerEventListener
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
 
 // Same as MediaPlayerComponentDefaults.EMBEDDED_MEDIA_PLAYER_ARGS
@@ -39,7 +43,16 @@ private val PLAYER_ARGS = listOf(
     "--no-snapshot-preview",
     "--quiet",
     "--intf=dummy",
+    // Only original files contain subtitles, and they can't be chosen yet.
+    "--no-spu",
 )
+
+// Also the id of the "Disable" entry VLC lists before the tracks.
+private const val NO_TRACK = -1
+
+private val TRACKS_INTERVAL = 250.milliseconds
+private val MAX_TIME_STEP = 5.seconds
+private val MAX_MISSING_END = 30.seconds
 
 class VlcjPlayerHandle(
     client: AnyStreamClient,
@@ -49,6 +62,16 @@ class VlcjPlayerHandle(
     val mediaPlayer = mediaPlayerFactory
         .mediaPlayers()
         .newEmbeddedMediaPlayer()
+
+    private var tracksJob: Job? = null
+
+    @Volatile
+    private var isOriginalFile = false
+
+    // A track chosen by its id is the current one even when VLC has no decoder for it,
+    // it is reported as selected only when there is one.
+    @Volatile
+    private var isAudioSelected = false
 
     init {
         mediaPlayer.events().addMediaPlayerEventListener(VlcjEventHandler())
@@ -80,11 +103,15 @@ class VlcjPlayerHandle(
         source: PlaybackSource,
         startPosition: Duration,
     ) {
-        if (startPosition == ZERO) {
-            check(mediaPlayer.media().prepare(source.url))
-        } else {
-            check(mediaPlayer.media().prepare(source.url, ":start-time=${startPosition.toDouble(SECONDS)}"))
-        }
+        isOriginalFile = source.method == PlaybackMethod.DIRECT
+        isAudioSelected = false
+        val audioTrack = source.audioTrack?.takeIf { isOriginalFile }
+        val options = listOfNotNull(
+            startPosition.takeIf { it > ZERO }?.let { ":start-time=${it.toDouble(SECONDS)}" },
+            audioTrack?.let { ":audio-track=$it" },
+        )
+        check(mediaPlayer.media().prepare(source.url, *options.toTypedArray()))
+        tracksJob = scope.launch { awaitTracks(source, audioTrack) }
         if (playWhenReadyFlow.value) {
             mediaPlayer.controls().play()
         } else {
@@ -92,7 +119,40 @@ class VlcjPlayerHandle(
         }
     }
 
+    /** Reports whether the tracks of [source] play as soon as it is known. */
+    private suspend fun awaitTracks(
+        source: PlaybackSource,
+        audioTrack: Int?,
+    ) {
+        var played = ZERO
+        var lastTime = mediaPlayer.status().time()
+        var playAsExpected: Boolean? = null
+        while (playAsExpected == null) {
+            delay(TRACKS_INTERVAL)
+            val time = mediaPlayer.status().time()
+            // Larger steps are seeks.
+            (time - lastTime).milliseconds.takeIf { it in ZERO..MAX_TIME_STEP }?.let { played += it }
+            lastTime = time
+            if (audioTrack != null && mediaPlayer.audio().track() == NO_TRACK) {
+                // The option is ignored for tracks that aren't enabled, as most in mp4 files.
+                val trackIds = mediaPlayer.audio().trackDescriptions().map { it.id() } - NO_TRACK
+                trackIds.getOrNull(audioTrack)?.let(mediaPlayer.audio()::setTrack)
+            }
+            val statistics = mediaPlayer.media().info()?.statistics() ?: continue
+            val tracks = VlcjTracks(
+                hasLength = mediaPlayer.status().length() > 0,
+                isVideoSelected = mediaPlayer.video().track() != NO_TRACK,
+                isAudioSelected = isAudioSelected,
+                displayedPictures = statistics.picturesDisplayed(),
+                decodedAudio = statistics.decodedAudio(),
+            )
+            playAsExpected = tracks.playAsExpected(source, played)
+        }
+        if (playAsExpected) confirmPlayback() else fail(isUnplayable = true)
+    }
+
     override fun stopMedia() {
+        tracksJob?.cancel()
         mediaPlayer.controls().stop()
     }
 
@@ -128,7 +188,12 @@ class VlcjPlayerHandle(
         }
 
         override fun finished(mediaPlayer: MediaPlayer?) {
-            emitState(PlayerHandle.State.ENDED)
+            // Files VLC can't read any further just end, too.
+            if (isOriginalFile && durationFlow.value - progressFlow.value > MAX_MISSING_END) {
+                fail(isUnplayable = true)
+            } else {
+                emitState(PlayerHandle.State.ENDED)
+            }
         }
 
         override fun timeChanged(
@@ -225,6 +290,7 @@ class VlcjPlayerHandle(
             type: TrackType?,
             id: Int,
         ) {
+            if (type == TrackType.AUDIO) isAudioSelected = id != NO_TRACK
         }
 
         override fun corked(
@@ -258,7 +324,7 @@ class VlcjPlayerHandle(
         }
 
         override fun error(mediaPlayer: MediaPlayer?) {
-            fail()
+            fail(isUnplayable = true)
         }
 
         override fun mediaPlayerReady(mediaPlayer: MediaPlayer?) {
