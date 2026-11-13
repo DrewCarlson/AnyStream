@@ -37,16 +37,19 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.profile.ProfileScreenModel
+import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.welcome.WelcomeScreenModel
 import anystream.routing.Routes
 import anystream.ui.components.BottomNavigation
 import anystream.ui.home.HomeScreen
 import anystream.ui.login.LoginScreen
+import anystream.ui.login.SignupScreen
 import anystream.ui.login.WelcomeScreen
 import anystream.ui.media.LibraryScreen
 import anystream.ui.media.MediaScreen
 import anystream.ui.profile.DevicePairingScannerScreen
 import anystream.ui.profile.ProfileScreen
+import anystream.ui.search.SearchScreen
 import anystream.ui.theme.AppTheme
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.asImageProvider
@@ -145,8 +148,16 @@ private fun DisplayScreenModel(
     val screen = appUiModel.screen
     @Suppress("DEPRECATION")
     BackHandler(
-        enabled = screen is LibraryScreenModel || screen is MediaScreenModel || screen is PairingScannerScreenModel,
+        enabled = screen is LibraryScreenModel ||
+            screen is MediaScreenModel ||
+            screen is PairingScannerScreenModel ||
+            screen is SignupScreenModel,
         onBack = { appUiModel.goBack() },
+    )
+    @Suppress("DEPRECATION")
+    BackHandler(
+        enabled = screen is SearchScreenModel,
+        onBack = { appUiModel.onNavigateToRoot(Routes.Home) },
     )
     when (val screenModel = screen) {
         is WelcomeScreenModel -> {
@@ -181,12 +192,20 @@ private fun DisplayScreenModel(
         is LoginScreenModel -> {
             LoginScreen(
                 model = screenModel,
+                onSignupClick = { appUiModel.navigate(Routes.SignUp) },
                 modifier = Modifier.imePadding(),
             )
         }
 
         is SignupScreenModel -> {
-            Text("TODO: implement signup")
+            SignupScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .imePadding(),
+                onBackClick = { appUiModel.goBack() },
+            )
         }
 
         is ProfileScreenModel -> {
@@ -232,6 +251,22 @@ private fun DisplayScreenModel(
                     appUiModel.navigate(Routes.Player(mediaLinkId))
                 },
                 onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is SearchScreenModel -> {
+            SearchScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .imePadding(),
+                onMediaClick = { metadataId ->
+                    appUiModel.navigate(Routes.Details(metadataId))
+                },
+                onPlayMediaClick = { mediaLinkId ->
+                    appUiModel.navigate(Routes.Player(mediaLinkId))
+                },
             )
         }
 

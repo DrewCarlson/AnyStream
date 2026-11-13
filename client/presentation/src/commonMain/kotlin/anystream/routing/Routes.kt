@@ -41,6 +41,10 @@ sealed class Routes {
         override val path: String = "home"
     }
 
+    data object Search : Routes() {
+        override val path: String = "search"
+    }
+
     data object PairingScanner : Routes() {
         override val path: String = "pairing-scanner"
     }
@@ -84,6 +88,7 @@ sealed class Routes {
                 PairingScanner,
                 is Player,
                 Profile,
+                Search,
                 -> false
             }
         }

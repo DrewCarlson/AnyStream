@@ -69,6 +69,7 @@ import org.jetbrains.compose.resources.painterResource
 @Composable
 internal fun LoginScreen(
     model: LoginScreenModel,
+    onSignupClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -118,7 +119,7 @@ internal fun LoginScreen(
                         modifier = Modifier.padding(vertical = 16.dp),
                         textAlign = TextAlign.Center,
                     )
-                    FormBody(model)
+                    FormBody(model, onSignupClick)
                 }
             }
         } else {
@@ -145,7 +146,7 @@ internal fun LoginScreen(
                     modifier = Modifier.padding(vertical = 16.dp),
                     textAlign = TextAlign.Center,
                 )
-                FormBody(model)
+                FormBody(model, onSignupClick)
                 Spacer(Modifier.weight(1f))
             }
         }
@@ -190,7 +191,10 @@ private fun QrCodePairingPanel(pairingCode: String?) {
 }
 
 @Composable
-internal fun FormBody(model: LoginScreenModel) {
+internal fun FormBody(
+    model: LoginScreenModel,
+    onSignupClick: () -> Unit,
+) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxSize(),
@@ -204,7 +208,7 @@ internal fun FormBody(model: LoginScreenModel) {
                 model.onServerUrlChanged(serverUrlValue.text)
             },
             leadingIcon = Res.drawable.ic_discovery,
-            placeHolder = "Server URL",
+            label = "Server URL",
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Uri,
                 imeAction = ImeAction.Next,
@@ -228,6 +232,13 @@ internal fun FormBody(model: LoginScreenModel) {
                 onOidcLogin = onOidcLogin,
             )
         }
+
+        AuthFooter(
+            text = "New here?",
+            action = "Create an account",
+            enabled = !model.isInputLocked,
+            onClick = onSignupClick,
+        )
     }
 }
 
@@ -269,7 +280,7 @@ private fun ColumnScope.InternalAuthForm(model: LoginScreenModel) {
             model.onUsernameChanged(usernameValue.text)
         },
         leadingIcon = Res.drawable.ic_message,
-        placeHolder = "Username",
+        label = "Username",
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Text,
             imeAction = ImeAction.Next,
@@ -307,7 +318,7 @@ private fun ColumnScope.InternalAuthForm(model: LoginScreenModel) {
             model.onPasswordChanged(passwordValue.text)
         },
         leadingIcon = Res.drawable.ic_lock,
-        placeHolder = "Password",
+        label = "Password",
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Password,
             imeAction = ImeAction.Done,
@@ -371,12 +382,38 @@ private fun ColumnScope.ErrorText(
     }
 }
 
+/** Leads to the other auth screen. */
 @Composable
-private fun OutlineTextField(
+internal fun AuthFooter(
+    text: String,
+    action: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.padding(top = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color(0xFF9E9E9E),
+        )
+        TextButton(onClick = onClick, enabled = enabled) {
+            Text(
+                text = action,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun OutlineTextField(
     textFieldValue: TextFieldValue,
     onValueChange: (TextFieldValue) -> Unit,
     leadingIcon: DrawableResource?,
-    placeHolder: String,
+    label: String,
     isError: Boolean,
     readOnly: Boolean,
     keyboardOptions: KeyboardOptions,
@@ -387,14 +424,11 @@ private fun OutlineTextField(
 ) {
     OutlinedTextField(
         value = textFieldValue,
-        placeholder = {
+        // A label stays readable for screen readers once the field has text, a placeholder does not.
+        label = {
             Text(
-                text = placeHolder,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    letterSpacing = 0.2.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = Color(0xFF9E9E9E),
+                text = label,
+                fontWeight = FontWeight.SemiBold,
             )
         },
         onValueChange = onValueChange,
@@ -428,7 +462,8 @@ private fun OutlineTextField(
             },
             errorContainerColor = Color(0x14E21221),
             unfocusedContainerColor = Color(0xFF1F222A),
-            focusedLabelColor = Color(0xFF1F222A),
+            focusedLabelColor = Color(0xFF9E9E9E),
+            unfocusedLabelColor = Color(0xFF9E9E9E),
             focusedTextColor = MaterialTheme.colorScheme.onBackground,
             unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
             errorLeadingIconColor = MaterialTheme.colorScheme.error,

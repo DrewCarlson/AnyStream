@@ -18,6 +18,8 @@
 package anystream.ui.components
 
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -68,6 +70,20 @@ internal fun BottomNavigation(
                 },
                 colors = colors,
                 onClick = { onRouteChange(Routes.Home) },
+            )
+
+            NavigationBarItem(
+                selected = selectedRoute == Routes.Search,
+                label = { Text("Search") },
+                icon = {
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                colors = colors,
+                onClick = { onRouteChange(Routes.Search) },
             )
 
             NavigationBarItem(

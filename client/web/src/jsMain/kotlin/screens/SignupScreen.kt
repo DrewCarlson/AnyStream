@@ -18,13 +18,10 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composable
-import anystream.models.PASSWORD_LENGTH_MAX
-import anystream.models.PASSWORD_LENGTH_MIN
-import anystream.models.USERNAME_LENGTH_MAX
-import anystream.models.USERNAME_LENGTH_MIN
-import anystream.models.api.CreateUserResponse
 import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel.State
+import anystream.presentation.auth.signup.generalMessage
+import anystream.presentation.auth.signup.message
 import anystream.screens.auth.*
 import app.softwork.routingcompose.Router
 import org.jetbrains.compose.web.attributes.InputType
@@ -77,7 +74,9 @@ fun SignupScreen(model: SignupScreenModel) {
                 hint = if (model.isInviteCodeLocked) "Invite code was provided by your link." else null,
             )
 
-            model.signupError?.formatMessage()?.let { AuthErrorBanner(it) }
+            model.signupError
+                ?.run { usernameError?.message ?: passwordError?.message ?: generalMessage }
+                ?.let { AuthErrorBanner(it) }
 
             AuthPrimaryButton(
                 label = "Create account",
@@ -94,34 +93,3 @@ fun SignupScreen(model: SignupScreenModel) {
         },
     )
 }
-
-private fun CreateUserResponse.Error.formatMessage(): String {
-    return usernameError?.message
-        ?: passwordError?.message
-        ?: reason?.message
-        ?: "Something went wrong creating your account."
-}
-
-private val CreateUserResponse.ErrorReason?.message: String?
-    get() = when (this) {
-        is CreateUserResponse.ErrorReason.MissingOidcGroup -> "Missing groups: $groups"
-        CreateUserResponse.ErrorReason.SignupDisabled -> "Signup is disabled on this server."
-        null -> null
-    }
-
-private val CreateUserResponse.PasswordError?.message: String?
-    get() = when (this) {
-        CreateUserResponse.PasswordError.BLANK -> "Password cannot be blank."
-        CreateUserResponse.PasswordError.TOO_SHORT -> "Password must be at least $PASSWORD_LENGTH_MIN characters."
-        CreateUserResponse.PasswordError.TOO_LONG -> "Password must be $PASSWORD_LENGTH_MAX or fewer characters."
-        null -> null
-    }
-
-private val CreateUserResponse.UsernameError?.message: String?
-    get() = when (this) {
-        CreateUserResponse.UsernameError.BLANK -> "Username cannot be blank."
-        CreateUserResponse.UsernameError.TOO_SHORT -> "Username must be at least $USERNAME_LENGTH_MIN characters."
-        CreateUserResponse.UsernameError.TOO_LONG -> "Username must be $USERNAME_LENGTH_MAX or fewer characters."
-        CreateUserResponse.UsernameError.ALREADY_EXISTS -> "Username already exists."
-        null -> null
-    }

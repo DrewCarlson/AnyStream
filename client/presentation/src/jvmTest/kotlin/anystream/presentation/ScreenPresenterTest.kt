@@ -56,6 +56,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
@@ -168,7 +169,7 @@ class ScreenPresenterTest :
         }
     })
 
-private fun show(id: String) =
+internal fun show(id: String) =
     TvShow(
         id = MetadataId(id),
         name = id,
@@ -178,13 +179,15 @@ private fun show(id: String) =
         createdAt = Instant.fromEpochSeconds(0),
     )
 
-private fun details(id: String): String = json.encodeToString<MediaLookupResponse>(TvShowResponse(tvShow = show(id), seasons = emptyList()))
+internal fun details(id: String): String =
+    json.encodeToString<MediaLookupResponse>(TvShowResponse(tvShow = show(id), seasons = emptyList()))
 
 private fun emptyMovies(): String = json.encodeToString(MoviesResponse(emptyList(), emptyMap(), 0, 0, 0))
 
-private suspend inline fun <reified T : Any> StateFlow<Any>.awaitModel(): T = withTimeout(5.seconds) { first { it is T } as T }
+internal suspend inline fun <reified T : Any> StateFlow<Any>.awaitModel(crossinline predicate: (T) -> Boolean = { true }): T =
+    withTimeout(5.seconds) { first { it is T && predicate(it) } as T }
 
-private suspend fun present(
+internal suspend fun present(
     model: @Composable () -> Any,
     block: suspend (StateFlow<Any>) -> Unit,
 ) {
@@ -197,8 +200,9 @@ private suspend fun present(
 }
 
 /** Answers with the registered [bodies] by path, and an error for any other path. */
-private class FakeServer(
+internal class FakeServer(
     private val stored: List<Library>? = null,
+    private val signedIn: Boolean = true,
 ) {
     @Volatile
     var libraries: List<Library> = listOf(movies)
@@ -206,13 +210,18 @@ private class FakeServer(
         put("/api/library") { json.encodeToString(libraries) }
     }
 
+    val requests = java.util.concurrent.CopyOnWriteArrayList<HttpRequestData>()
+
     fun client(): AnyStreamClient {
         val dataStore = InMemoryDataStore()
         if (stored != null) dataStore.write("libraries", json.encodeToString(stored))
         val sessionManager = SessionManager(dataStore)
-        sessionManager.writeToken("test-token")
-        sessionManager.writeUser(UserPublic(UserId("user"), "user", "User"))
+        if (signedIn) {
+            sessionManager.writeToken("test-token")
+            sessionManager.writeUser(UserPublic(UserId("user"), "user", "User"))
+        }
         val engine = MockEngine { request ->
+            requests += request
             val body = bodies[request.url.encodedPath]
             respond(
                 content = body?.invoke().orEmpty(),

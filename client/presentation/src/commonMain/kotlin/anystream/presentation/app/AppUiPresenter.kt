@@ -35,6 +35,9 @@ import anystream.presentation.pairing.PairingScannerScreenProps
 import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.profile.ProfileScreenPresenter
 import anystream.presentation.profile.ProfileScreenProps
+import anystream.presentation.search.SearchScreenPresenter
+import anystream.presentation.search.SearchScreenProps
+import anystream.presentation.search.SearchSession
 import anystream.presentation.welcome.WelcomeScreenPresenter
 import anystream.presentation.welcome.WelcomeScreenProps
 import anystream.routing.CommonRouter
@@ -62,6 +65,7 @@ class AppUiPresenter(
     private val mediaScreenPresenter: MediaScreenPresenter,
     private val pairingScannerScreenPresenter: PairingScannerScreenPresenter,
     private val profileScreenPresenter: ProfileScreenPresenter,
+    private val searchScreenPresenter: SearchScreenPresenter,
     private val welcomeScreenPresenter: WelcomeScreenPresenter,
 ) : Presenter<AppUiProps, AppUiModel> {
     @Composable
@@ -92,10 +96,14 @@ class AppUiPresenter(
                 }
         }
 
-        val bottomNavRoots = remember { listOf(Routes.Home, Routes.Profile) }
+        val bottomNavRoots = remember { listOf(Routes.Home, Routes.Search, Routes.Profile) }
         val showBottomNavigation = bottomNavRoots.contains(currentRoute)
 
-        val screenModel = produceScreenModel(props, currentRoute, router)
+        // Lives outside the search screen so that it is still there when returning from details.
+        val userId = (props.authState as? AuthState.Authed)?.user?.id
+        val searchSession = remember(userId) { SearchSession() }
+
+        val screenModel = produceScreenModel(props, currentRoute, router, searchSession)
 
         return AppUiModel(
             screen = screenModel,
@@ -112,6 +120,7 @@ class AppUiPresenter(
         props: AppUiProps,
         route: Routes,
         router: CommonRouter,
+        searchSession: SearchSession,
     ): ScreenModel {
         return when (route) {
             Routes.Home -> {
@@ -168,6 +177,10 @@ class AppUiPresenter(
                         onPairDeviceClicked = { router.pushRoute(Routes.PairingScanner) },
                     ),
                 )
+            }
+
+            Routes.Search -> {
+                searchScreenPresenter.model(SearchScreenProps(searchSession))
             }
 
             Routes.Welcome -> {

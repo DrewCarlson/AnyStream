@@ -1,0 +1,250 @@
+/*
+ * AnyStream
+ * Copyright (C) 2021 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.ui.login
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onFillData
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import anystream.models.ServerValidation
+import anystream.models.api.CreateUserResponse
+import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.auth.signup.generalMessage
+import anystream.presentation.auth.signup.message
+import anystream.ui.components.BackButton
+import anystream.ui.components.PrimaryButton
+import anystream.ui.generated.resources.Res
+import anystream.ui.generated.resources.ic_curved_password
+import anystream.ui.generated.resources.ic_discovery
+import anystream.ui.generated.resources.ic_lock
+import anystream.ui.generated.resources.ic_message
+import anystream.ui.generated.resources.logo_login
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.painterResource
+
+@Composable
+internal fun SignupScreen(
+    model: SignupScreenModel,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focusManager = LocalFocusManager.current
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures {
+                        focusManager.clearFocus(force = true)
+                    }
+                }.verticalScroll(rememberScrollState())
+                .padding(vertical = 16.dp, horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Image(
+                painter = painterResource(Res.drawable.logo_login),
+                contentDescription = null,
+                modifier = Modifier.size(120.dp),
+            )
+            Text(
+                text = "Create Your Account",
+                style = MaterialTheme.typography.displaySmall,
+                modifier = Modifier.padding(vertical = 16.dp),
+                textAlign = TextAlign.Center,
+            )
+            SignupForm(model, onSigninClick = onBackClick)
+        }
+        BackButton(
+            onClick = onBackClick,
+            modifier = Modifier.padding(4.dp),
+        )
+    }
+}
+
+@Composable
+private fun SignupForm(
+    model: SignupScreenModel,
+    onSigninClick: () -> Unit,
+) {
+    val focusManager = LocalFocusManager.current
+    val error = model.signupError
+    val generalError = error?.generalMessage
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .widthIn(max = 480.dp)
+            .fillMaxWidth(),
+    ) {
+        SignupField(
+            value = model.serverUrl,
+            onValueChange = model.onServerUrlChanged,
+            label = "Server URL",
+            leadingIcon = Res.drawable.ic_discovery,
+            error = "Can't find an AnyStream server at this address."
+                .takeIf { model.serverValidation == ServerValidation.INVALID },
+            readOnly = model.isInputLocked,
+            showSuccess = model.isServerUrlValid,
+            keyboardType = KeyboardType.Uri,
+        )
+        SignupField(
+            value = model.username,
+            onValueChange = model.onUsernameChanged,
+            label = "Username",
+            leadingIcon = Res.drawable.ic_message,
+            error = error?.usernameError?.message,
+            readOnly = model.isInputLocked,
+            autofill = ContentType.NewUsername,
+        )
+        SignupField(
+            value = model.password,
+            onValueChange = model.onPasswordChanged,
+            label = "Password",
+            leadingIcon = Res.drawable.ic_lock,
+            error = error?.passwordError?.message,
+            readOnly = model.isInputLocked,
+            autofill = ContentType.NewPassword,
+            keyboardType = KeyboardType.Password,
+            visualTransformation = PasswordVisualTransformation(),
+        )
+        SignupField(
+            value = model.inviteCode,
+            onValueChange = model.onInviteCodeChanged,
+            label = "Invite code",
+            leadingIcon = Res.drawable.ic_curved_password,
+            error = generalError.takeIf { error?.reason == CreateUserResponse.ErrorReason.SignupDisabled },
+            readOnly = model.isInputLocked || model.isInviteCodeLocked,
+            imeAction = ImeAction.Done,
+            onDone = {
+                focusManager.clearFocus(force = true)
+                model.onSubmitSignup()
+            },
+        )
+        if (error?.reason != CreateUserResponse.ErrorReason.SignupDisabled) {
+            FieldError(generalError)
+        }
+
+        PrimaryButton(
+            text = "Create Account",
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            isLoading = model.state == SignupScreenModel.State.AUTHENTICATING,
+            onClick = model.onSubmitSignup,
+        )
+        AuthFooter(
+            text = "Already have an account?",
+            action = "Sign in",
+            enabled = !model.isInputLocked,
+            onClick = onSigninClick,
+        )
+    }
+}
+
+@Composable
+private fun ColumnScope.SignupField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    leadingIcon: DrawableResource,
+    error: String?,
+    readOnly: Boolean,
+    showSuccess: Boolean = false,
+    autofill: ContentType? = null,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    imeAction: ImeAction = ImeAction.Next,
+    onDone: () -> Unit = {},
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+) {
+    var fieldValue by remember { mutableStateOf(TextFieldValue(value)) }
+    val focusManager = LocalFocusManager.current
+    OutlineTextField(
+        textFieldValue = fieldValue,
+        onValueChange = {
+            fieldValue = it
+            onValueChange(it.text)
+        },
+        leadingIcon = leadingIcon,
+        label = label,
+        keyboardOptions = KeyboardOptions(
+            autoCorrectEnabled = false,
+            keyboardType = keyboardType,
+            imeAction = imeAction,
+        ),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        visualTransformation = visualTransformation,
+        showSuccess = showSuccess,
+        isError = error != null,
+        readOnly = readOnly,
+        modifier = if (autofill == null) {
+            Modifier
+        } else {
+            Modifier.semantics {
+                contentType = autofill
+                onFillData {
+                    val text = it.textValue?.toString().orEmpty()
+                    focusManager.clearFocus(force = true)
+                    fieldValue = TextFieldValue(text)
+                    onValueChange(text)
+                    true
+                }
+            }
+        },
+    )
+    FieldError(error)
+    Spacer(Modifier.height(16.dp))
+}
+
+@Composable
+private fun ColumnScope.FieldError(message: String?) {
+    if (message == null) return
+    Text(
+        text = message,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier
+            .align(Alignment.Start)
+            .padding(top = 4.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}

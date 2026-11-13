@@ -33,6 +33,7 @@ import anystream.presentation.core.rememberEventTrigger
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 
 data class SignupScreenProps(
     val inviteCode: String?,
@@ -51,7 +52,6 @@ class SignupScreenPresenter(
     @Composable
     override fun model(props: SignupScreenProps): SignupScreenModel {
         val scope = rememberCoroutineScope()
-        var serverUrl by remember { mutableStateOf(props.serverUrl) }
         var username by remember { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
         var inviteCode by remember { mutableStateOf(props.inviteCode) }
@@ -62,12 +62,17 @@ class SignupScreenPresenter(
             if (state != State.IDLE || props.serverValidation != ServerValidation.VALID) {
                 return@rememberEventTrigger
             }
+            signupError = null
             if (username.isBlank() || password.isBlank()) {
+                signupError = CreateUserResponse.Error(
+                    usernameError = CreateUserResponse.UsernameError.BLANK.takeIf { username.isBlank() },
+                    passwordError = CreateUserResponse.PasswordError.BLANK.takeIf { password.isBlank() },
+                )
                 return@rememberEventTrigger
             }
             state = State.AUTHENTICATING
             try {
-                when (val result = client.user.createUser(username, password, inviteCode)) {
+                when (val result = client.user.createUser(username, password, inviteCode?.trim()?.ifEmpty { null })) {
                     is CreateUserResponse.Success -> {
                         state = State.AUTHENTICATED
                         props.onSignupComplete()
@@ -78,21 +83,24 @@ class SignupScreenPresenter(
                         signupError = result
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 e.printStackTrace()
                 state = State.IDLE
+                signupError = CreateUserResponse.Error()
             }
         }
 
         return SignupScreenModel(
-            serverUrl = serverUrl,
+            serverUrl = props.serverUrl,
             username = username,
             password = password,
             inviteCode = inviteCode.orEmpty(),
             state = state,
             serverValidation = props.serverValidation,
             signupError = signupError,
-            isInviteCodeLocked = inviteCode?.isNotBlank() == true,
+            isInviteCodeLocked = !props.inviteCode.isNullOrBlank(),
             onServerUrlChanged = props.onServerUrlChange,
             onUsernameChanged = { username = it },
             onPasswordChanged = { password = it },

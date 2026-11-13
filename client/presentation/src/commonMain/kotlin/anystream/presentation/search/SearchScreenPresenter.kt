@@ -1,0 +1,107 @@
+/*
+ * AnyStream
+ * Copyright (C) 2021 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation.search
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import anystream.client.AnyStreamClient
+import anystream.presentation.core.Presenter
+import anystream.presentation.search.SearchScreenModel.State
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
+
+private val SEARCH_DEBOUNCE = 320.milliseconds
+
+data class SearchScreenProps(
+    val session: SearchSession,
+)
+
+/** What the user searches for and the last outcome, kept while other screens are open. */
+@Stable
+class SearchSession {
+    internal var query by mutableStateOf("")
+        private set
+    internal var outcome by mutableStateOf<Outcome?>(null)
+
+    internal fun changeQuery(newQuery: String) {
+        query = newQuery
+        // A new search should not start from the results of the one that was cleared.
+        if (newQuery.isBlank()) outcome = null
+    }
+
+    internal data class Outcome(
+        val query: String,
+        val state: State,
+    )
+}
+
+@SingleIn(AppScope::class)
+@Inject
+class SearchScreenPresenter(
+    private val client: AnyStreamClient,
+) : Presenter<SearchScreenProps, SearchScreenModel> {
+    @Composable
+    override fun model(props: SearchScreenProps): SearchScreenModel {
+        val session = props.session
+        val query = session.query.trim()
+        val outcome = session.outcome
+        val isSearching = query.isNotEmpty() && outcome?.query != query
+
+        LaunchedEffect(session, query, isSearching) {
+            if (!isSearching) return@LaunchedEffect
+            delay(SEARCH_DEBOUNCE)
+            session.outcome = SearchSession.Outcome(query, search(query, onRetry = { session.outcome = null }))
+        }
+
+        return SearchScreenModel(
+            query = session.query,
+            state = when {
+                query.isEmpty() -> State.Idle
+
+                // Results stay visible while the query is refined.
+                outcome != null && (!isSearching || outcome.state is State.Loaded) -> outcome.state
+
+                else -> State.Loading
+            },
+            isSearching = isSearching,
+            onQueryChanged = session::changeQuery,
+        )
+    }
+
+    private suspend fun search(
+        query: String,
+        onRetry: () -> Unit,
+    ): State {
+        return try {
+            val results = client.library.search(query)
+            if (results.hasResult()) State.Loaded(results) else State.NoResults(query)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            State.LoadingFailed(onRetry)
+        }
+    }
+}
