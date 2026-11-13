@@ -24,6 +24,11 @@ kotlin {
         useEsModules()
         browser {
             binaries.executable()
+            testTask {
+                useKarma {
+                    useFirefoxHeadless()
+                }
+            }
         }
     }
 
@@ -55,6 +60,11 @@ kotlin {
                 implementation(devNpm("video.js", "8.24.1"))
                 implementation(devNpm("qrcode", "1.5.4"))
                 implementation(devNpm("sass", "1.109.0"))
+            }
+        }
+        named("jsTest") {
+            dependencies {
+                implementation(kotlin("test"))
             }
         }
     }

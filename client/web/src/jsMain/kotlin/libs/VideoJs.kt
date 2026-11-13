@@ -17,6 +17,9 @@
  */
 package anystream.libs
 
+import anystream.models.PlaybackMethod
+import anystream.models.PlaybackSource
+import js.objects.unsafeJso
 import org.w3c.dom.HTMLVideoElement
 
 // https://github.com/DefinitelyTyped/DefinitelyTyped/blob/master/types/video.js/index.d.ts
@@ -37,7 +40,7 @@ external object VideoJs {
 }
 
 external class VjsPlayer {
-    fun src(src: String?)
+    fun src(source: VjsSource)
 
     fun src(): String?
 
@@ -92,6 +95,22 @@ external class VjsPlayer {
         callback: () -> Unit,
     )
 }
+
+external interface VjsSource {
+    var src: String
+    var type: String
+}
+
+/** With one of the types that videoJsCapabilities asks for. */
+fun PlaybackSource.toVjsSource(): VjsSource =
+    unsafeJso {
+        src = url
+        type = when {
+            method != PlaybackMethod.DIRECT -> "application/x-mpegURL"
+            mimeType == "video/quicktime" -> "video/mp4"
+            else -> mimeType
+        }
+    }
 
 external interface VjsMediaError {
     val code: Int

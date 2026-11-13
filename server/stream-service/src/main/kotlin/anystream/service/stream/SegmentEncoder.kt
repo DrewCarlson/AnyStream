@@ -246,11 +246,12 @@ class FFmpegSegmentEncoder(
                 // Audio starts slightly before zero, which Android rejects.
                 if (plan.info.audio != null) addArguments("-bsf:a", "noise=drop=lt(pts\\,0)")
                 addArguments("-individual_header_trailer", "0")
-                addArguments("-segment_header_filename", job.outputDir.resolve("${job.name}-init.$extension").toString())
+                // AC-3 can't be described before it was read, so the first segment contains the header.
+                // The muxer only puts media after a late header when it creates fragments itself.
                 // frag_discont keeps the timestamps of the source when starting after a seek.
                 addArguments(
                     "-segment_format_options",
-                    "movflags=+frag_custom+dash+delay_moov+frag_discont+negative_cts_offsets",
+                    "movflags=+frag_custom+dash+delay_moov+frag_discont+negative_cts_offsets:frag_duration=1000000",
                 )
             } else {
                 addArguments("-segment_format_options", "avoid_negative_ts=disabled")

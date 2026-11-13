@@ -26,6 +26,7 @@ import anystream.components.LinkedText
 import anystream.libs.*
 import anystream.models.MediaItem
 import anystream.models.MediaLinkId
+import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.api.EpisodeResponse
@@ -33,6 +34,7 @@ import anystream.models.api.MovieResponse
 import anystream.models.toMediaItem
 import anystream.playerMediaLinkId
 import anystream.util.BifFileReader
+import anystream.util.PlaybackCheck
 import anystream.util.formatProgressAndRuntime
 import anystream.util.formatted
 import anystream.util.videoJsCapabilities
@@ -53,6 +55,8 @@ import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLDivElement
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLVideoElement
+import org.w3c.dom.events.Event
 import org.w3c.dom.get
 import kotlin.io.encoding.Base64
 import kotlin.time.Duration
@@ -70,6 +74,26 @@ private const val ERROR_DECODE = 3
 
 /** Also reported when the url can't be loaded, so this only counts as unplayable if the server still delivers it. */
 private const val ERROR_NOT_SUPPORTED = 4
+
+/** True when the browser doesn't tell. */
+private fun HTMLVideoElement.hasSound(): Boolean {
+    val element = asDynamic()
+    return when {
+        element.webkitAudioDecodedByteCount != null -> element.webkitAudioDecodedByteCount > 0
+        element.mozHasAudio != null -> element.mozHasAudio
+        element.audioTracks != null -> element.audioTracks.length > 0
+        else -> true
+    }.unsafeCast<Boolean>()
+}
+
+/** Calls [onFrame] once a frame is shown. Older browsers only tell if there is a picture. */
+private fun HTMLVideoElement.awaitFrame(onFrame: () -> Unit) {
+    val element = asDynamic()
+    when {
+        element.requestVideoFrameCallback != null -> element.requestVideoFrameCallback(onFrame)
+        videoWidth > 0 -> onFrame()
+    }
+}
 
 @Composable
 fun PlayerScreen(mediaLinkId: MediaLinkId) {
@@ -162,6 +186,15 @@ private fun Player(
             null
         }
     }
+    // Browsers neither load nor draw everything in the background.
+    var isVisible by remember { mutableStateOf(document["hidden"] != true) }
+    DisposableEffect(Unit) {
+        val listener: (Event) -> Unit = { isVisible = document["hidden"] != true }
+        document.addEventListener("visibilitychange", listener)
+        onDispose { document.removeEventListener("visibilitychange", listener) }
+    }
+    var hasStarted by remember { mutableStateOf(false) }
+    var check by remember { mutableStateOf<PlaybackCheck?>(null) }
     var playbackState by remember { mutableStateOf<PlaybackState?>(null) }
     var source by remember { mutableStateOf<PlaybackSource?>(null) }
     var lastPosition by remember { mutableStateOf<Duration?>(null) }
@@ -175,9 +208,12 @@ private fun Player(
     }
     // Gives the server a moment to report why the stream ended, then tries another method.
     val onPlayerError: suspend (String, Boolean) -> Unit = { message, isUnplayable ->
-        val reason = sessionHandle?.awaitFailure()?.message
-        val source = attempts.source?.takeIf { reason == null && isUnplayable && attempts.hasNext }
-        val canContinue = source != null && client.stream.isReachable(source)
+        val source = attempts.source?.takeIf { isUnplayable && attempts.hasNext }
+        val isReachable = source != null && client.stream.isReachable(source)
+        // Nothing is wrong on the server when it still delivers an original file.
+        val isIntact = isReachable && source?.method == PlaybackMethod.DIRECT
+        val reason = if (isIntact) null else sessionHandle?.awaitFailure()?.message
+        val canContinue = isReachable && reason == null
         if (errorMessage == null) {
             val resumeAt = if (canContinue) attempts.next(lastPosition ?: ZERO) else null
             if (resumeAt == null) {
@@ -210,8 +246,9 @@ private fun Player(
             val newSource = session.source.await()
             playbackState = state
             if (attempts.begin(newSource, resumePosition ?: state.position)) {
+                check = PlaybackCheck(newSource)
                 source = newSource
-                attempts.awaitStartTimeout(snapshotFlow { playerIsPlaying })
+                attempts.awaitStartTimeout(snapshotFlow { playerIsPlaying && isVisible && !hasStarted })
                 onPlayerError(PLAYBACK_FAILED, true)
             } else {
                 onError(PLAYBACK_FAILED)
@@ -332,7 +369,9 @@ private fun Player(
                         bufferedProgress = closestBufferProgress ?: 0.0
                         true
                     }
+                    var hasPicture = false
                     element.onloadedmetadata = {
+                        element.awaitFrame { hasPicture = true }
                         duration = player?.duration() ?: 1.0
                         val startPosition = resumePosition ?: playbackState?.position ?: ZERO
                         element.currentTime = startPosition.toDouble(SECONDS)
@@ -345,6 +384,15 @@ private fun Player(
                             val position = element.currentTime.seconds
                             lastPosition = position
                             sessionHandle?.updatePosition(position)
+                            check?.update(position, isVisible, hasPicture, element.hasSound())?.also { works ->
+                                check = null
+                                if (works) {
+                                    attempts.confirm()
+                                } else if (attempts.hasNext) {
+                                    // Otherwise one missing track is better than an error.
+                                    scope.launch { onPlayerError(PLAYBACK_FAILED, true) }
+                                }
+                            }
                         }
                         progress = player?.currentTime() ?: 0.0
                         true
@@ -353,8 +401,12 @@ private fun Player(
                         playerIsPlaying = true
                         true
                     }
+                    element.onseeking = {
+                        attempts.seekTo(element.currentTime.seconds)
+                        true
+                    }
                     element.onplaying = {
-                        attempts.confirm()
+                        hasStarted = true
                         true
                     }
                     element.onpause = {
@@ -373,7 +425,7 @@ private fun Player(
             }) {
                 LaunchedEffect(source, player) {
                     source?.also { source ->
-                        player?.src(source.url)
+                        player?.src(source.toVjsSource())
                         if (playWhenReady) player?.play()
                     }
                 }

@@ -21,6 +21,7 @@ import anystream.models.AudioFormat
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
 import anystream.models.PlayableFormat
+import anystream.models.PlaybackMethod
 import anystream.models.PlaybackRequest
 import anystream.models.PlaybackSessionId
 import anystream.models.VideoFormat
@@ -231,6 +232,24 @@ class SegmentTimingTest :
             val plan = checkSegments(file)
             plan.copyVideo shouldBe true
             plan.isFmp4 shouldBe true
+        }
+
+        test("copied hevc with ac3 and eac3") {
+            listOf("ac3", "eac3").forEach { codec ->
+                val file = createFile(
+                    "hevc-$codec.mkv",
+                    "-c:v",
+                    "libx265",
+                    "-preset",
+                    "ultrafast",
+                    "-x265-params",
+                    "log-level=none:keyint=100",
+                    "-c:a",
+                    codec,
+                )
+                val capabilities = PlaybackRequest(listOf("h265"), listOf(codec)).toCapabilities()
+                checkSegments(file, capabilities).method shouldBe PlaybackMethod.HLS_COPY
+            }
         }
 
         test("converted video with rare keyframes and an odd size") {
