@@ -18,6 +18,7 @@
 package anystream.ui.video
 
 import anystream.client.AnyStreamClient
+import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import kotlinx.cinterop.readValue
 import kotlinx.cinterop.useContents
@@ -34,13 +35,20 @@ import platform.Foundation.*
 import kotlin.coroutines.resume
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
+
+/** How long the position may advance without picture or sound. */
+private val CONFIRMATION_TIMEOUT = 5.seconds
 
 class AvPlayerHandle(
     client: AnyStreamClient,
 ) : BasePlayerHandle(client, Dispatchers.Main) {
-    val player = AVPlayer()
+    val player = AVPlayer().apply {
+        // Play the default tracks, not those in the language of the device.
+        appliesMediaSelectionCriteriaAutomatically = false
+    }
 
     private var updateStateJob: Job? = null
 
@@ -69,7 +77,7 @@ class AvPlayerHandle(
         seekTo((progressFlow.value + time).coerceAtLeast(ZERO))
     }
 
-    override suspend fun capabilities() = avPlayerCapabilities()
+    override suspend fun capabilities() = findAvPlayerCapabilities()
 
     override suspend fun openMedia(
         source: PlaybackSource,
@@ -81,8 +89,15 @@ class AvPlayerHandle(
         while (item.status == AVPlayerItemStatusUnknown) {
             delay(PLAYER_STATE_UPDATE_INTERVAL)
         }
-        if (item.status == AVPlayerItemStatusReadyToPlay && startPosition > ZERO) {
-            item.seekToStart(startPosition)
+        if (item.status == AVPlayerItemStatusReadyToPlay) {
+            if (source.method == PlaybackMethod.DIRECT && !source.canPlay(item.playerTracks())) {
+                println("[player] the file has tracks that can't be played")
+                return fail(isUnplayable = true)
+            }
+            source.findExtraAudio(item.playerTracks()).forEach { index ->
+                (item.tracks[index] as AVPlayerItemTrack).enabled = false
+            }
+            if (startPosition > ZERO) item.seekToStart(startPosition)
         }
         if (playWhenReadyFlow.value) {
             player.play()
@@ -96,9 +111,10 @@ class AvPlayerHandle(
             ) { notification ->
                 val error = notification?.userInfo?.get(AVPlayerItemFailedToPlayToEndTimeErrorKey)
                 println("[player] playback stopped early: $error")
-                fail()
+                fail(isUnplayable = error is NSError && error.isUnplayable())
             }
             try {
+                launch { confirmWhenPlaying(source, item) }
                 updateState(item)
             } finally {
                 center.removeObserver(observer)
@@ -114,11 +130,49 @@ class AvPlayerHandle(
         }
     }
 
+    /** AVPlayer reports no error when it plays without picture or sound. */
+    private suspend fun confirmWhenPlaying(
+        source: PlaybackSource,
+        item: AVPlayerItem,
+    ) {
+        val videoOutput = AVPlayerItemVideoOutput(pixelBufferAttributes = null)
+        item.addOutput(videoOutput)
+        try {
+            var lastPosition = CMTimeGetSeconds(item.currentTime())
+            var playedTime = ZERO
+            while (playedTime < CONFIRMATION_TIMEOUT) {
+                delay(PLAYER_STATE_UPDATE_INTERVAL)
+                val position = CMTimeGetSeconds(item.currentTime())
+                val isPlaying = player.timeControlStatus == AVPlayerTimeControlStatusPlaying && position > lastPosition
+                lastPosition = position
+                if (!isPlaying) continue
+                playedTime += PLAYER_STATE_UPDATE_INTERVAL.milliseconds
+                // AirPlay shows the picture on another device.
+                val hasPicture = !source.hasVideo ||
+                    player.externalPlaybackActive ||
+                    videoOutput.hasNewPixelBufferForItemTime(item.currentTime())
+                if (hasPicture && source.canPlay(item.playerTracks())) return confirmPlayback()
+            }
+        } finally {
+            item.removeOutput(videoOutput)
+        }
+        println("[player] playback has no picture or no sound")
+        fail(isUnplayable = true)
+    }
+
+    private fun AVPlayerItem.playerTracks() =
+        tracks.filterIsInstance<AVPlayerItemTrack>().map { track ->
+            PlayerTrack(
+                mediaType = track.assetTrack?.mediaType,
+                isPlaying = track.enabled && track.assetTrack?.playable == true,
+            )
+        }
+
     private suspend fun updateState(item: AVPlayerItem) {
         while (true) {
             if (item.status == AVPlayerItemStatusFailed) {
                 println("[player] playback failed: ${item.error}")
-                fail()
+                fail(isUnplayable = item.error?.isUnplayable() == true)
                 return
             }
             val progress = CMTimeGetSeconds(item.currentTime()).takeIf(Double::isFinite)?.seconds

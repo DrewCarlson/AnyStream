@@ -44,6 +44,7 @@ import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -102,17 +103,18 @@ class BasePlayerHandleTest :
         class TestPlayer(
             val player: FakePlayerHandle,
             val requests: Channel<PlaybackRequest>,
-            val setReachable: (Boolean) -> Unit,
+            /** Whether the server still delivers the stream. */
+            val onReachableCheck: (suspend () -> Boolean) -> Unit,
         )
 
         fun withPlayer(block: suspend TestPlayer.() -> Unit) =
             testApplication {
                 val requests = Channel<PlaybackRequest>(Channel.UNLIMITED)
-                var isReachable = true
+                var isReachable: suspend () -> Boolean = { true }
                 application {
                     install(WebSockets)
                     routing {
-                        get("/media") { call.respond(if (isReachable) HttpStatusCode.OK else HttpStatusCode.NotFound) }
+                        get("/media") { call.respond(if (isReachable()) HttpStatusCode.OK else HttpStatusCode.NotFound) }
                         webSocket("/api/ws/stream/link/state") {
                             incoming.receive() // token
                             val request = json.decodeFromString<PlaybackRequest>((incoming.receive() as Frame.Text).readText())
@@ -214,10 +216,13 @@ class BasePlayerHandleTest :
 
         test("a file that starts just after the timeout keeps playing") {
             withPlayer {
-                // The server is asked for a reason after 20 seconds, for 3 seconds.
-                delay(21.seconds)
-                player.confirm()
-                delay(4.seconds)
+                val isChecked = CompletableDeferred<Unit>()
+                onReachableCheck {
+                    player.confirm()
+                    isChecked.complete(Unit)
+                }
+                isChecked.await()
+                delay(1.seconds)
                 player.opened.tryReceive().isFailure shouldBe true
                 player.stateFlow.value shouldNotBe PlayerHandle.State.ERROR
             }
@@ -230,7 +235,7 @@ class BasePlayerHandleTest :
                 requests.tryReceive().isFailure shouldBe true
             }
             withPlayer {
-                setReachable(false)
+                onReachableCheck { false }
                 player.failWith(isUnplayable = true)
                 player.awaitError()
                 requests.tryReceive().isFailure shouldBe true

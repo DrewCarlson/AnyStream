@@ -1,6 +1,6 @@
 /*
  * AnyStream
- * Copyright (C) 2023 AnyStream Maintainers
+ * Copyright (C) 2026 AnyStream Maintainers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -22,18 +22,122 @@ import anystream.models.ClientCapabilities
 import anystream.models.DynamicRange
 import anystream.models.PlayableFormat
 import anystream.models.VideoFormat
+import anystream.models.VideoLimit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import platform.AVFoundation.AVURLAsset
+import platform.CoreMedia.kCMVideoCodecType_AV1
+import platform.CoreMedia.kCMVideoCodecType_DolbyVisionHEVC
+import platform.VideoToolbox.VTIsHardwareDecodeSupported
 
-/** Only HLS so far, original files are not requested. */
-internal fun avPlayerCapabilities(): ClientCapabilities {
-    val dynamicRanges = DynamicRange.entries.toSet()
-    val h264Profiles = setOf("Baseline", "Constrained Baseline", "Main", "High")
-    val format = PlayableFormat(
-        containers = setOf("ts", "fmp4"),
-        video = listOf(
-            VideoFormat("h264", profiles = h264Profiles, maxBitDepth = 8, dynamicRanges = dynamicRanges),
-            VideoFormat("hevc", dynamicRanges = dynamicRanges),
+private val VIDEO_LIMITS = listOf(VideoLimit(4096, 2160, 60))
+
+private val H264_PROFILES = setOf("Constrained Baseline", "Baseline", "Main", "High")
+
+private val SDR_AND_HDR = setOf(DynamicRange.SDR, DynamicRange.HDR10, DynamicRange.HLG)
+
+/** Highest first, higher levels are never played directly. */
+private val H264_LEVELS = listOf(52, 51, 50, 42, 41, 40)
+private val HEVC_LEVELS = listOf(180, 156, 153, 150, 123, 120)
+private val AV1_LEVELS = listOf(16, 13, 12, 9, 8)
+
+private val HLS_AUDIO_CODECS = setOf("aac", "ac3", "eac3", "eac3_joc")
+
+/** What AVPlayer can play. HDR is included whatever the display can show. */
+internal suspend fun findAvPlayerCapabilities(): ClientCapabilities =
+    withContext(Dispatchers.Default) {
+        createAvPlayerCapabilities(
+            // Before iOS 17 all codecs are read as if they were in an mp4 file.
+            isPlayable = { AVURLAsset.isPlayableExtendedMIMEType("video/mp4; codecs=\"$it\"") },
+            hasAv1Decoder = VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1),
+            hasDolbyVisionDecoder = VTIsHardwareDecodeSupported(kCMVideoCodecType_DolbyVisionHEVC),
+        )
+    }
+
+/**
+ * AVPlayer also accepts formats that it plays without picture or sound,
+ * so [isPlayable] can only remove formats from those that are known to work.
+ */
+internal fun createAvPlayerCapabilities(
+    isPlayable: (codecs: String) -> Boolean,
+    hasAv1Decoder: Boolean,
+    hasDolbyVisionDecoder: Boolean,
+): ClientCapabilities {
+    val h264 = H264_LEVELS.firstOrNull { isPlayable("avc1.6400${it.toString(16)}") }?.let { level ->
+        VideoFormat(
+            codec = "h264",
+            profiles = H264_PROFILES,
+            maxLevel = level,
+            maxBitDepth = 8,
+            limits = VIDEO_LIMITS,
+            codecTags = setOf("avc1"),
+            interlaced = false,
+        )
+    }
+    val hevcMain = HEVC_LEVELS.firstOrNull { isPlayable("hvc1.1.6.L$it.B0") }?.let { level ->
+        createHevcFormat("Main", level, bitDepth = 8)
+    }
+    val hevcMain10 = HEVC_LEVELS.firstOrNull { isPlayable("hvc1.2.4.L$it.B0") }?.let { level ->
+        createHevcFormat("Main 10", level, bitDepth = 10)
+    }
+    val dolbyVision = createHevcFormat("Main 10", HEVC_LEVELS.first(), bitDepth = 10)
+        .copy(dynamicRanges = setOf(DynamicRange.DOLBY_VISION), codecTags = setOf("dvh1"))
+        .takeIf { hasDolbyVisionDecoder && isPlayable("dvh1.05.06") }
+    val av1 = AV1_LEVELS
+        .takeIf { hasAv1Decoder }
+        ?.firstOrNull { isPlayable("av01.0.${it.toString().padStart(2, '0')}M.10") }
+        ?.let { level ->
+            VideoFormat(
+                codec = "av1",
+                profiles = setOf("Main"),
+                maxLevel = level,
+                maxBitDepth = 10,
+                limits = VIDEO_LIMITS,
+                dynamicRanges = SDR_AND_HDR,
+                codecTags = setOf("av01"),
+                interlaced = false,
+            )
+        }
+
+    val hevc = listOfNotNull(hevcMain, hevcMain10)
+    val movVideo = listOfNotNull(h264) + hevc + listOfNotNull(dolbyVision)
+    val audio = buildList {
+        add(AudioFormat("aac", 8))
+        if (isPlayable("alac")) add(AudioFormat("alac", 8))
+        if (isPlayable("ac-3")) add(AudioFormat("ac3", 6))
+        if (isPlayable("ec-3")) {
+            add(AudioFormat("eac3", 8))
+            add(AudioFormat("eac3_joc", 8))
+        }
+    }
+    val flac = AudioFormat("flac", 8).takeIf { isPlayable("fLaC") }
+    val hlsAudio = audio.filter { it.codec in HLS_AUDIO_CODECS }
+    return ClientCapabilities(
+        direct = listOf(
+            PlayableFormat(setOf("mp4"), movVideo + listOfNotNull(av1), audio + listOfNotNull(flac)),
+            // The sound of mp3 is missing in mp4 files.
+            PlayableFormat(setOf("mov"), movVideo, audio + AudioFormat("mp3", 2) + AudioFormat("pcm", 8)),
         ),
-        audio = listOf(AudioFormat("aac")),
+        // Segments get the right codec tag, whatever the file has.
+        hls = listOf(
+            PlayableFormat(setOf("ts"), listOfNotNull(h264?.copy(codecTags = null)), hlsAudio),
+            PlayableFormat(setOf("fmp4"), hevc.map { it.copy(codecTags = null) }, hlsAudio),
+        ),
     )
-    return ClientCapabilities(hls = listOf(format))
 }
+
+private fun createHevcFormat(
+    profile: String,
+    level: Int,
+    bitDepth: Int,
+) = VideoFormat(
+    codec = "hevc",
+    profiles = setOf(profile),
+    maxLevel = level,
+    maxBitDepth = bitDepth,
+    limits = VIDEO_LIMITS,
+    dynamicRanges = SDR_AND_HDR,
+    // Tracks with other tags are played without a picture.
+    codecTags = setOf("hvc1"),
+    interlaced = false,
+)

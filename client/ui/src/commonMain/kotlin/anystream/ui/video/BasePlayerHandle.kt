@@ -23,6 +23,7 @@ import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
+import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -220,9 +221,12 @@ abstract class BasePlayerHandle(
         // Player callbacks may not call back into the player.
         scope.launch {
             if (isUnplayable && !isTimeout && session === failedSession) emitState(PlayerHandle.State.BUFFERING)
-            val reason = message ?: failedSession.awaitFailure()?.message
-            val source = attempts.source?.takeIf { reason == null && isUnplayable && attempts.hasNext }
-            val canContinue = source != null && client.stream.isReachable(source)
+            val source = attempts.source?.takeIf { message == null && isUnplayable && attempts.hasNext }
+            val isReachable = source != null && client.stream.isReachable(source)
+            // Nothing is wrong on the server when it still delivers an original file.
+            val isIntact = isReachable && source?.method == PlaybackMethod.DIRECT
+            val reason = message ?: if (isIntact) null else failedSession.awaitFailure()?.message
+            val canContinue = isReachable && reason == null
             if (session !== failedSession) return@launch
             // It started after all while the server was asked.
             if (isTimeout && attempts.isConfirmed) return@launch
