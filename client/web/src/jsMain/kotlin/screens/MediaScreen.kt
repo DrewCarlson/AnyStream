@@ -71,7 +71,10 @@ private fun MediaDetailsPage(
         model.onFeedbackShown()
     }
     val seasons = (details.response as? TvShowResponse)?.seasons.orEmpty().sortedBy { it.seasonNumber }
-    var selectedSeason by remember { mutableStateOf(seasons.firstOrNull { it.seasonNumber > 0 }?.id ?: seasons.firstOrNull()?.id) }
+    var selectedSeason by remember {
+        val upNext = (details.response as? TvShowResponse)?.upNext?.episode?.seasonId
+        mutableStateOf(upNext ?: seasons.firstOrNull { it.seasonNumber > 0 }?.id ?: seasons.firstOrNull()?.id)
+    }
     var season by remember { mutableStateOf(details.response as? SeasonResponse) }
     var seasonLoading by remember { mutableStateOf(false) }
     var seasonFailed by remember { mutableStateOf(false) }
@@ -101,12 +104,6 @@ private fun MediaDetailsPage(
         panel?.scrollIntoView()
     }
     val filesResponse = if (hasEpisodes) season else details.response
-    val playback = details.item.playbackState ?: season?.playbackState
-    val playable = details.playable ?: season?.mediaLinks?.firstOrNull { it.id == playback?.mediaLinkId && it.canPlay() }
-        ?: season
-            ?.episodes
-            ?.sortedBy { it.number }
-            ?.firstNotNullOfOrNull { season?.mediaLinkMap?.get(it.id)?.takeIf(MediaLink::canPlay) }
     Div({ classes("as-media-page") }) {
         Div({
             classes("as-media-backdrop")
@@ -114,7 +111,7 @@ private fun MediaDetailsPage(
         }) {
             MediaArtwork(details.rootId, "backdrop", "", 1920)
         }
-        MediaHero(details, playable, playback, model.menuOptions, onFiles = ::openFiles)
+        MediaHero(details, model.play, model.menuOptions, onFiles = ::openFiles)
         Div({ classes("as-media-body") }) {
             Div({
                 classes("as-media-primary")

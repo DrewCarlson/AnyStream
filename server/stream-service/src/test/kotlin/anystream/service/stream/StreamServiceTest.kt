@@ -86,7 +86,7 @@ private class FakeQueries(
         return index != -1
     }
 
-    override suspend fun deletePlaybackState(playbackStateId: PlaybackStateId) = rows.removeIf { it.id == playbackStateId }
+    override suspend fun completePlayback(playbackState: PlaybackState) = rows.removeIf { it.id == playbackState.id }
 }
 
 class StreamServiceTest :
@@ -254,6 +254,14 @@ class StreamServiceTest :
                 position shouldBe 80.minutes
                 id shouldBe paused.state.id
             }
+            service.stopAll()
+        }
+
+        test("media that was watched to the end starts over") {
+            rows.clear()
+            val service = serviceFor()
+            service.updatePosition(service.start(), 95.minutes)
+            service.start().state.position shouldBe Duration.ZERO
             service.stopAll()
         }
 

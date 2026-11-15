@@ -41,5 +41,6 @@ interface StreamServiceQueries {
         position: Duration,
     ): Boolean
 
-    suspend fun deletePlaybackState(playbackStateId: PlaybackStateId): Boolean
+    /** Mark the media as watched and forget its position. */
+    suspend fun completePlayback(playbackState: PlaybackState): Boolean
 }

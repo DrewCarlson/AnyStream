@@ -49,10 +49,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import anystream.client.AnyStreamClient
+import anystream.models.Episode
 import anystream.models.MediaLinkId
 import anystream.models.api.EpisodeResponse
+import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.toMediaItem
+import anystream.presentation.media.toPlayModel
 import anystream.presentation.player.VideoPlayerModel
 import anystream.ui.LocalAppGraph
 import anystream.ui.generated.resources.*
@@ -63,6 +66,7 @@ import anystream.util.formatted
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.painterResource
+import kotlin.time.Duration
 
 @Composable
 internal fun VideoPlayer(
@@ -78,15 +82,25 @@ internal fun VideoPlayer(
     val isPlaying by playerHandle.playWhenReadyFlow.collectAsState()
     val playerState by playerHandle.stateFlow.collectAsState()
     val errorMessage by playerHandle.errorMessageFlow.collectAsState()
-    val title by produceState<String?>(null, model.mediaLinkId) {
+    val hasEnded = playerState == PlayerHandle.State.ENDED
+    val metadata by produceState<MediaLookupResponse?>(null, model.mediaLinkId) {
         value = null
-        value = fetchTitle(appGraph.client, model.mediaLinkId)
+        value = fetchMetadata(appGraph.client, model.mediaLinkId)
+    }
+    val title = remember(metadata) { metadata?.playerTitle() }
+    val nextEpisode by produceState<NextEpisode?>(null, metadata) {
+        value = null
+        value = (metadata as? EpisodeResponse)?.nextEpisode?.let { fetchNextEpisode(appGraph.client, it) }
     }
 
     EnableFullscreen(isUserRequested = false)
 
-    LaunchedEffect(shouldShowControls, isPlaying) {
-        if (shouldShowControls && isPlaying) {
+    LaunchedEffect(hasEnded) {
+        if (hasEnded) shouldShowControls = true
+    }
+
+    LaunchedEffect(shouldShowControls, isPlaying, hasEnded) {
+        if (shouldShowControls && isPlaying && !hasEnded) {
             delay(PLAYER_CONTROLS_VISIBILITY)
             shouldShowControls = false
         }
@@ -144,11 +158,16 @@ internal fun VideoPlayer(
         }
 
         errorMessage?.let { message ->
-            PlayerErrorPanel(
-                message = message,
-                onRetry = playerHandle::retry,
-                onClose = model.onClose,
-            )
+            PlayerPanel(message) {
+                Button(onClick = playerHandle::retry) { Text("Retry", color = Color.White) }
+                OutlinedButton(onClick = model.onClose) { Text("Close", color = Color.White) }
+            }
+        }
+
+        nextEpisode?.takeIf { hasEnded }?.let { next ->
+            PlayerPanel(message = "Next: ${next.title}") {
+                Button(onClick = { model.onPlayNext(next.mediaLinkId) }) { Text("Play next episode", color = Color.White) }
+            }
         }
 
         // Top bar controls
@@ -326,7 +345,7 @@ internal fun VideoPlayer(
                     // Play/Pause button
                     Image(
                         painter = painterResource(
-                            if (isPlaying) {
+                            if (isPlaying && !hasEnded) {
                                 Res.drawable.ic_pause
                             } else {
                                 Res.drawable.ic_play
@@ -337,7 +356,14 @@ internal fun VideoPlayer(
                         modifier = Modifier
                             .alpha(enabledAlpha)
                             .size(42.dp)
-                            .noRippleClickable { playerHandle.togglePlaying() },
+                            .noRippleClickable {
+                                if (hasEnded) {
+                                    playerHandle.seekTo(Duration.ZERO)
+                                    playerHandle.play()
+                                } else {
+                                    playerHandle.togglePlaying()
+                                }
+                            },
                     )
 
                     // Forward button
@@ -359,30 +385,49 @@ internal fun VideoPlayer(
 private val PlayerHandle.State.isActive: Boolean
     get() = this == PlayerHandle.State.BUFFERING || this == PlayerHandle.State.READY
 
-private suspend fun fetchTitle(
+private data class NextEpisode(
+    val title: String,
+    val mediaLinkId: MediaLinkId,
+)
+
+private suspend fun fetchMetadata(
     client: AnyStreamClient,
     mediaLinkId: MediaLinkId,
-): String? {
-    val item = try {
-        when (val metadata = client.library.findMediaLink(mediaLinkId).metadata) {
-            is MovieResponse -> metadata.toMediaItem()
-            is EpisodeResponse -> metadata.toMediaItem(concise = true)
-            else -> null
-        }
+): MediaLookupResponse? = fetchOrNull { client.library.findMediaLink(mediaLinkId).metadata }
+
+private suspend fun fetchNextEpisode(
+    client: AnyStreamClient,
+    episode: Episode,
+): NextEpisode? {
+    val play = fetchOrNull { client.library.lookupMedia(episode.id) }?.toPlayModel() ?: return null
+    return NextEpisode("S${episode.seasonNumber} E${episode.number} · ${episode.name}", play.mediaLinkId)
+}
+
+/** Playback works without these details. */
+private suspend fun <T> fetchOrNull(fetch: suspend () -> T): T? {
+    return try {
+        fetch()
     } catch (e: CancellationException) {
         throw e
     } catch (_: Throwable) {
         null
     }
-    return item?.run { listOfNotNull(contentTitle, subtitle1, subtitle2).joinToString(" · ") }
+}
+
+private fun MediaLookupResponse.playerTitle(): String? {
+    val item = when (this) {
+        is MovieResponse -> toMediaItem()
+        is EpisodeResponse -> toMediaItem(concise = true)
+        else -> return null
+    }
+    return listOfNotNull(item.contentTitle, item.subtitle1, item.subtitle2).joinToString(" · ")
 }
 
 @Composable
-private fun PlayerErrorPanel(
+private fun PlayerPanel(
     message: String,
-    onRetry: () -> Unit,
-    onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    buttons: @Composable RowScope.() -> Unit,
 ) {
     Column(
         modifier = modifier
@@ -398,9 +443,6 @@ private fun PlayerErrorPanel(
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = onRetry) { Text("Retry", color = Color.White) }
-            OutlinedButton(onClick = onClose) { Text("Close", color = Color.White) }
-        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), content = buttons)
     }
 }

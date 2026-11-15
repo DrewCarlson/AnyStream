@@ -54,7 +54,7 @@ import org.jetbrains.compose.resources.painterResource
 @Composable
 internal fun MediaHeader(
     mediaItem: MediaItem,
-    play: PlayModel,
+    play: PlayModel?,
     isWide: Boolean,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
@@ -139,7 +139,7 @@ private fun Poster(
 @Composable
 private fun MediaMetadata(
     mediaItem: MediaItem,
-    play: PlayModel,
+    play: PlayModel?,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
 ) {
     Column {
@@ -163,7 +163,7 @@ private fun MediaMetadata(
 
         val facts = remember(mediaItem, play) {
             val runtime = mediaItem.runtime
-                ?: mediaItem.streamEncodings[(play as? PlayModel.Ready)?.mediaLinkId]
+                ?: mediaItem.streamEncodings[play?.mediaLinkId]
                     ?.firstOrNull { it.type == StreamEncodingType.VIDEO }
                     ?.duration
             listOfNotNull(
@@ -219,77 +219,39 @@ private fun LinkText(
 
 @Composable
 private fun PlayActions(
-    play: PlayModel,
+    play: PlayModel?,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    when (play) {
-        PlayModel.Loading -> {
-            PlayButton(label = null, onClick = {}, modifier = modifier)
-        }
-
-        is PlayModel.Ready -> {
-            Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                PlayButton(
-                    label = play.label,
-                    onClick = { onPlayClick(play.mediaLinkId) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                play.progress?.let { WatchedProgress(it) }
-                play.remaining?.asFriendlyString()?.takeIf(String::isNotBlank)?.let { remaining ->
-                    Text(
-                        text = "$remaining left",
-                        color = SecondaryTextColor,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-        }
-
-        PlayModel.Unavailable -> {
-            Text(
-                text = "Not available in your library",
-                color = SecondaryTextColor,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = modifier,
-            )
-        }
-
-        is PlayModel.LoadingFailed -> {
-            Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Couldn't find the episode to play.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = play.onRetry) { Text("Retry") }
-            }
-        }
+    if (play == null) {
+        Text(
+            text = "Not available in your library",
+            color = SecondaryTextColor,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = modifier,
+        )
+        return
     }
-}
-
-/** Shows a spinner while there is no [label]. */
-@Composable
-private fun PlayButton(
-    label: String?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Button(
-        onClick = onClick,
-        enabled = label != null,
-        colors = ButtonDefaults.buttonColors(contentColor = Color.White),
-        modifier = modifier.heightIn(min = 48.dp),
-    ) {
-        if (label == null) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        } else {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Button(
+            onClick = { onPlayClick(play.mediaLinkId) },
+            colors = ButtonDefaults.buttonColors(contentColor = Color.White),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
             Icon(
                 painter = painterResource(Res.drawable.ic_play),
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
             )
-            Text(text = label, modifier = Modifier.padding(start = 8.dp))
+            Text(text = play.label, modifier = Modifier.padding(start = 8.dp))
+        }
+        play.progress?.let { WatchedProgress(it) }
+        play.remaining?.asFriendlyString()?.takeIf(String::isNotBlank)?.let { remaining ->
+            Text(
+                text = "$remaining left",
+                color = SecondaryTextColor,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }

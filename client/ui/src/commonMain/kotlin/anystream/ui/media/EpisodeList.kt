@@ -80,6 +80,7 @@ internal fun EpisodeRow(
                 listOfNotNull(
                     item.runtime?.asFriendlyString(),
                     episode.airDate?.toDateString(),
+                    "Watched".takeIf { item.isWatched },
                     "Not in your library".takeIf { item.mediaLinkId == null },
                 ).filter(String::isNotBlank)
             }

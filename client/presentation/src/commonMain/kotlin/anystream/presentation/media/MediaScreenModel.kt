@@ -32,12 +32,13 @@ sealed interface MediaScreenModel : ScreenModel {
     data class Loaded(
         val response: MediaLookupResponse,
         val menuOptions: List<MenuOptionModel>,
-        val play: PlayModel,
+        /** Null when the library has no file for this title. */
+        val play: PlayModel?,
         /** The seasons of a show. */
         val seasons: List<TvSeason> = emptyList(),
         /** The episodes of a season. */
         val episodes: List<EpisodeModel> = emptyList(),
-        /** The neighbors of an episode, added once they are known. */
+        /** The neighbors of an episode. */
         val previousEpisode: Episode? = null,
         val nextEpisode: Episode? = null,
         val feedback: CommandFeedback? = null,
@@ -50,23 +51,12 @@ sealed interface MediaScreenModel : ScreenModel {
 }
 
 /** What the main button of a title does. */
-sealed interface PlayModel {
-    data object Loading : PlayModel
-
-    data class Ready(
-        val mediaLinkId: MediaLinkId,
-        val label: String,
-        val progress: Float?,
-        val remaining: Duration?,
-    ) : PlayModel
-
-    /** The library has no file for this title. */
-    data object Unavailable : PlayModel
-
-    data class LoadingFailed(
-        val onRetry: () -> Unit,
-    ) : PlayModel
-}
+data class PlayModel(
+    val mediaLinkId: MediaLinkId,
+    val label: String,
+    val progress: Float?,
+    val remaining: Duration?,
+)
 
 data class EpisodeModel(
     val episode: Episode,
@@ -74,4 +64,5 @@ data class EpisodeModel(
     val mediaLinkId: MediaLinkId?,
     val runtime: Duration?,
     val progress: Float?,
+    val isWatched: Boolean,
 )

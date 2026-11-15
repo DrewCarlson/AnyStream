@@ -90,7 +90,8 @@ class PlaybackStatesDao(
                             .field("maxUpdatedAt", INSTANT_DATATYPE)!!
                             .eq(PLAYBACK_STATE.UPDATED_AT),
                     ),
-            ).orderBy(PLAYBACK_STATE.UPDATED_AT.desc())
+            ).where(PLAYBACK_STATE.USER_ID.eq(userId))
+            .orderBy(PLAYBACK_STATE.UPDATED_AT.desc())
             .limit(limit)
             .awaitInto()
     }

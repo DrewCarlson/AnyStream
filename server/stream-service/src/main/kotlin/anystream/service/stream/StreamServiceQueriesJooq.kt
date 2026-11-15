@@ -21,6 +21,7 @@ import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
 import anystream.db.UserDao
+import anystream.db.WatchedMediaDao
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.util.awaitFirstOrNullInto
@@ -47,6 +48,7 @@ class StreamServiceQueriesJooq(
     private val db: DSLContext,
     private val userDao: UserDao,
     private val playbackStatesDao: PlaybackStatesDao,
+    private val watchedMediaDao: WatchedMediaDao,
     private val metadataDao: MetadataDao,
     private val mediaLinkDao: MediaLinkDao,
 ) : StreamServiceQueries {
@@ -132,15 +134,16 @@ class StreamServiceQueriesJooq(
         }
     }
 
-    override suspend fun deletePlaybackState(playbackStateId: PlaybackStateId): Boolean {
+    override suspend fun completePlayback(playbackState: PlaybackState): Boolean {
         return try {
+            watchedMediaDao.markWatched(playbackState.userId, playbackState.metadataId)
             db
                 .deleteFrom(PLAYBACK_STATE)
-                .where(PLAYBACK_STATE.ID.eq(playbackStateId))
+                .where(PLAYBACK_STATE.ID.eq(playbackState.id))
                 .awaitFirstOrNull()
             true
         } catch (e: Throwable) {
-            logger.error("Failed to delete PlaybackState, id='$playbackStateId'", e)
+            logger.error("Failed to complete playback, id='${playbackState.id}'", e)
             false
         }
     }

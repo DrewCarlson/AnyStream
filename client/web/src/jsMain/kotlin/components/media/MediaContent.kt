@@ -196,6 +196,7 @@ internal fun MediaEpisodes(season: SeasonResponse?) {
                             ?.takeIf(String::isNotBlank)
                             ?.let { Span { Text(it) } }
                         streams.video()?.quality()?.let { Span { Text(it) } }
+                        if (episode.id in season.watchedEpisodeIds) Span { Text("Watched") }
                         if (link == null) Span({ classes("as-media-unavailable") }) { Text("Unavailable in library") }
                     }
                     P { Text(episode.overview.ifBlank { "No overview available." }) }

@@ -22,6 +22,8 @@ import anystream.db.pojos.fromTvEpisode
 import anystream.db.pojos.fromTvSeason
 import anystream.db.pojos.toMetadataDb
 import anystream.models.*
+import anystream.models.api.SeasonResponse
+import anystream.models.api.TvShowResponse
 import anystream.util.ObjectId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -35,6 +37,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import io.kotest.matchers.maps.shouldBeEmpty as shouldBeEmptyMap
 import io.kotest.matchers.maps.shouldHaveSize as shouldHaveMapSize
 
@@ -48,8 +51,9 @@ class MetadataDbQueriesTest :
         val tagsDao by bindForTest({ TagsDao(db) })
         val playbackStatesDao by bindForTest({ PlaybackStatesDao(db) })
         val userDao by bindForTest({ UserDao(db) })
+        val watchedMediaDao by bindForTest({ WatchedMediaDao(db) })
         val queries by bindForTest({
-            MetadataDbQueries(db, metadataDao, tagsDao, mediaLinkDao, playbackStatesDao)
+            MetadataDbQueries(db, metadataDao, tagsDao, mediaLinkDao, playbackStatesDao, watchedMediaDao)
         })
 
         fun createMovie(
@@ -510,6 +514,81 @@ class MetadataDbQueriesTest :
             response.mediaLinkMap.mapValues { it.value.id } shouldBe mapOf(ep.id to video.id)
         }
 
+        test("a show continues after the episode that was watched last") {
+            val dirId = setupTvLibraryAndDirectory()
+            val show = createTvShow().toMetadataDb()
+            val seasons = (0..2).map { TvSeason(MetadataId(ObjectId.next()), "Season $it", "", it, null, null) }
+            val seasonRecords = seasons.map { it.fromTvSeason(show) }
+            val episodes = seasons.flatMap { season ->
+                (1..2).map { Episode(MetadataId(ObjectId.next()), show.id, season.id, "$it", 1, "", null, it, season.seasonNumber, null) }
+            }
+            queries.insertTvShow(
+                show,
+                seasonRecords,
+                episodes.map { episode -> episode.fromTvEpisode(show, seasonRecords[episode.seasonNumber]) },
+            )
+            val links = episodes.associate { episode ->
+                val link = createMediaLink(dirId, episode.id, show.id, "/tv/${episode.id}.mkv", MediaKind.TV)
+                mediaLinkDao.insertLink(link)
+                episode.id to link
+            }
+            val user = createUser()
+
+            suspend fun upNext(id: MetadataId): String? {
+                val response = queries.findMediaById(id, includeLinks = true, includePlaybackStateForUser = user.id)
+                val upNext = (response as? TvShowResponse)?.upNext ?: (response as? SeasonResponse)?.upNext
+                return upNext?.run { "S${episode.seasonNumber}E${episode.number}" + if (playbackState == null) "" else " resumed" }
+            }
+
+            fun episode(
+                season: Int,
+                number: Int,
+            ) = episodes.first { it.seasonNumber == season && it.number == number }
+
+            upNext(show.id) shouldBe "S1E1"
+            upNext(seasons[2].id) shouldBe "S2E1"
+
+            watchedMediaDao.markWatched(user.id, episode(1, 2).id)
+            upNext(show.id) shouldBe "S2E1"
+            upNext(seasons[1].id) shouldBe "S2E1"
+            val season = queries.findSeasonById(seasons[1].id, true, user.id).shouldNotBeNull()
+            season.watchedEpisodeIds shouldBe setOf(episode(1, 2).id)
+
+            suspend fun startPlayback(
+                episode: Episode,
+                position: Duration,
+                updatedAt: Instant,
+            ) = playbackStatesDao.insert(
+                PlaybackState(
+                    id = PlaybackStateId(ObjectId.next()),
+                    mediaLinkId = links.getValue(episode.id).id,
+                    metadataId = episode.id,
+                    userId = user.id,
+                    position = position,
+                    runtime = 40.minutes,
+                    createdAt = updatedAt,
+                    updatedAt = updatedAt,
+                ),
+            )
+
+            val now = Clock.System.now() + 1.seconds
+            startPlayback(episode(1, 1), 5.minutes, now)
+            upNext(show.id) shouldBe "S1E1 resumed"
+
+            // The specials are not next, so the show starts over.
+            watchedMediaDao.markWatched(user.id, episode(2, 2).id, now + 1.seconds)
+            upNext(show.id) shouldBe "S1E1"
+
+            // Its player is still open in the credits.
+            startPlayback(episode(2, 1), 39.minutes, now + 2.seconds)
+            upNext(show.id) shouldBe "S2E2"
+
+            val last = queries.findEpisodeById(episode(1, 2).id).shouldNotBeNull()
+            last.previousEpisode?.id shouldBe episode(1, 1).id
+            last.nextEpisode?.id shouldBe episode(2, 1).id
+            queries.findEpisodeById(episode(2, 2).id)?.nextEpisode.shouldBeNull()
+        }
+
         test("findSeasonById returns null for nonexistent") {
             queries.findSeasonById(MetadataId("nonexistent")).shouldBeNull()
         }
@@ -546,23 +625,26 @@ class MetadataDbQueriesTest :
 
             val user = createUser()
             val now = Clock.System.now()
-            playbackStatesDao.insert(
-                PlaybackState(
-                    id = PlaybackStateId(ObjectId.next()),
-                    mediaLinkId = link.id,
-                    metadataId = movie.id,
-                    userId = user.id,
-                    position = 30.seconds,
-                    runtime = 120.minutes,
-                    createdAt = now,
-                    updatedAt = now,
-                ),
+            val state = PlaybackState(
+                id = PlaybackStateId(ObjectId.next()),
+                mediaLinkId = link.id,
+                metadataId = movie.id,
+                userId = user.id,
+                position = 30.seconds,
+                runtime = 120.minutes,
+                createdAt = now,
+                updatedAt = now,
             )
+            playbackStatesDao.insert(state)
 
             val result = queries.findCurrentlyWatching(user.id, limit = 10)
             result.playbackStates.shouldHaveSize(1)
             result.currentlyWatchingMovies.shouldHaveMapSize(1)
             result.currentlyWatchingTv.shouldBeEmptyMap()
+
+            val finished = createUser("finished")
+            playbackStatesDao.insert(state.copy(PlaybackStateId(ObjectId.next()), userId = finished.id, position = 115.minutes))
+            queries.findCurrentlyWatching(finished.id, limit = 10).playbackStates.shouldHaveSize(0)
         }
 
         test("findCurrentlyWatching empty for user with no playback") {

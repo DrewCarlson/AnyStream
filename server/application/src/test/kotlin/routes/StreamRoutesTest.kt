@@ -155,7 +155,7 @@ class StreamRoutesTest :
                 every { metadataId } returns MetadataId("movie")
             }
             val queries = mockk<StreamServiceQueries>(relaxed = true) {
-                coEvery { deletePlaybackState(any()) } answers { deletedStates.incrementAndGet() > 0 }
+                coEvery { completePlayback(any()) } answers { deletedStates.incrementAndGet() > 0 }
                 coEvery { fetchPlaybackState(any(), any()) } returns state
                 coEvery { fetchMediaLink(any()) } returns mediaLink
                 coEvery { fetchMovieById(any()) } returns null

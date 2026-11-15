@@ -48,8 +48,6 @@ private val SEGMENT_DURATION = 6.seconds
 /** The required playback seconds to store PlaybackStates. */
 private val REMEMBER_STATE_THRESHOLD = 60.seconds
 
-private const val PLAYBACK_COMPLETE_PERCENT = 0.9f
-
 // HLS Spec https://datatracker.ietf.org/doc/html/rfc8216
 @SingleIn(ServerScope::class)
 @Inject
@@ -150,7 +148,8 @@ class StreamService(
                 )
             PlayerSession(
                 id = PlaybackSessionId(ObjectId.next()),
-                initialState = state,
+                // What was watched to the end starts over.
+                initialState = if (state.isComplete) state.copy(position = ZERO) else state,
                 method = method,
                 reasons = reasons,
                 hasVideo = info.video != null,
@@ -245,22 +244,22 @@ class StreamService(
         return finishSession(session, deleteOutput)
     }
 
-    /** End [session] and forget its position when the media was watched. */
+    /** End [session] and mark the media as watched when it is at its end. */
     private suspend fun finishSession(
         session: PlayerSession,
         deleteOutput: Boolean,
     ): Boolean {
         if (!removeSession(session)) return false
         withContext(NonCancellable) {
-            forgetIfWatched(session)
+            completeIfWatched(session)
             endSession(session, deleteOutput)
         }
         return true
     }
 
-    private suspend fun forgetIfWatched(session: PlayerSession) {
-        if (session.state.completedPercent < PLAYBACK_COMPLETE_PERCENT) return
-        stateLock.withLock { queries.deletePlaybackState(session.state.id) }
+    private suspend fun completeIfWatched(session: PlayerSession) {
+        if (!session.state.isComplete) return
+        stateLock.withLock { queries.completePlayback(session.state) }
     }
 
     private suspend fun endSession(
@@ -317,7 +316,7 @@ class StreamService(
         val stopped = activeSessions()
         stopped.forEach { removeSession(it) }
         transcodeSessionManager.stopAll()
-        stopped.forEach { forgetIfWatched(it) }
+        stopped.forEach { completeIfWatched(it) }
     }
 
     /** Why an active session can't continue. */

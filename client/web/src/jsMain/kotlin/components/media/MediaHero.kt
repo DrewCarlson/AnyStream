@@ -26,6 +26,7 @@ import anystream.models.*
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.SeasonResponse
 import anystream.playerMediaLinkId
+import anystream.presentation.media.PlayModel
 import anystream.presentation.model.MenuOptionModel
 import anystream.state.LocalMediaImageVersions
 import app.softwork.routingcompose.Router
@@ -36,8 +37,7 @@ import org.w3c.dom.HTMLElement
 @Composable
 internal fun MediaHero(
     details: MediaDetails,
-    playable: MediaLink?,
-    playback: PlaybackState?,
+    play: PlayModel?,
     options: List<MenuOptionModel>,
     onFiles: () -> Unit,
 ) {
@@ -45,9 +45,7 @@ internal fun MediaHero(
     val menu = rememberContextMenuState()
     var anchor by remember { mutableStateOf<HTMLElement?>(null) }
     val item = details.item
-    val resume =
-        playback?.let { it.position > kotlin.time.Duration.ZERO && it.position < it.runtime && it.mediaLinkId == playable?.id } == true
-    val streams = details.response.streamEncodings[playable?.id].orEmpty()
+    val streams = details.response.streamEncodings[play?.mediaLinkId].orEmpty()
     Section({ classes("as-media-hero") }) {
         Button({
             classes("as-media-back")
@@ -78,19 +76,11 @@ internal fun MediaHero(
                 Div({ classes("as-media-actions") }) {
                     Button({
                         classes("as-media-play")
-                        if (playable == null) disabled()
-                        onClick { playerMediaLinkId.value = playable?.id }
+                        if (play == null) disabled()
+                        onClick { playerMediaLinkId.value = play?.mediaLinkId }
                     }) {
                         MediaIcon("play-fill")
-                        Text(
-                            if (playable == null) {
-                                "Unavailable"
-                            } else if (resume) {
-                                "Resume"
-                            } else {
-                                "Play"
-                            },
-                        )
+                        Text(play?.label ?: "Unavailable")
                     }
                     if (options.isNotEmpty()) {
                         Button({
@@ -112,7 +102,8 @@ internal fun MediaHero(
                                                     if (details.response is anystream.models.api.MovieResponse ||
                                                         details.response is EpisodeResponse
                                                     ) {
-                                                        playable?.let { router.navigate("/settings/library/items/${it.id}") } ?: onFiles()
+                                                        play?.let { router.navigate("/settings/library/items/${it.mediaLinkId}") }
+                                                            ?: onFiles()
                                                     } else {
                                                         onFiles()
                                                     }
@@ -131,19 +122,18 @@ internal fun MediaHero(
                         menu.Render()
                     }
                 }
-                if (resume) {
-                    playback?.let { state ->
-                        Div({ classes("as-media-resume") }) {
-                            Progress({
-                                attr("max", "1")
-                                attr("value", state.completedPercent.toString())
-                                attr("aria-label", "Playback progress")
-                            })
-                            Span { Text("${(state.runtime - state.position).asFriendlyString()} left") }
-                        }
+                val remaining = play?.remaining
+                if (play?.progress != null && remaining != null) {
+                    Div({ classes("as-media-resume") }) {
+                        Progress({
+                            attr("max", "1")
+                            attr("value", play.progress.toString())
+                            attr("aria-label", "Playback progress")
+                        })
+                        Span { Text("${remaining.asFriendlyString()} left") }
                     }
                 }
-                if (playable == null) P({ classes("as-media-availability") }) { Text("No playable file available in your library.") }
+                if (play == null) P({ classes("as-media-availability") }) { Text("No playable file available in your library.") }
             }
         }
     }

@@ -24,6 +24,7 @@ import anystream.models.StreamEncodingId
 import anystream.models.StreamEncodingType
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.SeasonResponse
+import anystream.models.api.UpNext
 import anystream.presentation.episode
 import anystream.presentation.link
 import anystream.presentation.season
@@ -38,7 +39,7 @@ import io.kotest.matchers.shouldBe
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
-private fun SeasonResponse.play() = findPlayTarget()?.toModel()
+private fun SeasonResponse.play() = toPlayModel()
 
 class EpisodePlaybackTest :
     FunSpec({
@@ -59,48 +60,19 @@ class EpisodePlaybackTest :
             seasonResponse(1, episodes = 0).play().shouldBeNull()
         }
 
-        test("a season resumes the episode watched last") {
-            val play = seasonResponse(1, playbackState = watched(episode(1, 3), 10.minutes)).play().shouldNotBeNull()
-            play.label shouldBe "Resume S1 E3"
-            play.mediaLinkId shouldBe link(episode(1, 3)).id
+        test("a season plays what is up next") {
+            val episode = episode(2, 3)
+            val state = watched(episode, 10.minutes)
+            val play = seasonResponse(1, upNext = UpNext(episode, state.mediaLinkId, state)).play().shouldNotBeNull()
+            play.label shouldBe "Resume S2 E3"
+            play.mediaLinkId shouldBe link(episode).id
             play.progress shouldBe 0.25f
             play.remaining shouldBe 30.minutes
         }
 
-        test("resuming uses the file that was playing") {
-            val state = watched(episode(1, 2), 10.minutes, mediaLinkId = MediaLinkId("other-version"))
-            seasonResponse(1, playbackState = state).play()?.mediaLinkId shouldBe MediaLinkId("other-version")
-        }
-
-        test("a season continues after an episode that was watched to the end") {
-            val state = watched(episode(1, 1), 36.minutes)
-            seasonResponse(1, playbackState = state).play()?.label shouldBe "Play S1 E2"
-        }
-
-        test("continuing skips episodes without a file") {
-            val season = seasonResponse(1, playbackState = watched(episode(1, 1), 40.minutes))
-            val withoutSecond = SeasonResponse(
-                show = season.show,
-                season = season.season,
-                episodes = season.episodes,
-                mediaLinkMap = season.mediaLinkMap - episode(1, 2).id,
-                playbackState = season.playbackState,
-            )
-            withoutSecond.play()?.label shouldBe "Play S1 E3"
-        }
-
-        test("the last episode stays resumable when nothing follows") {
-            seasonResponse(1, playbackState = watched(episode(1, 3), 39.minutes)).play()?.label shouldBe "Resume S1 E3"
-        }
-
-        test("a position of an episode that lost its file is ignored") {
-            val state = watched(episode(1, 3), 10.minutes)
-            seasonResponse(1, available = 1..2, playbackState = state).play()?.label shouldBe "Play S1 E1"
-        }
-
         test("an unknown runtime shows no progress") {
             val state = watched(episode(1, 1), 10.minutes, runtime = Duration.ZERO)
-            val play = seasonResponse(1, playbackState = state).play().shouldNotBeNull()
+            val play = seasonResponse(1, upNext = UpNext(episode(1, 1), state.mediaLinkId, state)).play().shouldNotBeNull()
             play.label shouldBe "Resume S1 E1"
             play.progress.shouldBeNull()
             play.remaining.shouldBeNull()
@@ -118,7 +90,7 @@ class EpisodePlaybackTest :
                 ),
                 playbackState = watched(episode, 10.minutes, mediaLinkId = MediaLinkId("missing")),
             )
-            val play = response.findPlayTarget()?.toModel().shouldNotBeNull()
+            val play = response.toPlayModel().shouldNotBeNull()
             play.mediaLinkId shouldBe MediaLinkId("ready")
             play.label shouldBe "Play"
         }
@@ -131,9 +103,24 @@ class EpisodePlaybackTest :
                 mediaLinks = listOf(link(episode, "a"), link(episode, "b")),
                 playbackState = watched(episode, 10.minutes, mediaLinkId = MediaLinkId("b")),
             )
-            val play = response.findPlayTarget()?.toModel().shouldNotBeNull()
+            val play = response.toPlayModel().shouldNotBeNull()
             play.mediaLinkId shouldBe MediaLinkId("b")
             play.label shouldBe "Resume"
+        }
+
+        test("an episode that ended starts over") {
+            val episode = episode(1, 1)
+            val state = watched(episode, 10.minutes)
+            val response = EpisodeResponse(
+                episode = episode,
+                show = show("show"),
+                mediaLinks = listOf(link(episode)),
+                playbackState = state.copy(position = state.runtime * .95),
+            )
+            response.toPlayModel().shouldNotBeNull().run {
+                label shouldBe "Play"
+                progress shouldBe null
+            }
         }
 
         test("episodes are listed in order with what is known about them") {
@@ -145,6 +132,7 @@ class EpisodePlaybackTest :
                 episodes = season.episodes,
                 mediaLinkMap = season.mediaLinkMap,
                 playbackState = season.playbackState,
+                watchedEpisodeIds = setOf(episode(1, 1).id),
                 streamEncodings = mapOf(
                     firstLink to listOf(
                         StreamEncoding(
@@ -164,6 +152,7 @@ class EpisodePlaybackTest :
             episodes.map { it.episode.number } shouldContainExactly listOf(1, 2, 3)
             episodes.map { it.mediaLinkId } shouldContainExactly listOf(firstLink, link(episode(1, 2)).id, null)
             episodes.map { it.runtime } shouldContainExactly listOf(42.minutes, 40.minutes, null)
+            episodes.map { it.isWatched } shouldContainExactly listOf(true, false, false)
             episodes.map { it.progress } shouldContainExactly listOf(null, 0.25f, null)
         }
 
@@ -171,15 +160,5 @@ class EpisodePlaybackTest :
             listOf(season(0), season(2), season(1))
                 .inViewingOrder()
                 .map { it.seasonNumber } shouldContainExactly listOf(1, 2, 0)
-        }
-
-        test("specials are not next to other seasons") {
-            val seasons = listOf(season(0), season(1), season(3))
-            seasons.seasonBefore(1).shouldBeNull()
-            seasons.seasonBefore(3)?.seasonNumber shouldBe 1
-            seasons.seasonAfter(1)?.seasonNumber shouldBe 3
-            seasons.seasonAfter(3).shouldBeNull()
-            seasons.seasonBefore(0).shouldBeNull()
-            seasons.seasonAfter(0).shouldBeNull()
         }
     })

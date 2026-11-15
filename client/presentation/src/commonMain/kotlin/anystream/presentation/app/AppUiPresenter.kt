@@ -168,6 +168,7 @@ class AppUiPresenter(
                 VideoPlayerModel(
                     mediaLinkId = route.mediaLinkId,
                     onClose = router::popCurrentRoute,
+                    onPlayNext = { router.replaceTop(Routes.Player(it)) },
                 )
             }
 

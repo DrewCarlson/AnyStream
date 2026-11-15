@@ -33,7 +33,11 @@ class SeasonResponse(
     override val cast: List<CastCredit> = emptyList(),
     override val crew: List<CrewCredit> = emptyList(),
     override val companies: List<ProductionCompany> = emptyList(),
+    /** The position of the episode played last. */
     val playbackState: PlaybackState? = null,
+    val playbackStates: List<PlaybackState> = emptyList(),
+    val watchedEpisodeIds: Set<MetadataId> = emptySet(),
+    val upNext: UpNext? = null,
 ) : MediaLookupResponse {
     override val title: String = season.name
 

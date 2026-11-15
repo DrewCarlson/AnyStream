@@ -33,7 +33,6 @@ import anystream.client.util.CommandFeedback
 import anystream.client.util.commandFeedback
 import anystream.client.util.previewFeedback
 import anystream.models.Descriptor
-import anystream.models.Episode
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.RefreshDepth
@@ -116,93 +115,16 @@ class MediaScreenPresenter(
         } else {
             produceViewMenuOptions()
         }
-        val neighbors = if (response is EpisodeResponse) produceNeighbors(response) else null
         return MediaScreenModel.Loaded(
             response = response,
             menuOptions = menuOptions,
-            play = producePlayModel(response),
+            play = remember(response) { response.toPlayModel() },
             seasons = remember(response) { (response as? TvShowResponse)?.seasons.orEmpty().inViewingOrder() },
             episodes = remember(response) { (response as? SeasonResponse)?.toEpisodeModels().orEmpty() },
-            previousEpisode = neighbors?.previous,
-            nextEpisode = neighbors?.next,
+            previousEpisode = (response as? EpisodeResponse)?.previousEpisode,
+            nextEpisode = (response as? EpisodeResponse)?.nextEpisode,
             feedback = feedback,
             onFeedbackShown = { feedback = null },
-        )
-    }
-
-    @Composable
-    private fun producePlayModel(response: MediaLookupResponse): PlayModel =
-        when (response) {
-            is MovieResponse -> remember(response) { response.findPlayTarget().toPlayModel() }
-            is EpisodeResponse -> remember(response) { response.findPlayTarget().toPlayModel() }
-            is SeasonResponse -> remember(response) { response.findPlayTarget().toPlayModel() }
-            is TvShowResponse -> produceShowPlayModel(response)
-        }
-
-    @Composable
-    private fun produceShowPlayModel(show: TvShowResponse): PlayModel {
-        var retryTick by remember { mutableIntStateOf(0) }
-        return key(retryTick) {
-            val model by produceState<PlayModel>(PlayModel.Loading) {
-                value = try {
-                    findPlayTarget(show).toPlayModel()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    PlayModel.LoadingFailed(onRetry = { retryTick += 1 })
-                }
-            }
-            model
-        }
-    }
-
-    private fun PlayTarget?.toPlayModel(): PlayModel = this?.toModel() ?: PlayModel.Unavailable
-
-    /** A show has neither positions nor files, they come from the season watched last or the first one with a file. */
-    private suspend fun findPlayTarget(show: TvShowResponse): PlayTarget? {
-        if (show.seasons.isEmpty()) return null
-        val watchedSeasonId = client.library
-            .getHomeWatching()
-            .tvShows.values
-            .firstOrNull { (_, watchedShow) -> watchedShow.id == show.tvShow.id }
-            ?.let { (episode, _) -> episode.seasonId }
-        val seasonIds = listOfNotNull(watchedSeasonId) + show.seasons.inViewingOrder().map { it.id }
-        return seasonIds.distinct().firstNotNullOfOrNull { lookupSeason(it).findPlayTarget() }
-    }
-
-    private suspend fun lookupSeason(seasonId: MetadataId): SeasonResponse = client.library.lookupMedia(seasonId) as SeasonResponse
-
-    private data class Neighbors(
-        val previous: Episode?,
-        val next: Episode?,
-    )
-
-    @Composable
-    private fun produceNeighbors(response: EpisodeResponse): Neighbors? {
-        val neighbors by produceState<Neighbors?>(null) {
-            value = try {
-                findNeighbors(response)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // The page is complete without them.
-                null
-            }
-        }
-        return neighbors
-    }
-
-    private suspend fun findNeighbors(response: EpisodeResponse): Neighbors {
-        val episode = response.episode
-        val season = lookupSeason(episode.seasonId)
-        val previous = season.episodeBefore(episode)
-        val next = season.episodeAfter(episode)
-        if (previous != null && next != null) return Neighbors(previous, next)
-
-        val seasons = (client.library.lookupMedia(response.show.id) as TvShowResponse).seasons
-        return Neighbors(
-            previous = previous ?: seasons.seasonBefore(episode.seasonNumber)?.let { lookupSeason(it.id).lastEpisode() },
-            next = next ?: seasons.seasonAfter(episode.seasonNumber)?.let { lookupSeason(it.id).firstEpisode() },
         )
     }
 

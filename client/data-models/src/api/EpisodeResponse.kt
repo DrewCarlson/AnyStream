@@ -42,6 +42,8 @@ class EpisodeResponse(
     override val genres: List<Genre> = emptyList(),
     override val companies: List<ProductionCompany> = emptyList(),
     val playbackState: PlaybackState? = null,
+    val previousEpisode: Episode? = null,
+    val nextEpisode: Episode? = null,
 ) : MediaLookupResponse {
     override val title: String = episode.name
 }

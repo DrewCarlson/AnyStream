@@ -1,0 +1,72 @@
+/*
+ * AnyStream
+ * Copyright (C) 2021 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.data
+
+import anystream.models.Episode
+import anystream.models.MediaLink
+import anystream.models.MetadataId
+import anystream.models.PlaybackState
+import anystream.models.api.UpNext
+import anystream.models.isComplete
+import kotlin.time.Instant
+
+/** Specials (season 0) come last. */
+internal val EPISODE_ORDER: Comparator<Episode> = compareBy({ it.seasonNumber == 0 }, Episode::seasonNumber, Episode::number)
+
+/** Files that failed or are still being processed are only a last resort. */
+internal fun List<MediaLink>.preferReady(): List<MediaLink> {
+    return sortedByDescending { it.lifecycleState == null || it.lifecycleState == "READY" }
+}
+
+/** What to play in the season [seasonId], or in the whole show, after what was watched last. */
+internal fun findUpNext(
+    episodes: List<Episode>,
+    mediaLinks: List<MediaLink>,
+    playbackStates: List<PlaybackState>,
+    watchedAt: Map<MetadataId, Instant>,
+    seasonId: MetadataId? = null,
+): UpNext? {
+    val links = mediaLinks.preferReady().groupBy(MediaLink::metadataId)
+    val playable = episodes.sortedWith(EPISODE_ORDER).filter { it.id in links }
+    val candidates = if (seasonId == null) playable else playable.filter { it.seasonId == seasonId }
+
+    fun upNext(
+        episode: Episode,
+        state: PlaybackState? = null,
+    ): UpNext {
+        val files = links.getValue(episode.id)
+        val resumed = files.firstOrNull { it.id == state?.mediaLinkId }
+        return UpNext(episode, (resumed ?: files.first()).id, state.takeIf { resumed != null })
+    }
+
+    val states = playbackStates.groupBy(PlaybackState::metadataId).mapValues { (_, states) -> states.maxBy { it.updatedAt } }
+    val lastActivity = candidates
+        .mapNotNull { episode -> listOfNotNull(states[episode.id]?.updatedAt, watchedAt[episode.id]).maxOrNull()?.let { episode to it } }
+        .maxByOrNull { (_, time) -> time }
+        ?: return candidates.firstOrNull()?.let { upNext(it) }
+    val (last, time) = lastActivity
+    val state = states[last.id]
+    // A complete one is only marked as watched once its player is closed.
+    val isFinished = watchedAt[last.id] == time || state?.isComplete == true
+    if (!isFinished) return upNext(last, state)
+    val next = playable
+        .drop(playable.indexOf(last) + 1)
+        // A show doesn't continue with its specials.
+        .firstOrNull { (it.seasonNumber == 0) == (last.seasonNumber == 0) }
+    return upNext(next ?: candidates.first(), next?.let { states[it.id] })
+}

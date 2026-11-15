@@ -31,6 +31,7 @@ import anystream.models.TvSeason
 import anystream.models.TvShow
 import anystream.models.UserId
 import anystream.models.api.SeasonResponse
+import anystream.models.api.UpNext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -112,6 +113,7 @@ internal fun seasonResponse(
     episodes: Int = 3,
     available: IntRange = 1..episodes,
     playbackState: PlaybackState? = null,
+    upNext: UpNext? = null,
 ) = SeasonResponse(
     show = show("show"),
     season = season(number),
@@ -119,4 +121,5 @@ internal fun seasonResponse(
     episodes = (episodes downTo 1).map { episode(number, it) },
     mediaLinkMap = available.map { episode(number, it) }.associate { it.id to link(it) },
     playbackState = playbackState,
+    upNext = upNext,
 )

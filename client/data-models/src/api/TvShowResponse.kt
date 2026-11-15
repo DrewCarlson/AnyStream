@@ -42,6 +42,7 @@ class TvShowResponse(
     override val cast: List<CastCredit> = emptyList(),
     override val crew: List<CrewCredit> = emptyList(),
     val playbackState: PlaybackState? = null,
+    val upNext: UpNext? = null,
 ) : MediaLookupResponse {
     override val title: String = tvShow.name
 }
