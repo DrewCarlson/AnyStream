@@ -19,25 +19,19 @@ package anystream.ui.media
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,17 +41,18 @@ import anystream.models.api.*
 import anystream.presentation.media.MediaScreenModel
 import anystream.ui.components.BackButton
 import anystream.ui.components.PosterCard
-import anystream.ui.components.PosterCardWidth
 import anystream.ui.components.StatusScreen
-import anystream.ui.generated.resources.Res
-import anystream.ui.generated.resources.ic_play
-import anystream.ui.generated.resources.tmdb_small
 import anystream.ui.util.LocalImageProvider
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
-import kotlinx.datetime.TimeZoneContext
-import kotlinx.datetime.toLocalDateTime
-import org.jetbrains.compose.resources.painterResource
+
+/** From this width on, the actions and the summary move next to the poster. */
+private val WideLayoutWidth = 720.dp
+
+/** Keeps lines readable and the play button close to its episode on large windows. */
+internal fun Modifier.contentWidth(): Modifier = widthIn(max = 1200.dp).fillMaxWidth()
+
+internal val SecondaryTextColor = Color(0xB3FFFFFF)
 
 @Composable
 fun MediaScreen(
@@ -71,8 +66,8 @@ fun MediaScreen(
         is MediaScreenModel.Loaded -> {
             // A new title must not inherit the scroll position of the previous one.
             key(model.response) {
-                MediaScreen(
-                    response = model.response,
+                MediaDetails(
+                    model = model,
                     onPlayClick = onPlayClick,
                     onMetadataClick = onMetadataClick,
                     onBackClick = onBackClick,
@@ -113,256 +108,142 @@ private fun MediaStatusScreen(
 }
 
 @Composable
-fun MediaScreen(
-    response: MediaLookupResponse?,
-    onPlayClick: (mediaRefId: MediaLinkId) -> Unit,
+private fun MediaDetails(
+    model: MediaScreenModel.Loaded,
+    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    val response = model.response
+    val mediaItem = remember(response) { response.asMediaItem() }
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .consumeWindowInsets(WindowInsets.statusBars)
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Top),
+            .navigationBarsPadding(),
     ) {
-        when (response) {
-            is EpisodeResponse -> {
-                val mediaItem = remember(response) { response.toMediaItem() }
-                BaseDetailsView(
+        val isWide = maxWidth >= WideLayoutWidth
+        val contentModifier = Modifier.contentWidth()
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            item(key = "header") {
+                MediaHeader(
                     mediaItem = mediaItem,
-                    onBackClick = onBackClick,
+                    play = model.play,
+                    isWide = isWide,
                     onPlayClick = onPlayClick,
+                    onMetadataClick = onMetadataClick,
                 )
-
-                CastAndCrewView(response.cast)
             }
 
-            is MovieResponse -> {
-                BaseDetailsView(
-                    mediaItem = response.toMediaItem(),
-                    onBackClick = onBackClick,
-                    onPlayClick = onPlayClick,
-                )
-
-                CastAndCrewView(response.cast)
+            if (!isWide) {
+                item(key = "summary") { MediaSummary(mediaItem, contentModifier.padding(horizontal = 16.dp)) }
             }
 
-            is SeasonResponse -> {
-                BaseDetailsView(
-                    mediaItem = response.toMediaItem(),
-                    onBackClick = onBackClick,
-                    onPlayClick = onPlayClick,
-                ) {
-                    if (response.episodes.isNotEmpty()) {
-                        EpisodeList(
-                            episodes = response.episodes,
-                            mediaLinks = response.mediaLinkMap,
-                            onEpisodeClick = { episode ->
-                                onMetadataClick(episode.id)
-                            },
-                        )
+            if (response is TvShowResponse) {
+                item(key = "seasons") {
+                    if (model.seasons.isEmpty()) {
+                        SectionTitle("No seasons available", contentModifier)
+                    } else {
+                        SeasonRow(model.seasons, onMetadataClick, contentModifier)
                     }
                 }
             }
 
-            is TvShowResponse -> {
-                BaseDetailsView(
-                    mediaItem = response.toMediaItem(),
-                    onBackClick = onBackClick,
-                    onPlayClick = onPlayClick,
-                ) {
-                    if (response.seasons.isNotEmpty()) {
-                        SeasonRow(
-                            seasons = response.seasons,
-                            onMetadataClick = onMetadataClick,
-                        )
-                    }
+            if (response is SeasonResponse) {
+                item(key = "episodes") {
+                    SectionTitle(
+                        text = when (val count = model.episodes.size) {
+                            0 -> "No episodes available"
+                            1 -> "1 Episode"
+                            else -> "$count Episodes"
+                        },
+                        modifier = contentModifier,
+                    )
                 }
-
-                CastAndCrewView(response.cast)
+                items(model.episodes, key = { it.episode.id.value }) { item ->
+                    EpisodeRow(
+                        item = item,
+                        isWide = isWide,
+                        onClick = { onMetadataClick(item.episode.id) },
+                        onPlayClick = onPlayClick,
+                        modifier = contentModifier,
+                    )
+                }
             }
 
-            null -> {
-                Unit
+            if (model.previousEpisode != null || model.nextEpisode != null) {
+                item(key = "neighbors") {
+                    EpisodeNeighbors(
+                        previous = model.previousEpisode,
+                        next = model.nextEpisode,
+                        onEpisodeClick = { onMetadataClick(it.id) },
+                        modifier = contentModifier,
+                    )
+                }
             }
+
+            if (response !is SeasonResponse && response.cast.isNotEmpty()) {
+                item(key = "cast") {
+                    Box(contentModifier) { CastAndCrewView(response.cast) }
+                }
+            }
+        }
+
+        BackButton(
+            onClick = onBackClick,
+            modifier = Modifier
+                .padding(WindowInsets.statusBars.asPaddingValues())
+                .padding(4.dp)
+                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f), CircleShape),
+        )
+    }
+}
+
+private fun MediaLookupResponse.asMediaItem(): MediaItem =
+    when (this) {
+        is MovieResponse -> toMediaItem()
+        is TvShowResponse -> toMediaItem()
+        is SeasonResponse -> toMediaItem()
+        is EpisodeResponse -> toMediaItem()
+    }
+
+@Composable
+private fun SeasonRow(
+    seasons: List<TvSeason>,
+    onMetadataClick: (metadataId: MetadataId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier) {
+        BaseRow(
+            title = if (seasons.size == 1) "1 Season" else "${seasons.size} Seasons",
+            items = seasons,
+        ) { season ->
+            PosterCard(
+                title = season.name,
+                mediaId = season.id,
+                onClick = { onMetadataClick(season.id) },
+                onPlayClick = null,
+            )
         }
     }
 }
 
 @Composable
-private fun BaseDetailsView(
-    mediaItem: MediaItem,
-    onBackClick: () -> Unit,
-    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
-    subcontainer: @Composable () -> Unit = {},
+private fun SectionTitle(
+    text: String,
+    modifier: Modifier = Modifier,
 ) {
-    val imageUrlBuilder = LocalImageProvider.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth(),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(.37f),
-        ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth(),
-                // .fillMaxHeight(.7f)
-            ) {
-                val painter = rememberAsyncImagePainter(
-                    model = imageUrlBuilder.url("backdrop", mediaItem.mediaId),
-                    contentScale = ContentScale.Crop,
-                )
-                val state by painter.state.collectAsState()
-                when (state) {
-                    is AsyncImagePainter.State.Success -> {
-                        Image(
-                            painter = painter,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                        )
-                    }
-
-                    is AsyncImagePainter.State.Loading -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.DarkGray),
-                        )
-                    }
-
-                    AsyncImagePainter.State.Empty -> {
-                        Unit
-                    }
-
-                    is AsyncImagePainter.State.Error -> {
-                        Unit
-                    }
-                }
-
-                Spacer(
-                    Modifier
-                        .height(230.dp)
-                        .fillMaxWidth()
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0x00181A20),
-                                    Color(0xFF181A20),
-                                ),
-                            ),
-                        ),
-                )
-            }
-            Column(Modifier.fillMaxSize()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(WindowInsets.statusBars.asPaddingValues()),
-                ) {
-                    BackButton(onClick = onBackClick)
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = 32.dp)
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    PosterCard(
-                        title = null,
-                        mediaId = mediaItem.mediaId,
-                        onClick = null,
-                        onPlayClick = null,
-                    )
-
-                    MediaMetadata(mediaItem)
-                }
-            }
-        }
-
-        mediaItem.playableMediaLink?.let { mediaLink ->
-            Button(
-                onClick = { onPlayClick(mediaLink.id) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.Red,
-                    contentColor = Color.White,
-                ),
-                modifier = Modifier
-                    .padding(top = 24.dp, start = 16.dp)
-                    .width(PosterCardWidth),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            ) {
-                Icon(
-                    painterResource(Res.drawable.ic_play),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = if (mediaItem.playbackState == null) "Play" else "Resume",
-                    modifier = Modifier.padding(start = 4.dp),
-                )
-            }
-        }
-
-        ExpandableText(mediaItem.overview)
-
-        fun List<CrewCredit>.toUiString(prefix: String) =
-            if (isEmpty()) {
-                null
-            } else {
-                joinToString(
-                    transform = { it.person.name },
-                    separator = if (size > 2) ", " else " & ",
-                    prefix = prefix,
-                )
-            }
-        val crewCreditStrings by remember(mediaItem) {
-            derivedStateOf {
-                when (mediaItem.mediaType) {
-                    MediaType.MOVIE -> {
-                        listOfNotNull(mediaItem.directors.toUiString("Directed by "))
-                    }
-
-                    MediaType.TV_SHOW,
-                    MediaType.TV_EPISODE,
-                    MediaType.TV_SEASON,
-                    -> {
-                        listOfNotNull(
-                            mediaItem.directors.toUiString("Directed by "),
-                            mediaItem.writers.toUiString("Written by "),
-                            mediaItem.creators.toUiString("Created by "),
-                        ).take(2)
-                    }
-                }
-            }
-        }
-        crewCreditStrings.forEach { string ->
-            Text(
-                text = string,
-                color = Color(0x80FFFFFF),
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .padding(horizontal = 16.dp),
-            )
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        Box {
-            subcontainer()
-        }
-    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.headlineSmall,
+        modifier = modifier.padding(horizontal = 16.dp),
+    )
 }
 
 @Composable
@@ -443,215 +324,13 @@ private fun CastAndCrewView(credits: List<CastCredit>) {
 }
 
 @Composable
-private fun MediaMetadata(mediaItem: MediaItem) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp),
-        verticalArrangement = Arrangement.Bottom,
-    ) {
-        Spacer(modifier = Modifier.weight(1f))
-        Text(
-            text = mediaItem.contentTitle,
-            style = MaterialTheme.typography.headlineMedium,
-        )
-        val subtitles by remember(mediaItem) {
-            derivedStateOf { listOfNotNull(mediaItem.subtitle1, mediaItem.subtitle2) }
-        }
-        subtitles.forEach { subtitle ->
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.headlineSmall,
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            val items = remember(mediaItem) {
-                listOfNotNull(
-                    mediaItem.releaseYear,
-                    mediaItem.runtime?.asFriendlyString(),
-                    mediaItem.contentRating,
-                )
-            }
-            items.forEachIndexed { index, item ->
-                if (index > 0) {
-                    Text(
-                        text = "•",
-                        color = Color(0x80FFFFFF),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                }
-                Text(
-                    text = item,
-                    color = Color(0x80FFFFFF),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
-        }
-        Spacer(Modifier.height(2.dp))
-        val tmdbRating = mediaItem.tmdbRating?.toString()
-        if (tmdbRating != null) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "$tmdbRating%",
-                    color = Color(0x80FFFFFF),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-
-                Image(
-                    painter = painterResource(Res.drawable.tmdb_small),
-                    contentDescription = null,
-                    modifier = Modifier.height(12.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SeasonRow(
-    seasons: List<TvSeason>,
-    onMetadataClick: (metadataId: MetadataId) -> Unit,
-) {
-    BaseRow(
-        title = "${seasons.size} Seasons",
-        items = seasons,
-    ) { season ->
-        PosterCard(
-            title = season.name,
-            mediaId = season.id,
-            onClick = { onMetadataClick(season.id) },
-            onPlayClick = null,
-        )
-    }
-}
-
-@Composable
-private fun EpisodeList(
-    episodes: List<Episode>,
-    mediaLinks: Map<MetadataId, MediaLink>,
-    onEpisodeClick: (episode: Episode) -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(
-            text = "${episodes.size} Episodes",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier
-                .padding(horizontal = 16.dp),
-        )
-        episodes.forEachIndexed { index, episode ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onEpisodeClick(episode) },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .padding(8.dp)
-                        .weight(1f)
-                        .aspectRatio(16f / 9f),
-                ) {
-                    val imageUrlBuilder = LocalImageProvider.current
-                    val painter = rememberAsyncImagePainter(
-                        model = imageUrlBuilder.url("poster", episode.id, 300),
-                        contentScale = ContentScale.FillBounds,
-                    )
-                    val state by painter.state.collectAsState()
-                    val loaded by produceState(state is AsyncImagePainter.State.Success, state) {
-                        value = state is AsyncImagePainter.State.Success
-                    }
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = loaded,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(6.dp))
-                            .shadow(4.dp),
-                    ) {
-                        Image(
-                            painter = painter,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.FillBounds,
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(2f)
-                        .padding(12.dp),
-                ) {
-                    Text(
-                        text = episode.name,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        softWrap = false,
-                    )
-
-                    // TODO: proper datetime formatter
-                    Text(
-                        text = episode.airDate
-                            ?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
-                            ?.let {
-                                "${it.month.name.take(1)}${
-                                    it.month.name.substring(1, 3).lowercase()
-                                } ${it.day}, ${it.year}"
-                            }
-                            ?: "unaired",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0x80FFFFFF),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        softWrap = false,
-                    )
-
-                    Text(
-                        text = episode.overview,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0x80FFFFFF),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            if (index < episodes.lastIndex) {
-                Spacer(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .height(1.dp)
-                        .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.2f)),
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun <T> BaseRow(
     title: String,
     items: List<T>,
     buildItem: @Composable (T) -> Unit,
 ) {
     Column {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier
-                .padding(horizontal = 16.dp),
-        )
+        SectionTitle(title)
         Spacer(modifier = Modifier.height(6.dp))
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -669,16 +348,14 @@ private fun <T> BaseRow(
 internal fun ExpandableText(overview: String) {
     var isExpanded by remember { mutableStateOf(false) }
 
-    Column(Modifier) {
-        Text(
-            text = overview,
-            modifier = Modifier
-                .padding(16.dp)
-                .clickable { isExpanded = !isExpanded }
-                .animateContentSize(tween(150)),
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = if (isExpanded) Int.MAX_VALUE else 3,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    Text(
+        text = overview,
+        modifier = Modifier
+            .padding(vertical = 12.dp)
+            .clickable { isExpanded = !isExpanded }
+            .animateContentSize(tween(150)),
+        style = MaterialTheme.typography.bodyLarge,
+        maxLines = if (isExpanded) Int.MAX_VALUE else 3,
+        overflow = TextOverflow.Ellipsis,
+    )
 }

@@ -43,6 +43,7 @@ data class LoginScreenModel(
 ) : AuthScreenModel {
     val isInputLocked: Boolean = state != State.IDLE
     val isServerUrlValid: Boolean = serverValidation == ServerValidation.VALID
+    val isServerUrlInvalid: Boolean = serverUrl.isNotBlank() && serverValidation == ServerValidation.INVALID
 
     enum class State {
         IDLE,

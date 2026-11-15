@@ -49,20 +49,17 @@ class SearchService(
             val movieIds = searchableContentDao.search(query, MediaType.MOVIE, limit)
             val tvShowIds = searchableContentDao.search(query, MediaType.TV_SHOW, limit)
             val episodeIds = searchableContentDao.search(query, MediaType.TV_EPISODE, limit)
-            val movies = mediaDao
-                .findAllByIdsAndType(movieIds, MediaType.MOVIE)
+            val movies = findInOrder(movieIds, MediaType.MOVIE)
                 .map(Metadata::toMovieModel)
 
-            val tvShows = mediaDao
-                .findAllByIdsAndType(tvShowIds, MediaType.TV_SHOW)
+            val tvShows = findInOrder(tvShowIds, MediaType.TV_SHOW)
                 .map { showRecord ->
                     SearchResponse.TvShowResult(
                         tvShow = showRecord.toTvShowModel(),
                         seasonCount = mediaDao.countSeasonsForTvShow(showRecord.id),
                     )
                 }
-            val episodesDb = mediaDao
-                .findAllByIdsAndType(episodeIds, MediaType.TV_EPISODE)
+            val episodesDb = findInOrder(episodeIds, MediaType.TV_EPISODE)
                 .map(Metadata::toTvEpisodeModel)
             val episodeShowIds = episodesDb.map(Episode::showId).distinct()
             val episodeShows = mediaDao
@@ -93,4 +90,10 @@ class SearchService(
             SearchResponse()
         }
     }
+
+    /** Keeps the best matches first. */
+    private suspend fun findInOrder(
+        ids: List<MetadataId>,
+        type: MediaType,
+    ): List<Metadata> = mediaDao.findAllByIdsAndType(ids, type).sortedBy { ids.indexOf(it.id) }
 }

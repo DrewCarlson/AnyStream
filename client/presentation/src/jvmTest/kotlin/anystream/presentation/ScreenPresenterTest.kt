@@ -29,7 +29,6 @@ import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MetadataId
-import anystream.models.TvShow
 import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.CurrentlyWatching
@@ -67,7 +66,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
 
 private val movies = Library(LibraryId("movies"), MediaKind.MOVIE, "Movies")
 private val newLibrary = Library(LibraryId("new"), MediaKind.MOVIE, "New")
@@ -168,16 +166,6 @@ class ScreenPresenterTest :
             }
         }
     })
-
-internal fun show(id: String) =
-    TvShow(
-        id = MetadataId(id),
-        name = id,
-        tmdbId = 1,
-        overview = "",
-        firstAirDate = null,
-        createdAt = Instant.fromEpochSeconds(0),
-    )
 
 internal fun details(id: String): String =
     json.encodeToString<MediaLookupResponse>(TvShowResponse(tvShow = show(id), seasons = emptyList()))

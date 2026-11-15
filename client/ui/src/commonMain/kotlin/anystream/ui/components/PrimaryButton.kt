@@ -37,16 +37,17 @@ internal fun PrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     leftIcon: @Composable (() -> Unit)? = null,
+    enabled: Boolean = true,
     isLoading: Boolean = false,
 ) {
     Button(
         onClick = onClick,
         shape = CircleShape,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
-        enabled = !isLoading,
+        enabled = enabled && !isLoading,
         colors = ButtonDefaults.buttonColors(
             contentColor = MaterialTheme.colorScheme.onBackground,
-            disabledContainerColor = MaterialTheme.colorScheme.primary,
+            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isLoading) 1f else 0.4f),
         ),
         modifier = modifier,
     ) {

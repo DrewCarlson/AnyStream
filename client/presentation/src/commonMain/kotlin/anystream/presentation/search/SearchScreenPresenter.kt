@@ -35,6 +35,9 @@ import kotlin.time.Duration.Companion.milliseconds
 
 private val SEARCH_DEBOUNCE = 320.milliseconds
 
+/** Results of each kind. */
+private const val SEARCH_LIMIT = 30
+
 data class SearchScreenProps(
     val session: SearchSession,
 )
@@ -96,7 +99,7 @@ class SearchScreenPresenter(
         onRetry: () -> Unit,
     ): State {
         return try {
-            val results = client.library.search(query)
+            val results = client.library.search(query, limit = SEARCH_LIMIT)
             if (results.hasResult()) State.Loaded(results) else State.NoResults(query)
         } catch (e: CancellationException) {
             throw e

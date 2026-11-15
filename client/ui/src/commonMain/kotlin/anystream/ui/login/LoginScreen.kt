@@ -214,7 +214,7 @@ internal fun FormBody(
                 imeAction = ImeAction.Next,
             ),
             showSuccess = model.isServerUrlValid,
-            isError = !model.isServerUrlValid,
+            isError = model.isServerUrlInvalid,
             readOnly = model.isInputLocked,
         )
 

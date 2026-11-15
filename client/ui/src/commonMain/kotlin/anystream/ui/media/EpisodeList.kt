@@ -1,0 +1,206 @@
+/*
+ * AnyStream
+ * Copyright (C) 2023 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.ui.media
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import anystream.models.Episode
+import anystream.models.MediaLinkId
+import anystream.models.asFriendlyString
+import anystream.presentation.media.EpisodeModel
+import anystream.ui.generated.resources.Res
+import anystream.ui.generated.resources.ic_play
+import anystream.ui.util.LocalImageProvider
+import coil3.compose.AsyncImage
+import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.toLocalDateTime
+import org.jetbrains.compose.resources.painterResource
+import kotlin.time.Instant
+
+/** Opens the episode, the button on its image plays it right away. */
+@Composable
+internal fun EpisodeRow(
+    item: EpisodeModel,
+    isWide: Boolean,
+    onClick: () -> Unit,
+    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val episode = item.episode
+    Row(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (isWide) 20.dp else 12.dp),
+    ) {
+        EpisodeImage(
+            item = item,
+            onPlayClick = onPlayClick,
+            modifier = Modifier.width(if (isWide) 240.dp else 140.dp),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = "${episode.number}. ${episode.name}",
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val facts = remember(item) {
+                listOfNotNull(
+                    item.runtime?.asFriendlyString(),
+                    episode.airDate?.toDateString(),
+                    "Not in your library".takeIf { item.mediaLinkId == null },
+                ).filter(String::isNotBlank)
+            }
+            if (facts.isNotEmpty()) {
+                Text(
+                    text = facts.joinToString(" • "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SecondaryTextColor,
+                )
+            }
+            if (episode.overview.isNotBlank()) {
+                Text(
+                    text = episode.overview,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SecondaryTextColor,
+                    maxLines = if (isWide) 4 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeImage(
+    item: EpisodeModel,
+    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF35383F)),
+        contentAlignment = Alignment.Center,
+    ) {
+        AsyncImage(
+            model = LocalImageProvider.current.url("poster", item.episode.id, 480),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        item.mediaLinkId?.let { mediaLinkId ->
+            IconButton(
+                onClick = { onPlayClick(mediaLinkId) },
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = Color(0x99000000),
+                    contentColor = Color.White,
+                ),
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_play),
+                    contentDescription = "Play episode ${item.episode.number}: ${item.episode.name}",
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        item.progress?.let { WatchedProgress(it, Modifier.align(Alignment.BottomCenter)) }
+    }
+}
+
+// TODO: proper datetime formatter
+private fun Instant.toDateString(): String {
+    val date = toLocalDateTime(TimeZoneContext.System.currentTimeZone())
+    val month = date.month.name
+        .lowercase()
+        .replaceFirstChar(Char::uppercase)
+        .take(3)
+    return "$month ${date.day}, ${date.year}"
+}
+
+@Composable
+internal fun EpisodeNeighbors(
+    previous: Episode?,
+    next: Episode?,
+    onEpisodeClick: (Episode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        NeighborCard("Previous episode", previous, TextAlign.Start, onEpisodeClick, Modifier.weight(1f))
+        NeighborCard("Next episode", next, TextAlign.End, onEpisodeClick, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun NeighborCard(
+    label: String,
+    episode: Episode?,
+    textAlign: TextAlign,
+    onEpisodeClick: (Episode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (episode == null) {
+        Spacer(modifier)
+        return
+    }
+    Surface(
+        onClick = { onEpisodeClick(episode) },
+        shape = RoundedCornerShape(6.dp),
+        color = Color(0xFF35383F),
+        modifier = modifier,
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = SecondaryTextColor,
+                textAlign = textAlign,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = "S${episode.seasonNumber} E${episode.number} • ${episode.name}",
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = textAlign,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}

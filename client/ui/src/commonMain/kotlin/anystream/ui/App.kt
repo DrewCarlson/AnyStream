@@ -152,7 +152,10 @@ private fun DisplayScreenModel(
             screen is MediaScreenModel ||
             screen is PairingScannerScreenModel ||
             screen is SignupScreenModel,
-        onBack = { appUiModel.goBack() },
+        onBack = {
+            val isCreatingAccount = screen is SignupScreenModel && screen.isInputLocked
+            if (!isCreatingAccount) appUiModel.goBack()
+        },
     )
     @Suppress("DEPRECATION")
     BackHandler(

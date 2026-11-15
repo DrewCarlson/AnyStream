@@ -40,6 +40,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -81,7 +83,12 @@ internal fun PosterCard(
                     if (onClick == null) {
                         Modifier
                     } else {
-                        Modifier.clickable(onClick = onClick)
+                        Modifier.clickable(onClickLabel = "Open details", onClick = onClick).semantics {
+                            title?.let {
+                                contentDescription =
+                                    it
+                            }
+                        }
                     },
                 ).pointerMover { showPlayButtonOverlay = it },
             verticalArrangement = Arrangement.spacedBy(0.dp),
@@ -122,7 +129,7 @@ internal fun PosterCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.PlayCircle,
-                            contentDescription = null,
+                            contentDescription = "Play ${title.orEmpty()}",
                             modifier = Modifier
                                 .background(MaterialTheme.colorScheme.background, CircleShape)
                                 .then(

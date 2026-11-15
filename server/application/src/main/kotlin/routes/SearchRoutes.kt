@@ -31,7 +31,7 @@ import io.ktor.server.routing.*
 import org.drewcarlson.ktor.permissions.withAnyPermission
 
 private const val DEFAULT_SEARCH_RESULT_LIMIT = 3
-private const val MAX_SEARCH_RESULT_LIMIT = 3
+private const val MAX_SEARCH_RESULT_LIMIT = 50
 private const val QUERY = "query"
 private const val LIMIT = "limit"
 private const val MEDIA_KIND = "mediaKind"

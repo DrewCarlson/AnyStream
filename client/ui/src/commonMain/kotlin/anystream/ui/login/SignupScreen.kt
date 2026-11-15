@@ -48,7 +48,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import anystream.models.ServerValidation
 import anystream.models.api.CreateUserResponse
 import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.auth.signup.generalMessage
@@ -71,6 +70,8 @@ internal fun SignupScreen(
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
+    // Leaving would hide that the server still creates the account.
+    val goBack = { if (!model.isInputLocked) onBackClick() }
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -98,7 +99,7 @@ internal fun SignupScreen(
             SignupForm(model, onSigninClick = onBackClick)
         }
         BackButton(
-            onClick = onBackClick,
+            onClick = goBack,
             modifier = Modifier.padding(4.dp),
         )
     }
@@ -124,7 +125,7 @@ private fun SignupForm(
             label = "Server URL",
             leadingIcon = Res.drawable.ic_discovery,
             error = "Can't find an AnyStream server at this address."
-                .takeIf { model.serverValidation == ServerValidation.INVALID },
+                .takeIf { model.isServerUrlInvalid },
             readOnly = model.isInputLocked,
             showSuccess = model.isServerUrlValid,
             keyboardType = KeyboardType.Uri,
@@ -169,6 +170,7 @@ private fun SignupForm(
         PrimaryButton(
             text = "Create Account",
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            enabled = model.isServerUrlValid,
             isLoading = model.state == SignupScreenModel.State.AUTHENTICATING,
             onClick = model.onSubmitSignup,
         )

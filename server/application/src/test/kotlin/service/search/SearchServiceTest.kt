@@ -107,6 +107,14 @@ class SearchServiceTest :
             result.movies.first().title shouldBe "The Shawshank Redemption"
         }
 
+        test("the best matches come first") {
+            // The oldest record is the worst match.
+            val titles = listOf("Alien and many other words in a long title", "Alien Covenant", "Alien")
+            titles.forEachIndexed { index, title -> metadataDao.insertMetadata(createMovie(title, tmdbId = 100 + index)) }
+
+            searchService.search("alien", limit = 10).movies.map { it.title } shouldBe titles.reversed()
+        }
+
         test("search returns the video of a movie with subtitles") {
             val movie = createMovie("Subtitled")
             metadataDao.insertMetadata(movie)
