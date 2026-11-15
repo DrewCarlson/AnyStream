@@ -257,6 +257,16 @@ class StreamServiceTest :
             service.stopAll()
         }
 
+        test("a repeated position is no new activity") {
+            val service = serviceFor()
+            val session = service.start()
+            service.updatePosition(session, 7.minutes)
+            val updatedAt = session.state.updatedAt
+            service.updatePosition(session, 7.minutes)
+            session.state.updatedAt shouldBe updatedAt
+            service.stopAll()
+        }
+
         test("media that was watched to the end starts over") {
             rows.clear()
             val service = serviceFor()

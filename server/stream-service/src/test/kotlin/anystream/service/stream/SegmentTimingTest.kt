@@ -118,7 +118,7 @@ class SegmentTimingTest :
         fun firstFrames(
             header: Path?,
             segment: Path,
-        ): Pair<Double, Double> {
+        ): Pair<Double, Double?> {
             val file = File.createTempFile("segment", null, dir.toFile())
             file.writeBytes((header?.readBytes() ?: byteArrayOf()) + segment.readBytes())
             // MPEG-TS starts at 1.4 seconds.
@@ -135,9 +135,9 @@ class SegmentTimingTest :
                     "-of",
                     "csv=p=0",
                     file.path,
-                ).lines().mapNotNull { it.trim(',').toDoubleOrNull() }.min() - offset
+                ).lines().mapNotNull { it.trim(',').toDoubleOrNull() }.minOrNull()?.minus(offset)
             }
-            return video to audio
+            return video.shouldNotBeNull() to audio
         }
 
         fun describeVideo(segment: Path): String {
@@ -161,7 +161,8 @@ class SegmentTimingTest :
             file: Path,
             capabilities: ClientCapabilities = client,
             seekTo: List<Duration> = listOf(ZERO, 24.seconds, 8.seconds),
-            audioTolerance: Double = 0.3,
+            /** Null when some segments have no audio. */
+            audioTolerance: Double? = 0.3,
             /** Width, height and frame rate of the segments. */
             expectedVideo: Triple<Int, Int, Int>? = null,
         ): StreamPlan {
@@ -190,7 +191,9 @@ class SegmentTimingTest :
                             val (width, height, frameRate) = expectedVideo
                             describeVideo(segment) shouldBe "progressive,$width,$height,$frameRate/1"
                         }
-                        audio shouldBe (plan.segmentStarts[index].toDouble(SECONDS) plusOrMinus audioTolerance)
+                        if (audioTolerance != null) {
+                            audio.shouldNotBeNull() shouldBe (plan.segmentStarts[index].toDouble(SECONDS) plusOrMinus audioTolerance)
+                        }
                     }
                 }
                 withClue("${file.fileName} has more segments than ${plan.segmentStarts}") {
@@ -249,6 +252,21 @@ class SegmentTimingTest :
                 )
                 val capabilities = PlaybackRequest(listOf("h265"), listOf(codec)).toCapabilities()
                 checkSegments(file, capabilities).method shouldBe PlaybackMethod.HLS_COPY
+            }
+        }
+
+        test("copied hevc with audio that starts late or ends early") {
+            val hevc = arrayOf("-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none:keyint=100")
+            val late = arrayOf("-af", "adelay=9000,atrim=start=9")
+            val short = arrayOf("-af", "atrim=end=20")
+            listOf("ac3", "eac3", "aac").forEach { codec ->
+                listOf(late, short).forEachIndexed { i, filter ->
+                    val file = createFile("gap-$i-$codec.mkv", *hevc, "-c:a", codec, *filter)
+                    val capabilities = PlaybackRequest(listOf("h265"), listOf("aac", codec)).toCapabilities()
+                    val plan = checkSegments(file, capabilities, audioTolerance = null)
+                    plan.copyVideo shouldBe true
+                    plan.copyAudio shouldBe (codec == "aac")
+                }
             }
         }
 

@@ -1,34 +1,50 @@
 # Streaming and Transcoding
 
-AnyStream streams your media using [HLS (HTTP Live Streaming)](https://en.wikipedia.org/wiki/HTTP_Live_Streaming),
-which is broadly supported across web browsers, mobile devices, and smart TVs.
+AnyStream plays the original file whenever your device can. Everything else is delivered with
+[HLS (HTTP Live Streaming)](https://en.wikipedia.org/wiki/HTTP_Live_Streaming), and only the parts your device
+can't play are transcoded.
 
 ## How It Works
 
-When you start playing media, AnyStream analyzes the media file and determines the best way to deliver it
-to your device:
+When you start playing media, the player tells the server exactly what it can play: combinations of container,
+codec, profile, level, resolution, frame rate, HDR format and audio channels. The server compares this with the
+file and uses the first method that fits:
 
-1. **Direct Stream** -- If your device supports the video and audio codecs in the file, AnyStream repackages
-   them for streaming without transcoding. This uses minimal server resources.
-2. **Audio-only Transcode** -- If the video codec is supported but the audio is not, only the audio is transcoded.
-3. **Video-only Transcode** -- If the audio codec is supported but the video is not, only the video is transcoded.
-4. **Full Transcode** -- If neither the video nor audio codecs are supported, both are transcoded.
+1. **Direct Play** -- The original file is sent unchanged, in full quality. This uses almost no server resources.
+2. **Direct Stream** -- The video and audio are kept but repackaged as HLS, for example because a browser can't
+   open the file's container.
+3. **Partial Transcode** -- Either the video or the audio is transcoded, the other one is kept.
+4. **Full Transcode** -- Both are transcoded, to H.264 video and stereo AAC audio.
 
-AnyStream automatically makes this decision based on the capabilities reported by the client device.
+Players sometimes report a format they can't play after all. When a player shows no picture, has no sound or
+reports an error, it continues with the next method at the same position.
+
+Every player has its own stream. Watching the same media on two devices works, and the position that was
+reported last is the one that is remembered.
+
+### Good to Know
+
+- Direct Play and Direct Stream use the full bitrate of the file. Your connection has to be fast enough for it,
+  a lower quality can't be chosen yet.
+- HDR video is sent unchanged to devices that can play it, also when their screen is not an HDR screen.
+- The default audio track of a file is played. If a player can't select that track itself, Direct Stream is used.
+- Everyone who may watch a file can also download it while they are playing it.
+- Reverse proxies have to forward the `Range` header and WebSocket connections. Most do so by default or have a
+  setting for WebSockets.
 
 ## Supported Codecs
 
-AnyStream can handle media files with a wide variety of codecs. The following codecs are recognized
-for compatibility detection:
+What is played without transcoding depends on your device:
 
-**Video**: H.264 (AVC), H.265 (HEVC), VP8, VP9, AV1
+| | Direct Play | Direct Stream |
+|---|---|---|
+| **Containers** | MP4, MOV, MKV, WebM and AVI, if the player supports them | MP4, MOV and MKV |
+| **Video** | Whatever the player supports, such as H.264, HEVC, VP9 and AV1 | H.264 and HEVC |
+| **Audio** | Whatever the player supports, such as AAC, MP3, Opus, FLAC, AC-3 and E-AC-3 | AAC, AC-3 and E-AC-3 |
 
-**Audio**: AAC, MP3, Opus, FLAC, Vorbis
-
-Files using other codecs will be fully transcoded to ensure playback.
-
-Only H.264 and H.265 video from MP4 and MKV files, and AAC, AC-3 and E-AC-3 audio, can be streamed without
-transcoding. Everything else is transcoded, even when your device supports the codec.
+The desktop app plays almost any file directly. Phones and browsers support fewer formats, and MKV files are
+always repackaged for iOS and Safari. Video that fits neither column is transcoded, and so is video with very few
+keyframes when it can't be played directly.
 
 ## FFmpeg Requirement
 
@@ -59,9 +75,10 @@ services:
 
 AnyStream tracks your playback position so you can resume where you left off. Playback state is saved after
 60 seconds of viewing. When you finish watching (90% or more of the media), the playback state is cleared
-automatically.
+and the media is marked as watched. TV shows then continue with the next episode.
 
 ## Active Sessions
 
 Administrators with the **Configure System** permission can monitor all active playback sessions in real time
-from the admin panel, including which users are watching, what they are watching, and the current transcode status.
+from the admin panel, including which users are watching, what they are watching, which method is used and why the
+original file isn't played.

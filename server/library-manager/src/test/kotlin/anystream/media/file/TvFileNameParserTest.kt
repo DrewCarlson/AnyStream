@@ -94,4 +94,15 @@ class TvFileNameParserTest :
             result.name shouldBe "Friends"
             result.year shouldBe 1994
         }
+
+        test("release names of show folders") {
+            mapOf(
+                "The.Office.US.S01-S09.1080p.BluRay" to ("The Office US" to null),
+                "The.Crown.2016.S01-S06.1080p" to ("The Crown" to 2016),
+                "The Wire S01 1080p" to ("The Wire" to null),
+            ).forEach { (folder, expected) ->
+                val result = fileNameParser.parseFileName(Path(folder)).shouldBeTypeOf<ParsedFileNameResult.Tv.ShowFolder>()
+                (result.name to result.year) shouldBe expected
+            }
+        }
     })

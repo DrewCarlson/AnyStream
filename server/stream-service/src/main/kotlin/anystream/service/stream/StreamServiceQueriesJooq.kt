@@ -136,11 +136,21 @@ class StreamServiceQueriesJooq(
 
     override suspend fun completePlayback(playbackState: PlaybackState): Boolean {
         return try {
-            watchedMediaDao.markWatched(playbackState.userId, playbackState.metadataId)
+            // The player may have been left open long after the end.
+            watchedMediaDao.markWatched(playbackState.userId, playbackState.metadataId, playbackState.updatedAt)
             db
                 .deleteFrom(PLAYBACK_STATE)
-                .where(PLAYBACK_STATE.ID.eq(playbackState.id))
-                .awaitFirstOrNull()
+                .where(
+                    PLAYBACK_STATE.ID
+                        .eq(playbackState.id)
+                        // Older positions in other files of the title.
+                        .or(
+                            PLAYBACK_STATE.USER_ID
+                                .eq(playbackState.userId)
+                                .and(PLAYBACK_STATE.METADATA_ID.eq(playbackState.metadataId))
+                                .and(PLAYBACK_STATE.UPDATED_AT.le(playbackState.updatedAt)),
+                        ),
+                ).awaitFirstOrNull()
             true
         } catch (e: Throwable) {
             logger.error("Failed to complete playback, id='${playbackState.id}'", e)

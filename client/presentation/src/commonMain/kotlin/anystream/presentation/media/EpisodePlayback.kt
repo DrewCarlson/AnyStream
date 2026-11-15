@@ -35,7 +35,11 @@ import anystream.models.isComplete
 import kotlin.time.Duration
 
 private val MediaLink.isPlayable: Boolean
-    get() = descriptor.isMediaFileLink() && (lifecycleState == null || lifecycleState == "READY")
+    get() = descriptor.isMediaFileLink()
+
+/** Others failed or are still being processed, which doesn't have to keep them from playing. */
+private val MediaLink.isReady: Boolean
+    get() = lifecycleState == null || lifecycleState == "READY"
 
 private val PlaybackState.progress: Float?
     get() = if (runtime.isPositive()) completedPercent else null
@@ -57,7 +61,7 @@ private fun findPlayModel(
     mediaLinks: List<MediaLink>,
     playbackState: PlaybackState?,
 ): PlayModel? {
-    val playable = mediaLinks.filter(MediaLink::isPlayable)
+    val playable = mediaLinks.filter(MediaLink::isPlayable).sortedByDescending(MediaLink::isReady)
     val resumed = playable.firstOrNull { it.id == playbackState?.mediaLinkId }
     val link = resumed ?: playable.firstOrNull() ?: return null
     return createPlayModel(link.id, playbackState.takeIf { resumed != null })

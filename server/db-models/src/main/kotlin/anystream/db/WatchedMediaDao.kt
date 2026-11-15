@@ -49,6 +49,7 @@ class WatchedMediaDao(
             .onConflict(WATCHED_MEDIA.USER_ID, WATCHED_MEDIA.METADATA_ID)
             .doUpdate()
             .set(WATCHED_MEDIA.WATCHED_AT, watchedAt)
+            .where(WATCHED_MEDIA.WATCHED_AT.lt(watchedAt))
             .awaitFirstOrNull()
     }
 

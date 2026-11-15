@@ -18,6 +18,7 @@
 package anystream.presentation.media
 
 import anystream.models.Descriptor
+import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.StreamEncoding
 import anystream.models.StreamEncodingId
@@ -80,19 +81,20 @@ class EpisodePlaybackTest :
 
         test("an episode plays its first usable file") {
             val episode = episode(1, 1)
-            val response = EpisodeResponse(
-                episode = episode,
-                show = show("show"),
-                mediaLinks = listOf(
-                    link(episode, "subtitle", descriptor = Descriptor.SUBTITLE),
-                    link(episode, "missing", lifecycleState = "MISSING"),
-                    link(episode, "ready", lifecycleState = "READY"),
-                ),
-                playbackState = watched(episode, 10.minutes, mediaLinkId = MediaLinkId("missing")),
+            val failed = link(episode, "failed", lifecycleState = "FAILED")
+            val files = listOf(
+                link(episode, "subtitle", descriptor = Descriptor.SUBTITLE),
+                failed,
+                link(episode, "ready", lifecycleState = "READY"),
             )
-            val play = response.toPlayModel().shouldNotBeNull()
-            play.mediaLinkId shouldBe MediaLinkId("ready")
-            play.label shouldBe "Play"
+
+            fun play(mediaLinks: List<MediaLink>) = EpisodeResponse(episode, show("show"), mediaLinks = mediaLinks).toPlayModel()
+
+            play(files).shouldNotBeNull().run {
+                mediaLinkId shouldBe MediaLinkId("ready")
+                label shouldBe "Play"
+            }
+            play(listOf(failed))?.mediaLinkId shouldBe failed.id
         }
 
         test("an episode resumes the file that was playing") {

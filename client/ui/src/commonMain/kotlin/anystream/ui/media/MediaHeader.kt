@@ -59,6 +59,8 @@ internal fun MediaHeader(
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
 ) {
+    // Older servers don't tell whether a show has episodes.
+    val hasPlayActions = play != null || mediaItem.mediaType != MediaType.TV_SHOW
     Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.BottomCenter,
@@ -83,11 +85,11 @@ internal fun MediaHeader(
                     MediaMetadata(mediaItem, play, onMetadataClick)
                     if (isWide) {
                         MediaSummary(mediaItem)
-                        PlayActions(play, onPlayClick, Modifier.padding(top = 8.dp).width(280.dp))
+                        if (hasPlayActions) PlayActions(play, onPlayClick, Modifier.padding(top = 8.dp).width(280.dp))
                     }
                 }
             }
-            if (!isWide) {
+            if (!isWide && hasPlayActions) {
                 PlayActions(play, onPlayClick, Modifier.fillMaxWidth())
             }
         }

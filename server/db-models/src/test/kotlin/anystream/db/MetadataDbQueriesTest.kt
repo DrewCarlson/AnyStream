@@ -583,6 +583,17 @@ class MetadataDbQueriesTest :
             startPlayback(episode(2, 1), 39.minutes, now + 2.seconds)
             upNext(show.id) shouldBe "S2E2"
 
+            // A finished special doesn't change where the show continues.
+            watchedMediaDao.markWatched(user.id, episode(0, 1).id, now + 3.seconds)
+            upNext(show.id) shouldBe "S2E2"
+            upNext(seasons[0].id) shouldBe "S0E2"
+            startPlayback(episode(0, 2), 5.minutes, now + 4.seconds)
+            upNext(show.id) shouldBe "S0E2 resumed"
+
+            // An old player that is closed later.
+            watchedMediaDao.markWatched(user.id, episode(2, 2).id, now)
+            watchedMediaDao.findWatchedAt(user.id, listOf(episode(2, 2).id)).values.single() shouldBe now + 1.seconds
+
             val last = queries.findEpisodeById(episode(1, 2).id).shouldNotBeNull()
             last.previousEpisode?.id shouldBe episode(1, 1).id
             last.nextEpisode?.id shouldBe episode(2, 1).id

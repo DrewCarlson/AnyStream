@@ -66,7 +66,14 @@ class VlcjPlayerHandle(
     private var tracksJob: Job? = null
 
     @Volatile
-    private var isOriginalFile = false
+    private var openSource: PlaybackSource? = null
+
+    /** Where to continue once VLC has finished the file. */
+    @Volatile
+    private var replayPosition = ZERO
+
+    @Volatile
+    private var hasEnded = false
 
     // A track chosen by its id is the current one even when VLC has no decoder for it,
     // it is reported as selected only when there is one.
@@ -79,7 +86,7 @@ class VlcjPlayerHandle(
 
     override fun play() {
         emitPlayWhenReady(true)
-        mediaPlayer.controls().play()
+        if (hasEnded) replay() else mediaPlayer.controls().play()
     }
 
     override fun pause() {
@@ -88,13 +95,31 @@ class VlcjPlayerHandle(
     }
 
     override fun seekTo(position: Duration) {
-        mediaPlayer.controls().setTime(position.inWholeMilliseconds)
+        if (hasEnded) {
+            replayPosition = position
+            replay()
+        } else {
+            mediaPlayer.controls().setTime(position.inWholeMilliseconds)
+        }
         emitProgress(position)
     }
 
     override fun skipTime(time: Duration) {
+        if (hasEnded) return seekTo((progressFlow.value + time).coerceIn(ZERO, durationFlow.value))
         mediaPlayer.controls().skipTime(time.inWholeMilliseconds)
         emitProgress(mediaPlayer.status().time().milliseconds)
+    }
+
+    /** VLC neither plays nor seeks a finished file, it has to be opened again. */
+    private fun replay() {
+        val source = openSource
+        scope.launch {
+            if (source == null || source !== openSource || !hasEnded) return@launch
+            val position = replayPosition
+            stopMedia()
+            emitProgress(position)
+            openMedia(source, position)
+        }
     }
 
     override suspend fun capabilities() = vlcjCapabilities()
@@ -103,9 +128,11 @@ class VlcjPlayerHandle(
         source: PlaybackSource,
         startPosition: Duration,
     ) {
-        isOriginalFile = source.method == PlaybackMethod.DIRECT
+        openSource = source
+        replayPosition = ZERO
+        hasEnded = false
         isAudioSelected = false
-        val audioTrack = source.audioTrack?.takeIf { isOriginalFile }
+        val audioTrack = source.audioTrack?.takeIf { source.method == PlaybackMethod.DIRECT }
         val options = listOfNotNull(
             startPosition.takeIf { it > ZERO }?.let { ":start-time=${it.toDouble(SECONDS)}" },
             audioTrack?.let { ":audio-track=$it" },
@@ -152,6 +179,7 @@ class VlcjPlayerHandle(
     }
 
     override fun stopMedia() {
+        openSource = null
         tracksJob?.cancel()
         mediaPlayer.controls().stop()
     }
@@ -189,9 +217,11 @@ class VlcjPlayerHandle(
 
         override fun finished(mediaPlayer: MediaPlayer?) {
             // Files VLC can't read any further just end, too.
+            val isOriginalFile = openSource?.method == PlaybackMethod.DIRECT
             if (isOriginalFile && durationFlow.value - progressFlow.value > MAX_MISSING_END) {
                 fail(isUnplayable = true)
             } else {
+                hasEnded = true
                 emitState(PlayerHandle.State.ENDED)
             }
         }

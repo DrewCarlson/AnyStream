@@ -357,7 +357,7 @@ class TranscodeSessionManager(
         if (segments.isEmpty()) return
 
         val header = runDir.resolve("${session.name}-init.$extension")
-        if (session.plan.isFmp4) segments.forEach { (_, file) -> file.splitHeader(header) }
+        if (session.plan.isHeaderInSegment) segments.forEach { (_, file) -> file.splitHeader(header) }
         if (header.exists()) header.publish(session.outputDir)
         segments.forEach { (_, file) -> file.publish(session.outputDir) }
         session.state.update { state ->

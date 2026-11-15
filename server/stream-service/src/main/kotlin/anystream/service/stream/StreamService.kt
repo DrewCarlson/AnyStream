@@ -213,7 +213,8 @@ class StreamService(
         position: Duration,
     ) {
         stateLock.withLock {
-            if (!isSessionActive(session)) return
+            // Players repeat their position when they are closed, that is no new activity.
+            if (!isSessionActive(session) || position == session.state.position) return
             session.state = session.state.copy(position = position, updatedAt = Clock.System.now())
             storePosition(session.state, position)
         }

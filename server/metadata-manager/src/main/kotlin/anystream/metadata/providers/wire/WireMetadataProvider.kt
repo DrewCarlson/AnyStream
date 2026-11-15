@@ -26,6 +26,8 @@ import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.metadata.core.api.ProviderRecord
+import anystream.metadata.core.bestMatch
+import anystream.metadata.core.findBestMatch
 import anystream.metadata.providers.wire.WireMappers.toRecord
 import anystream.models.MediaKind
 import anystream.models.RemoteId
@@ -40,6 +42,8 @@ import io.ktor.client.statement.bodyAsBytes
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import org.slf4j.LoggerFactory
 import wire.client.WireApiClient
 import wire.models.WireMovie
@@ -118,9 +122,16 @@ class WireMetadataProvider(
                 }
 
                 query.text != null -> {
-                    val response = wireApi.searchMovies(query.text)
-                    response.movies
-                        .run { if (query.firstResultOnly) take(1) else this }
+                    val results = if (query.firstResultOnly) {
+                        listOfNotNull(
+                            findBestMatch(query.text, query.year, WireMovieSearchResult::title, WireMovieSearchResult::year) {
+                                wireApi.searchMovies(it).movies
+                            },
+                        )
+                    } else {
+                        wireApi.searchMovies(query.text).movies
+                    }
+                    results
                         .map(WireMovieSearchResult::tmdbId)
                         .mapNotNull { safeGetMovie(it) }
                 }
@@ -153,8 +164,14 @@ class WireMetadataProvider(
 
                 query.text != null -> {
                     val response = wireApi.searchTv(query.text)
-                    response.tvShows
-                        .run { if (query.firstResultOnly) take(1) else this }
+                    val results = if (query.firstResultOnly) {
+                        listOfNotNull(
+                            response.tvShows.bestMatch(query.text, query.year, WireTvShowSearchResult::title, WireTvShowSearchResult::year),
+                        )
+                    } else {
+                        response.tvShows
+                    }
+                    results
                         .map(WireTvShowSearchResult::tmdbId)
                         .mapNotNull { safeGetTvShow(it) }
                 }
@@ -170,6 +187,7 @@ class WireMetadataProvider(
                     remoteId = record.remoteId,
                     mediaKind = MediaKind.TV,
                     title = record.title,
+                    year = record.firstAirDate?.toLocalDateTime(TimeZone.UTC)?.year,
                     overview = record.overview,
                     images = record.images,
                 )

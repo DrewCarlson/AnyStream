@@ -55,15 +55,21 @@ internal fun findUpNext(
     }
 
     val states = playbackStates.groupBy(PlaybackState::metadataId).mapValues { (_, states) -> states.maxBy { it.updatedAt } }
-    val lastActivity = candidates
-        .mapNotNull { episode -> listOfNotNull(states[episode.id]?.updatedAt, watchedAt[episode.id]).maxOrNull()?.let { episode to it } }
-        .maxByOrNull { (_, time) -> time }
-        ?: return candidates.firstOrNull()?.let { upNext(it) }
-    val (last, time) = lastActivity
-    val state = states[last.id]
+
+    fun lastActivity(episode: Episode) = listOfNotNull(states[episode.id]?.updatedAt, watchedAt[episode.id]).maxOrNull()
+
     // A complete one is only marked as watched once its player is closed.
-    val isFinished = watchedAt[last.id] == time || state?.isComplete == true
-    if (!isFinished) return upNext(last, state)
+    fun isFinished(episode: Episode) =
+        states[episode.id]?.isComplete == true || watchedAt[episode.id].let { it != null && it == lastActivity(episode) }
+
+    val hasRegularEpisodes = candidates.any { it.seasonNumber != 0 }
+    val last = candidates
+        // A show continues with its regular episodes after a special.
+        .filterNot { hasRegularEpisodes && it.seasonNumber == 0 && isFinished(it) }
+        .filter { lastActivity(it) != null }
+        .maxByOrNull { lastActivity(it)!! }
+        ?: return candidates.firstOrNull()?.let { upNext(it) }
+    if (!isFinished(last)) return upNext(last, states[last.id])
     val next = playable
         .drop(playable.indexOf(last) + 1)
         // A show doesn't continue with its specials.

@@ -52,6 +52,9 @@ private val BIT_DEPTH_SUFFIX = "(\\d+)[lb]e$".toRegex()
 
 private val TIME_TOLERANCE = 50.milliseconds
 
+/** At least as long as the longest segment. */
+private val AUDIO_TAIL = 30.seconds
+
 /** The streams of a media file that are used for playback. */
 data class MediaInfo(
     val formats: Set<String>,
@@ -96,6 +99,9 @@ data class MediaInfo(
         val position: Int = 0,
         val channels: Int? = null,
         val profile: String? = null,
+        /** When the first and last packets are played, only known for AC-3 next to HEVC. */
+        val start: Duration? = null,
+        val end: Duration? = null,
     )
 }
 
@@ -206,6 +212,9 @@ class MediaFileProbe(
         val audioStreams = streams.filter { it.codecType == StreamType.AUDIO }
         val audio = audioStreams.filter { it.codecName != null }.preferDefault()
         if (video == null && audio == null) return null
+        val audioRange = audio
+            ?.takeIf { video?.codecName == "hevc" && it.codecName in setOf("ac3", "eac3") }
+            ?.let { findRange(path, it.index, fileStart + runtime) }
         return MediaInfo(
             formats = formats,
             runtime = runtime.seconds,
@@ -257,11 +266,24 @@ class MediaFileProbe(
                     position = audioStreams.indexOf(this),
                     channels = channels,
                     profile = knownProfile,
+                    start = audioRange?.let { (first, _) -> (first - fileStart).seconds },
+                    end = audioRange?.let { (_, last) -> (last - fileStart).seconds },
                 )
             },
             start = fileStart.seconds,
             container = findContainer(formats, path),
         )
+    }
+
+    /** The times of the first packet and of the last one, or the first twice when there is none near the end. */
+    private suspend fun findRange(
+        path: Path,
+        streamIndex: Int,
+        fileEnd: Double,
+    ): Pair<Double, Double>? {
+        val tail = "%.3f".format(Locale.ROOT, (fileEnd - AUDIO_TAIL.toDouble(SECONDS)).coerceAtLeast(0.0))
+        val times = readPackets(path, streamIndex, "%+#1,$tail%").mapNotNull { it.ptsTime?.toDouble() }
+        return if (times.isEmpty()) null else times.min() to times.max()
     }
 
     private fun FFprobeResult.findContainer(

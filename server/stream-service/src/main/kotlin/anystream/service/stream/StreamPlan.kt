@@ -31,6 +31,8 @@ private val MIN_SEGMENT_DURATION = 2.seconds
 /** Copied video with rarer keyframes is encoded, to keep segments reasonably short. */
 private val MAX_COPIED_SEGMENT_DURATION = 30.seconds
 
+private val LATE_HEADER_AUDIO = setOf("ac3", "eac3", "eac3_joc")
+
 /** How a file is converted and where it is cut into segments. */
 data class StreamPlan(
     val info: MediaInfo,
@@ -45,6 +47,9 @@ data class StreamPlan(
 ) {
     val runtime: Duration get() = info.runtime
     val isFmp4: Boolean = copyVideo && info.video?.codec == "hevc"
+
+    /** AC-3 can't be described before it was read, so the first segment of every run starts with the header. */
+    val isHeaderInSegment: Boolean = isFmp4 && copyAudio && info.audio?.codec in LATE_HEADER_AUDIO
     val segmentExtension: String = if (isFmp4) "mp4" else "ts"
     val lastSegment: Int get() = segmentStarts.lastIndex
 
@@ -86,7 +91,7 @@ internal suspend fun createStreamPlan(
         info.video == null || !preferred.copyVideo || copiedSegments != null -> preferred
         else -> choosePlayback(info, capabilities, failedMethod, allowVideoCopy = false)
     }
-    return StreamPlan(
+    val plan = StreamPlan(
         info = info,
         copyVideo = choice.copyVideo,
         copyAudio = choice.copyAudio,
@@ -94,6 +99,18 @@ internal suspend fun createStreamPlan(
         reasons = choice.reasons,
         encodeLimit = choice.encodeLimit,
     )
+    return if (plan.isHeaderInSegment && !plan.hasAudioInEverySegment()) {
+        plan.copy(copyAudio = false, reasons = plan.reasons + PlaybackReason.AUDIO_CODEC)
+    } else {
+        plan
+    }
+}
+
+/** Only checks both ends, gaps between them are very rare. */
+private fun StreamPlan.hasAudioInEverySegment(): Boolean {
+    val audio = info.audio ?: return false
+    val firstEnd = segmentStarts.getOrNull(1) ?: runtime
+    return (audio.start ?: ZERO) < firstEnd && (audio.end ?: runtime) > segmentStarts.last()
 }
 
 internal fun planSegments(

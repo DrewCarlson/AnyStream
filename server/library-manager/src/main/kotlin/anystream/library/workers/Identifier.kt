@@ -542,6 +542,8 @@ class Identifier(
         parsedYear: Int?,
         match: ProviderMatch,
     ): Boolean {
+        // The year in "Wonder.Woman.1984" belongs to its title.
+        if (parsedYear != null && match.title.normalizedTitle() == "$parsedName $parsedYear".normalizedTitle()) return false
         val matchYear = match.year
         val yearsDiffer = parsedYear != null && matchYear != null && kotlin.math.abs(parsedYear - matchYear) > 1
         val parsed = parsedName.normalizedTitle()

@@ -17,6 +17,7 @@
  */
 package anystream.service.stream
 
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.Path
@@ -47,7 +48,10 @@ private fun FileChannel.findHeaderSize(): Long {
         if (read(box, end) < box.capacity()) return end
         val type = String(box.array(), 4, 4, Charsets.ISO_8859_1)
         if (type !in HEADER_BOXES) return end
-        end += box.getInt(0)
+        val size = box.getInt(0).toUInt().toLong()
+        // The muxer leaves an empty box behind when it can't describe a track.
+        if (size < box.capacity() || end + size > size()) throw IOException("Incomplete mp4 header")
+        end += size
     }
 }
 
