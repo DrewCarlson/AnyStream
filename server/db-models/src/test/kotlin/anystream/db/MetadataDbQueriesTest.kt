@@ -28,6 +28,7 @@ import anystream.util.ObjectId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -441,6 +442,17 @@ class MetadataDbQueriesTest :
             val recent = queries.findRecentlyAddedMovies(limit = 10)
             recent.shouldHaveMapSize(1)
             recent.keys.first().title shouldBe movie.title
+        }
+
+        test("findRecentlyAddedMovies lists movies with several files once") {
+            val directoryId = setupLibraryAndDirectory()
+            val movies = List(2) { createMovie("Movie $it", tmdbId = it) }
+            movies.forEach { movie ->
+                queries.insertMovie(movie, emptyList(), emptyList())
+                repeat(2) { mediaLinkDao.insertLink(createMediaLink(directoryId, movie.id)) }
+            }
+
+            queries.findRecentlyAddedMovies(limit = 2).keys.map(Movie::id) shouldContainExactlyInAnyOrder movies.map(Movie::id)
         }
 
         test("findRecentlyAddedMovies empty when no movies") {

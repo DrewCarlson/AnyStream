@@ -321,6 +321,8 @@ class MetadataDbQueries(
                     .eq(MEDIA_LINK.METADATA_ID)
                     .and(MEDIA_LINK.DESCRIPTOR.eq(Descriptor.VIDEO)),
             ).where(METADATA.MEDIA_TYPE.eq(MediaType.MOVIE))
+            // Movies can have several files.
+            .groupBy(METADATA.ID)
             .orderBy(METADATA.CREATED_AT.desc())
             .limit(limit)
             .fetchAsync()
