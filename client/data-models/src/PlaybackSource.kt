@@ -38,4 +38,10 @@ data class PlaybackSource(
     val subtitleTracks: List<SubtitleTrack> = emptyList(),
     /** The [SubtitleTrack.id] to show, null for none. */
     val subtitleTrack: String? = null,
+    /** What can be chosen instead of the original, best first. Empty for older servers and without video. */
+    val qualities: List<VideoQuality> = emptyList(),
+    /** One of [qualities], null when the original wasn't reduced. */
+    val quality: VideoQuality? = null,
+    /** Null when the size or bandwidth of the file isn't known. */
+    val originalQuality: VideoQuality? = null,
 )

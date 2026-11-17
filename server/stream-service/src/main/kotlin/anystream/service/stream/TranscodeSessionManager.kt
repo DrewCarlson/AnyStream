@@ -52,6 +52,7 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
+import kotlin.io.path.fileSize
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.moveTo
 import kotlin.io.path.name
@@ -59,6 +60,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
+import kotlin.time.TimeSource
 
 /** Segments to prepare ahead of the last requested one, before pausing. */
 private const val SEGMENTS_AHEAD = 20
@@ -94,6 +96,9 @@ class TranscodeSessionManager(
         var job: Job? = null
         var runCount = 0
 
+        /** False after a hardware encoder failed. */
+        var allowHardware = true
+
         @Volatile
         var pauseAfter = 0
 
@@ -108,6 +113,9 @@ class TranscodeSessionManager(
 
     private val scope = CoroutineScope(SupervisorJob() + IO)
     private val logger = LoggerFactory.getLogger(this::class.java)
+
+    /** Less than what requests wait for a segment. */
+    internal var stallTimeout = 30.seconds
     private val sessions = ConcurrentHashMap<PlaybackSessionId, Session>()
 
     /** Output directories that still belong to a session, also guards creating and deleting them. */
@@ -275,9 +283,62 @@ class TranscodeSessionManager(
     ) {
         session.job?.cancelAndJoin()
         session.error = null
+        var run = createRun(session, startSegment)
+        // Atomic, as ffmpeg has to be stopped even when this is cancelled before it begins.
+        session.job = scope.launch(start = CoroutineStart.ATOMIC) {
+            try {
+                try {
+                    followRun(session, run)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    val encoder = run.process.videoEncoder
+                    if (encoder?.isHardware != true) throw e
+                    // Requests keep waiting for their segments, so players don't notice.
+                    logger.warn("{} failed, converting {} in software: {}", encoder, session.name, e.message)
+                    session.allowHardware = false
+                    run.stop()
+                    val completed = session.state.value.transcodedSegments
+                        .toSet()
+                    val next = generateSequence(run.startSegment) { it + 1 }.first { it !in completed }
+                    if (next <= session.plan.lastSegment) {
+                        // Can't be cancelled before it is known which process to stop.
+                        withContext(NonCancellable) { run = createRun(session, next) }
+                        followRun(session, run)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                logger.error("Failed to convert ${session.mediaFile}", e)
+                session.error = e.message ?: e.toString()
+            } finally {
+                run.stop()
+                session.state.update { it.copy(state = TranscodeSession.State.IDLE) }
+            }
+        }
+    }
+
+    private class Run(
+        val process: SegmentProcess,
+        val dir: Path,
+        val startSegment: Int,
+    ) {
+        suspend fun stop() =
+            withContext(NonCancellable) {
+                process.kill()
+                withTimeoutOrNull(5.seconds) { while (!process.isDone) delay(20.milliseconds) }
+                runCatching { dir.deleteRecursively() }
+            }
+    }
+
+    private suspend fun createRun(
+        session: Session,
+        startSegment: Int,
+    ): Run {
         // Only finished segments are moved out of this directory.
         val runDir = session.outputDir.resolve("run-${session.runCount++}").createDirectories()
-        val job = SegmentJob(session.mediaFile, session.plan, session.name, runDir, startSegment)
+        val job = SegmentJob(session.mediaFile, session.plan, session.name, runDir, startSegment, session.allowHardware)
         val process = segmentEncoder.start(job)
         logger.debug("Started segment {} of {}: {}", startSegment, session.name, process.command)
         session.state.update {
@@ -288,41 +349,38 @@ class TranscodeSessionManager(
                 lastTranscodedSegment = startSegment - 1,
                 ffmpegCommand = process.command,
                 state = TranscodeSession.State.RUNNING,
+                videoEncoder = process.videoEncoder?.codec,
+                isHardwareEncoded = process.videoEncoder?.isHardware == true,
             )
         }
-        // Atomic, as ffmpeg has to be stopped even when this is cancelled before it begins.
-        session.job = scope.launch(start = CoroutineStart.ATOMIC) {
-            try {
-                followRun(session, runDir, process)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                logger.error("Failed to convert ${session.mediaFile}", e)
-                session.error = e.message ?: e.toString()
-            } finally {
-                withContext(NonCancellable) {
-                    process.kill()
-                    withTimeoutOrNull(5.seconds) { while (!process.isDone) delay(20.milliseconds) }
-                    runCatching { runDir.deleteRecursively() }
-                }
-                session.state.update { it.copy(state = TranscodeSession.State.IDLE) }
-            }
-        }
+        return Run(process, runDir, startSegment)
     }
 
     private suspend fun followRun(
         session: Session,
-        runDir: Path,
-        process: SegmentProcess,
+        run: Run,
     ) {
+        val process = run.process
+        var written = emptyMap<String, Long>()
+        var lastProgress = TimeSource.Monotonic.markNow()
         while (true) {
             val isDone = process.isDone
             if (isDone) process.checkResult()
-            publishSegments(session, runDir, isDone)
+            publishSegments(session, run.dir, isDone)
             if (isDone) return
 
             val state = session.state.value
             val isPaused = state.state == TranscodeSession.State.PAUSED
+            if (process.videoEncoder?.isHardware == true) {
+                val files = run.dir.listDirectoryEntries().associate { it.name to runCatching { it.fileSize() }.getOrDefault(0) }
+                if (isPaused || files != written) {
+                    written = files
+                    lastProgress = TimeSource.Monotonic.markNow()
+                } else if (lastProgress.elapsedNow() > stallTimeout) {
+                    // Some drivers hang instead of reporting an error.
+                    throw IOException("Nothing was written for $stallTimeout")
+                }
+            }
             val ready = state.lastTranscodedSegment
             if (!isPaused && ready >= session.pauseAfter) {
                 process.setPaused(true)

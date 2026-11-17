@@ -42,9 +42,13 @@ private val DIRECT_START_TIMEOUT = 20.seconds
  * Decides how to continue when a player can't play a stream. Create a new one
  * when another item is loaded or the user retries.
  */
-class PlaybackAttempts(
-    failedMethod: PlaybackMethod? = null,
+class PlaybackAttempts private constructor(
+    failedMethod: PlaybackMethod?,
+    /** What failed in the original quality. */
+    private var failedOriginal: PlaybackMethod?,
 ) {
+    constructor() : this(null, null)
+
     /** The server may only choose methods after this one. */
     var failedMethod: PlaybackMethod? = failedMethod
         private set
@@ -70,6 +74,12 @@ class PlaybackAttempts(
     private var fallbacks = 0
     private var hasRepeated = false
     private val confirmed = MutableStateFlow(false)
+
+    /** For another audio track, what can't be played doesn't depend on it alone. */
+    fun forNewAudio() = PlaybackAttempts(failedMethod, failedOriginal)
+
+    /** What failed in a lower quality says nothing about the original, which may never have been tried. */
+    fun forNewQuality() = PlaybackAttempts(failedOriginal, failedOriginal)
 
     /**
      * Has to be called before [source] is opened.
@@ -110,6 +120,7 @@ class PlaybackAttempts(
         } else {
             fallbacks += 1
             failedMethod = source?.method
+            if (source?.quality == null) failedOriginal = failedMethod
         }
         source = null
         // A player that never worked may still have reported some progress.

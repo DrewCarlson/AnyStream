@@ -17,6 +17,10 @@
  */
 package anystream.service.stream.encoding
 
+import anystream.models.DynamicRange
+import anystream.service.stream.MediaInfo
+import java.nio.file.Path
+
 /** Encoders write H.264 with 8 bits, which every player supports. */
 enum class VideoEncoder(
     val codec: String,
@@ -29,12 +33,22 @@ enum class VideoEncoder(
     SOFTWARE("libx264"),
     ;
 
+    val isHardware: Boolean get() = this != SOFTWARE
+
     /** Has to be set before the input. */
-    val globalArguments: List<String>
-        get() = when (this) {
-            VAAPI -> listOf("-vaapi_device", "/dev/dri/renderD128")
-            else -> emptyList()
-        }
+    internal fun globalArguments(vaapiDevice: Path?): List<String> =
+        if (this == VAAPI && vaapiDevice != null) listOf("-vaapi_device", vaapiDevice.toString()) else emptyList()
+
+    /**
+     * Options for decoding [video] on the same hardware, empty where that isn't known to help. The picture
+     * is copied back, as the filters run in software, which only pays off for video that is hard to decode.
+     * ffmpeg decodes in software by itself when the hardware doesn't support a file.
+     */
+    internal fun decoderArguments(video: MediaInfo.VideoTrack): List<String> {
+        val isLarge = (video.width ?: 0) * (video.height ?: 0) > 1920 * 1088
+        val isProven = video.codec == "hevc" && video.dynamicRange != DynamicRange.DOLBY_VISION
+        return if (this == VIDEO_TOOLBOX && isLarge && isProven) listOf("-hwaccel", "videotoolbox") else emptyList()
+    }
 
     /** The last filter, moving the picture to where the encoder expects it. */
     val inputFilter: String

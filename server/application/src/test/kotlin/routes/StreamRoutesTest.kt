@@ -38,6 +38,7 @@ import anystream.models.SubtitleCues
 import anystream.models.SubtitleTrack
 import anystream.models.TrackPreferences
 import anystream.models.UserId
+import anystream.models.VideoQuality
 import anystream.models.api.PlaybackSessions
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
@@ -161,6 +162,7 @@ class StreamRoutesTest :
         /** A service that uses [encode] in place of ffmpeg. */
         fun createService(
             writeSegments: Boolean = true,
+            video: MediaInfo.VideoTrack? = null,
             encode: () -> SegmentProcess = ::finishedProcess,
         ): StreamService {
             val fs = Jimfs.newFileSystem(Configuration.unix())
@@ -189,9 +191,10 @@ class StreamRoutesTest :
                 coEvery { probeFile(any(), any()) } returns MediaInfo(
                     formats = setOf("matroska"),
                     runtime = 12.seconds,
-                    video = null,
+                    video = video,
                     audio = MediaInfo.AudioTrack(0, "aac", position = 1),
                     subtitleTracks = SUBTITLES,
+                    bitrate = 9_000_000,
                 )
             }
             val encoder = SegmentEncoder { job ->
@@ -234,9 +237,10 @@ class StreamRoutesTest :
             encode: () -> SegmentProcess = ::finishedProcess,
             startMessage: String = request,
             writeSegments: Boolean = true,
+            video: MediaInfo.VideoTrack? = null,
             block: suspend ApplicationTestBuilder.(HttpClient, DefaultClientWebSocketSession) -> Unit,
         ) {
-            val service = createService(writeSegments, encode)
+            val service = createService(writeSegments, video, encode)
             testApplication {
                 application { streamModule(service) }
                 val client = createClient { install(ClientWebSockets) }
@@ -341,6 +345,26 @@ class StreamRoutesTest :
                     )
                 source.url shouldBe "/api/stream/link/hls/playlist.m3u8?token=${reply.getValue("id").jsonPrimitive.content}"
                 client.get(source.url.removePrefix("/api")).status shouldBe HttpStatusCode.OK
+            }
+        }
+
+        test("a player gets the qualities of a video") {
+            val video = MediaInfo.VideoTrack(1, "h264", width = 1920, height = 800, hasBFrames = true)
+            val offered = listOf(1080, 1080, 720, 480, 360)
+            listOf(
+                Triple(VideoQuality(720, 3_000_000), VideoQuality(720, 3_000_000), offered),
+                // Added, as it is the best the user allows.
+                Triple(VideoQuality(720, 4_000_000), VideoQuality(720, 4_000_000), listOf(1080, 1080, 720, 720, 480, 360)),
+                Triple(VideoQuality(1080, 12_000_000), null, offered),
+                Triple(null, null, offered),
+            ).forEach { (wanted, chosen, heights) ->
+                withSocket(startMessage = json.encodeToString(PlaybackRequest(quality = wanted)), video = video) { _, socket ->
+                    val reply = json.parseToJsonElement((socket.incoming.receive() as Frame.Text).readText()).jsonObject
+                    val source = json.decodeFromJsonElement<PlaybackSource>(reply.getValue("source"))
+                    source.qualities.map { it.height } shouldBe heights
+                    source.quality shouldBe chosen
+                    source.originalQuality shouldBe VideoQuality(1080, 9_000_000)
+                }
             }
         }
 
@@ -470,8 +494,8 @@ class StreamRoutesTest :
                             .toByteArray(),
                     )
                     socket.getInputStream().bufferedReader().readLine() shouldContain "101"
-                    listOf("owner", request).forEach { text ->
-                        // Masked with zeros.
+                    listOf("owner", "{}").forEach { text ->
+                        // Masked with zeros, longer texts need another header.
                         output.write(byteArrayOf(0x81.toByte(), (0x80 or text.length).toByte(), 0, 0, 0, 0) + text.toByteArray())
                     }
                     eventually(5.seconds) { service.getPlaybackSessions().sessions.size shouldBe 1 }

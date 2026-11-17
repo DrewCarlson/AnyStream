@@ -43,7 +43,6 @@ val SETTINGS_SECTIONS = listOf(
     SettingsSectionDef("downloads", "Downloads", "bi-cloud-arrow-down"),
     SettingsSectionDef("playback", "Playback", "bi-play-circle"),
     SettingsSectionDef("network", "Network", "bi-wifi"),
-    SettingsSectionDef("transcoding", "Transcoding", "bi-cpu"),
     SettingsSectionDef("advanced", "Advanced", "bi-shield-check"),
 )
 

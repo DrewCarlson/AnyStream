@@ -33,4 +33,6 @@ data class PlaybackRequest(
     val failedMethod: PlaybackMethod? = null,
     /** Remembered for other files of the same title. */
     val tracks: TrackChoice? = null,
+    /** The most the video may use, null for the original quality. */
+    val quality: VideoQuality? = null,
 )

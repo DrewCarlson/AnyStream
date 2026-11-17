@@ -22,6 +22,8 @@ import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.TranscodeDecision
 import anystream.models.VideoLimit
+import anystream.models.VideoQuality
+import anystream.service.stream.encoding.usefulBitrate
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.seconds
@@ -44,6 +46,8 @@ data class StreamPlan(
     val reasons: Set<PlaybackReason> = emptySet(),
     /** What encoded video has to fit into. */
     val encodeLimit: VideoLimit? = null,
+    /** The most bandwidth encoded video may use, in bits per second. */
+    val maxBitrate: Int? = null,
 ) {
     val runtime: Duration get() = info.runtime
     val isFmp4: Boolean = copyVideo && info.video?.codec == "hevc"
@@ -74,22 +78,28 @@ data class StreamPlan(
     fun segmentDuration(index: Int): Duration = (segmentStarts.getOrNull(index + 1) ?: runtime) - segmentStarts[index]
 }
 
-/** @param findKeyframes only called when the client can play the video as it is. */
+/**
+ * @param quality less than the original.
+ * @param ceiling for the bitrate without a [quality], the original can fit and still need more once it is encoded.
+ * @param findKeyframes only called when the client can play the video as it is.
+ */
 internal suspend fun createStreamPlan(
     info: MediaInfo,
     capabilities: ClientCapabilities,
     segmentDuration: Duration,
     failedMethod: PlaybackMethod? = null,
+    quality: VideoQuality? = null,
+    ceiling: Int? = null,
     findKeyframes: suspend () -> List<Duration>?,
 ): StreamPlan {
-    val preferred = choosePlayback(info, capabilities, failedMethod)
+    val preferred = choosePlayback(info, capabilities, failedMethod, quality)
     val copiedSegments = when {
         info.video == null || !preferred.copyVideo -> null
         else -> findKeyframes()?.let { planCopiedSegments(it, info.runtime, info.video.start) }
     }
     val choice = when {
         info.video == null || !preferred.copyVideo || copiedSegments != null -> preferred
-        else -> choosePlayback(info, capabilities, failedMethod, allowVideoCopy = false)
+        else -> choosePlayback(info, capabilities, failedMethod, quality, allowVideoCopy = false)
     }
     val plan = StreamPlan(
         info = info,
@@ -98,6 +108,14 @@ internal suspend fun createStreamPlan(
         segmentStarts = copiedSegments ?: planSegments(info, segmentDuration),
         reasons = choice.reasons,
         encodeLimit = choice.encodeLimit,
+        maxBitrate = choice.encodeLimit?.let { limit ->
+            info.video?.let { video ->
+                // More doesn't help when the player only supports smaller video than the quality.
+                val isSmaller = quality != null && limit.scaleFor(video) < quality.scaleFor(video)
+                val most = quality?.bitrate ?: ceiling ?: Int.MAX_VALUE
+                if (quality == null || isSmaller) minOf(usefulBitrate(video, limit), most) else most
+            }
+        },
     )
     return if (plan.isHeaderInSegment && !plan.hasAudioInEverySegment()) {
         plan.copy(copyAudio = false, reasons = plan.reasons + PlaybackReason.AUDIO_CODEC)

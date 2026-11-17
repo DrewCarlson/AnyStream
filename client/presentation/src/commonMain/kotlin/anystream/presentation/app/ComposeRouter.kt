@@ -17,46 +17,34 @@
  */
 package anystream.presentation.app
 
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import anystream.routing.CommonRouter
 import anystream.routing.Routes
 
 internal class ComposeRouter(
     initialRoute: Routes,
 ) : CommonRouter {
-    val stack = mutableStateListOf(initialRoute)
+    var stack by mutableStateOf(listOf(initialRoute))
+        private set
 
     override fun replaceTop(route: Routes) {
-        stack[stack.lastIndex] = route
+        stack = stack.dropLast(1) + route
     }
 
+    /** Returns to [route] when it is already open, so repeated taps and links between titles don't pile up. */
     override fun pushRoute(route: Routes) {
-        stack.add(route)
+        stack = stack.takeWhile { it != route } + route
     }
 
     override fun replaceStack(routes: List<Routes>) {
-        routes.forEachIndexed { index, route ->
-            if (index > stack.lastIndex) {
-                stack.add(route)
-            } else {
-                stack[index] = route
-            }
-        }
-        // when old stack is larger than new, pop leftover entries
-        if (stack.lastIndex > routes.lastIndex) {
-            var removeIndex = stack.lastIndex
-            repeat(stack.size - routes.size) {
-                stack.removeAt(removeIndex--)
-            }
-        }
+        stack = routes
     }
 
     override fun popCurrentRoute(): Boolean {
-        return if (stack.size > 1) {
-            stack.removeAt(stack.lastIndex)
-            true
-        } else {
-            false
-        }
+        if (stack.size == 1) return false
+        stack = stack.dropLast(1)
+        return true
     }
 }

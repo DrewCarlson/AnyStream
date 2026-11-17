@@ -22,6 +22,7 @@ import anystream.models.AudioTrack
 import anystream.models.MediaLinkId
 import anystream.models.SubtitleCue
 import anystream.models.SubtitleTrack
+import anystream.models.VideoQuality
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.time.Duration
 
@@ -33,6 +34,15 @@ interface PlayerHandle {
         ENDED,
         ERROR,
     }
+
+    data class Qualities(
+        /** What can be chosen instead of the original, best first. Empty for older servers. */
+        val options: List<VideoQuality> = emptyList(),
+        /** One of [options], null for the original. */
+        val selected: VideoQuality? = null,
+        /** Null when it isn't known. */
+        val original: VideoQuality? = null,
+    )
 
     val progressFlow: StateFlow<Duration>
     val durationFlow: StateFlow<Duration>
@@ -57,6 +67,12 @@ interface PlayerHandle {
 
     /** Show the subtitles with this [SubtitleTrack.id], or none. */
     fun selectSubtitleTrack(id: String?)
+
+    /** Empty until the server has told how the current media is played. */
+    val qualitiesFlow: StateFlow<Qualities>
+
+    /** Continue with at most this quality, or the original. It is used for everything played on this device. */
+    fun selectQuality(quality: VideoQuality?)
 
     fun loadMediaLink(mediaLinkId: MediaLinkId)
 

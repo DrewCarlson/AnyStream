@@ -20,6 +20,8 @@ package anystream.presentation.pairing
 import anystream.presentation.core.ScreenModel
 
 data class PairingScannerScreenModel(
+    val hasFailed: Boolean = false,
+    val onRetry: () -> Unit = {},
     val onScanned: (String) -> Unit = {},
     val onCancelled: () -> Unit = {},
 ) : ScreenModel

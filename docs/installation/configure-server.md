@@ -80,6 +80,7 @@ and YAML keys is:
 | `DATA_PATH`          | `paths.data_path`    |
 | `TRANSCODE_PATH`     | `paths.transcode_path` |
 | `FFMPEG_PATH`        | `paths.ffmpeg_path`  |
+| `HARDWARE_ENCODING`  | `transcoding.hardware_encoding` |
 
 ## Importing Media
 

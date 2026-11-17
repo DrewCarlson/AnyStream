@@ -83,6 +83,8 @@ import anystream.presentation.search.SearchScreenModel
 import anystream.ui.components.StatusScreen
 import anystream.ui.util.LocalImageProvider
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 
 private val hintColor = Color(0xFF9E9E9E)
 
@@ -91,6 +93,7 @@ internal fun SearchScreen(
     model: SearchScreenModel,
     onMediaClick: (metadataId: MetadataId) -> Unit,
     onPlayMediaClick: (mediaLinkId: MediaLinkId) -> Unit,
+    scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -131,6 +134,7 @@ internal fun SearchScreen(
                     results = state.results,
                     onMediaClick = onMediaClick,
                     onPlayMediaClick = onPlayMediaClick,
+                    scrollToTopRequests = scrollToTopRequests,
                 )
             }
 
@@ -209,7 +213,14 @@ private fun SearchResults(
     results: SearchResponse,
     onMediaClick: (metadataId: MetadataId) -> Unit,
     onPlayMediaClick: (mediaLinkId: MediaLinkId) -> Unit,
+    scrollToTopRequests: Flow<Unit>,
 ) {
+    // Without the key, new results above the visible ones stay out of sight.
+    val gridState = key(results) { rememberLazyGridState() }
+    LaunchedEffect(gridState, scrollToTopRequests) {
+        scrollToTopRequests.collect { launch { gridState.animateScrollToItem(0) } }
+    }
+
     @Composable
     fun ResultRow(
         metadataId: MetadataId,
@@ -229,8 +240,7 @@ private fun SearchResults(
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(340.dp),
-        // Without it, new results above the visible ones stay out of sight.
-        state = key(results) { rememberLazyGridState() },
+        state = gridState,
         modifier = Modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),

@@ -85,7 +85,8 @@ class HomeScreenPresenter(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                HomeScreenModel.LoadingFailed(onRetry)
+                // Outdated content is better than none.
+                value.takeIf { it is HomeScreenModel.Loaded } ?: HomeScreenModel.LoadingFailed(onRetry)
             }
         }
         return state

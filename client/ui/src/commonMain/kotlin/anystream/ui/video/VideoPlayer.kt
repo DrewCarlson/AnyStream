@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -49,14 +50,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import anystream.client.AnyStreamClient
-import anystream.models.Episode
 import anystream.models.MediaLinkId
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.toMediaItem
-import anystream.presentation.media.toPlayModel
+import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.VideoPlayerModel
+import anystream.presentation.player.findAdjacentEpisodes
 import anystream.ui.LocalAppGraph
 import anystream.ui.generated.resources.*
 import anystream.ui.util.EnableFullscreen
@@ -69,7 +70,9 @@ import org.jetbrains.compose.resources.painterResource
 import kotlin.time.Duration
 
 /** Subtitles are kept above the controls. */
-private val CONTROLS_HEIGHT = 130.dp
+private val CONTROLS_HEIGHT = 142.dp
+
+private const val PLAYBACK_OPTIONS = "Playback options"
 
 @Composable
 internal fun VideoPlayer(
@@ -82,8 +85,11 @@ internal fun VideoPlayer(
     val playerViewModel = viewModel(viewModelStoreOwner) { PlayerViewModel(playerHandle = appGraph.playerHandle()) }
     val playerHandle = playerViewModel.playerHandle
     var shouldShowControls by remember { mutableStateOf(true) }
+    var scrubbed by remember { mutableStateOf<Float?>(null) }
     var isChoosingTracks by remember { mutableStateOf(false) }
     val tracks by playerHandle.tracksFlow.collectAsState()
+    val qualities by playerHandle.qualitiesFlow.collectAsState()
+    val hasOptions = tracks.hasChoice || qualities.options.isNotEmpty()
     val cues by playerHandle.cuesFlow.collectAsState()
     val isPlaying by playerHandle.playWhenReadyFlow.collectAsState()
     val playerState by playerHandle.stateFlow.collectAsState()
@@ -94,9 +100,9 @@ internal fun VideoPlayer(
         value = fetchMetadata(appGraph.client, model.mediaLinkId)
     }
     val title = remember(metadata) { metadata?.playerTitle() }
-    val nextEpisode by produceState<NextEpisode?>(null, metadata) {
-        value = null
-        value = (metadata as? EpisodeResponse)?.nextEpisode?.let { fetchNextEpisode(appGraph.client, it) }
+    val episodes by produceState(AdjacentEpisodes(), metadata) {
+        value = AdjacentEpisodes()
+        value = appGraph.client.library.findAdjacentEpisodes(metadata)
     }
 
     EnableFullscreen(isUserRequested = false)
@@ -105,8 +111,9 @@ internal fun VideoPlayer(
         if (hasEnded) shouldShowControls = true
     }
 
-    LaunchedEffect(shouldShowControls, isPlaying, hasEnded) {
-        if (shouldShowControls && isPlaying && !hasEnded) {
+    val isScrubbing = scrubbed != null
+    LaunchedEffect(shouldShowControls, isPlaying, hasEnded, isScrubbing) {
+        if (shouldShowControls && isPlaying && !hasEnded && !isScrubbing) {
             delay(PLAYER_CONTROLS_VISIBILITY)
             shouldShowControls = false
         }
@@ -168,17 +175,23 @@ internal fun VideoPlayer(
         errorMessage?.let { message ->
             PlayerPanel(message) {
                 Button(onClick = playerHandle::retry) { Text("Retry", color = Color.White) }
-                // Another audio track can work.
-                if (tracks.hasChoice) {
-                    OutlinedButton(onClick = { isChoosingTracks = true }) { Text("Audio and subtitles", color = Color.White) }
+                // Another audio track or a lower quality can work.
+                if (hasOptions) {
+                    OutlinedButton(onClick = { isChoosingTracks = true }) { Text(PLAYBACK_OPTIONS, color = Color.White) }
                 }
                 OutlinedButton(onClick = model.onClose) { Text("Close", color = Color.White) }
             }
         }
 
-        nextEpisode?.takeIf { hasEnded }?.let { next ->
-            PlayerPanel(message = "Next: ${next.title}") {
-                Button(onClick = { model.onPlayNext(next.mediaLinkId) }) { Text("Play next episode", color = Color.White) }
+        key(model.mediaLinkId) {
+            episodes.next?.let { next ->
+                NextEpisodePrompt(
+                    playerHandle = playerHandle,
+                    next = next,
+                    isBlocked = isChoosingTracks || errorMessage != null,
+                    onPlay = { model.onPlayEpisode(next.mediaLinkId) },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = CONTROLS_HEIGHT),
+                )
             }
         }
 
@@ -217,11 +230,11 @@ internal fun VideoPlayer(
                     modifier = Modifier.weight(1f),
                 )
 
-                if (tracks.hasChoice) {
+                if (hasOptions) {
                     Image(
-                        painter = painterResource(Res.drawable.ic_subtitle),
+                        Icons.Rounded.Settings,
                         colorFilter = ColorFilter.tint(Color.White),
-                        contentDescription = "Audio and subtitles",
+                        contentDescription = PLAYBACK_OPTIONS,
                         modifier = Modifier
                             .size(32.dp)
                             .noRippleClickable { isChoosingTracks = true },
@@ -257,80 +270,28 @@ internal fun VideoPlayer(
                     .background(Color(0xFF181A20).copy(alpha = 0.6f))
                     .padding(bottom = 20.dp),
             ) {
-                var overrideProgressPercent by remember { mutableStateOf<Float?>(null) }
-                // Progress bar
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .height(14.dp)
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                ) {
-                    Spacer(
-                        Modifier
-                            .fillMaxSize()
-                            .background(Color.White),
-                    )
-
-                    val progressPercent by playerHandle.progressPercentFlow.collectAsState()
-                    val bufferProgressPercent by playerHandle.bufferProgressPercentFlow.collectAsState()
-                    Spacer(
-                        Modifier
-                            .fillMaxHeight()
-                            .width(maxWidth * (overrideProgressPercent ?: bufferProgressPercent))
-                            .background(Color.Red.copy(alpha = 0.5f)),
-                    )
-                    Spacer(
-                        Modifier
-                            .fillMaxHeight()
-                            .width(maxWidth * (overrideProgressPercent ?: progressPercent))
-                            .background(Color.Red),
-                    )
-                    Spacer(
-                        Modifier
-                            .fillMaxSize()
-                            .pointerInput(Unit) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        when (event.type) {
-                                            PointerEventType.Press -> {
-                                                val change = event.changes.first()
-                                                overrideProgressPercent = change.position.x / constraints.maxWidth
-                                                change.consume()
-                                            }
-
-                                            PointerEventType.Release -> {
-                                                val change = event.changes.first()
-                                                playerHandle.seekToPercent(change.position.x / constraints.maxWidth)
-                                                overrideProgressPercent = null
-                                                change.consume()
-                                            }
-
-                                            PointerEventType.Move -> {
-                                                val change = event.changes.first()
-                                                if (event.buttons.isPrimaryPressed || change.type == PointerType.Touch) {
-                                                    overrideProgressPercent = change.position.x / constraints.maxWidth
-                                                    change.consume()
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                    )
-                }
+                val progressPercent by playerHandle.progressPercentFlow.collectAsState()
+                val bufferProgressPercent by playerHandle.bufferProgressPercentFlow.collectAsState()
+                SeekBar(
+                    progress = progressPercent,
+                    buffered = bufferProgressPercent,
+                    scrubbed = scrubbed,
+                    onScrub = { scrubbed = it },
+                    onSeek = playerHandle::seekToPercent,
+                )
 
                 // Progress labels
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 6.dp),
                 ) {
                     val currentProgress by playerHandle.progressFlow.collectAsState()
                     val currentDuration by playerHandle.durationFlow.collectAsState()
 
                     Text(
-                        text = currentProgress.formatted(),
+                        text = (scrubbed?.let { currentDuration * it.toDouble() } ?: currentProgress).formatted(),
                         color = Color.White,
                         style = MaterialTheme.typography.labelLarge,
                     )
@@ -354,11 +315,14 @@ internal fun VideoPlayer(
                     val canSkipForward by playerHandle.canSkipForward.collectAsState()
                     val canSkipBackward by playerHandle.canSkipBackward.collectAsState()
 
+                    val hasOtherEpisodes = episodes != AdjacentEpisodes()
+                    if (hasOtherEpisodes) EpisodeSkipButton(episodes.previous, isNext = false) { model.onPlayEpisode(it.mediaLinkId) }
+
                     // Backward button
                     Image(
                         painter = painterResource(Res.drawable.ic_backward),
                         colorFilter = ColorFilter.tint(Color.White),
-                        contentDescription = null,
+                        contentDescription = "Go back 10 seconds",
                         modifier = Modifier
                             .alpha(if (canSkipBackward) enabledAlpha else disabledAlpha)
                             .size(24.dp)
@@ -375,7 +339,7 @@ internal fun VideoPlayer(
                             },
                         ),
                         colorFilter = ColorFilter.tint(Color.White),
-                        contentDescription = null,
+                        contentDescription = if (isPlaying && !hasEnded) "Pause" else "Play",
                         modifier = Modifier
                             .alpha(enabledAlpha)
                             .size(42.dp)
@@ -393,12 +357,14 @@ internal fun VideoPlayer(
                     Image(
                         painter = painterResource(Res.drawable.ic_forward),
                         colorFilter = ColorFilter.tint(Color.White),
-                        contentDescription = null,
+                        contentDescription = "Go forward 10 seconds",
                         modifier = Modifier
                             .alpha(if (canSkipForward) enabledAlpha else disabledAlpha)
                             .size(24.dp)
                             .noRippleClickable { playerHandle.skipForward() },
                     )
+
+                    if (hasOtherEpisodes) EpisodeSkipButton(episodes.next, isNext = true) { model.onPlayEpisode(it.mediaLinkId) }
                 }
             }
         }
@@ -406,8 +372,10 @@ internal fun VideoPlayer(
         if (isChoosingTracks) {
             TracksPanel(
                 tracks = tracks,
+                qualities = qualities,
                 onSelectAudio = playerHandle::selectAudioTrack,
                 onSelectSubtitles = playerHandle::selectSubtitleTrack,
+                onSelectQuality = playerHandle::selectQuality,
                 onClose = { isChoosingTracks = false },
             )
         }
@@ -417,23 +385,10 @@ internal fun VideoPlayer(
 private val PlayerHandle.State.isActive: Boolean
     get() = this == PlayerHandle.State.BUFFERING || this == PlayerHandle.State.READY
 
-private data class NextEpisode(
-    val title: String,
-    val mediaLinkId: MediaLinkId,
-)
-
 private suspend fun fetchMetadata(
     client: AnyStreamClient,
     mediaLinkId: MediaLinkId,
 ): MediaLookupResponse? = fetchOrNull { client.library.findMediaLink(mediaLinkId).metadata }
-
-private suspend fun fetchNextEpisode(
-    client: AnyStreamClient,
-    episode: Episode,
-): NextEpisode? {
-    val play = fetchOrNull { client.library.lookupMedia(episode.id) }?.toPlayModel() ?: return null
-    return NextEpisode("S${episode.seasonNumber} E${episode.number} · ${episode.name}", play.mediaLinkId)
-}
 
 /** Playback works without these details. */
 private suspend fun <T> fetchOrNull(fetch: suspend () -> T): T? {

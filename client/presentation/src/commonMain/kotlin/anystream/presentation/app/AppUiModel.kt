@@ -23,8 +23,16 @@ import anystream.routing.Routes
 data class AppUiModel(
     val screen: ScreenModel,
     val showBottomNavigation: Boolean,
+    /** Wide windows have room for the tabs next to every screen that doesn't need the whole window. */
+    val showNavigationRail: Boolean,
+    /** The tab that [screen] belongs to. */
     val selectedRoute: Routes,
+    /** Identifies the open screens, the last one is [screen] and going back leads to the one before. */
+    val screenKeys: List<String>,
     val onNavigateToRoot: (Routes) -> Unit,
     val navigate: (Routes) -> Unit,
     val goBack: () -> Boolean,
-)
+) {
+    val canGoBack: Boolean
+        get() = screenKeys.size > 1
+}

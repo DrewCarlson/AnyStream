@@ -28,6 +28,7 @@ import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.PlaybackSessions
+import anystream.service.stream.encoding.SessionQualities
 import anystream.service.stream.subtitle.EXTERNAL_PREFIX
 import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.service.stream.subtitle.belongsTo
@@ -140,13 +141,21 @@ class StreamService(
         val info = mediaFileProbe.probeFile(file, wishes::chooseAudio)
             ?: throw StreamStartException("The media file is missing or can't be read")
         val capabilities = request.toCapabilities()
+        val qualities = SessionQualities(info, request.quality)
         val original = info.container
-            ?.takeIf { choosePlayback(info, capabilities, request.failedMethod).isDirect }
+            ?.takeIf { choosePlayback(info, capabilities, request.failedMethod, qualities.chosen).isDirect }
             ?.let { openOriginal(file, it) }
         val plan = if (original != null) {
             null
         } else {
-            createStreamPlan(info, capabilities, SEGMENT_DURATION, request.failedMethod) {
+            createStreamPlan(
+                info = info,
+                capabilities = capabilities,
+                segmentDuration = SEGMENT_DURATION,
+                failedMethod = request.failedMethod,
+                quality = qualities.chosen,
+                ceiling = request.quality?.bitrate,
+            ) {
                 mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
             }
         }
@@ -178,6 +187,7 @@ class StreamService(
                 hasAudio = info.audio != null,
                 audioTrack = info.audio?.position,
                 tracks = tracks,
+                qualities = qualities,
                 mediaFile = MediaFile(file, info, titleId),
                 original = original,
             ).also { sessions[it.token] = it }

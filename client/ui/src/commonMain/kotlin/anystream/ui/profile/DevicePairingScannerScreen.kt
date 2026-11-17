@@ -17,13 +17,19 @@
  */
 package anystream.ui.profile
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.ui.components.BackButton
 import anystream.ui.components.QrScanner
+import anystream.ui.components.StatusScreen
 
 @Composable
 fun DevicePairingScannerScreen(
@@ -35,8 +41,16 @@ fun DevicePairingScannerScreen(
     ) {
         QrScanner(
             onScan = model.onScanned,
-            onClose = model.onCancelled,
         )
+        if (model.hasFailed) {
+            StatusScreen(
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.background)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                message = "Couldn't pair the device. Its code may have expired.",
+                onRetry = model.onRetry,
+            )
+        }
         BackButton(
             onClick = model.onCancelled,
             modifier = Modifier.padding(WindowInsets.statusBars.asPaddingValues()),

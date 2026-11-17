@@ -44,6 +44,9 @@ class EpisodeResponse(
     val playbackState: PlaybackState? = null,
     val previousEpisode: Episode? = null,
     val nextEpisode: Episode? = null,
+    /** The closest ones that have a file, null for older servers. */
+    val previousPlayable: UpNext? = null,
+    val nextPlayable: UpNext? = null,
 ) : MediaLookupResponse {
     override val title: String = episode.name
 }

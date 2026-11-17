@@ -612,6 +612,70 @@ class MetadataDbQueriesTest :
             queries.findEpisodeById(episode(2, 2).id)?.nextEpisode.shouldBeNull()
         }
 
+        test("an episode knows the closest ones that can be played") {
+            val dirId = setupTvLibraryAndDirectory()
+            val show = createTvShow().toMetadataDb()
+            val seasons = (0..2).map { TvSeason(MetadataId(ObjectId.next()), "Season $it", "", it, null, null) }
+            val seasonRecords = seasons.map { it.fromTvSeason(show) }
+            val episodes = seasons.flatMap { season ->
+                (1..2).map { Episode(MetadataId(ObjectId.next()), show.id, season.id, "$it", 1, "", null, it, season.seasonNumber, null) }
+            }
+            queries.insertTvShow(show, seasonRecords, episodes.map { it.fromTvEpisode(show, seasonRecords[it.seasonNumber]) })
+
+            fun episode(
+                season: Int,
+                number: Int,
+            ) = episodes.first { it.seasonNumber == season && it.number == number }
+
+            suspend fun addFile(
+                episode: Episode,
+                name: String,
+                descriptor: Descriptor = Descriptor.VIDEO,
+            ): MediaLink {
+                val link = createMediaLink(dirId, episode.id, show.id, "/tv/${episode.id}-$name", MediaKind.TV, descriptor)
+                mediaLinkDao.insertLink(link)
+                return link
+            }
+
+            // S1E2 has no video.
+            listOf(episode(0, 1), episode(0, 2), episode(1, 1), episode(2, 2)).forEach { addFile(it, "a.mkv") }
+            addFile(episode(1, 2), "a.srt", Descriptor.SUBTITLE)
+            addFile(episode(2, 1), "a.mkv")
+            val otherFile = addFile(episode(2, 1), "b.mkv")
+            val user = createUser()
+            val state = PlaybackState(
+                id = PlaybackStateId(ObjectId.next()),
+                mediaLinkId = otherFile.id,
+                metadataId = episode(2, 1).id,
+                userId = user.id,
+                position = 5.minutes,
+                runtime = 40.minutes,
+                createdAt = Clock.System.now(),
+                updatedAt = Clock.System.now(),
+            )
+            playbackStatesDao.insert(state)
+
+            suspend fun find(episode: Episode) =
+                queries.findEpisodeById(episode.id, includePlaybackStateForUser = user.id).shouldNotBeNull()
+
+            find(episode(1, 1)).run {
+                previousPlayable.shouldBeNull()
+                nextEpisode?.id shouldBe episode(1, 2).id
+                nextPlayable?.episode?.id shouldBe episode(2, 1).id
+                // It continues with the file it was left in.
+                nextPlayable?.mediaLinkId shouldBe otherFile.id
+                nextPlayable?.playbackState?.position shouldBe 5.minutes
+            }
+            find(episode(2, 1)).previousPlayable?.episode?.id shouldBe episode(1, 1).id
+            // The specials neither follow nor interrupt the regular episodes.
+            find(episode(2, 2)).nextPlayable.shouldBeNull()
+            find(episode(0, 1)).run {
+                previousPlayable.shouldBeNull()
+                nextPlayable?.episode?.id shouldBe episode(0, 2).id
+            }
+            find(episode(0, 2)).nextPlayable.shouldBeNull()
+        }
+
         test("findSeasonById returns null for nonexistent") {
             queries.findSeasonById(MetadataId("nonexistent")).shouldBeNull()
         }

@@ -20,9 +20,16 @@ package anystream.presentation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import anystream.client.AnyStreamClient
+import anystream.client.json
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.api.CurrentlyWatching
+import anystream.models.api.HomeResponse
+import anystream.models.api.Popular
+import anystream.models.api.RecentlyAdded
 import anystream.presentation.app.AppUiModel
 import anystream.presentation.app.AppUiPresenter
 import anystream.presentation.app.AppUiProps
@@ -34,20 +41,26 @@ import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.LoginScreenPresenter
 import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.auth.signup.SignupScreenPresenter
+import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.home.HomeScreenPresenter
 import anystream.presentation.library.LibraryScreenPresenter
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.pairing.PairingScannerScreenPresenter
+import anystream.presentation.player.VideoPlayerModel
+import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.profile.ProfileScreenPresenter
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.search.SearchScreenModel.State
 import anystream.presentation.search.SearchScreenPresenter
+import anystream.presentation.settings.PlaybackSettingsScreenModel
+import anystream.presentation.settings.PlaybackSettingsScreenPresenter
 import anystream.presentation.welcome.WelcomeScreenPresenter
 import anystream.routing.Routes
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -93,12 +106,122 @@ class AppUiPresenterTest :
                 models.awaitModel<AppUiModel> { it.screen is LoginScreenModel }
             }
         }
+
+        test("going back from another tab leads to home and from home nowhere") {
+            val presenter = appUiPresenter(FakeServer())
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                val home = models.awaitModel<AppUiModel>()
+                home.canGoBack shouldBe false
+                home.onNavigateToRoot(Routes.Search)
+                models.awaitModel<AppUiModel> { it.selectedRoute == Routes.Search }
+                home.onNavigateToRoot(Routes.Profile)
+                models.awaitModel<AppUiModel> { it.selectedRoute == Routes.Profile }.canGoBack shouldBe true
+                home.goBack() shouldBe true
+                models.awaitModel<AppUiModel> { it.selectedRoute == Routes.Home }.canGoBack shouldBe false
+                home.goBack() shouldBe false
+            }
+        }
+
+        test("titles that are already open are returned to instead of being opened again") {
+            val presenter = appUiPresenter(FakeServer())
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                val home = models.awaitModel<AppUiModel>()
+                val show = Routes.Details(MetadataId("show"))
+                listOf(show, show, Routes.Details(MetadataId("episode")), show).forEach(home.navigate)
+                models.awaitModel<AppUiModel> { it.screen is MediaScreenModel }.screenKeys shouldContainExactly
+                    listOf("0/home", "1/details/show")
+            }
+        }
+
+        test("the settings belong to the profile tab and the player hides all tabs") {
+            val presenter = appUiPresenter(FakeServer())
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                models.awaitModel<AppUiModel>().onNavigateToRoot(Routes.Profile)
+                val profile = models.awaitModel<AppUiModel> { it.screen is ProfileScreenModel }
+                (profile.screen as ProfileScreenModel).serverUrl shouldBe "https://test.local"
+                (profile.screen as ProfileScreenModel).onPlaybackSettingsClicked()
+                val settings = models.awaitModel<AppUiModel> { it.screen is PlaybackSettingsScreenModel }
+                settings.selectedRoute shouldBe Routes.Profile
+                settings.showBottomNavigation shouldBe false
+                settings.showNavigationRail shouldBe true
+
+                settings.navigate(Routes.Player(MediaLinkId("file")))
+                models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }.showNavigationRail shouldBe false
+            }
+        }
+
+        test("returning to home shows what was loaded until it is loaded again") {
+            val server = FakeServer()
+            server.bodies["/api/home"] = { home("old") }
+            val presenter = appUiPresenter(server)
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                val home = models.awaitModel<AppUiModel> { it.homeShows() == listOf("old") }
+                home.navigate(Routes.Details(MetadataId("old")))
+                models.awaitModel<AppUiModel> { it.screen is MediaScreenModel }
+
+                val reloaded = CompletableDeferred<String>()
+                server.bodies["/api/home"] = { reloaded.await() }
+                home.goBack()
+                models.awaitModel<AppUiModel> { it.screen is HomeScreenModel }.homeShows() shouldBe listOf("old")
+                reloaded.complete(home("new"))
+                models.awaitModel<AppUiModel> { it.homeShows() == listOf("new") }
+            }
+        }
+
+        test("a retry shows that it is loading") {
+            val server = FakeServer()
+            server.bodies["/api/home"] = { home("old") }
+            val presenter = appUiPresenter(server)
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                val home = models.awaitModel<AppUiModel> { it.homeShows() == listOf("old") }
+                home.navigate(Routes.Details(MetadataId("old")))
+                models.awaitModel<AppUiModel> { it.screen is MediaScreenModel }
+                server.bodies.remove("/api/home")
+                home.goBack()
+                val failed = models.awaitModel<AppUiModel> { it.screen is HomeScreenModel.LoadingFailed }
+
+                server.bodies["/api/home"] = { CompletableDeferred<String>().await() }
+                (failed.screen as HomeScreenModel.LoadingFailed).onRetry()
+                models.awaitModel<AppUiModel> { it.screen is HomeScreenModel.Loading }
+            }
+        }
+
+        test("logging out closes all screens") {
+            val server = FakeServer()
+            val client = server.client()
+            val presenter = appUiPresenter(server, client)
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                val home = models.awaitModel<AppUiModel>()
+                home.onNavigateToRoot(Routes.Profile)
+                models.awaitModel<AppUiModel> { it.screen is ProfileScreenModel }
+                client.user.logout()
+                models.awaitModel<AppUiModel> { it.screen is LoginScreenModel }.screenKeys shouldContainExactly
+                    listOf("0/welcome", "1/login")
+            }
+        }
     })
+
+private fun AppUiModel.homeShows() =
+    (screen as? HomeScreenModel.Loaded)
+        ?.recentlyAdded
+        ?.tvShows
+        ?.map { it.id.value }
+
+private fun home(showId: String): String =
+    json.encodeToString(
+        HomeResponse(
+            currentlyWatching = CurrentlyWatching(emptyList(), emptyMap(), emptyMap(), emptyList()),
+            recentlyAdded = RecentlyAdded(emptyMap(), listOf(show(showId))),
+            popular = Popular(emptyMap(), emptyList()),
+        ),
+    )
 
 private fun AppUiModel.hasResults() = (screen as? SearchScreenModel)?.state is State.Loaded
 
-private fun appUiPresenter(server: FakeServer): AppUiPresenter {
-    val client = server.client()
+private fun appUiPresenter(
+    server: FakeServer,
+    client: AnyStreamClient = server.client(),
+): AppUiPresenter {
     return AppUiPresenter(
         client = client,
         homeScreenPresenter = HomeScreenPresenter(client),
@@ -111,6 +234,7 @@ private fun appUiPresenter(server: FakeServer): AppUiPresenter {
         ),
         mediaScreenPresenter = MediaScreenPresenter(client),
         pairingScannerScreenPresenter = PairingScannerScreenPresenter(client),
+        playbackSettingsScreenPresenter = PlaybackSettingsScreenPresenter(client),
         profileScreenPresenter = ProfileScreenPresenter(client),
         searchScreenPresenter = SearchScreenPresenter(client),
         welcomeScreenPresenter = WelcomeScreenPresenter(),

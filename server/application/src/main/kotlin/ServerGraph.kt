@@ -33,6 +33,7 @@ import anystream.routes.RoutingControllers
 import anystream.service.stats.ServerTrafficMeter
 import anystream.service.stream.KillableFFmpeg
 import anystream.service.stream.StreamService
+import anystream.service.stream.encoding.EncoderDetector
 import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.service.user.OidcProviderService
 import anystream.util.SqlSessionStorage
@@ -74,6 +75,7 @@ interface ServerGraph {
     val oidcProviderService: OidcProviderService
     val trafficMeter: ServerTrafficMeter
     val streamService: StreamService
+    val encoderDetector: EncoderDetector
 
     @SingleIn(ServerScope::class)
     @Provides
@@ -104,6 +106,11 @@ interface ServerGraph {
     fun provideKillableFfmpeg(config: AnyStreamConfig): KillableFFmpeg {
         return KillableFFmpeg(config.paths.ffmpeg.resolve("ffmpeg"))
     }
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideEncoderDetector(config: AnyStreamConfig): EncoderDetector =
+        EncoderDetector(config.paths.ffmpeg.resolve("ffmpeg"), config.transcoding.hardwareEncoding)
 
     @Named(DATA_PATH)
     @Provides

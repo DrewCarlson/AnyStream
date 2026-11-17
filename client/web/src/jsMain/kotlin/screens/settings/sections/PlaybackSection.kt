@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.client.maxQualityOptions
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.models.KNOWN_LANGUAGES
@@ -40,7 +41,7 @@ import org.jetbrains.compose.web.attributes.selected
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 
-/** The languages that are used until a user chooses other tracks for a movie or show. */
+/** The quality for this device, and the languages that are used until a user chooses other tracks for a movie or show. */
 @Composable
 fun PlaybackSection() {
     val client = LocalAnyStreamClient.current
@@ -76,11 +77,12 @@ fun PlaybackSection() {
     }
     SettingsSection(
         title = "Playback",
-        subtitle = "Your languages. What you choose in the player is remembered for each movie and show.",
+        subtitle = "The player remembers the languages you choose for each movie and show, and the quality for this device.",
     ) {
+        MaxQualityRow()
         val preferences = saved
         if (preferences == null) {
-            Div { Text(if (hasFailed) "Your settings could not be loaded." else "Loading…") }
+            Div({ classes("mt-3") }) { Text(if (hasFailed) "Your settings could not be loaded." else "Loading…") }
             return@SettingsSection
         }
         // The browser keeps showing the choice that could not be saved.
@@ -119,6 +121,22 @@ fun PlaybackSection() {
             isEnabled = !isSaving,
             onCheckedChange = { save(preferences.copy(prefersHearingImpaired = it)) },
         )
+    }
+}
+
+@Composable
+private fun MaxQualityRow() {
+    val preferences = LocalAnyStreamClient.current.playbackPreferences
+    var maxQuality by remember { mutableStateOf(preferences.maxQuality) }
+    SelectRow(
+        label = "Maximum quality on this device",
+        description = "Uses less data on slow or metered connections",
+        options = remember { maxQualityOptions(maxQuality) },
+        selected = maxQuality,
+        isEnabled = true,
+    ) {
+        preferences.maxQuality = it
+        maxQuality = it
     }
 }
 

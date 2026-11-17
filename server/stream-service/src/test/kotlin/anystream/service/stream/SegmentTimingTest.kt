@@ -26,6 +26,8 @@ import anystream.models.PlaybackRequest
 import anystream.models.PlaybackSessionId
 import anystream.models.VideoFormat
 import anystream.models.VideoLimit
+import anystream.service.stream.encoding.EncoderDetector
+import anystream.service.stream.encoding.VideoEncoder
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Condition
@@ -37,6 +39,8 @@ import io.kotest.matchers.collections.shouldBeIn
 import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import java.io.File
 import java.nio.ByteBuffer
@@ -57,6 +61,14 @@ internal val FFMPEG_DIR: Path? = System
 
 class FFmpegInstalled : Condition {
     override fun evaluate(kclass: KClass<out Spec>): Boolean = FFMPEG_DIR != null
+}
+
+internal fun createSegmentEncoder(encoder: VideoEncoder): FFmpegSegmentEncoder {
+    val detector = mockk<EncoderDetector> {
+        coEvery { findEncoders() } returns listOf(encoder)
+        every { globalArguments(any()) } answers { firstArg<VideoEncoder>().globalArguments(Path.of("/dev/dri/renderD128")) }
+    }
+    return FFmpegSegmentEncoder({ KillableFFmpeg(FFMPEG_DIR!!.resolve("ffmpeg")) }, detector)
 }
 
 /** Checks the segments of real files against their playlist. */
@@ -170,7 +182,7 @@ class SegmentTimingTest :
             val info = probe.probeFile(file).shouldNotBeNull()
             val plan = createStreamPlan(info, capabilities, 6.seconds) { probe.findKeyframes(file, info, 6.seconds) }
             seekTo.forEach { position ->
-                val manager = TranscodeSessionManager(FFmpegSegmentEncoder { KillableFFmpeg(FFMPEG_DIR!!.resolve("ffmpeg")) })
+                val manager = TranscodeSessionManager(createSegmentEncoder(VideoEncoder.SOFTWARE))
                 val sessionId = PlaybackSessionId("session")
                 manager.startSession(sessionId, MediaLinkId("link"), file, outputDir, plan, position)
                 val header = if (plan.isFmp4) manager.getFilePathForSegment(sessionId, "link-init.mp4").shouldNotBeNull() else null

@@ -1,0 +1,117 @@
+/*
+ * AnyStream
+ * Copyright (C) 2021 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.screens
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import anystream.models.api.UpNext
+import anystream.presentation.player.NEXT_EPISODE_COUNTDOWN
+import anystream.presentation.player.NextEpisodeOffer
+import anystream.presentation.player.title
+import org.jetbrains.compose.web.attributes.disabled
+import org.jetbrains.compose.web.css.*
+import org.jetbrains.compose.web.dom.*
+
+/** Shows [offer] above the controls, and starts [next] at the end unless the user objects. */
+@Composable
+fun NextEpisodePrompt(
+    offer: NextEpisodeOffer,
+    next: UpNext,
+    canCountDown: Boolean,
+    isInMiniMode: Boolean,
+    onPlay: () -> Unit,
+) {
+    val isCountingDown = canCountDown && offer.isVisible
+    val currentOnPlay by rememberUpdatedState(onPlay)
+    LaunchedEffect(isCountingDown) {
+        if (isCountingDown) {
+            offer.countDown()
+            currentOnPlay()
+        }
+    }
+    if (!offer.isVisible) return
+    Div({
+        classes(if (isInMiniMode) "position-fixed" else "position-absolute", "end-0", "rounded", "shadow", "text-white", "mx-3", "p-3")
+        attr("role", "region")
+        attr("aria-label", "Next episode")
+        style {
+            // Above the controls, also while they are hidden, so it doesn't move away from the mouse.
+            bottom(if (isInMiniMode) 132.px else 116.px)
+            property("z-index", 2)
+            property("width", "min(320px, calc(100vw - 32px))")
+            backgroundColor(rgba(24, 26, 32, .95))
+            fontSize(14.px)
+        }
+    }) {
+        val secondsLeft = offer.secondsLeft
+        Div({
+            classes("small", "opacity-75")
+            // Screen readers would read every second.
+            attr("aria-hidden", "true")
+        }) { Text(if (secondsLeft == null) "Next episode" else "Next episode in $secondsLeft s") }
+        Div({
+            classes("fw-bold", "text-truncate")
+            title(next.title)
+            attr("aria-hidden", "true")
+        }) { Text(next.title) }
+        Div({
+            classes("visually-hidden")
+            attr("role", "status")
+        }) {
+            Text(if (secondsLeft == null) "Next episode: ${next.title}" else "${next.title} starts in $NEXT_EPISODE_COUNTDOWN seconds")
+        }
+        Div({
+            classes("d-flex", "mt-2")
+            style { gap(8.px) }
+        }) {
+            Button({
+                classes("btn", "btn-sm", "btn-primary")
+                onClick { onPlay() }
+            }) { Text("Play now") }
+            Button({
+                classes("btn", "btn-sm", "btn-secondary")
+                onClick { offer.dismiss() }
+            }) { Text("Dismiss") }
+        }
+    }
+}
+
+/** Keeps its place without an [episode], so the other controls don't move. */
+@Composable
+fun EpisodeSkipButton(
+    episode: UpNext?,
+    isNext: Boolean,
+    onPlay: (UpNext) -> Unit,
+) {
+    Button({
+        classes("btn", "p-0", "border-0", "text-white", "fs-3")
+        // Aligned with the icons next to it.
+        style { property("line-height", "inherit") }
+        if (episode == null) {
+            classes("invisible")
+            disabled()
+        } else {
+            val label = "${if (isNext) "Next" else "Previous"} episode: ${episode.title}"
+            title(label)
+            attr("aria-label", label)
+            onClick { onPlay(episode) }
+        }
+    }) { I({ classes("bi", if (isNext) "bi-skip-end-fill" else "bi-skip-start-fill", "user-select-none") }) }
+}

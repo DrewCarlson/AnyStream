@@ -25,8 +25,6 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.doubles.plusOrMinus
-import io.kotest.matchers.doubles.shouldBeGreaterThan
-import io.kotest.matchers.doubles.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import java.nio.file.Path
 
@@ -53,7 +51,7 @@ class EncoderDetectorTest :
                     "$FFMPEG_DIR/ffmpeg",
                     "-loglevel",
                     "error",
-                    *(encoder.globalArguments + input + listOf("-vf", encoder.inputFilter)).toTypedArray(),
+                    *(detector.globalArguments(encoder) + input + listOf("-vf", encoder.inputFilter)).toTypedArray(),
                     *encoder.arguments(2_000_000).toTypedArray(),
                     "-force_key_frames",
                     "expr:gte(t,n_forced*6)",
@@ -75,49 +73,11 @@ class EncoderDetectorTest :
         }
 
         test("nothing but software encoding is assumed without ffmpeg") {
-            val missing = EncoderDetector(Path.of("missing", "ffmpeg"))
-            missing.findEncoders() shouldBe listOf(VideoEncoder.SOFTWARE)
-            missing.findToneMapper() shouldBe null
+            EncoderDetector(Path.of("missing", "ffmpeg")).findEncoders() shouldBe listOf(VideoEncoder.SOFTWARE)
         }
 
-        test("tone mapping keeps details in highlights") {
-            val toneMapper = detector.findToneMapper() ?: return@test
-
-            /** The luma of a grey PQ [signal] between 0 and 1. */
-            fun map(signal: Double): Double {
-                val luma = (64 + signal * 876).toInt()
-                val output = run(
-                    "$FFMPEG_DIR/ffmpeg",
-                    "-loglevel",
-                    "error",
-                    "-f",
-                    "lavfi",
-                    "-i",
-                    "color=black:s=64x64:d=0.1,format=yuv420p10le,geq=lum=$luma:cb=512:cr=512," +
-                        "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
-                    "-vf",
-                    "${toneMapper.filter},signalstats,metadata=print:file=-",
-                    "-frames:v",
-                    "1",
-                    "-f",
-                    "null",
-                    "-",
-                )
-                return (
-                    output
-                        .substringAfter("YAVG=")
-                        .lines()
-                        .first()
-                        .toDouble() - 16
-                ) / 219
-            }
-            // 100, 400 and 1000 nits
-            val (white, bright, highlight) = listOf(0.508, 0.652, 0.752).map(::map)
-            withClue("$toneMapper: $white $bright $highlight") {
-                white shouldBeGreaterThan 0.45
-                bright shouldBeGreaterThan white
-                highlight shouldBeGreaterThan bright
-                highlight shouldBeLessThan 0.99
-            }
+        test("hardware encoding can be turned off") {
+            val software = EncoderDetector(FFMPEG_DIR.resolve("ffmpeg"), isHardwareEnabled = false)
+            software.findEncoders() shouldBe listOf(VideoEncoder.SOFTWARE)
         }
     })

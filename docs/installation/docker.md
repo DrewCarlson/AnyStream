@@ -104,6 +104,7 @@ The following environment variables can be set on the AnyStream container:
 | `FFMPEG_PATH`    | `/usr/lib/jellyfin-ffmpeg`    | Path to FFmpeg binaries (pre-installed in the image).                     |
 | `BASE_URL`       | (none)                        | Public URL when behind a reverse proxy (e.g. `https://stream.example.com`). |
 | `TRANSCODE_PATH` | `/tmp`                        | Directory for temporary transcode files.                                  |
+| `HARDWARE_ENCODING` | `true`                     | Set it to `false` to encode video without the graphics hardware.          |
 | `WEB_PATH`       | `/app/client-web`             | Path to web client files (pre-installed in the image).                    |
 | `QBT_URL`        | (none)                        | qBittorrent Web API URL (e.g. `http://qbittorrent:9090`).                |
 | `QBT_USER`       | (none)                        | qBittorrent username.                                                     |
@@ -116,6 +117,39 @@ The following environment variables can be set on the AnyStream container:
 | `/app/storage`   | Persistent data directory (database, config, images).         |
 | `/app/media`     | Your media library (mount your movies, TV shows, music here). |
 | `/app/downloads` | Download directory (shared with qBittorrent if used).         |
+
+### Hardware Encoding
+
+The container needs access to the graphics hardware to [encode video with it](../6-streaming.md#hardware-encoding).
+
+For Intel and AMD on Linux, pass the device and the group that owns it. Find the number of the group with
+`stat -c %g /dev/dri/renderD128`:
+
+```yaml
+services:
+  anystream:
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "105" # The number of your group
+```
+
+For NVIDIA, install the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html):
+
+```yaml
+services:
+  anystream:
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: all
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+```
 
 ## Configure Server
 

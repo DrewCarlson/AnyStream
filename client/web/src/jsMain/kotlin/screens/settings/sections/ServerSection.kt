@@ -24,7 +24,9 @@ import androidx.compose.runtime.remember
 import anystream.LocalAnyStreamClient
 import anystream.components.Avatar
 import anystream.models.PlaybackMethod
+import anystream.models.PlaybackReason
 import anystream.models.PlaybackSession
+import anystream.models.TranscodeSession
 import anystream.models.UserPublic
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
@@ -206,7 +208,8 @@ private fun ActiveStreamsTable() {
                     user = user,
                     mediaLookup = lookup,
                     methodLabel = methodLabel(stream),
-                    reasons = stream.reasons.joinToString { it.name.lowercase().replace('_', ' ') },
+                    reasons = reasonsLabel(stream.reasons),
+                    encoder = stream.transcode?.let(::encoderLabel),
                     isEncoding = stream.method == PlaybackMethod.HLS_PARTIAL || stream.method == PlaybackMethod.HLS_FULL,
                     showDivider = index < streams.size - 1,
                 )
@@ -226,12 +229,49 @@ private fun methodLabel(session: PlaybackSession): String {
     }
 }
 
+/** Null when the video isn't encoded. */
+internal fun encoderLabel(transcode: TranscodeSession): String? {
+    val encoder = transcode.videoEncoder ?: return null
+    if (!transcode.isHardwareEncoded) return "Software"
+    val name = when (val suffix = encoder.substringAfterLast('_')) {
+        "qsv" -> "Quick Sync"
+        "videotoolbox" -> "VideoToolbox"
+        else -> suffix.uppercase()
+    }
+    return "Hardware ($name)"
+}
+
+internal fun reasonsLabel(reasons: Set<PlaybackReason>): String =
+    reasons
+        .joinToString { reason ->
+            when (reason) {
+                PlaybackReason.CONTAINER -> "file format"
+                PlaybackReason.VIDEO_CODEC -> "video codec"
+                PlaybackReason.VIDEO_PROFILE -> "video profile"
+                PlaybackReason.VIDEO_LEVEL -> "video level"
+                PlaybackReason.VIDEO_BIT_DEPTH -> "color depth"
+                PlaybackReason.VIDEO_SIZE -> "resolution or frame rate"
+                PlaybackReason.VIDEO_DYNAMIC_RANGE -> "HDR"
+                PlaybackReason.VIDEO_TAG -> "video format tag"
+                PlaybackReason.VIDEO_INTERLACED -> "interlaced video"
+                PlaybackReason.VIDEO_ROTATION -> "rotated video"
+                PlaybackReason.AUDIO_CODEC -> "audio codec"
+                PlaybackReason.AUDIO_PROFILE -> "audio profile"
+                PlaybackReason.AUDIO_CHANNELS -> "audio channels"
+                PlaybackReason.AUDIO_TRACK -> "chosen audio track"
+                PlaybackReason.KEYFRAMES -> "too few keyframes"
+                PlaybackReason.QUALITY -> "quality chosen by the user"
+                PlaybackReason.PLAYER_FAILED -> "playback failed before"
+            }
+        }.replaceFirstChar(Char::uppercase)
+
 @Composable
 private fun StreamRow(
     user: UserPublic,
     mediaLookup: MediaLookupResponse,
     methodLabel: String,
     reasons: String,
+    encoder: String?,
     isEncoding: Boolean,
     showDivider: Boolean,
 ) {
@@ -261,6 +301,7 @@ private fun StreamRow(
         Pill(tone = PillTone.Muted) { Text("Streaming") }
         Div({ style { fontSize(11.px) } }) {
             Div({ style { color(Color(if (isEncoding) "#ffb347" else "#7cf2a0")) } }) { Text(methodLabel) }
+            encoder?.let { Div { Text(it) } }
             if (reasons.isNotEmpty()) {
                 Div({ style { opacity(0.55) } }) { Text(reasons) }
             }

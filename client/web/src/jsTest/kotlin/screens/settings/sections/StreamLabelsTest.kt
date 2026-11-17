@@ -1,0 +1,74 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.screens.settings.sections
+
+import anystream.models.MediaLinkId
+import anystream.models.PlaybackReason
+import anystream.models.PlaybackSessionId
+import anystream.models.TranscodeDecision
+import anystream.models.TranscodeSession
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class StreamLabelsTest {
+    private fun label(
+        encoder: String?,
+        isHardware: Boolean = true,
+    ) = encoderLabel(
+        TranscodeSession(
+            sessionId = PlaybackSessionId("session"),
+            mediaLinkId = MediaLinkId("link"),
+            mediaPath = "",
+            outputPath = "",
+            ffmpegCommand = "",
+            runtime = 0.0,
+            segmentCount = 0,
+            segmentLength = 0,
+            startSegment = 0,
+            endSegment = 0,
+            startTime = 0.0,
+            endTime = 0.0,
+            lastTranscodedSegment = 0,
+            state = TranscodeSession.State.RUNNING,
+            transcodedSegments = emptyList(),
+            transcodeDecision = TranscodeDecision.FULL,
+            videoEncoder = encoder,
+            isHardwareEncoded = isHardware,
+        ),
+    )
+
+    @Test
+    fun namesTheEncoder() {
+        assertEquals("Hardware (NVENC)", label("h264_nvenc"))
+        assertEquals("Hardware (Quick Sync)", label("h264_qsv"))
+        assertEquals("Hardware (VideoToolbox)", label("h264_videotoolbox"))
+        assertEquals("Hardware (VAAPI)", label("h264_vaapi"))
+        assertEquals("Software", label("libx264", isHardware = false))
+        assertEquals(null, label(null, isHardware = false))
+    }
+
+    @Test
+    fun joinsReasons() {
+        assertEquals("", reasonsLabel(emptySet()))
+        assertEquals("Quality chosen by the user", reasonsLabel(setOf(PlaybackReason.QUALITY)))
+        assertEquals(
+            "HDR, audio codec",
+            reasonsLabel(setOf(PlaybackReason.VIDEO_DYNAMIC_RANGE, PlaybackReason.AUDIO_CODEC)),
+        )
+    }
+}

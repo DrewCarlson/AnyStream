@@ -23,9 +23,16 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import anystream.client.AnyStreamClient
 import anystream.di.AppGraph
 import anystream.presentation.app.AppModel
 import anystream.presentation.app.AppUiModel
@@ -38,9 +45,11 @@ import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.search.SearchScreenModel
+import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.presentation.welcome.WelcomeScreenModel
 import anystream.routing.Routes
 import anystream.ui.components.BottomNavigation
+import anystream.ui.components.SideNavigation
 import anystream.ui.home.HomeScreen
 import anystream.ui.login.LoginScreen
 import anystream.ui.login.SignupScreen
@@ -50,19 +59,29 @@ import anystream.ui.media.MediaScreen
 import anystream.ui.profile.DevicePairingScannerScreen
 import anystream.ui.profile.ProfileScreen
 import anystream.ui.search.SearchScreen
+import anystream.ui.settings.MaxQualityRow
+import anystream.ui.settings.PlaybackSettingsScreen
 import anystream.ui.theme.AppTheme
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.asImageProvider
 import anystream.ui.video.VideoPlayer
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeProgressive
-import dev.chrisbanes.haze.blur.LocalHazeBlurStyle
 import dev.chrisbanes.haze.blur.blurEffect
 import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
 
 val LocalAppGraph = compositionLocalOf<AppGraph> { error("No AppGraph provided") }
+
+/** From this width on, the tabs move from the bottom to the side. */
+private val WideWindowWidth = 600.dp
 
 @Composable
 fun App(
@@ -71,72 +90,143 @@ fun App(
     modifier: Modifier = Modifier,
 ) {
     val client = appGraph.client
+    val appUiModel = appModel.appUiModel
+    ReceiveNotifications(client)
     val hazeState = remember { HazeState() }
+    val scrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    val isWide = LocalWindowInfo.current.containerDpSize.width >= WideWindowWidth
+    val hasNavigationRail = isWide && appUiModel.showNavigationRail
+    // The navigation rail already keeps its side free.
+    val sideInsets = WindowInsets.safeDrawing.only(
+        if (hasNavigationRail) WindowInsetsSides.End else WindowInsetsSides.Horizontal,
+    )
+    val onTabClick = { route: Routes ->
+        if (appUiModel.showBottomNavigation && route == appUiModel.selectedRoute) {
+            scrollToTopRequests.tryEmit(Unit)
+        } else {
+            appUiModel.onNavigateToRoot(route)
+        }
+        Unit
+    }
 
     CompositionLocalProvider(
         LocalImageProvider provides client.asImageProvider(),
         LocalAppGraph provides appGraph,
-        LocalHazeBlurStyle provides HazeMaterials.ultraThin(),
     ) {
         AppTheme {
-            Scaffold(
-                modifier = modifier
-                    .fillMaxSize()
-                    .consumeWindowInsets(WindowInsets.statusBars),
-                topBar = {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .hazeEffect(hazeState) {
-                                blurEffect {
-                                    progressive = HazeProgressive.verticalGradient(
-                                        startIntensity = 0.6f,
-                                        endIntensity = 0f,
-                                    )
-                                }
-                            },
-                    ) {
-                        TopAppBar(
-                            title = {},
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = Color.Transparent,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(
-                                    WindowInsets.statusBars
-                                        .asPaddingValues()
-                                        .calculateTopPadding(),
-                                ),
-                        )
-                    }
-                },
-                bottomBar = {
-                    AnimatedVisibility(
-                        visible = appModel.appUiModel.showBottomNavigation,
-                        enter = slideInVertically { it } + fadeIn(),
-                        exit = slideOutVertically { it } + fadeOut(),
-                        label = "bottom-navigation-visibility-animation",
-                    ) {
-                        BottomNavigation(
-                            modifier = Modifier
-                                .hazeEffect(hazeState),
-                            selectedRoute = appModel.appUiModel.selectedRoute,
-                            onRouteChange = appModel.appUiModel.onNavigateToRoot,
-                        )
-                    }
-                },
-            ) { padding ->
-                Box(
-                    // Video can't be drawn into the layer that is recorded for blurring.
+            // The style takes its tint from the theme.
+            val blurStyle = HazeMaterials.ultraThin()
+            Row(modifier = modifier.fillMaxSize()) {
+                if (hasNavigationRail) {
+                    SideNavigation(selectedRoute = appUiModel.selectedRoute, onRouteChange = onTabClick)
+                }
+                Scaffold(
                     modifier = Modifier
-                        .then(if (appModel.appUiModel.screen is VideoPlayerModel) Modifier else Modifier.hazeSource(hazeState))
-                        .fillMaxSize(),
-                ) {
-                    DisplayScreenModel(appModel.appUiModel, padding)
+                        .weight(1f)
+                        .consumeWindowInsets(WindowInsets.statusBars),
+                    contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Vertical),
+                    topBar = {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .hazeEffect(hazeState) {
+                                    blurEffect {
+                                        style = blurStyle
+                                        progressive = HazeProgressive.verticalGradient(
+                                            startIntensity = 0.6f,
+                                            endIntensity = 0f,
+                                        )
+                                    }
+                                },
+                        ) {
+                            TopAppBar(
+                                title = {},
+                                colors = TopAppBarDefaults.topAppBarColors(
+                                    containerColor = Color.Transparent,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(
+                                        WindowInsets.statusBars
+                                            .asPaddingValues()
+                                            .calculateTopPadding(),
+                                    ),
+                            )
+                        }
+                    },
+                    bottomBar = {
+                        AnimatedVisibility(
+                            visible = appUiModel.showBottomNavigation && !isWide,
+                            enter = slideInVertically { it } + fadeIn(),
+                            exit = slideOutVertically { it } + fadeOut(),
+                            label = "bottom-navigation-visibility-animation",
+                        ) {
+                            BottomNavigation(
+                                modifier = Modifier
+                                    .hazeEffect(hazeState) { blurEffect { style = blurStyle } },
+                                selectedRoute = appUiModel.selectedRoute,
+                                onRouteChange = onTabClick,
+                            )
+                        }
+                    },
+                ) { padding ->
+                    Box(
+                        modifier = Modifier
+                            .then(
+                                when (appUiModel.screen) {
+                                    // Video can't be drawn into the layer that is recorded for blurring.
+                                    is VideoPlayerModel -> Modifier
+
+                                    is PairingScannerScreenModel -> Modifier.hazeSource(hazeState)
+
+                                    else -> Modifier.hazeSource(hazeState).windowInsetsPadding(sideInsets)
+                                },
+                            ).fillMaxSize(),
+                    ) {
+                        KeepScreenStates(appUiModel) {
+                            DisplayScreenModel(appUiModel, padding, scrollToTopRequests)
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+/** Keeps open screens up to date while the app is visible. The server only accepts connections of users. */
+@Composable
+private fun ReceiveNotifications(client: AnyStreamClient) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(client, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            client.user.authenticated.collectLatest { isAuthenticated ->
+                if (!isAuthenticated) return@collectLatest
+                client.notifications.start()
+                try {
+                    awaitCancellation()
+                } finally {
+                    withContext(NonCancellable) { client.notifications.stop() }
+                }
+            }
+        }
+    }
+}
+
+/** Open screens are where the user left them, like their scroll position, when going back. */
+@Composable
+internal fun KeepScreenStates(
+    appUiModel: AppUiModel,
+    content: @Composable () -> Unit,
+) {
+    val states = rememberSaveableStateHolder()
+    if (appUiModel.screen is VideoPlayerModel) {
+        // The next episode is a new screen, but has to continue in the same player.
+        content()
+    } else {
+        states.SaveableStateProvider(appUiModel.screenKeys.last(), content)
+    }
+    SideEffect {
+        (states.keys - appUiModel.screenKeys.toSet()).forEach(states::removeState)
     }
 }
 
@@ -144,23 +234,16 @@ fun App(
 private fun DisplayScreenModel(
     appUiModel: AppUiModel,
     padding: PaddingValues,
+    scrollToTopRequests: Flow<Unit>,
 ) {
     val screen = appUiModel.screen
     @Suppress("DEPRECATION")
     BackHandler(
-        enabled = screen is LibraryScreenModel ||
-            screen is MediaScreenModel ||
-            screen is PairingScannerScreenModel ||
-            screen is SignupScreenModel,
+        enabled = appUiModel.canGoBack,
         onBack = {
             val isCreatingAccount = screen is SignupScreenModel && screen.isInputLocked
             if (!isCreatingAccount) appUiModel.goBack()
         },
-    )
-    @Suppress("DEPRECATION")
-    BackHandler(
-        enabled = screen is SearchScreenModel,
-        onBack = { appUiModel.onNavigateToRoot(Routes.Home) },
     )
     when (val screenModel = screen) {
         is WelcomeScreenModel -> {
@@ -189,6 +272,7 @@ private fun DisplayScreenModel(
                 onViewTvShowsClick = { libraryId ->
                     appUiModel.navigate(Routes.Library(libraryId))
                 },
+                scrollToTopRequests = scrollToTopRequests,
             )
         }
 
@@ -217,6 +301,17 @@ private fun DisplayScreenModel(
                 modifier = Modifier
                     .padding(padding)
                     .consumeWindowInsets(padding),
+            )
+        }
+
+        is PlaybackSettingsScreenModel -> {
+            PlaybackSettingsScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(padding)
+                    .consumeWindowInsets(padding),
+                onBackClick = { appUiModel.goBack() },
+                deviceSettings = { MaxQualityRow() },
             )
         }
 
@@ -270,6 +365,7 @@ private fun DisplayScreenModel(
                 onPlayMediaClick = { mediaLinkId ->
                     appUiModel.navigate(Routes.Player(mediaLinkId))
                 },
+                scrollToTopRequests = scrollToTopRequests,
             )
         }
 

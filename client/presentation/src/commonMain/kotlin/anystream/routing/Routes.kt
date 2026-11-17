@@ -72,6 +72,10 @@ sealed class Routes {
         override val path: String = "profile"
     }
 
+    data object PlaybackSettings : Routes() {
+        override val path: String = "settings/playback"
+    }
+
     companion object {
         val LOGIN_STACK = listOf(Welcome, Login)
 
@@ -86,6 +90,7 @@ sealed class Routes {
                 Home,
                 is Library,
                 PairingScanner,
+                PlaybackSettings,
                 is Player,
                 Profile,
                 Search,

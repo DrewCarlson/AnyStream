@@ -56,16 +56,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import anystream.client.PlayerTracks
 import anystream.client.PlayerTracks.SubtitleStatus
+import anystream.models.VideoQuality
 import anystream.ui.util.noRippleClickable
 
 private val TWO_COLUMNS_WIDTH = 560.dp
+private val THREE_COLUMNS_WIDTH = 800.dp
 
-/** Lets the user choose the audio and the subtitles. */
+/** Lets the user choose the audio, the subtitles and the quality. */
 @Composable
 internal fun TracksPanel(
     tracks: PlayerTracks.State,
+    qualities: PlayerHandle.Qualities,
     onSelectAudio: (index: Int) -> Unit,
     onSelectSubtitles: (id: String?) -> Unit,
+    onSelectQuality: (VideoQuality?) -> Unit,
     onClose: () -> Unit,
 ) {
     @Suppress("DEPRECATION")
@@ -78,24 +82,29 @@ internal fun TracksPanel(
     ) {
         // Behind the panel, because screen readers would see a button around it as one element.
         Box(Modifier.matchParentSize().noRippleClickable(onClick = onClose).semantics { contentDescription = "Close" })
+        val hasQualities = qualities.options.isNotEmpty()
         val panel = Modifier
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(24.dp)
-            .widthIn(max = 760.dp)
+            .widthIn(max = if (hasQualities) 960.dp else 760.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(Color(0xFF181A20))
             // Taps between the tracks don't close it.
             .pointerInput(Unit) { detectTapGestures {} }
             .padding(12.dp)
-        if (maxWidth >= TWO_COLUMNS_WIDTH) {
+        if (maxWidth >= if (hasQualities) THREE_COLUMNS_WIDTH else TWO_COLUMNS_WIDTH) {
             Row(panel, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AudioTracks(tracks, onSelectAudio, Modifier.weight(1f).verticalScroll(rememberScrollState()))
                 SubtitleTracks(tracks, onSelectSubtitles, Modifier.weight(1f).verticalScroll(rememberScrollState()))
+                if (hasQualities) {
+                    Qualities(qualities, onSelectQuality, Modifier.weight(1f).verticalScroll(rememberScrollState()))
+                }
             }
         } else {
             Column(panel.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 AudioTracks(tracks, onSelectAudio)
                 SubtitleTracks(tracks, onSelectSubtitles)
+                if (hasQualities) Qualities(qualities, onSelectQuality)
             }
         }
     }
@@ -139,6 +148,21 @@ private fun SubtitleTracks(
                 isSelected = isSelected,
                 isEnabled = !track.isImage,
             ) { onSelect(track.id) }
+        }
+    }
+}
+
+@Composable
+private fun Qualities(
+    qualities: PlayerHandle.Qualities,
+    onSelect: (VideoQuality?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.fillMaxWidth().selectableGroup()) {
+        TracksTitle("Quality")
+        TrackRow("Original", isSelected = qualities.selected == null, detail = qualities.original?.label) { onSelect(null) }
+        qualities.options.forEach { quality ->
+            TrackRow(quality.label, isSelected = quality == qualities.selected) { onSelect(quality) }
         }
     }
 }

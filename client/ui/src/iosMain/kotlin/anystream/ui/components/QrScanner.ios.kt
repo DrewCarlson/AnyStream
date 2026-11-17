@@ -18,11 +18,8 @@
 package anystream.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
@@ -51,9 +48,12 @@ private enum class PermissionState {
 }
 
 @Composable
+internal actual fun isQrScannerSupported(): Boolean = true
+
+@Composable
 internal actual fun QrScannerNative(
     onScan: (String) -> Unit,
-    onClose: () -> Unit,
+    onError: (String) -> Unit,
     modifier: Modifier,
 ) {
     val permissionState by produceState<PermissionState>(PermissionState.UNSET) {
@@ -90,32 +90,13 @@ internal actual fun QrScannerNative(
         }
 
         PermissionState.DENIED -> {
-            PermissionDeniedDialog(onClose = onClose)
+            val currentOnError by rememberUpdatedState(onError)
+            LaunchedEffect(Unit) { currentOnError(CAMERA_DENIED) }
         }
 
         PermissionState.UNSET -> {
             // waiting for permission result
         }
-    }
-}
-
-@Composable
-private fun PermissionDeniedDialog(onClose: () -> Unit) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("Camera permission denied")
-        /*
-NSURL.URLWithString(UIApplicationOpenSettingsURLString)
-?.let {
-    UIApplication.sharedApplication.openURL(it, options = emptyMap<Any?, Any>()) { success ->
-        if (!success) {
-            // todo: display feedback when settings co
-        }
-    }
-}
-         */
     }
 }
 

@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.models.api.CreateSessionResponse
 import anystream.presentation.core.Presenter
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -46,6 +47,8 @@ class PairingScannerScreenPresenter(
     override fun model(props: PairingScannerScreenProps): PairingScannerScreenModel {
         var scannedCode by remember { mutableStateOf<String?>(null) }
 
+        var hasFailed by remember { mutableStateOf(false) }
+
         LaunchedEffect(scannedCode) {
             val currentCode = scannedCode
             if (currentCode != null) {
@@ -53,16 +56,22 @@ class PairingScannerScreenPresenter(
                     .filterNotNull()
                     .first()
                 try {
-                    client.user.login(user.username, currentCode, pairing = true)
-                    props.onPairingCompleted()
-                } catch (e: Throwable) {
-                    if (e is CancellationException) throw e
-                    e.printStackTrace()
+                    val response = client.user.login(user.username, currentCode, pairing = true)
+                    if (response is CreateSessionResponse.Success) props.onPairingCompleted() else hasFailed = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    hasFailed = true
                 }
             }
         }
 
         return PairingScannerScreenModel(
+            hasFailed = hasFailed,
+            onRetry = {
+                hasFailed = false
+                scannedCode = null
+            },
             onScanned = { data ->
                 if (scannedCode == null) {
                     scannedCode = data

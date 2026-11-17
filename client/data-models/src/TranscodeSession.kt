@@ -37,6 +37,9 @@ data class TranscodeSession(
     val state: State,
     val transcodedSegments: List<Int>,
     val transcodeDecision: TranscodeDecision,
+    /** The ffmpeg name of the encoder, null when the video is copied. */
+    val videoEncoder: String? = null,
+    val isHardwareEncoded: Boolean = false,
 ) {
     enum class State {
         IDLE,

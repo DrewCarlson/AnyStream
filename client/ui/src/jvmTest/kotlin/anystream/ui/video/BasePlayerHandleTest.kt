@@ -18,6 +18,7 @@
 package anystream.ui.video
 
 import anystream.client.AnyStreamClient
+import anystream.client.PlaybackPreferences
 import anystream.client.SessionDataStore
 import anystream.client.SessionManager
 import anystream.client.json
@@ -32,6 +33,7 @@ import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
 import anystream.models.TrackChoice
 import anystream.models.UserId
+import anystream.models.VideoQuality
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -68,6 +70,10 @@ private val SAVED_POSITION = 5.minutes
 
 private val AUDIO_TRACKS = listOf(AudioTrack(0, "aac"), AudioTrack(1, "aac"))
 
+private val ORIGINAL_QUALITY = VideoQuality(1080, 10_000_000)
+
+private val QUALITIES = listOf(VideoQuality(1080, 8_000_000), VideoQuality(720, 4_000_000))
+
 private class FakePlayerHandle(
     client: AnyStreamClient,
 ) : BasePlayerHandle(client, Dispatchers.Default.limitedParallelism(1)) {
@@ -102,83 +108,110 @@ private class FakePlayerHandle(
     suspend fun awaitError() = stateFlow.first { it == PlayerHandle.State.ERROR }
 }
 
-/** The server prefers the original file, then encodes everything. */
+/** The server prefers the original file, then encodes everything. It always encodes for a lower quality. */
 class BasePlayerHandleTest :
     FunSpec({
         class TestPlayer(
             val player: FakePlayerHandle,
             val requests: Channel<PlaybackRequest>,
+            /** The last position of every media link, once its session has ended. */
+            val ended: Channel<Pair<String, Duration?>>,
+            val preferences: PlaybackPreferences,
             /** Whether the server still delivers the stream. */
             val onReachableCheck: (suspend () -> Boolean) -> Unit,
         )
 
-        fun withPlayer(block: suspend TestPlayer.() -> Unit) =
-            testApplication {
-                val requests = Channel<PlaybackRequest>(Channel.UNLIMITED)
-                var isReachable: suspend () -> Boolean = { true }
-                application {
-                    install(WebSockets)
-                    routing {
-                        get("/media") { call.respond(if (isReachable()) HttpStatusCode.OK else HttpStatusCode.NotFound) }
-                        webSocket("/api/ws/stream/link/state") {
-                            incoming.receive() // token
-                            val request = json.decodeFromString<PlaybackRequest>((incoming.receive() as Frame.Text).readText())
-                            requests.send(request)
-                            val method = if (request.failedMethod == null) PlaybackMethod.DIRECT else PlaybackMethod.HLS_FULL
-                            val state = PlaybackState(
-                                id = PlaybackStateId("token-$method"),
-                                mediaLinkId = MediaLinkId("link"),
-                                metadataId = MetadataId("movie"),
-                                userId = UserId("user"),
-                                position = SAVED_POSITION,
-                                runtime = 1.hours,
-                                createdAt = Clock.System.now(),
-                                updatedAt = Clock.System.now(),
-                            )
-                            val source = json.encodeToJsonElement(
-                                PlaybackSource(
-                                    url = "/media",
-                                    mimeType = "video/mp4",
-                                    method = method,
-                                    audioTrack = request.tracks?.audioTrack ?: 0,
-                                    audioTracks = AUDIO_TRACKS,
-                                ),
-                            )
-                            send(JsonObject(json.encodeToJsonElement(state).jsonObject + ("source" to source)).toString())
-                            for (frame in incoming) Unit
+        fun withPlayer(
+            qualities: List<VideoQuality> = QUALITIES,
+            maxQuality: VideoQuality? = null,
+            block: suspend TestPlayer.() -> Unit,
+        ) = testApplication {
+            val requests = Channel<PlaybackRequest>(Channel.UNLIMITED)
+            val ended = Channel<Pair<String, Duration?>>(Channel.UNLIMITED)
+            var isReachable: suspend () -> Boolean = { true }
+            application {
+                install(WebSockets)
+                routing {
+                    get("/media") { call.respond(if (isReachable()) HttpStatusCode.OK else HttpStatusCode.NotFound) }
+                    webSocket("/api/ws/stream/{id}/state") {
+                        val id = checkNotNull(call.parameters["id"])
+                        incoming.receive() // token
+                        val request = json.decodeFromString<PlaybackRequest>((incoming.receive() as Frame.Text).readText())
+                        requests.send(request)
+                        val quality = request.quality.takeIf { it in qualities }
+                        val method = if (request.failedMethod == null &&
+                            quality == null
+                        ) {
+                            PlaybackMethod.DIRECT
+                        } else {
+                            PlaybackMethod.HLS_FULL
                         }
+                        val state = PlaybackState(
+                            id = PlaybackStateId("token-$method"),
+                            mediaLinkId = MediaLinkId(id),
+                            metadataId = MetadataId("movie"),
+                            userId = UserId("user"),
+                            position = SAVED_POSITION,
+                            runtime = 1.hours,
+                            createdAt = Clock.System.now(),
+                            updatedAt = Clock.System.now(),
+                        )
+                        val source = json.encodeToJsonElement(
+                            PlaybackSource(
+                                url = "/media",
+                                mimeType = "video/mp4",
+                                method = method,
+                                audioTrack = request.tracks?.audioTrack ?: 0,
+                                audioTracks = AUDIO_TRACKS,
+                                qualities = qualities,
+                                quality = quality,
+                                originalQuality = ORIGINAL_QUALITY.takeIf { qualities.isNotEmpty() },
+                            ),
+                        )
+                        send(JsonObject(json.encodeToJsonElement(state).jsonObject + ("source" to source)).toString())
+                        var position: Duration? = null
+                        for (frame in incoming) {
+                            position = json.decodeFromString<PlaybackState>((frame as Frame.Text).readText()).position
+                        }
+                        ended.send(id to position)
                     }
-                }
-                val storage = object : SessionDataStore {
-                    private val map = ConcurrentHashMap<String, String>()
-
-                    override fun read(key: String) = map[key]
-
-                    override fun write(
-                        key: String,
-                        value: String,
-                    ) {
-                        map[key] = value
-                    }
-
-                    override fun remove(key: String) {
-                        map.remove(key)
-                    }
-                }
-                val sessionManager = SessionManager(storage).apply { writeToken("token") }
-                val http = createClient { install(ClientWebSockets) }
-                val player = FakePlayerHandle(AnyStreamClient("http://localhost", http, sessionManager, storage))
-                try {
-                    withTimeout(30.seconds) {
-                        player.loadMediaLink(MediaLinkId("link"))
-                        requests.receive().failedMethod shouldBe null
-                        player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
-                        TestPlayer(player, requests) { isReachable = it }.block()
-                    }
-                } finally {
-                    player.dispose()
                 }
             }
+            val storage = object : SessionDataStore {
+                private val map = ConcurrentHashMap<String, String>()
+
+                override fun read(key: String) = map[key]
+
+                override fun write(
+                    key: String,
+                    value: String,
+                ) {
+                    map[key] = value
+                }
+
+                override fun remove(key: String) {
+                    map.remove(key)
+                }
+            }
+            val sessionManager = SessionManager(storage).apply { writeToken("token") }
+            val http = createClient { install(ClientWebSockets) }
+            val client = AnyStreamClient("http://localhost", http, sessionManager, storage)
+            client.playbackPreferences.maxQuality = maxQuality
+            val player = FakePlayerHandle(client)
+            try {
+                withTimeout(30.seconds) {
+                    player.loadMediaLink(MediaLinkId("link"))
+                    requests.receive().run {
+                        failedMethod shouldBe null
+                        quality shouldBe maxQuality
+                    }
+                    player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
+                    TestPlayer(player, requests, ended, client.playbackPreferences) { isReachable = it }.block()
+                }
+            } finally {
+                player.dispose()
+            }
+        }
 
         test("a format that can't be played falls back, then fails, and a retry starts over") {
             withPlayer {
@@ -267,6 +300,88 @@ class BasePlayerHandleTest :
                 player.seekTo(ZERO)
                 player.selectAudioTrack(1)
                 player.opened.receive() shouldBe (PlaybackMethod.DIRECT to ZERO)
+            }
+        }
+
+        test("the next episode ends the finished one and starts at its own position") {
+            withPlayer {
+                player.seekTo(1.hours)
+                player.pause()
+                player.loadMediaLink(MediaLinkId("next"))
+                ended.receive() shouldBe ("link" to 1.hours)
+                requests.receive().replaces shouldBe null
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
+                player.playWhenReadyFlow.value shouldBe true
+            }
+        }
+
+        test("another quality continues at the same position and is remembered") {
+            withPlayer {
+                player.qualitiesFlow.value shouldBe PlayerHandle.Qualities(QUALITIES, selected = null, ORIGINAL_QUALITY)
+                player.selectAudioTrack(1)
+                requests.receive()
+                player.opened.receive()
+                player.pause()
+                player.seekTo(6.minutes)
+
+                player.selectQuality(QUALITIES[1])
+                requests.receive().run {
+                    quality shouldBe QUALITIES[1]
+                    tracks shouldBe TrackChoice(audioTrack = 1)
+                    failedMethod shouldBe null
+                    replaces shouldBe "token-DIRECT"
+                }
+                // The menu stays while the session loads.
+                player.qualitiesFlow.value shouldBe PlayerHandle.Qualities(QUALITIES, QUALITIES[1], ORIGINAL_QUALITY)
+                player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to 6.minutes)
+                player.qualitiesFlow.value.selected shouldBe QUALITIES[1]
+                player.playWhenReadyFlow.value shouldBe false
+                preferences.maxQuality shouldBe QUALITIES[1]
+
+                player.selectQuality(null)
+                requests.receive().quality shouldBe null
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to 6.minutes)
+                player.qualitiesFlow.value.selected shouldBe null
+                preferences.maxQuality shouldBe null
+            }
+        }
+
+        test("the selected quality isn't loaded again") {
+            val unused = VideoQuality(2160, 40_000_000)
+            withPlayer(maxQuality = unused) {
+                // The file is within the stored quality, so it is played as it is.
+                player.qualitiesFlow.value.selected shouldBe null
+                player.selectQuality(null)
+                player.selectAudioTrack(1)
+                requests.receive().run {
+                    tracks shouldBe TrackChoice(audioTrack = 1)
+                    quality shouldBe unused
+                }
+                preferences.maxQuality shouldBe unused
+            }
+        }
+
+        test("a lower quality can be chosen after an error") {
+            withPlayer {
+                player.failWith(isUnplayable = true)
+                requests.receive()
+                player.opened.receive()
+                player.failWith(isUnplayable = true)
+                player.awaitError()
+
+                player.selectQuality(QUALITIES[1])
+                requests.receive().run {
+                    quality shouldBe QUALITIES[1]
+                    failedMethod shouldBe PlaybackMethod.DIRECT
+                }
+                player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to SAVED_POSITION)
+                player.errorMessageFlow.value shouldBe null
+            }
+        }
+
+        test("there is nothing to choose from an older server") {
+            withPlayer(qualities = emptyList()) {
+                player.qualitiesFlow.value shouldBe PlayerHandle.Qualities()
             }
         }
 

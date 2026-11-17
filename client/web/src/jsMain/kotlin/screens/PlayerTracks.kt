@@ -22,7 +22,9 @@ import anystream.client.PlayerTracks
 import anystream.client.PlayerTracks.SubtitleStatus
 import anystream.client.isAtTop
 import anystream.client.toSpans
+import anystream.models.PlaybackSource
 import anystream.models.SubtitleCue
+import anystream.models.VideoQuality
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
@@ -79,20 +81,33 @@ private fun CueList(
     }
 }
 
-/** Lets the user choose the audio and the subtitles. */
+/** The [options] next to the original quality, which is [selected] when it is null. */
+data class QualityState(
+    val options: List<VideoQuality> = emptyList(),
+    val selected: VideoQuality? = null,
+    val original: VideoQuality? = null,
+) {
+    constructor(source: PlaybackSource) : this(source.qualities, source.quality, source.originalQuality)
+
+    val hasChoice: Boolean get() = options.isNotEmpty()
+}
+
+/** Lets the user choose the audio, the subtitles and the quality. */
 @Composable
 fun TracksMenu(
     tracks: PlayerTracks.State,
+    quality: QualityState,
     onSelectAudio: (index: Int) -> Unit,
     onSelectSubtitles: (id: String?) -> Unit,
+    onSelectQuality: (VideoQuality?) -> Unit,
 ) {
     Div({
         classes("position-absolute", "end-0", "d-flex", "flex-wrap", "rounded", "text-white", "overflow-auto", "m-3", "p-2")
         style {
             bottom(100.px)
             property("z-index", 2)
-            property("max-width", "min(640px, calc(100vw - 32px))")
-            property("max-height", "calc(100vh - 200px)")
+            property("max-width", "min(800px, calc(100vw - 32px))")
+            property("max-height", "calc(100% - 192px)")
             backgroundColor(rgba(24, 26, 32, .95))
             fontSize(14.px)
         }
@@ -119,6 +134,16 @@ fun TracksMenu(
                     },
                     isEnabled = !track.isImage,
                 ) { onSelectSubtitles(track.id) }
+            }
+        }
+        if (quality.hasChoice) {
+            TrackList("Quality") {
+                TrackButton("Original", isSelected = quality.selected == null, detail = quality.original?.label) {
+                    onSelectQuality(null)
+                }
+                quality.options.forEach { option ->
+                    TrackButton(option.label, isSelected = option == quality.selected) { onSelectQuality(option) }
+                }
             }
         }
     }

@@ -64,10 +64,12 @@ fun MediaScreen(
 ) {
     when (model) {
         is MediaScreenModel.Loaded -> {
-            // A new title must not inherit the scroll position of the previous one.
-            key(model.response) {
+            val mediaItem = remember(model.response) { model.response.asMediaItem() }
+            // A new title must not inherit the scroll position of the previous one, an update keeps it.
+            key(mediaItem.mediaId) {
                 MediaDetails(
                     model = model,
+                    mediaItem = mediaItem,
                     onPlayClick = onPlayClick,
                     onMetadataClick = onMetadataClick,
                     onBackClick = onBackClick,
@@ -110,13 +112,13 @@ private fun MediaStatusScreen(
 @Composable
 private fun MediaDetails(
     model: MediaScreenModel.Loaded,
+    mediaItem: MediaItem,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val response = model.response
-    val mediaItem = remember(response) { response.asMediaItem() }
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()

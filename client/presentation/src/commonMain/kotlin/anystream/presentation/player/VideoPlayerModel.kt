@@ -23,5 +23,5 @@ import anystream.presentation.core.ScreenModel
 data class VideoPlayerModel(
     val mediaLinkId: MediaLinkId,
     val onClose: () -> Unit,
-    val onPlayNext: (mediaLinkId: MediaLinkId) -> Unit,
+    val onPlayEpisode: (mediaLinkId: MediaLinkId) -> Unit,
 ) : ScreenModel

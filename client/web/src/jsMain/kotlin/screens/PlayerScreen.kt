@@ -32,8 +32,12 @@ import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MovieResponse
+import anystream.models.api.UpNext
 import anystream.models.toMediaItem
 import anystream.playerMediaLinkId
+import anystream.presentation.player.AdjacentEpisodes
+import anystream.presentation.player.NextEpisodeOffer
+import anystream.presentation.player.findAdjacentEpisodes
 import anystream.util.BifFileReader
 import anystream.util.PlaybackCheck
 import anystream.util.formatProgressAndRuntime
@@ -72,6 +76,8 @@ private const val CONTROL_HIDE_DELAY = 2_750L
 
 private const val PLAYBACK_FAILED = "This video could not be played"
 
+private const val PLAYER_MENU = "Playback options"
+
 private const val ERROR_DECODE = 3
 
 /** Also reported when the url can't be loaded, so this only counts as unplayable if the server still delivers it. */
@@ -99,23 +105,31 @@ private fun HTMLVideoElement.awaitFrame(onFrame: () -> Unit) {
 
 @Composable
 fun PlayerScreen(mediaLinkId: MediaLinkId) {
-    key(mediaLinkId) {
-        var isInMiniMode by remember { mutableStateOf(false) }
-        var attempt by remember { mutableStateOf(0) }
-        var resumePosition by remember { mutableStateOf<Duration?>(null) }
-        var lastToken by remember { mutableStateOf<String?>(null) }
-        var attempts by remember { mutableStateOf(PlaybackAttempts()) }
-        var playWhenReady by remember { mutableStateOf(true) }
-        val client = LocalAnyStreamClient.current
-        val scope = rememberCoroutineScope()
-        val tracks = remember { PlayerTracks(client.stream, scope) }
-        val restart = { position: Duration?, token: String? ->
-            resumePosition = position ?: resumePosition
-            lastToken = token ?: lastToken
-            attempt += 1
-        }
-        // Kept for all attempts, because the browser leaves fullscreen when the element is removed.
-        PlayerContainer(isInMiniMode) { isFullscreen, setFullscreen ->
+    // The next episode stays small, everything else opens large.
+    var miniMediaLinkId by remember { mutableStateOf<MediaLinkId?>(null) }
+    val isInMiniMode = miniMediaLinkId == mediaLinkId
+    LaunchedEffect(mediaLinkId) {
+        // Otherwise coming back to it with the previous or next episode would make the player small.
+        if (miniMediaLinkId != mediaLinkId) miniMediaLinkId = null
+    }
+    // Kept for all episodes and attempts, because the browser leaves fullscreen when the element is removed.
+    PlayerContainer(isInMiniMode) { isFullscreen, setFullscreen ->
+        key(mediaLinkId) {
+            var attempt by remember { mutableStateOf(0) }
+            var resumePosition by remember { mutableStateOf<Duration?>(null) }
+            var lastToken by remember { mutableStateOf<String?>(null) }
+            var attempts by remember { mutableStateOf(PlaybackAttempts()) }
+            var playWhenReady by remember { mutableStateOf(true) }
+            val client = LocalAnyStreamClient.current
+            val scope = rememberCoroutineScope()
+            val tracks = remember { PlayerTracks(client.stream, scope) }
+            var quality by remember { mutableStateOf(QualityState()) }
+            val restart = { position: Duration?, token: String? ->
+                resumePosition = position ?: resumePosition
+                lastToken = token ?: lastToken
+                attempt += 1
+            }
+            val nextEpisodeOffer = remember { NextEpisodeOffer() }
             // Every attempt gets a new session and video element.
             key(attempt) {
                 Player(
@@ -123,12 +137,19 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                     resumePosition = resumePosition,
                     replaces = lastToken,
                     isInMiniMode = isInMiniMode,
-                    onMiniModeChange = { isInMiniMode = it },
+                    onMiniModeChange = { miniMediaLinkId = mediaLinkId.takeIf { _ -> it } },
                     isFullscreen = isFullscreen,
                     setFullscreen = setFullscreen,
                     attempts = attempts,
                     tracks = tracks,
+                    quality = quality,
+                    onQualityChange = { quality = it },
                     playWhenReady = playWhenReady,
+                    nextEpisodeOffer = nextEpisodeOffer,
+                    onPlayEpisode = { episode ->
+                        if (isInMiniMode) miniMediaLinkId = episode.mediaLinkId
+                        playerMediaLinkId.value = episode.mediaLinkId
+                    },
                     onRetry = { position, token ->
                         attempts = PlaybackAttempts()
                         playWhenReady = true
@@ -138,9 +159,8 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                         playWhenReady = isPlaying
                         restart(position, token)
                     },
-                    onAudioChange = { position, token, isPlaying ->
-                        // What can't be played doesn't depend on the audio alone.
-                        attempts = PlaybackAttempts(attempts.failedMethod)
+                    onChoiceChange = { newAttempts, position, token, isPlaying ->
+                        attempts = newAttempts
                         playWhenReady = isPlaying
                         restart(position, token)
                     },
@@ -200,10 +220,14 @@ private fun Player(
     setFullscreen: ((Boolean) -> Unit)?,
     attempts: PlaybackAttempts,
     tracks: PlayerTracks,
+    quality: QualityState,
+    onQualityChange: (QualityState) -> Unit,
     playWhenReady: Boolean,
+    nextEpisodeOffer: NextEpisodeOffer,
+    onPlayEpisode: (UpNext) -> Unit,
     onRetry: (position: Duration?, token: String?) -> Unit,
     onFallback: (position: Duration, token: String?, isPlaying: Boolean) -> Unit,
-    onAudioChange: (position: Duration?, token: String?, isPlaying: Boolean) -> Unit,
+    onChoiceChange: (PlaybackAttempts, position: Duration?, token: String?, isPlaying: Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val currentIsInMiniMode by rememberUpdatedState(isInMiniMode)
@@ -229,21 +253,26 @@ private fun Player(
             }
     }.collectAsState(false)
     var isChoosingTracks by remember { mutableStateOf(false) }
+    LaunchedEffect(isInMiniMode) {
+        // The small player has no menu, but shows other things only while none is open.
+        if (isInMiniMode) isChoosingTracks = false
+    }
     val areControlsVisible by remember {
         derivedStateOf {
             isMouseOnPlayer || !playerIsPlaying || isChoosingTracks
         }
     }
     var sessionHandle by remember { mutableStateOf<PlaybackSessionHandle?>(null) }
+    var episodes by remember { mutableStateOf(AdjacentEpisodes()) }
     val mediaItem by produceState<MediaItem?>(null) {
-        value = try {
-            client.library.findMediaLink(mediaLinkId).let { response ->
-                (response.metadata as? MovieResponse)?.toMediaItem()
-                    ?: (response.metadata as? EpisodeResponse)?.toMediaItem(concise = true)
-            }
+        val metadata = try {
+            client.library.findMediaLink(mediaLinkId).metadata
         } catch (e: Throwable) {
             null
         }
+        value = (metadata as? MovieResponse)?.toMediaItem()
+            ?: (metadata as? EpisodeResponse)?.toMediaItem(concise = true)
+        episodes = client.library.findAdjacentEpisodes(metadata)
     }
     // Browsers neither load nor draw everything in the background.
     var isVisible by remember { mutableStateOf(document["hidden"] != true) }
@@ -253,6 +282,7 @@ private fun Player(
         onDispose { document.removeEventListener("visibilitychange", listener) }
     }
     var hasStarted by remember { mutableStateOf(false) }
+    var hasEnded by remember { mutableStateOf(false) }
     var check by remember { mutableStateOf<PlaybackCheck?>(null) }
     var playbackState by remember { mutableStateOf<PlaybackState?>(null) }
     var source by remember { mutableStateOf<PlaybackSource?>(null) }
@@ -263,6 +293,12 @@ private fun Player(
         tracks.visibleCues(snapshotFlow { lastPosition ?: ZERO }, snapshotFlow { playerIsPlaying })
     }.collectAsState(emptyList())
     DisposableEffect(Unit) { onDispose { tracks.end() } }
+    LaunchedEffect(Unit) {
+        snapshotFlow { Triple(lastPosition ?: ZERO, duration.takeIf { lastPosition != null && it.isFinite() }, hasEnded) }
+            .collect { (position, duration, hasEnded) ->
+                nextEpisodeOffer.update(position, duration?.seconds ?: ZERO, hasEnded)
+            }
+    }
     val onError = { message: String ->
         if (errorMessage == null) {
             errorMessage = message
@@ -296,6 +332,7 @@ private fun Player(
             replaces = replaces,
             failedMethod = attempts.failedMethod,
             tracks = tracks.choice,
+            quality = client.playbackPreferences.maxQuality,
         )
         sessionHandle = session
         launch {
@@ -313,6 +350,7 @@ private fun Player(
             val startPosition = resumePosition ?: state.position
             if (attempts.begin(newSource, startPosition)) {
                 tracks.begin(mediaLinkId, session.token, newSource) { lastPosition ?: startPosition }
+                onQualityChange(QualityState(newSource))
                 check = PlaybackCheck(newSource)
                 source = newSource
                 attempts.awaitStartTimeout(snapshotFlow { playerIsPlaying && isVisible && !hasStarted })
@@ -451,10 +489,15 @@ private fun Player(
                 }
                 element.onplay = {
                     playerIsPlaying = true
+                    hasEnded = false
                     true
                 }
                 element.onseeking = {
-                    attempts.seekTo(element.currentTime.seconds)
+                    val position = element.currentTime.seconds
+                    attempts.seekTo(position)
+                    // Reported as progress only once the new position has loaded.
+                    if (lastPosition != null) lastPosition = position
+                    hasEnded = false
                     true
                 }
                 element.onplaying = {
@@ -463,6 +506,8 @@ private fun Player(
                 }
                 element.onpause = {
                     playerIsPlaying = false
+                    // Not reported when a paused player is moved to the end, nothing should start then.
+                    hasEnded = element.ended
                     true
                 }
 
@@ -487,17 +532,24 @@ private fun Player(
     if (!isInMiniMode) {
         SubtitleOverlay(cues, isRaised = areControlsVisible)
         if (isChoosingTracks) {
+            val restart = { newAttempts: PlaybackAttempts ->
+                sessionHandle?.close()
+                // Nothing was paused by the user when it didn't start or has failed.
+                val isPlaying = if (source == null) playWhenReady else player?.paused() == false || errorMessage != null
+                onChoiceChange(newAttempts, lastPosition, sessionHandle?.token, isPlaying)
+            }
             TracksMenu(
                 tracks = trackState,
-                onSelectAudio = { index ->
-                    if (tracks.chooseAudio(index)) {
-                        sessionHandle?.close()
-                        // Nothing was paused by the user when it didn't start or has failed.
-                        val isPlaying = if (source == null) playWhenReady else player?.paused() == false || errorMessage != null
-                        onAudioChange(lastPosition, sessionHandle?.token, isPlaying)
+                quality = quality,
+                onSelectAudio = { if (tracks.chooseAudio(it)) restart(attempts.forNewAudio()) },
+                onSelectSubtitles = tracks::chooseSubtitles,
+                onSelectQuality = { selected ->
+                    if (selected != quality.selected) {
+                        client.playbackPreferences.maxQuality = selected
+                        onQualityChange(quality.copy(selected = selected))
+                        restart(attempts.forNewQuality())
                     }
                 },
-                onSelectSubtitles = tracks::chooseSubtitles,
             )
         }
         MaxPlayerTopBar(
@@ -539,13 +591,24 @@ private fun Player(
         }
     }
 
+    val hasChoice = (trackState.hasChoice || quality.hasChoice) && !isInMiniMode
     errorMessage?.takeUnless { isChoosingTracks }?.also { message ->
         PlayerErrorPanel(
             message = message,
             isInMiniMode = isInMiniMode,
-            onChooseTracks = { isChoosingTracks = true }.takeIf { trackState.hasChoice && !isInMiniMode },
+            onChooseTracks = { isChoosingTracks = true }.takeIf { hasChoice },
             onRetry = { onRetry(lastPosition, sessionHandle?.token) },
             onClose = { playerMediaLinkId.value = null },
+        )
+    }
+
+    episodes.next?.takeIf { errorMessage == null && !isChoosingTracks }?.also { next ->
+        NextEpisodePrompt(
+            offer = nextEpisodeOffer,
+            next = next,
+            canCountDown = hasEnded && isVisible,
+            isInMiniMode = isInMiniMode,
+            onPlay = { onPlayEpisode(next) },
         )
     }
 
@@ -555,10 +618,12 @@ private fun Player(
             player = currentPlayer,
             mediaLinkId = mediaLinkId,
             mediaItem = mediaItem,
+            episodes = episodes,
+            onPlayEpisode = onPlayEpisode,
             progressScale = progressScale,
             bufferedPercent = bufferedProgress,
             overlayMode = !isInMiniMode,
-            onChooseTracks = { isChoosingTracks = !isChoosingTracks }.takeIf { trackState.hasChoice && !isInMiniMode },
+            onChooseTracks = { isChoosingTracks = !isChoosingTracks }.takeIf { hasChoice },
             onEnterMiniMode = { onMiniModeChange(true) },
         )
     }
@@ -595,12 +660,12 @@ private fun PlayerErrorPanel(
                 classes("btn", "btn-primary")
                 onClick { onRetry() }
             }) { Text("Retry") }
-            // Another audio track can work.
+            // Another audio track or quality can work.
             onChooseTracks?.let {
                 Button({
                     classes("btn", "btn-secondary")
                     onClick { it() }
-                }) { Text("Audio and subtitles") }
+                }) { Text(PLAYER_MENU) }
             }
             Button({
                 classes("btn", "btn-secondary")
@@ -710,6 +775,8 @@ private fun PlaybackControls(
     player: VjsPlayer,
     mediaLinkId: MediaLinkId,
     mediaItem: MediaItem?,
+    episodes: AdjacentEpisodes,
+    onPlayEpisode: (UpNext) -> Unit,
     progressScale: Double,
     bufferedPercent: Double,
     onEnterMiniMode: () -> Unit,
@@ -819,20 +886,7 @@ private fun PlaybackControls(
                     opacity(0)
                 }
             }) { I({ classes("bi", "bi-skip-start-fill", "user-select-none") }) }
-            Div({
-                style {
-                    cursor("pointer")
-                    opacity(0.6)
-                }
-                onClick { }
-            }) {
-                I({
-                    classes("bi", "bi-skip-start-fill", "user-select-none")
-                    style {
-                        property("pointer-events", "none")
-                    }
-                })
-            }
+            EpisodeSkipButton(episodes.previous, isNext = false, onPlayEpisode)
 
             var isPlaying by remember { mutableStateOf(!player.paused()) }
             Div({
@@ -864,20 +918,7 @@ private fun PlaybackControls(
                 })
             }
 
-            Div({
-                style {
-                    cursor("pointer")
-                    opacity(0.6)
-                }
-                onClick { }
-            }) {
-                I({
-                    classes("bi", "bi-skip-end-fill", "user-select-none")
-                    style {
-                        property("pointer-events", "none")
-                    }
-                })
-            }
+            EpisodeSkipButton(episodes.next, isNext = true, onPlayEpisode)
 
             Div({
                 style {
@@ -948,11 +989,11 @@ private fun PlaybackControls(
             if (onChooseTracks != null) {
                 Button({
                     classes("btn", "p-0", "border-0", "text-white")
-                    title("Audio and subtitles")
-                    attr("aria-label", "Audio and subtitles")
+                    title(PLAYER_MENU)
+                    attr("aria-label", PLAYER_MENU)
                     style { fontSize(20.px) }
                     onClick { onChooseTracks() }
-                }) { I({ classes("bi", "bi-badge-cc", "user-select-none") }) }
+                }) { I({ classes("bi", "bi-sliders", "user-select-none") }) }
             }
 
             var muted by remember { mutableStateOf(player.muted()) }

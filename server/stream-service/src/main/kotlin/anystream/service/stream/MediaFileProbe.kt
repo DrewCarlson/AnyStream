@@ -56,6 +56,9 @@ private val INTERLACED_FIELD_ORDERS = setOf("tt", "bb", "tb", "bt")
 /** The suffix of pixel formats like yuv420p10le and p010le, those with 8 bits have none. */
 private val BIT_DEPTH_SUFFIX = "(\\d+)[lb]e$".toRegex()
 
+/** Written by mkvmerge, older versions add a language. */
+private val BITRATE_TAGS = listOf("BPS", "BPS-eng")
+
 private val TIME_TOLERANCE = 50.milliseconds
 
 /** At least as long as the longest segment. */
@@ -75,6 +78,8 @@ data class MediaInfo(
     val audioTracks: List<MediaAudioTrack> = emptyList(),
     /** Those inside the file. */
     val subtitleTracks: List<SubtitleTrack> = emptyList(),
+    /** Of all streams together, in bits per second like all bitrates here. */
+    val bitrate: Long? = null,
 ) {
     /** Without an index, seeking isn't accurate enough to copy video. */
     val hasIndex: Boolean = formats.any(INDEXED_CONTAINERS::contains)
@@ -100,6 +105,8 @@ data class MediaInfo(
         val isInterlaced: Boolean = false,
         /** In degrees, decoders don't apply it. */
         val rotation: Int = 0,
+        /** Can be too high when the bitrate of an audio track isn't known. */
+        val bitrate: Long? = null,
     )
 
     data class AudioTrack(
@@ -112,6 +119,7 @@ data class MediaInfo(
         /** When the first and last packets are played, only known for AC-3 next to HEVC. */
         val start: Duration? = null,
         val end: Duration? = null,
+        val bitrate: Long? = null,
     )
 }
 
@@ -240,6 +248,9 @@ class MediaFileProbe(
         val audioRange = audio
             ?.takeIf { video?.codecName == "hevc" && it.codecName in setOf("ac3", "eac3") }
             ?.let { findRange(path, it.index, fileStart + runtime) }
+        val bitrate = format.bitRate?.takeIf { it > 0 }
+        val mediaStreams = listOfNotNull(video) + audioStreams
+        val usesTags = areTagsPlausible(mediaStreams, bitrate)
         return MediaInfo(
             formats = formats,
             runtime = runtime.seconds,
@@ -275,6 +286,8 @@ class MediaFileProbe(
                     dynamicRange = dynamicRange,
                     isInterlaced = fieldOrder in INTERLACED_FIELD_ORDERS,
                     rotation = sideDataList.orEmpty().firstNotNullOfOrNull { it.rotation } ?: 0,
+                    bitrate = findBitrate(usesTags)
+                        ?: bitrate?.minus(audioStreams.sumOf { it.findBitrate(usesTags) ?: 0 })?.takeIf { it > 0 },
                 )
             },
             audio = audio?.run {
@@ -286,12 +299,14 @@ class MediaFileProbe(
                     profile = knownProfile,
                     start = audioRange?.let { (first, _) -> (first - fileStart).seconds },
                     end = audioRange?.let { (_, last) -> (last - fileStart).seconds },
+                    bitrate = findBitrate(usesTags),
                 )
             },
             start = fileStart.seconds,
             container = findContainer(formats, path),
             audioTracks = audioTracks,
             subtitleTracks = findEmbeddedSubtitles(streams),
+            bitrate = bitrate,
         )
     }
 
@@ -332,6 +347,24 @@ class MediaFileProbe(
 
             else -> codecName
         }
+
+    /** Tools that don't know the bitrate tags keep them when they encode a file, then they don't add up to its [total]. */
+    private fun areTagsPlausible(
+        streams: List<Stream>,
+        total: Long?,
+    ): Boolean {
+        if (total == null) return true
+        val bitrates = streams.map { it.taggedBitrate }
+        val sum = bitrates.sumOf { it ?: 0 }
+        return sum <= total * 1.05 && (null in bitrates || sum >= total * 0.85)
+    }
+
+    private val Stream.taggedBitrate: Long?
+        get() = BITRATE_TAGS.firstNotNullOfOrNull { tag -> getTag(tag)?.toLongOrNull()?.takeIf { it > 0 } }
+
+    /** Raw video exceeds the range of [Stream.getBitRate]. */
+    private fun Stream.findBitrate(usesTags: Boolean): Long? =
+        probeData.getLong("bit_rate")?.takeIf { it > 0 } ?: taggedBitrate.takeIf { usesTags }
 
     private val Stream.knownProfile: String?
         get() = profile.takeUnless { it == "unknown" }

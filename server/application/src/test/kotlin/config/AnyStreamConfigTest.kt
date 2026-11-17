@@ -106,6 +106,13 @@ class AnyStreamConfigTest {
     }
 
     @Test
+    fun `HARDWARE_ENCODING env still works with a generated file`() {
+        val generated = yaml.encodeToString(AnyStreamConfig.serializer(), AnyStreamConfig())
+        fakeEnv["HARDWARE_ENCODING"] = "false"
+        assertFalse(yaml.decodeFromString(AnyStreamConfig.serializer(), generated).transcoding.hardwareEncoding)
+    }
+
+    @Test
     fun `WEB_PATH env populates web path`() {
         fakeEnv["WEB_PATH"] = "/srv/anystream/web"
         assertEquals(Path("/srv/anystream/web"), AnyStreamConfig().web.path)
@@ -127,6 +134,29 @@ class AnyStreamConfigTest {
     fun `FFMPEG_PATH env populates paths ffmpeg`() {
         fakeEnv["FFMPEG_PATH"] = "/opt/ffmpeg"
         assertEquals(Path("/opt/ffmpeg"), AnyStreamConfig().paths.ffmpeg)
+    }
+
+    @Test
+    fun `HARDWARE_ENCODING env turns off hardware encoding`() {
+        assertTrue(AnyStreamConfig().transcoding.hardwareEncoding)
+        fakeEnv["HARDWARE_ENCODING"] = "true"
+        assertTrue(AnyStreamConfig().transcoding.hardwareEncoding)
+        listOf("false", "OFF", "0").forEach {
+            fakeEnv["HARDWARE_ENCODING"] = it
+            assertFalse(AnyStreamConfig().transcoding.hardwareEncoding)
+        }
+    }
+
+    @Test
+    fun `yaml transcoding section overrides HARDWARE_ENCODING env`() {
+        fakeEnv["HARDWARE_ENCODING"] = "false"
+        val source =
+            """
+            transcoding:
+              hardware_encoding: true
+            """.trimIndent()
+        val config = yaml.decodeFromString(AnyStreamConfig.serializer(), source)
+        assertTrue(config.transcoding.hardwareEncoding)
     }
 
     @Test

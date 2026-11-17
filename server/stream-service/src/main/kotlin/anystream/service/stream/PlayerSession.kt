@@ -22,6 +22,7 @@ import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.PlaybackSessionId
 import anystream.models.PlaybackState
+import anystream.service.stream.encoding.SessionQualities
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import java.nio.file.Path
@@ -43,6 +44,7 @@ class PlayerSession internal constructor(
     val hasAudio: Boolean,
     val audioTrack: Int?,
     val tracks: SessionTracks,
+    val qualities: SessionQualities,
     internal val mediaFile: MediaFile,
     /** Only for [PlaybackMethod.DIRECT]. */
     val original: OriginalFile? = null,

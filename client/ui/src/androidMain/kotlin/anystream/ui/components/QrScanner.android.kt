@@ -19,6 +19,7 @@ package anystream.ui.components
 
 import android.Manifest.permission.CAMERA
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.graphics.ImageFormat.*
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -48,10 +49,14 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 
+/** Without a camera on the back, like on TVs, no code can be scanned. */
+@Composable
+internal actual fun isQrScannerSupported(): Boolean = LocalContext.current.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA)
+
 @Composable
 internal actual fun QrScannerNative(
     onScan: (String) -> Unit,
-    onClose: () -> Unit,
+    onError: (String) -> Unit,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
@@ -66,9 +71,8 @@ internal actual fun QrScannerNative(
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasCameraPermission = granted
-        if (!granted) {
-            onClose()
-        }
+        // Android doesn't ask again after the second time.
+        if (!granted) onError(CAMERA_DENIED)
     }
 
     LaunchedEffect(hasCameraPermission) {
@@ -94,6 +98,7 @@ internal actual fun QrScannerNative(
                         cameraProvider = cameraProvider,
                         previewView = previewView,
                         onScanned = onScan,
+                        onError = { onError("The camera can't be used at the moment.") },
                     )
 
                     previewView
@@ -108,6 +113,7 @@ private fun Context.createQrCodeImageAnalysisUseCase(
     cameraProvider: ProcessCameraProvider,
     previewView: PreviewView,
     onScanned: (String) -> Unit,
+    onError: () -> Unit,
 ) {
     val preview =
         Preview
@@ -149,7 +155,7 @@ private fun Context.createQrCodeImageAnalysisUseCase(
             useCaseGroup,
         )
     } catch (e: Throwable) {
-        // TODO: display error when camera start failed
+        onError()
     }
 }
 

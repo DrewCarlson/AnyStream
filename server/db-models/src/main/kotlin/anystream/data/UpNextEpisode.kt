@@ -33,6 +33,28 @@ internal fun List<MediaLink>.preferReady(): List<MediaLink> {
     return sortedByDescending { it.lifecycleState == null || it.lifecycleState == "READY" }
 }
 
+private fun Episode.toUpNext(
+    files: List<MediaLink>,
+    state: PlaybackState?,
+): UpNext {
+    val resumed = files.firstOrNull { it.id == state?.mediaLinkId }
+    return UpNext(this, (resumed ?: files.first()).id, state.takeIf { resumed != null })
+}
+
+private fun List<PlaybackState>.latestByEpisode(): Map<MetadataId, PlaybackState> =
+    groupBy(PlaybackState::metadataId).mapValues { (_, states) -> states.maxBy { it.updatedAt } }
+
+/** The first of [episodes] that has a file. */
+internal fun findPlayable(
+    episodes: List<Episode>,
+    mediaLinks: List<MediaLink>,
+    playbackStates: List<PlaybackState>,
+): UpNext? {
+    val links = mediaLinks.preferReady().groupBy(MediaLink::metadataId)
+    val episode = episodes.firstOrNull { it.id in links } ?: return null
+    return episode.toUpNext(links.getValue(episode.id), playbackStates.latestByEpisode()[episode.id])
+}
+
 /** What to play in the season [seasonId], or in the whole show, after what was watched last. */
 internal fun findUpNext(
     episodes: List<Episode>,
@@ -48,13 +70,9 @@ internal fun findUpNext(
     fun upNext(
         episode: Episode,
         state: PlaybackState? = null,
-    ): UpNext {
-        val files = links.getValue(episode.id)
-        val resumed = files.firstOrNull { it.id == state?.mediaLinkId }
-        return UpNext(episode, (resumed ?: files.first()).id, state.takeIf { resumed != null })
-    }
+    ): UpNext = episode.toUpNext(links.getValue(episode.id), state)
 
-    val states = playbackStates.groupBy(PlaybackState::metadataId).mapValues { (_, states) -> states.maxBy { it.updatedAt } }
+    val states = playbackStates.latestByEpisode()
 
     fun lastActivity(episode: Episode) = listOfNotNull(states[episode.id]?.updatedAt, watchedAt[episode.id]).maxOrNull()
 

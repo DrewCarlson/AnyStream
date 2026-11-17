@@ -31,6 +31,7 @@ import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
 import anystream.models.UserId
 import anystream.models.VideoFormat
+import anystream.models.VideoQuality
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
@@ -181,7 +182,7 @@ class PlaybackSessionTest :
             }
         }
 
-        test("the server is told what the player supports, replaces and could not play") {
+        test("the server is told what the player supports, replaces, could not play and may use") {
             val requests = Channel<PlaybackRequest>(Channel.UNLIMITED)
             withSession(
                 server = {
@@ -191,6 +192,7 @@ class PlaybackSessionTest :
                 onRequest = { requests.send(json.decodeFromString(it)) },
                 replaces = "previous",
                 failedMethod = PlaybackMethod.HLS_COPY,
+                quality = VideoQuality(720, 4_000_000),
             ) { handle, _ ->
                 requests.receive() shouldBe
                     PlaybackRequest(
@@ -199,6 +201,7 @@ class PlaybackSessionTest :
                         capabilities = CAPABILITIES,
                         replaces = "previous",
                         failedMethod = PlaybackMethod.HLS_COPY,
+                        quality = VideoQuality(720, 4_000_000),
                     )
                 handle.initialPlaybackState.await()
                 handle.token shouldBe "token"
@@ -314,6 +317,7 @@ private suspend fun withSession(
     onRequest: suspend (String) -> Unit = {},
     replaces: String? = null,
     failedMethod: PlaybackMethod? = null,
+    quality: VideoQuality? = null,
     block: suspend (PlaybackSessionHandle, CoroutineScope) -> Unit,
 ) = testApplication {
     application {
@@ -331,7 +335,15 @@ private suspend fun withSession(
     val scope = CoroutineScope(Dispatchers.Default + Job())
     try {
         withTimeout(10_000) {
-            block(StreamApiClient(core).playbackSession(scope, MEDIA_LINK_ID, { CAPABILITIES }, replaces, failedMethod), scope)
+            val handle = StreamApiClient(core).playbackSession(
+                scope = scope,
+                mediaLinkId = MEDIA_LINK_ID,
+                capabilities = { CAPABILITIES },
+                replaces = replaces,
+                failedMethod = failedMethod,
+                quality = quality,
+            )
+            block(handle, scope)
         }
     } finally {
         scope.cancel()

@@ -143,6 +143,8 @@ fun Application.module(serverGraph: ServerGraph) {
         serverGraph.fileSystemWatcher.start()
         launch(Dispatchers.IO) { serverGraph.refreshScheduler.run() }
     }
+    // The first player would have to wait for the result otherwise.
+    applicationScope.launch { serverGraph.encoderDetector.findEncoders() }
     monitor.subscribe(ApplicationStopping) {
         runBlocking {
             runCatching { serverGraph.workerSupervisor.stop() }

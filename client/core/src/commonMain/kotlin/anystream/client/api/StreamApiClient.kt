@@ -28,6 +28,7 @@ import anystream.models.PlaybackState
 import anystream.models.SubtitleCues
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
+import anystream.models.VideoQuality
 import anystream.models.api.PlaybackSessions
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.sendSerialized
@@ -103,6 +104,7 @@ class StreamApiClient(
      * @param replaces the [PlaybackSessionHandle.token] of the previous attempt to play it.
      * @param tracks what the user chose for this file, see [anystream.client.PlayerTracks].
      * @param failedMethod what the player couldn't play, see [anystream.client.PlaybackAttempts].
+     * @param quality the most the video may use, see [anystream.client.PlaybackPreferences].
      */
     fun playbackSession(
         scope: CoroutineScope,
@@ -111,6 +113,7 @@ class StreamApiClient(
         replaces: String? = null,
         failedMethod: PlaybackMethod? = null,
         tracks: TrackChoice? = null,
+        quality: VideoQuality? = null,
     ): PlaybackSessionHandle {
         val initialState = CompletableDeferred<PlaybackState>()
         val source = CompletableDeferred<PlaybackSource>()
@@ -126,7 +129,7 @@ class StreamApiClient(
                 if (!initialState.isCompleted) connection.cancel()
             }
             try {
-                val request = createRequest(capabilities(), replaces, failedMethod, tracks)
+                val request = createRequest(capabilities(), replaces, failedMethod, tracks, quality)
                 core.http.wss(path = "/api/ws/stream/${mediaLinkId.value}/state") {
                     send(core.sessionManager.fetchToken()!!)
                     sendSerialized(request)
@@ -179,6 +182,7 @@ class StreamApiClient(
         replaces: String?,
         failedMethod: PlaybackMethod?,
         tracks: TrackChoice?,
+        quality: VideoQuality?,
     ) = PlaybackRequest(
         supportedVideoCodecs = capabilities.hls
             .flatMap { it.video }
@@ -192,6 +196,7 @@ class StreamApiClient(
         replaces = replaces,
         failedMethod = failedMethod,
         tracks = tracks,
+        quality = quality,
     )
 
     private fun PlaybackSource.withAbsoluteUrls(): PlaybackSource {

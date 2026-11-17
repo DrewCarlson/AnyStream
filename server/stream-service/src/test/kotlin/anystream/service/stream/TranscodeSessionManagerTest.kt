@@ -20,6 +20,7 @@ package anystream.service.stream
 import anystream.models.MediaLinkId
 import anystream.models.PlaybackSessionId
 import anystream.models.TranscodeSession.State
+import anystream.service.stream.encoding.VideoEncoder
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
@@ -53,6 +54,8 @@ internal class FakeEncoder(
 ) : SegmentEncoder {
     val runs = CopyOnWriteArrayList<Run>()
     var failOnStart = false
+    var hardware: VideoEncoder? = null
+    var failHardwareOnStart = false
 
     inner class Run(
         val job: SegmentJob,
@@ -72,6 +75,7 @@ internal class FakeEncoder(
         var isKilled = false
             private set
         override val command = "ffmpeg from ${job.startSegment}"
+        override val videoEncoder = hardware?.takeIf { job.allowHardware } ?: VideoEncoder.SOFTWARE
 
         /** Write segments up to and including [last], leaving the one after it unfinished. */
         fun writeUntil(last: Int) {
@@ -104,10 +108,10 @@ internal class FakeEncoder(
         }
     }
 
-    override fun start(job: SegmentJob): Run {
+    override suspend fun start(job: SegmentJob): Run {
         return Run(job).also {
             runs += it
-            if (failOnStart) it.fail()
+            if (failOnStart || (failHardwareOnStart && it.videoEncoder.isHardware)) it.fail()
             if (autoFinish) {
                 it.writeUntil(job.plan.lastSegment)
                 it.finish()
@@ -289,6 +293,95 @@ class TranscodeSessionManagerTest :
                 segment(60).shouldBeNull()
                 getFailure(sessionId).shouldNotBeNull()
             }()
+        }
+
+        test("software continues when a hardware encoder fails in the middle of a stream") {
+            withManager { encoder ->
+                encoder.hardware = VideoEncoder.NVENC
+                startUntil(encoder, 3)
+                state().videoEncoder shouldBe "h264_nvenc"
+                state().isHardwareEncoded shouldBe true
+                coroutineScope {
+                    val waiting = async { segment(5) }
+                    delay(200.milliseconds)
+                    encoder.runs[0].fail()
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[1].job.startSegment shouldBe 4
+                    encoder.runs[1].writeUntil(5)
+                    waiting.await() shouldBe "4:5"
+                }
+                state().videoEncoder shouldBe "libx264"
+                state().isHardwareEncoded shouldBe false
+                state().state shouldBe State.RUNNING
+
+                // Later seeks don't try it again.
+                coroutineScope {
+                    val seek = async { segment(50) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 3 }
+                    encoder.runs[2].job.allowHardware shouldBe false
+                    encoder.runs[2].writeUntil(50)
+                    seek.await() shouldBe "50:50"
+                }
+                getFailure(sessionId).shouldBeNull()
+            }()
+        }
+
+        test("software takes over when a hardware encoder can't start") {
+            withManager { encoder ->
+                encoder.hardware = VideoEncoder.VAAPI
+                encoder.failHardwareOnStart = true
+                coroutineScope {
+                    launch { start(30.seconds) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[1].job.startSegment shouldBe 5
+                    encoder.runs[1].writeUntil(5)
+                }
+                segment(5) shouldBe "5:5"
+            }()
+        }
+
+        test("software takes over when a hardware encoder hangs, but not when it is slow") {
+            withManager { encoder ->
+                stallTimeout = 1.seconds
+                encoder.hardware = VideoEncoder.VAAPI
+                startUntil(encoder, 1)
+                repeat(4) {
+                    delay(500.milliseconds)
+                    encoder.runs[0].writeUntil(2 + it)
+                }
+                encoder.runs.size shouldBe 1
+                eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                encoder.runs[0].isKilled shouldBe true
+                encoder.runs[1].job.allowHardware shouldBe false
+                encoder.runs[1].job.startSegment shouldBe 6
+            }()
+        }
+
+        test("starting fails when software fails as well") {
+            val broken = FakeEncoder(autoFinish = false).apply {
+                hardware = VideoEncoder.QUICK_SYNC
+                failOnStart = true
+            }
+            withManager(broken) { encoder ->
+                shouldThrow<StreamStartException> { start() }
+                encoder.runs.map { it.videoEncoder } shouldBe listOf(VideoEncoder.QUICK_SYNC, VideoEncoder.SOFTWARE)
+            }()
+        }
+
+        test("nothing is started after a session was stopped while its hardware encoder failed") {
+            repeat(20) {
+                withManager { encoder ->
+                    encoder.hardware = VideoEncoder.NVENC
+                    startUntil(encoder, 1)
+                    encoder.runs[0].fail()
+                    delay((it * 10).milliseconds)
+                    stopSession(sessionId, deleteOutput = true)
+                    val count = encoder.runs.size
+                    delay(50.milliseconds)
+                    encoder.runs.size shouldBe count
+                    encoder.runs.count { run -> !run.isKilled } shouldBe 0
+                }()
+            }
         }
 
         test("a segment missing at the end of the file is not waited for") {

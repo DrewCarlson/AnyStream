@@ -24,10 +24,13 @@ import anystream.presentation.auth.AuthScreenProps
 import anystream.presentation.auth.AuthScreenType
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.home.HomeScreenPresenter
 import anystream.presentation.home.HomeScreenProps
+import anystream.presentation.library.LibraryScreenModel
 import anystream.presentation.library.LibraryScreenPresenter
 import anystream.presentation.library.LibraryScreenProps
+import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
 import anystream.presentation.pairing.PairingScannerScreenPresenter
@@ -38,6 +41,8 @@ import anystream.presentation.profile.ProfileScreenProps
 import anystream.presentation.search.SearchScreenPresenter
 import anystream.presentation.search.SearchScreenProps
 import anystream.presentation.search.SearchSession
+import anystream.presentation.settings.PlaybackSettingsScreenPresenter
+import anystream.presentation.settings.PlaybackSettingsScreenProps
 import anystream.presentation.welcome.WelcomeScreenPresenter
 import anystream.presentation.welcome.WelcomeScreenProps
 import anystream.routing.CommonRouter
@@ -55,6 +60,8 @@ data class AppUiProps(
     val authState: AuthState,
 )
 
+private val TABS = listOf(Routes.Home, Routes.Search, Routes.Profile)
+
 @SingleIn(AppScope::class)
 @Inject
 class AppUiPresenter(
@@ -64,6 +71,7 @@ class AppUiPresenter(
     private val authScreenPresenter: AuthScreenPresenter,
     private val mediaScreenPresenter: MediaScreenPresenter,
     private val pairingScannerScreenPresenter: PairingScannerScreenPresenter,
+    private val playbackSettingsScreenPresenter: PlaybackSettingsScreenPresenter,
     private val profileScreenPresenter: ProfileScreenPresenter,
     private val searchScreenPresenter: SearchScreenPresenter,
     private val welcomeScreenPresenter: WelcomeScreenPresenter,
@@ -79,11 +87,9 @@ class AppUiPresenter(
         }
 
         val router = props.externalRouter ?: internalRouter
-        val currentRoute by remember(props.externalRoute) {
-            derivedStateOf {
-                props.externalRoute ?: internalRouter.stack[internalRouter.stack.lastIndex]
-            }
-        }
+        val routes = props.externalRoute?.let(::listOf) ?: internalRouter.stack
+        val currentRoute = routes.last()
+        val screenKeys = routes.mapIndexed { index, route -> "$index/${route.path}" }
 
         // Track authentication state — redirect to Login if session lost
         LaunchedEffect(currentRoute) {
@@ -96,20 +102,33 @@ class AppUiPresenter(
                 }
         }
 
-        val bottomNavRoots = remember { listOf(Routes.Home, Routes.Search, Routes.Profile) }
-        val showBottomNavigation = bottomNavRoots.contains(currentRoute)
-
         // Lives outside the search screen so that it is still there when returning from details.
         val userId = (props.authState as? AuthState.Authed)?.user?.id
         val searchSession = remember(userId) { SearchSession() }
 
         val screenModel = produceScreenModel(props, currentRoute, router, searchSession)
 
+        // Returning to a screen loads it again, which would lose its place if it started from a spinner.
+        val lastLoaded = remember(userId) { mutableMapOf<String, ScreenModel>() }
+        val screen = if (screenModel.isLoading) lastLoaded[screenKeys.last()] ?: screenModel else screenModel
+        SideEffect {
+            lastLoaded.keys.retainAll(screenKeys)
+            when {
+                screenModel.isLoaded -> lastLoaded[screenKeys.last()] = screenModel
+                !screenModel.isLoading -> lastLoaded.remove(screenKeys.last())
+            }
+        }
+
         return AppUiModel(
-            screen = screenModel,
-            showBottomNavigation = showBottomNavigation,
-            selectedRoute = currentRoute,
-            onNavigateToRoot = { route -> router.replaceStack(listOf(route)) },
+            screen = screen,
+            showBottomNavigation = currentRoute in TABS,
+            showNavigationRail = !Routes.isOnboardingRoute(currentRoute) &&
+                currentRoute !is Routes.Player &&
+                currentRoute != Routes.PairingScanner,
+            selectedRoute = routes.lastOrNull { it in TABS } ?: currentRoute,
+            screenKeys = screenKeys,
+            // Going back from the other tabs leads to Home.
+            onNavigateToRoot = { route -> router.replaceStack(listOf(Routes.Home, route).distinct()) },
             navigate = router::pushRoute,
             goBack = router::popCurrentRoute,
         )
@@ -168,13 +187,18 @@ class AppUiPresenter(
                 VideoPlayerModel(
                     mediaLinkId = route.mediaLinkId,
                     onClose = router::popCurrentRoute,
-                    onPlayNext = { router.replaceTop(Routes.Player(it)) },
+                    onPlayEpisode = { router.replaceTop(Routes.Player(it)) },
                 )
+            }
+
+            Routes.PlaybackSettings -> {
+                playbackSettingsScreenPresenter.model(PlaybackSettingsScreenProps)
             }
 
             Routes.Profile -> {
                 profileScreenPresenter.model(
                     ProfileScreenProps(
+                        onPlaybackSettingsClicked = { router.pushRoute(Routes.PlaybackSettings) },
                         onPairDeviceClicked = { router.pushRoute(Routes.PairingScanner) },
                     ),
                 )
@@ -194,3 +218,9 @@ class AppUiPresenter(
         }
     }
 }
+
+private val ScreenModel.isLoading: Boolean
+    get() = this is HomeScreenModel.Loading || this is LibraryScreenModel.Loading || this is MediaScreenModel.Loading
+
+private val ScreenModel.isLoaded: Boolean
+    get() = this is HomeScreenModel.Loaded || this is LibraryScreenModel.Loaded || this is MediaScreenModel.Loaded

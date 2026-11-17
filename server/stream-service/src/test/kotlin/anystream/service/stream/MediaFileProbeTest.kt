@@ -26,6 +26,7 @@ import com.github.kokorin.jaffree.ffprobe.Stream
 import io.kotest.core.annotation.EnabledIf
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
+import io.kotest.matchers.longs.shouldBeBetween
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.mockk.every
@@ -80,7 +81,20 @@ class MediaFileProbeTest :
             video.dynamicRange shouldBe DynamicRange.SDR
             video.isInterlaced shouldBe false
             video.rotation shouldBe 0
-            info.audio shouldBe MediaInfo.AudioTrack(1, "aac", position = 0, channels = 1, profile = "LC")
+            info.audio shouldBe
+                MediaInfo.AudioTrack(1, "aac", position = 0, channels = 1, profile = "LC", bitrate = info.audio?.bitrate.shouldNotBeNull())
+        }
+
+        test("bitrates of real files") {
+            listOf("mp4", "mkv").forEach { type ->
+                val info = probe("bitrate.$type", *h264, "-c:a", "ac3", "-b:a", "192k")
+                val total = info.bitrate.shouldNotBeNull()
+                info.audio?.bitrate shouldBe 192_000
+                info.video
+                    ?.bitrate
+                    .shouldNotBeNull()
+                    .shouldBeBetween(total / 2, total - 1)
+            }
         }
 
         test("10 bit video") {
@@ -142,7 +156,7 @@ class MediaFileProbeTest :
                 "ac3",
                 audio = "anullsrc=channel_layout=5.1:d=1",
             )
-            info.audio shouldBe MediaInfo.AudioTrack(2, "ac3", position = 1, channels = 6)
+            info.audio shouldBe MediaInfo.AudioTrack(2, "ac3", position = 1, channels = 6, bitrate = 448_000)
             info.audioTracks.map { Triple(it.index, it.codec, it.isDefault) } shouldBe
                 listOf(Triple(0, "aac", false), Triple(1, "ac3", true))
             MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) }
@@ -156,20 +170,26 @@ class MediaFileProbeTest :
         }
 
         // There are no files with these to generate.
-        fun probeStream(configure: Stream.() -> Unit): suspend () -> MediaInfo =
+        fun probeStreams(
+            total: Long?,
+            vararg configure: Stream.() -> Unit,
+        ): suspend () -> MediaInfo =
             {
-                val stream = mockk<Stream>(relaxed = true) {
-                    every { disposition } returns null
-                    every { getTag(any()) } returns null
-                    every { sideDataList } returns null
-                    configure()
+                val streamList = configure.map { configureStream ->
+                    mockk<Stream>(relaxed = true) {
+                        every { disposition } returns null
+                        every { getTag(any()) } returns null
+                        every { sideDataList } returns null
+                        configureStream()
+                    }
                 }
                 val result = mockk<FFprobeResult> {
-                    every { streams } returns listOf(stream)
+                    every { streams } returns streamList
                     every { packets } returns emptyList()
                     every { format } returns mockk {
                         every { startTime } returns 0f
                         every { duration } returns 60f
+                        every { bitRate } returns total
                         every { formatName } returns "matroska,webm"
                     }
                 }
@@ -185,6 +205,44 @@ class MediaFileProbeTest :
                 }
                 MediaFileProbe { ffprobe }.probeFile(Path.of("movie.mkv")).shouldNotBeNull()
             }
+
+        fun probeStream(configure: Stream.() -> Unit) = probeStreams(null, configure)
+
+        test("bitrates come from the streams, their tags or the rest of the file") {
+            fun bitrates(
+                total: Long?,
+                videoStream: Long?,
+                videoTag: String?,
+                audioTag: String?,
+            ): suspend () -> List<Long?> {
+                val info = probeStreams(
+                    total,
+                    {
+                        every { codecType } returns StreamType.VIDEO
+                        every { codecName } returns "h264"
+                        every { probeData.getLong("bit_rate") } returns videoStream
+                        every { getTag("BPS") } returns videoTag
+                    },
+                    {
+                        every { codecType } returns StreamType.AUDIO
+                        every { codecName } returns "aac"
+                        every { probeData.getLong("bit_rate") } returns null
+                        every { getTag("BPS-eng") } returns audioTag
+                    },
+                )
+                return { info().run { listOf(bitrate, video?.bitrate, audio?.bitrate) } }
+            }
+            bitrates(9_000, 8_000, "8100", "500")() shouldBe listOf(9_000, 8_000, 500)
+            bitrates(9_000, null, "8100", "500")() shouldBe listOf(9_000, 8_100, 500)
+            bitrates(9_000, null, null, "500")() shouldBe listOf(9_000, 8_500, 500)
+            bitrates(9_000, null, null, null)() shouldBe listOf(9_000, 9_000, null)
+            // Left behind by another file.
+            bitrates(9_000, null, "20000", "500")() shouldBe listOf(9_000, 9_000, null)
+            bitrates(6_000, null, "30000", "3900")() shouldBe listOf(6_000, 6_000, null)
+            bitrates(10_000, null, "4000", "500")() shouldBe listOf(10_000, 10_000, null)
+            bitrates(null, null, null, null)() shouldBe listOf(null, null, null)
+            bitrates(5_000_000_000, 4_800_000_000, null, null)() shouldBe listOf(5_000_000_000, 4_800_000_000, null)
+        }
 
         test("dolby vision counts as such without a compatible base layer") {
             mapOf(0L to DynamicRange.DOLBY_VISION, 1L to DynamicRange.HDR10).forEach { (compatibility, range) ->

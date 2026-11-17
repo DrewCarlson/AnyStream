@@ -78,6 +78,9 @@ enum class PlaybackReason {
     /** The video can't be cut into segments without encoding it. */
     KEYFRAMES,
 
+    /** The user chose less than the original. */
+    QUALITY,
+
     /** The player couldn't play a previous method. */
     PLAYER_FAILED,
 }

@@ -54,6 +54,7 @@ class AnyStreamClient(
 
     val user = UserApiClient(core = core)
     val stream = StreamApiClient(core = core)
+    val playbackPreferences = PlaybackPreferences(dataStore = dataStore)
     val notifications = NotificationsClient(core = core)
     val admin = AdminApiClient(core = core, notifications = notifications)
     val torrents = TorrentsApiClient(core = core)

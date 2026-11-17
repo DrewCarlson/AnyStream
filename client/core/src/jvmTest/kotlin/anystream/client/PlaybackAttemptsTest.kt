@@ -23,6 +23,7 @@ import anystream.models.PlaybackMethod.HLS_COPY
 import anystream.models.PlaybackMethod.HLS_FULL
 import anystream.models.PlaybackMethod.HLS_PARTIAL
 import anystream.models.PlaybackSource
+import anystream.models.VideoQuality
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.delay
@@ -111,6 +112,20 @@ class PlaybackAttemptsTest :
             attempts.begin(HLS_COPY) shouldBe true
             attempts.next(ZERO) shouldBe start
             attempts.failedMethod shouldBe HLS_COPY
+        }
+
+        test("only failures of the original count for another quality") {
+            val attempts = PlaybackAttempts()
+            attempts.begin(DIRECT)
+            attempts.next(ZERO)
+            attempts.forNewQuality().failedMethod shouldBe DIRECT
+
+            val reduced = attempts.forNewQuality()
+            reduced.begin(PlaybackSource("url", "video/mp4", HLS_PARTIAL, quality = VideoQuality(720, 3_000_000)), start)
+            reduced.next(ZERO)
+            reduced.failedMethod shouldBe HLS_PARTIAL
+            reduced.forNewAudio().failedMethod shouldBe HLS_PARTIAL
+            reduced.forNewAudio().forNewQuality().failedMethod shouldBe DIRECT
         }
 
         test("an original file has to start within 20 seconds of wanting to play").config(coroutineTestScope = true) {

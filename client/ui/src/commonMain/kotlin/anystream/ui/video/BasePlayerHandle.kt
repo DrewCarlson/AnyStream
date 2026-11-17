@@ -27,6 +27,7 @@ import anystream.models.MediaLinkId
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.models.SubtitleCue
+import anystream.models.VideoQuality
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlin.concurrent.Volatile
@@ -63,6 +64,7 @@ abstract class BasePlayerHandle(
     private val _playWhenReadyFlow = MutableStateFlow(true)
     private val _stateFlow = MutableStateFlow(PlayerHandle.State.IDLE)
     private val _errorMessageFlow = MutableStateFlow<String?>(null)
+    private val _qualitiesFlow = MutableStateFlow(PlayerHandle.Qualities())
 
     final override val progressFlow: StateFlow<Duration> = _progressFlow.asStateFlow()
     final override val durationFlow: StateFlow<Duration> = _durationFlow.asStateFlow()
@@ -88,6 +90,8 @@ abstract class BasePlayerHandle(
                 (progress / duration).toFloat()
             }
         }.stateIn(scope, SharingStarted.Eagerly, 0f)
+
+    final override val qualitiesFlow: StateFlow<PlayerHandle.Qualities> = _qualitiesFlow.asStateFlow()
 
     final override val tracksFlow: StateFlow<PlayerTracks.State> = tracks.state
 
@@ -131,6 +135,7 @@ abstract class BasePlayerHandle(
             lastToken = null
             attempts = PlaybackAttempts()
             tracks.reset()
+            _qualitiesFlow.value = PlayerHandle.Qualities()
             emitDuration(ZERO)
             emitPlayWhenReady(true)
             startSession(mediaLinkId, resumeAt = null)
@@ -140,12 +145,8 @@ abstract class BasePlayerHandle(
     final override fun retry() {
         scope.launch {
             val mediaLinkId = currentMediaLinkId ?: return@launch
-            // Until the duration is known, no session has told where to start.
-            val resumeAt = progressFlow.value.takeIf { durationFlow.value > ZERO }
-            endSession()
-            attempts = PlaybackAttempts()
             emitPlayWhenReady(true)
-            startSession(mediaLinkId, resumeAt)
+            restartSession(mediaLinkId, PlaybackAttempts())
         }
     }
 
@@ -153,16 +154,34 @@ abstract class BasePlayerHandle(
         scope.launch {
             val mediaLinkId = currentMediaLinkId ?: return@launch
             if (!tracks.chooseAudio(index)) return@launch
-            val resumeAt = progressFlow.value
-            endSession()
-            // What can't be played doesn't depend on the audio alone.
-            attempts = PlaybackAttempts(attempts.failedMethod)
-            startSession(mediaLinkId, resumeAt)
+            restartSession(mediaLinkId, attempts.forNewAudio())
         }
     }
 
     final override fun selectSubtitleTrack(id: String?) {
         scope.launch { tracks.chooseSubtitles(id) }
+    }
+
+    final override fun selectQuality(quality: VideoQuality?) {
+        scope.launch {
+            val mediaLinkId = currentMediaLinkId ?: return@launch
+            if (quality == _qualitiesFlow.value.selected) return@launch
+            client.playbackPreferences.maxQuality = quality
+            _qualitiesFlow.update { it.copy(selected = quality) }
+            restartSession(mediaLinkId, attempts.forNewQuality())
+        }
+    }
+
+    /** Continue the current media at the same position. */
+    private fun restartSession(
+        mediaLinkId: MediaLinkId,
+        newAttempts: PlaybackAttempts,
+    ) {
+        // Until the duration is known, no session has told where to start.
+        val resumeAt = progressFlow.value.takeIf { durationFlow.value > ZERO }
+        endSession()
+        attempts = newAttempts
+        startSession(mediaLinkId, resumeAt)
     }
 
     private fun startSession(
@@ -181,6 +200,7 @@ abstract class BasePlayerHandle(
             replaces = lastToken,
             failedMethod = attempts.failedMethod,
             tracks = tracks.choice,
+            quality = client.playbackPreferences.maxQuality,
         )
         session = newSession
         sessionJob = scope.launch {
@@ -198,6 +218,7 @@ abstract class BasePlayerHandle(
                 emitDuration(state.runtime)
                 emitProgress(startPosition)
                 val source = newSession.source.await()
+                _qualitiesFlow.value = PlayerHandle.Qualities(source.qualities, source.quality, source.originalQuality)
                 if (!attempts.begin(source, startPosition)) return@launch fail(PLAYBACK_FAILED)
                 tracks.begin(mediaLinkId, newSession.token, source) { progressFlow.value }
                 launch {

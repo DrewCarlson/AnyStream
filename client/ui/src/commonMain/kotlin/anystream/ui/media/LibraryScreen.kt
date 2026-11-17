@@ -19,19 +19,13 @@ package anystream.ui.media
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.presentation.library.LibraryScreenModel
-import anystream.ui.components.BackButton
+import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
 
 @Composable
@@ -43,20 +37,13 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BackButton(onClick = onBackClick)
-            Text(
-                text = (model as? LibraryScreenModel.Loaded)?.library?.name.orEmpty(),
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        ScreenHeader(
+            title = (model as? LibraryScreenModel.Loaded)?.library?.name.orEmpty(),
+            onBackClick = onBackClick,
+        )
 
-        AnimatedContent(targetState = model) { targetState ->
+        // Updates of the same kind of content must not reset the scroll position.
+        AnimatedContent(targetState = model, contentKey = { it::class }) { targetState ->
             when (targetState) {
                 is LibraryScreenModel.Loaded -> {
                     if (targetState.mediaItems.isEmpty()) {

@@ -253,6 +253,11 @@ class MetadataDbQueries(
             .filter { (it.seasonNumber == 0) == (episode.seasonNumber == 0) }
             .sortedWith(EPISODE_ORDER)
         val index = siblings.indexOfFirst { it.id == episodeId }
+        val siblingIds = siblings.map(Episode::id)
+        val siblingLinks = mediaLinkDao.findByMetadataIds(siblingIds).filter { it.descriptor.isMediaFileLink() }
+        val siblingStates = includePlaybackStateForUser
+            ?.let { userId -> playbackStatesDao.findByUserIdAndMetadataIds(userId, siblingIds) }
+            .orEmpty()
         return EpisodeResponse(
             episode = episode,
             show = showRecord.toTvShowModel(),
@@ -262,6 +267,8 @@ class MetadataDbQueries(
             playbackState = playbackState,
             previousEpisode = siblings.getOrNull(index - 1),
             nextEpisode = siblings.getOrNull(index + 1),
+            previousPlayable = findPlayable(siblings.takeWhile { it.id != episodeId }.asReversed(), siblingLinks, siblingStates),
+            nextPlayable = findPlayable(siblings.drop(index + 1), siblingLinks, siblingStates),
             streamEncodings = streamEncodings,
         )
     }

@@ -267,6 +267,9 @@ class StreamRoutes(
                 if (track.isImage) track else track.copy(url = url)
             },
             subtitleTrack = tracks.subtitle?.id,
+            qualities = qualities.available,
+            quality = qualities.chosen,
+            originalQuality = qualities.original,
         )
     }
 

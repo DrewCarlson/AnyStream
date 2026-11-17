@@ -18,6 +18,7 @@
 package anystream.android
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
@@ -39,7 +40,9 @@ open class MainActivity : AppCompatActivity() {
         appGraph.activityProvider.set(this)
         installSplashScreen()
         enableEdgeToEdge(
-            navigationBarStyle = SystemBarStyle.light(0, 0),
+            // The app is always dark, whatever the system uses.
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
         onBackPressedDispatcher.addCallback(this) {

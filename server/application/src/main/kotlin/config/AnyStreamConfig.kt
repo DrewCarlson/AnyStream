@@ -18,6 +18,8 @@
 package anystream.config
 
 import dev.drewhamilton.poko.Poko
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.nio.file.FileSystems
@@ -35,6 +37,7 @@ internal var getPath: (String) -> Path = { FileSystems.getDefault().getPath(it) 
 
 private fun env(name: String): String? = envLookup(name)?.takeIf { it.isNotBlank() }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Poko
 @Serializable
 class AnyStreamConfig(
@@ -44,6 +47,9 @@ class AnyStreamConfig(
     val baseUrl: String? = env("BASE_URL"),
     val web: WebConfig = WebConfig(),
     val paths: PathsConfig = PathsConfig(),
+    // Not part of the generated file, where it would hide later changes of the environment variable.
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val transcoding: TranscodingConfig = TranscodingConfig(),
     @Serializable(DatabaseUrlSerializer::class)
     @SerialName("database_url")
     val databaseUrl: String = env("DATABASE_URL")
@@ -129,6 +135,14 @@ class AnyStreamConfig(
         val ffmpeg: Path = env("FFMPEG_PATH")?.let(getPath)
             ?: findInstalledFfmpeg()
             ?: data.resolve("ffmpeg"),
+    )
+
+    @Poko
+    @Serializable
+    class TranscodingConfig(
+        /** Encode video on the graphics card when that works, instead of always in software. */
+        @SerialName("hardware_encoding")
+        val hardwareEncoding: Boolean = env("HARDWARE_ENCODING")?.trim()?.lowercase() !in setOf("false", "off", "no", "0"),
     )
 }
 

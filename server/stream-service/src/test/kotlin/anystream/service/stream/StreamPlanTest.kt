@@ -17,13 +17,19 @@
  */
 package anystream.service.stream
 
+import anystream.models.AudioFormat
 import anystream.models.ClientCapabilities
+import anystream.models.DynamicRange
+import anystream.models.PlayableFormat
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.PlaybackRequest
 import anystream.models.TranscodeDecision
+import anystream.models.VideoFormat
 import anystream.models.VideoLimit
+import anystream.models.VideoQuality
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -208,5 +214,41 @@ class StreamPlanTest :
             } finally {
                 Locale.setDefault(default)
             }
+        }
+
+        test("only encoded video has a maximum bitrate") {
+            val quality = VideoQuality(720, 3_000_000)
+            plan(info()).maxBitrate shouldBe null
+            plan(info(video = null, audio = "dts")).maxBitrate shouldBe null
+            plan(info("vp9")).maxBitrate shouldBe 8_000_000
+            createStreamPlan(info("vp9"), client.toCapabilities(), 6.seconds, ceiling = 5_000_000) { null }.maxBitrate shouldBe 5_000_000
+
+            val reduced = createStreamPlan(info(), client.toCapabilities(), 6.seconds, quality = quality) { error("Not copied") }
+            reduced.maxBitrate shouldBe 3_000_000
+            reduced.encodeLimit?.run { width to height } shouldBe (1280 to 720)
+
+            // The player can't show more than Full HD.
+            val large = info("hevc").run { copy(video = video?.copy(width = 3840, height = 2160)) }
+            val best = VideoQuality(2160, 40_000_000)
+            val h264 = VideoFormat("h264", limits = listOf(VideoLimit(1920, 1080, 60)))
+            val fullHd = ClientCapabilities(hls = listOf(PlayableFormat(setOf("ts"), listOf(h264), listOf(AudioFormat("aac")))))
+            createStreamPlan(large, fullHd, 6.seconds, quality = best) { null }.maxBitrate shouldBe 8_000_000
+
+            // Converting the colors of 4K is too slow, unless it is asked for.
+            val hdr = large.run { copy(video = video?.copy(dynamicRange = DynamicRange.HDR10)) }
+            createStreamPlan(large, ClientCapabilities(), 6.seconds) { null }.encodeLimit?.height shouldBe 2160
+            createStreamPlan(hdr, ClientCapabilities(), 6.seconds) { null }.run {
+                encodeLimit?.height shouldBe 1080
+                maxBitrate shouldBe 8_000_000
+                reasons shouldNotContain PlaybackReason.QUALITY
+            }
+            createStreamPlan(hdr, ClientCapabilities(), 6.seconds, quality = best) { null }.encodeLimit?.height shouldBe 2160
+
+            // It fits, but can't be cut.
+            val small = info().run { copy(video = video?.copy(width = 1280, height = 720, bitrate = 2_000_000)) }
+            val uncut = createStreamPlan(small, client.toCapabilities(), 6.seconds, quality = quality) { null }
+            uncut.copyVideo shouldBe false
+            uncut.maxBitrate shouldBe 3_000_000
+            uncut.reasons shouldBe setOf(PlaybackReason.QUALITY, PlaybackReason.KEYFRAMES)
         }
     })

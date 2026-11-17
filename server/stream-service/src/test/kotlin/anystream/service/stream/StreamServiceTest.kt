@@ -33,6 +33,8 @@ import anystream.models.PlaybackStateId
 import anystream.models.TrackChoice
 import anystream.models.TrackPreferences
 import anystream.models.UserId
+import anystream.models.VideoFormat
+import anystream.models.VideoQuality
 import anystream.service.stream.subtitle.SubtitleExtractor
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
@@ -157,7 +159,8 @@ class StreamServiceTest :
         fun serviceFor(
             encoder: FakeEncoder = FakeEncoder(),
             storage: StreamServiceQueries = queries,
-        ) = StreamService(storage, probe, TranscodeSessionManager(encoder), extractor, tempdir().toPath(), FileSystems.getDefault())
+            fileProbe: MediaFileProbe = probe,
+        ) = StreamService(storage, fileProbe, TranscodeSessionManager(encoder), extractor, tempdir().toPath(), FileSystems.getDefault())
 
         suspend fun StreamService.start(
             request: PlaybackRequest = client,
@@ -373,6 +376,33 @@ class StreamServiceTest :
             }
             played shouldBe listOf(PlaybackMethod.DIRECT, PlaybackMethod.HLS_COPY, PlaybackMethod.HLS_FULL)
             service.getPlaybackSessions().sessions.map { it.id } shouldBe listOf(session.id)
+            service.stopAll()
+        }
+
+        test("a lower quality is not the original file") {
+            val file = tempfile(suffix = ".mkv").apply { writeText("movie") }
+            val video = MediaInfo.VideoTrack(0, "h264", 1920, 1080, hasBFrames = true, bitrate = 9_000_000)
+            val audio = MediaInfo.AudioTrack(1, "aac")
+            val videoProbe = mockk<MediaFileProbe> {
+                coEvery { probeFile(any(), any()) } returns
+                    MediaInfo(setOf("matroska"), 100.minutes, video, audio, container = "mkv", bitrate = 9_500_000)
+            }
+            val encoder = FakeEncoder()
+            val service = serviceFor(encoder, FakeQueries(createMediaLink(file.path)), videoProbe)
+            val formats = listOf(PlayableFormat(setOf("mkv", "ts"), listOf(VideoFormat("h264")), listOf(AudioFormat("aac"))))
+            val request = PlaybackRequest(capabilities = ClientCapabilities(formats, formats))
+            service.start(request.copy(quality = VideoQuality(1080, 12_000_000))).run {
+                method shouldBe PlaybackMethod.DIRECT
+                qualities.chosen shouldBe null
+            }
+            service.start(request.copy(quality = VideoQuality(720, 3_000_000))).run {
+                method shouldBe PlaybackMethod.HLS_FULL
+                reasons shouldBe setOf(PlaybackReason.QUALITY)
+                qualities.chosen shouldBe VideoQuality(720, 3_000_000)
+            }
+            // The original fits, but this player can't play it.
+            service.start(PlaybackRequest(quality = VideoQuality(2160, 40_000_000))).qualities.chosen shouldBe null
+            encoder.runs.map { it.job.plan.maxBitrate } shouldBe listOf(3_000_000, 8_000_000)
             service.stopAll()
         }
 

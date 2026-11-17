@@ -61,6 +61,7 @@ internal fun PosterCard(
     onClick: (() -> Unit)?,
     onPlayClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    onClickLabel: String = "Open details",
     aspectRatio: Float = .664f,
     width: Dp = PosterCardWidth,
 ) {
@@ -83,7 +84,7 @@ internal fun PosterCard(
                     if (onClick == null) {
                         Modifier
                     } else {
-                        Modifier.clickable(onClickLabel = "Open details", onClick = onClick).semantics {
+                        Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick).semantics {
                             title?.let {
                                 contentDescription =
                                     it

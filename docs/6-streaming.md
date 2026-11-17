@@ -24,13 +24,23 @@ reported last is the one that is remembered.
 
 ### Good to Know
 
-- Direct Play and Direct Stream use the full bitrate of the file. Your connection has to be fast enough for it,
-  a lower quality can't be chosen yet.
-- HDR video is sent unchanged to devices that can play it, also when their screen is not an HDR screen.
+- Direct Play and Direct Stream use the full bitrate of the file. Choose a lower [quality](#quality) when your
+  connection isn't fast enough for it.
+- HDR video is sent unchanged to devices that can play it, also when their screen is not an HDR screen. For all
+  others it is converted to normal colors.
 - If a player can't select the chosen audio track itself, Direct Stream is used.
 - Everyone who may watch a file can also download it while they are playing it.
 - Reverse proxies have to forward the `Range` header and WebSocket connections. Most do so by default or have a
   setting for WebSockets.
+
+## Quality
+
+Media plays in its original quality unless you choose less in the options of the player. The choice is a maximum:
+smaller files still play unchanged, and nothing is made larger. It is remembered on the device you chose it on, so
+your phone can use less than your TV. In the web app it can also be set in **Settings > Playback**.
+
+A lower quality is always transcoded, which needs more from the server than the original. HDR video that has to be
+converted for a device is delivered in 1080p, unless you choose 4K.
 
 ## Audio and Subtitles
 
@@ -73,6 +83,25 @@ The Docker image includes FFmpeg pre-installed. For manual installations, see th
 Configure the FFmpeg location with the `FFMPEG_PATH` environment variable or the `app.ffmpeg_path` config option
 if AnyStream cannot find it automatically.
 
+## Hardware Encoding
+
+Video is encoded by the graphics hardware when FFmpeg and the server support it, which is much faster than the
+processor. AnyStream tests what works when it starts and lists it in the log as `Available video encoders`. When the
+hardware fails or is busy, the processor takes over.
+
+| Hardware | Encoder | Requirements |
+|---|---|---|
+| NVIDIA | NVENC | The NVIDIA driver, in Docker also the NVIDIA Container Toolkit |
+| Intel | Quick Sync or VAAPI | Access to `/dev/dri` |
+| AMD | VAAPI on Linux, AMF on Windows | On Linux access to `/dev/dri` |
+| Apple | VideoToolbox | None, not available in Docker |
+
+When something in the table doesn't work, the log tells why at the start.
+
+See [Docker](installation/docker.md#hardware-encoding) for how to give a container access. Set the environment variable
+`HARDWARE_ENCODING` to `false` to only use the processor, or `hardware_encoding` below `transcoding` in the
+configuration file, which wins when both are set.
+
 ## Transcode Path
 
 Temporary transcode output files are written to the directory specified by `TRANSCODE_PATH` (default: `/tmp`).
@@ -94,6 +123,10 @@ services:
 AnyStream tracks your playback position so you can resume where you left off. Playback state is saved after
 60 seconds of viewing. When you finish watching (90% or more of the media), the playback state is cleared
 and the media is marked as watched. TV shows then continue with the next episode.
+
+Near the end of an episode the player offers the next one that has a file, and starts it 10 seconds after the end
+unless you dismiss it. Nothing starts by itself while the player is paused or in the background. The buttons next to
+the playback controls skip to the previous and next episode.
 
 ## Active Sessions
 

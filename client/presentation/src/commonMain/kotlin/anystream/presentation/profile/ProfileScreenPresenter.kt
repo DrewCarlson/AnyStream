@@ -29,6 +29,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 
 data class ProfileScreenProps(
+    val onPlaybackSettingsClicked: () -> Unit,
     val onPairDeviceClicked: () -> Unit,
 )
 
@@ -41,6 +42,7 @@ class ProfileScreenPresenter(
     override fun model(props: ProfileScreenProps): ProfileScreenModel {
         val scope = rememberCoroutineScope()
         val user by client.user.user.collectAsState(client.user.authedUser())
+        val serverUrl by client.core.serverUrlFlow.collectAsState()
 
         val logoutTrigger = scope.rememberEventTrigger {
             client.user.logout()
@@ -48,6 +50,8 @@ class ProfileScreenPresenter(
 
         return ProfileScreenModel(
             user = user,
+            serverUrl = serverUrl,
+            onPlaybackSettingsClicked = props.onPlaybackSettingsClicked,
             onPairDeviceClicked = props.onPairDeviceClicked,
             onLogoutClicked = logoutTrigger::trigger,
         )

@@ -22,9 +22,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
 @Composable
+internal actual fun isQrScannerSupported(): Boolean = false
+
+@Composable
 internal actual fun QrScannerNative(
     onScan: (String) -> Unit,
-    onClose: () -> Unit,
+    onError: (String) -> Unit,
     modifier: Modifier,
 ) {
     Text("QR Scanner is not supported on desktop")

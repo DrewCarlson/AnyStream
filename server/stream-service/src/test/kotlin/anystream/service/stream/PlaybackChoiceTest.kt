@@ -26,6 +26,7 @@ import anystream.models.PlaybackReason
 import anystream.models.PlaybackReason.*
 import anystream.models.VideoFormat
 import anystream.models.VideoLimit
+import anystream.models.VideoQuality
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
@@ -262,5 +263,67 @@ class PlaybackChoiceTest :
             limitFor(3840, 2160, 30.2, uhd, VideoLimit(1280, 720, 120)) shouldBe uhd
             limitFor(7680, 4320, 120.0) shouldBe VideoLimit(3840, 2160, 60)
             choosePlayback(info(video, audio, "avi"), client).encodeLimit shouldBe null
+        }
+
+        context("a chosen quality") {
+            val quality = VideoQuality(1080, 5_000_000)
+            val large = video.copy(bitrate = 9_000_000)
+            val small = video.copy(bitrate = 4_800_000)
+            val quietAudio = audio.copy(bitrate = 192_000)
+
+            fun choose(
+                info: MediaInfo,
+                quality: VideoQuality = VideoQuality(1080, 5_000_000),
+                failed: PlaybackMethod? = null,
+            ) = choosePlayback(info, client, failed, quality)
+
+            test("encodes what doesn't fit") {
+                choose(info(large, quietAudio)).run {
+                    method() shouldBe PlaybackMethod.HLS_PARTIAL
+                    copyAudio shouldBe true
+                    reasons shouldBe setOf(QUALITY)
+                }
+                choose(info(small, audio.copy(bitrate = 1_500_000))).run {
+                    method() shouldBe PlaybackMethod.HLS_PARTIAL
+                    copyVideo shouldBe true
+                    encodeLimit shouldBe null
+                }
+                // Other tracks of the file can be the reason that it is too large.
+                choose(info(small, quietAudio)).method() shouldBe PlaybackMethod.HLS_COPY
+                choose(info(small, quietAudio), VideoQuality(720, 5_000_000)).copyVideo shouldBe false
+            }
+
+            test("doesn't copy tracks of unknown bitrate") {
+                choose(info(video, audio)).method() shouldBe PlaybackMethod.HLS_FULL
+            }
+
+            test("copies audio that encoding wouldn't make smaller") {
+                val lowest = VideoQuality(360, 700_000)
+                choose(info(large, audio.copy(bitrate = 128_000)), lowest).copyAudio shouldBe true
+                choose(info(large, quietAudio), lowest).copyAudio shouldBe false
+            }
+
+            test("limits the size together with the player") {
+                val uhd = large.copy(width = 3840, height = 2160)
+                choose(info(uhd)).encodeLimit shouldBe VideoLimit(1920, 1080, 30)
+                choose(info(uhd.copy(frameRate = 60.0)), VideoQuality(2160, 5_000_000)).encodeLimit shouldBe VideoLimit(1920, 1080, 60)
+                val portraitPlayer = ClientCapabilities(
+                    hls = listOf(PlayableFormat(setOf("ts"), listOf(h264.copy(limits = listOf(VideoLimit(1080, 1920, 60)))))),
+                )
+                choosePlayback(info(uhd), portraitPlayer, quality = VideoQuality(720, 3_000_000)).encodeLimit shouldBe
+                    VideoLimit(1280, 720, 60)
+            }
+
+            test("keeps the order of the methods") {
+                val copyable = info(small, quietAudio)
+                choose(copyable, quality, PlaybackMethod.DIRECT).method() shouldBe PlaybackMethod.HLS_COPY
+                listOf(PlaybackMethod.HLS_COPY, PlaybackMethod.HLS_PARTIAL, PlaybackMethod.HLS_FULL).forEach {
+                    choose(copyable, quality, it).run {
+                        method() shouldBe PlaybackMethod.HLS_FULL
+                        encodeLimit shouldBe VideoLimit(1920, 1080, 30)
+                        reasons shouldBe setOf(QUALITY, PLAYER_FAILED)
+                    }
+                }
+            }
         }
     })

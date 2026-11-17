@@ -43,6 +43,8 @@ import anystream.ui.components.PosterCard
 import anystream.ui.util.LocalImageProvider
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 
 private val CARD_SPACING = 8.dp
 
@@ -53,9 +55,11 @@ fun HomeScreen(
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onViewMoviesClick: (libraryId: LibraryId) -> Unit,
     onViewTvShowsClick: (libraryId: LibraryId) -> Unit,
+    scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
 ) {
-    AnimatedContent(model) { currentModel ->
+    // Updates of the same kind of content must not reset the scroll position.
+    AnimatedContent(model, contentKey = { it::class }) { currentModel ->
         when (currentModel) {
             is HomeScreenModel.Loading -> {
                 StatusScreen(modifier = modifier)
@@ -75,6 +79,7 @@ fun HomeScreen(
                     onViewMoviesClick = onViewMoviesClick,
                     onViewTvShowsClick = onViewTvShowsClick,
                     onContinueWatchingClick = onPlayClick,
+                    scrollToTopRequests = scrollToTopRequests,
                 )
             }
 
@@ -107,11 +112,17 @@ private fun HomeScreenContent(
     onViewMoviesClick: (LibraryId) -> Unit,
     onViewTvShowsClick: (LibraryId) -> Unit,
     onContinueWatchingClick: (mediaLinkId: MediaLinkId) -> Unit,
+    scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
 ) {
+    val scrollState = rememberScrollState()
+    LaunchedEffect(scrollToTopRequests) {
+        // Touching the screen cancels the scrolling, but not listening for the next request.
+        scrollToTopRequests.collect { launch { scrollState.animateScrollTo(0) } }
+    }
     Column(
         modifier = Modifier
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .then(modifier), // NOTE: Applied after scroll for haze effect
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -126,7 +137,7 @@ private fun HomeScreenContent(
                     .height(375.dp)
                     .fillMaxWidth(),
             ) {
-                MediaCarousel(pagerState = pagerState, media = populars)
+                MediaCarousel(pagerState = pagerState, media = populars, onClick = onMetadataClick)
                 PagerIndicator(count = populars.count(), currentPage = pagerState.currentPage)
             }
 
@@ -145,10 +156,10 @@ private fun HomeScreenContent(
             SectionHeader(
                 title = "Recently Added Movies",
                 ctaText = "All Movies",
-                onCtaClick = {
-                    // todo: get id from home data response
-                    onViewMoviesClick(libraries.first { it.mediaKind == MediaKind.MOVIE }.id)
-                },
+                // todo: get id from home data response
+                onCtaClick = libraries
+                    .firstOrNull { it.mediaKind == MediaKind.MOVIE }
+                    ?.let { library -> { onViewMoviesClick(library.id) } },
             )
             MovieRow(
                 movies = recentlyAdded.movies.toList(),
@@ -161,10 +172,10 @@ private fun HomeScreenContent(
             SectionHeader(
                 title = "Recently Added TV",
                 ctaText = "All Shows",
-                onCtaClick = {
-                    // todo: get id from home data response
-                    onViewTvShowsClick(libraries.first { it.mediaKind == MediaKind.TV }.id)
-                },
+                // todo: get id from home data response
+                onCtaClick = libraries
+                    .firstOrNull { it.mediaKind == MediaKind.TV }
+                    ?.let { library -> { onViewTvShowsClick(library.id) } },
             )
             TvRow(
                 shows = recentlyAdded.tvShows,
@@ -205,6 +216,7 @@ private fun ContinueWatchingRow(
                         title = movie.title,
                         mediaId = movie.id,
                         onClick = { onPlayClick(playbackState.mediaLinkId) },
+                        onClickLabel = "Resume",
                         onPlayClick = { onPlayClick(playbackState.mediaLinkId) },
                     )
                 }
@@ -224,6 +236,7 @@ private fun ContinueWatchingRow(
                         title = show.name,
                         mediaId = show.id, // TODO: episode id
                         onClick = { onPlayClick(playbackState.mediaLinkId) },
+                        onClickLabel = "Resume",
                         onPlayClick = { onPlayClick(playbackState.mediaLinkId) },
                     )
                 }

@@ -21,7 +21,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,9 +31,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import anystream.presentation.profile.ProfileScreenModel
+import anystream.ui.components.isQrScannerSupported
 import anystream.ui.generated.resources.*
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
@@ -41,11 +45,15 @@ fun ProfileScreen(
     model: ProfileScreenModel,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 10.dp)
+                .padding(top = 12.dp, bottom = 10.dp)
                 .padding(horizontal = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -57,18 +65,34 @@ fun ProfileScreen(
                     .background(MaterialTheme.colorScheme.primary),
             )
 
-            Text(
-                text = model.user?.displayName.orEmpty(),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Column {
+                Text(
+                    text = model.user?.displayName.orEmpty(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                listOfNotNull(model.user?.username, model.serverUrl).forEach { detail ->
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
 
         ProfileOption(
-            label = "Pair Device",
-            icon = Res.drawable.ic_curved_scan,
-            onClick = model.onPairDeviceClicked,
+            label = "Playback",
+            icon = Res.drawable.ic_curved_settings,
+            onClick = model.onPlaybackSettingsClicked,
         )
+        if (isQrScannerSupported()) {
+            ProfileOption(
+                label = "Pair Device",
+                icon = Res.drawable.ic_curved_scan,
+                onClick = model.onPairDeviceClicked,
+            )
+        }
         ProfileOption(
             label = "Logout",
             icon = Res.drawable.ic_curved_logout,
@@ -86,7 +110,7 @@ private fun ProfileOption(
 ) {
     Row(
         modifier = modifier
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 24.dp)
             .fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
