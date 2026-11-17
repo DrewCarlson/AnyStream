@@ -32,4 +32,10 @@ data class PlaybackSource(
     val hasAudio: Boolean = true,
     /** The position among the audio tracks of the original file. HLS streams only contain this track. */
     val audioTrack: Int? = null,
+    /** All tracks of the original file, empty for older servers. */
+    val audioTracks: List<AudioTrack> = emptyList(),
+    /** Also those in files next to the video. */
+    val subtitleTracks: List<SubtitleTrack> = emptyList(),
+    /** The [SubtitleTrack.id] to show, null for none. */
+    val subtitleTrack: String? = null,
 )

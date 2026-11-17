@@ -43,7 +43,7 @@ private val PLAYER_ARGS = listOf(
     "--no-snapshot-preview",
     "--quiet",
     "--intf=dummy",
-    // Only original files contain subtitles, and they can't be chosen yet.
+    // They are drawn over the picture, like those of HLS streams.
     "--no-spu",
 )
 

@@ -68,6 +68,9 @@ import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.painterResource
 import kotlin.time.Duration
 
+/** Subtitles are kept above the controls. */
+private val CONTROLS_HEIGHT = 130.dp
+
 @Composable
 internal fun VideoPlayer(
     model: VideoPlayerModel,
@@ -79,6 +82,9 @@ internal fun VideoPlayer(
     val playerViewModel = viewModel(viewModelStoreOwner) { PlayerViewModel(playerHandle = appGraph.playerHandle()) }
     val playerHandle = playerViewModel.playerHandle
     var shouldShowControls by remember { mutableStateOf(true) }
+    var isChoosingTracks by remember { mutableStateOf(false) }
+    val tracks by playerHandle.tracksFlow.collectAsState()
+    val cues by playerHandle.cuesFlow.collectAsState()
     val isPlaying by playerHandle.playWhenReadyFlow.collectAsState()
     val playerState by playerHandle.stateFlow.collectAsState()
     val errorMessage by playerHandle.errorMessageFlow.collectAsState()
@@ -153,6 +159,8 @@ internal fun VideoPlayer(
                 .fillMaxSize(),
         )
 
+        Subtitles(cues = cues, bottomInset = if (shouldShowControls) CONTROLS_HEIGHT else 0.dp)
+
         if (playerState == PlayerHandle.State.BUFFERING) {
             CircularProgressIndicator(color = Color.White)
         }
@@ -160,6 +168,10 @@ internal fun VideoPlayer(
         errorMessage?.let { message ->
             PlayerPanel(message) {
                 Button(onClick = playerHandle::retry) { Text("Retry", color = Color.White) }
+                // Another audio track can work.
+                if (tracks.hasChoice) {
+                    OutlinedButton(onClick = { isChoosingTracks = true }) { Text("Audio and subtitles", color = Color.White) }
+                }
                 OutlinedButton(onClick = model.onClose) { Text("Close", color = Color.White) }
             }
         }
@@ -204,6 +216,17 @@ internal fun VideoPlayer(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+
+                if (tracks.hasChoice) {
+                    Image(
+                        painter = painterResource(Res.drawable.ic_subtitle),
+                        colorFilter = ColorFilter.tint(Color.White),
+                        contentDescription = "Audio and subtitles",
+                        modifier = Modifier
+                            .size(32.dp)
+                            .noRippleClickable { isChoosingTracks = true },
+                    )
+                }
 
                 Image(
                     Icons.Rounded.Close,
@@ -378,6 +401,15 @@ internal fun VideoPlayer(
                     )
                 }
             }
+        }
+
+        if (isChoosingTracks) {
+            TracksPanel(
+                tracks = tracks,
+                onSelectAudio = playerHandle::selectAudioTrack,
+                onSelectSubtitles = playerHandle::selectSubtitleTrack,
+                onClose = { isChoosingTracks = false },
+            )
         }
     }
 }

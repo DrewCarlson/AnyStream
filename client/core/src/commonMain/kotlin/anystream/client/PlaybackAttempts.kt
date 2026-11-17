@@ -42,9 +42,11 @@ private val DIRECT_START_TIMEOUT = 20.seconds
  * Decides how to continue when a player can't play a stream. Create a new one
  * when another item is loaded or the user retries.
  */
-class PlaybackAttempts {
+class PlaybackAttempts(
+    failedMethod: PlaybackMethod? = null,
+) {
     /** The server may only choose methods after this one. */
-    var failedMethod: PlaybackMethod? = null
+    var failedMethod: PlaybackMethod? = failedMethod
         private set
 
     /** Null while there is nothing to play. */

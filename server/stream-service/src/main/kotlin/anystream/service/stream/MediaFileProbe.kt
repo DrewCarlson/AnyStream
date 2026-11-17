@@ -19,6 +19,9 @@ package anystream.service.stream
 
 import anystream.di.ServerScope
 import anystream.models.DynamicRange
+import anystream.models.SubtitleTrack
+import anystream.service.stream.subtitle.findEmbeddedSubtitles
+import anystream.service.stream.subtitle.toAudioTrack
 import com.github.kokorin.jaffree.LogLevel
 import com.github.kokorin.jaffree.StreamType
 import com.github.kokorin.jaffree.ffprobe.FFprobe
@@ -29,6 +32,8 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
@@ -39,6 +44,7 @@ import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
+import anystream.models.AudioTrack as MediaAudioTrack
 
 private val PICTURE_CODECS = setOf("mjpeg", "png", "gif", "bmp", "webp")
 
@@ -65,6 +71,10 @@ data class MediaInfo(
     val start: Duration = ZERO,
     /** mp4, mov, mkv, webm, avi, ts, or null for all others. */
     val container: String? = null,
+    /** All that can be played, [audio] is one of them. */
+    val audioTracks: List<MediaAudioTrack> = emptyList(),
+    /** Those inside the file. */
+    val subtitleTracks: List<SubtitleTrack> = emptyList(),
 ) {
     /** Without an index, seeking isn't accurate enough to copy video. */
     val hasIndex: Boolean = formats.any(INDEXED_CONTAINERS::contains)
@@ -112,8 +122,15 @@ class MediaFileProbe(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
-    /** Returns null when the file can't be read or has no playable streams. */
-    suspend fun probeFile(path: Path): MediaInfo? {
+    /**
+     * Returns null when the file can't be read or has no playable streams.
+     *
+     * @param chooseAudio the audio track to play, the default of the file when it returns null.
+     */
+    suspend fun probeFile(
+        path: Path,
+        chooseAudio: (List<MediaAudioTrack>) -> MediaAudioTrack? = { null },
+    ): MediaInfo? {
         return try {
             runInterruptible(IO) {
                 ffprobe()
@@ -122,10 +139,12 @@ class MediaFileProbe(
                     .setShowFormat(true)
                     .setShowStreams(true)
                     .execute()
-            }.toMediaInfo(path)
+            }.toMediaInfo(path, chooseAudio)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // ffprobe also fails when the player was closed.
+            currentCoroutineContext().ensureActive()
             logger.error("Failed to analyze media file: ${path.fileName}", e)
             null
         }
@@ -196,7 +215,10 @@ class MediaFileProbe(
         }.packets
     }
 
-    private suspend fun FFprobeResult.toMediaInfo(path: Path): MediaInfo? {
+    private suspend fun FFprobeResult.toMediaInfo(
+        path: Path,
+        chooseAudio: (List<MediaAudioTrack>) -> MediaAudioTrack?,
+    ): MediaInfo? {
         val fileStart = format.startTime?.toDouble() ?: 0.0
         val formats = format.formatName
             .orEmpty()
@@ -210,7 +232,10 @@ class MediaFileProbe(
         val video = videoStreams.filterNot { it.codecName in PICTURE_CODECS }.preferDefault()
             ?: videoStreams.preferDefault()
         val audioStreams = streams.filter { it.codecType == StreamType.AUDIO }
-        val audio = audioStreams.filter { it.codecName != null }.preferDefault()
+        val playableAudio = audioStreams.withIndex().filter { it.value.codecName != null }
+        val audioTracks = playableAudio.map { (position, stream) -> stream.toAudioTrack(position, stream.audioCodec) }
+        val audio = chooseAudio(audioTracks)?.let { audioStreams[it.index] }
+            ?: playableAudio.map { it.value }.preferDefault()
         if (video == null && audio == null) return null
         val audioRange = audio
             ?.takeIf { video?.codecName == "hevc" && it.codecName in setOf("ac3", "eac3") }
@@ -255,14 +280,7 @@ class MediaFileProbe(
             audio = audio?.run {
                 MediaInfo.AudioTrack(
                     index = index,
-                    codec = when {
-                        codecName.startsWith("pcm_") -> "pcm"
-
-                        // Some decoders of eac3 reject Atmos.
-                        codecName == "eac3" && "Atmos" in knownProfile.orEmpty() -> "eac3_joc"
-
-                        else -> codecName
-                    },
+                    codec = audioCodec,
                     position = audioStreams.indexOf(this),
                     channels = channels,
                     profile = knownProfile,
@@ -272,6 +290,8 @@ class MediaFileProbe(
             },
             start = fileStart.seconds,
             container = findContainer(formats, path),
+            audioTracks = audioTracks,
+            subtitleTracks = findEmbeddedSubtitles(streams),
         )
     }
 
@@ -301,6 +321,16 @@ class MediaFileProbe(
             "mpegts" in formats -> "ts"
 
             else -> null
+        }
+
+    private val Stream.audioCodec: String
+        get() = when {
+            codecName.startsWith("pcm_") -> "pcm"
+
+            // Some decoders of eac3 reject Atmos.
+            codecName == "eac3" && "Atmos" in knownProfile.orEmpty() -> "eac3_joc"
+
+            else -> codecName
         }
 
     private val Stream.knownProfile: String?

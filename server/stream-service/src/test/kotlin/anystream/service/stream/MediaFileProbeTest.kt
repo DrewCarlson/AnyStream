@@ -143,6 +143,12 @@ class MediaFileProbeTest :
                 audio = "anullsrc=channel_layout=5.1:d=1",
             )
             info.audio shouldBe MediaInfo.AudioTrack(2, "ac3", position = 1, channels = 6)
+            info.audioTracks.map { Triple(it.index, it.codec, it.isDefault) } shouldBe
+                listOf(Triple(0, "aac", false), Triple(1, "ac3", true))
+            MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) }
+                .probeFile(dir.resolve("tracks.mkv")) { it.first() }
+                ?.audio
+                ?.run { index to position } shouldBe (1 to 0)
         }
 
         test("all kinds of pcm have one name") {

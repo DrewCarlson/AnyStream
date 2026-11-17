@@ -19,6 +19,7 @@ package anystream.routes
 
 import anystream.configureEngine
 import anystream.data.UserSession
+import anystream.db.TitleTracks
 import anystream.json
 import anystream.models.AudioFormat
 import anystream.models.ClientCapabilities
@@ -30,6 +31,7 @@ import anystream.models.PlayableFormat
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackRequest
 import anystream.models.PlaybackSource
+import anystream.models.TrackPreferences
 import anystream.models.UserId
 import anystream.service.stats.ServerTrafficMeter
 import anystream.service.stats.TrafficMeter
@@ -174,14 +176,18 @@ class OriginalFileRouteTest :
             val mediaLink = mockk<MediaLink> {
                 every { filePath } returns file.path
                 every { metadataId } returns MetadataId("movie")
+                every { rootMetadataId } returns null
             }
             val queries = mockk<StreamServiceQueries>(relaxed = true) {
                 coEvery { fetchPlaybackState(any(), any()) } returns null
                 coEvery { fetchMediaLink(any()) } returns mediaLink
+                coEvery { fetchMediaLinks(any()) } returns emptyList()
+                coEvery { fetchTrackPreferences(any()) } returns TrackPreferences()
+                coEvery { fetchTitleTracks(any(), any()) } returns TitleTracks()
             }
             val audio = MediaInfo.AudioTrack(0, "aac")
             val probe = mockk<MediaFileProbe> {
-                coEvery { probeFile(any()) } returns MediaInfo(setOf("matroska"), 10.minutes, null, audio, container = "mkv")
+                coEvery { probeFile(any(), any()) } returns MediaInfo(setOf("matroska"), 10.minutes, null, audio, container = "mkv")
             }
             val encoder = SegmentEncoder { job ->
                 job.outputDir
@@ -194,6 +200,7 @@ class OriginalFileRouteTest :
                 queries,
                 probe,
                 TranscodeSessionManager(encoder),
+                mockk(relaxed = true),
                 tempdir().toPath(),
                 FileSystems.getDefault(),
             )

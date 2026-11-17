@@ -17,6 +17,7 @@
  */
 package anystream.service.stream
 
+import anystream.models.MetadataId
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.PlaybackSessionId
@@ -41,6 +42,8 @@ class PlayerSession internal constructor(
     val hasVideo: Boolean,
     val hasAudio: Boolean,
     val audioTrack: Int?,
+    val tracks: SessionTracks,
+    internal val mediaFile: MediaFile,
     /** Only for [PlaybackMethod.DIRECT]. */
     val original: OriginalFile? = null,
 ) {
@@ -57,6 +60,13 @@ class PlayerSession internal constructor(
 
     internal fun end() = job.cancel()
 }
+
+internal class MediaFile(
+    val path: Path,
+    val info: MediaInfo,
+    /** The movie or show it belongs to. */
+    val titleId: MetadataId,
+)
 
 /** A media file that is played as it is. */
 class OriginalFile internal constructor(

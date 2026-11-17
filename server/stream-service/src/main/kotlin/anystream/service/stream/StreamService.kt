@@ -20,10 +20,18 @@ package anystream.service.stream
 import anystream.di.ServerScope
 import anystream.di.TRANSCODE_PATH
 import anystream.models.*
+import anystream.models.Descriptor
+import anystream.models.MetadataId
+import anystream.models.SubtitleCues
+import anystream.models.TrackChoice
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.PlaybackSessions
+import anystream.service.stream.subtitle.EXTERNAL_PREFIX
+import anystream.service.stream.subtitle.SubtitleExtractor
+import anystream.service.stream.subtitle.belongsTo
+import anystream.service.stream.subtitle.describeSubtitleFile
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
@@ -38,6 +46,7 @@ import java.io.IOException
 import java.nio.file.FileSystem
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.io.path.nameWithoutExtension
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
@@ -48,6 +57,9 @@ private val SEGMENT_DURATION = 6.seconds
 /** The required playback seconds to store PlaybackStates. */
 private val REMEMBER_STATE_THRESHOLD = 60.seconds
 
+/** Large files are read for minutes before all subtitles are known, and players wait 10 seconds at most. */
+private val SUBTITLE_TIMEOUT = 1.seconds
+
 // HLS Spec https://datatracker.ietf.org/doc/html/rfc8216
 @SingleIn(ServerScope::class)
 @Inject
@@ -55,6 +67,7 @@ class StreamService(
     private val queries: StreamServiceQueries,
     private val mediaFileProbe: MediaFileProbe,
     private val transcodeSessionManager: TranscodeSessionManager,
+    private val subtitleExtractor: SubtitleExtractor,
     @param:Named(TRANSCODE_PATH)
     private val transcodePath: Path,
     private val fs: FileSystem,
@@ -66,6 +79,8 @@ class StreamService(
 
     /** Guards the position of a user and file, which several sessions can share. */
     private val stateLock = Mutex()
+
+    private val titleTracksLock = Mutex()
 
     suspend fun getPlaybackSessions(): PlaybackSessions {
         val activeSessions = activeSessions().sortedBy { it.id.value }.map { session ->
@@ -116,7 +131,13 @@ class StreamService(
         val metadataId = mediaLink?.metadataId
         if (file == null || metadataId == null) throw StreamStartException("The media is not available")
 
-        val info = mediaFileProbe.probeFile(file)
+        val titleId = mediaLink.rootMetadataId ?: metadataId
+        val wishes = TrackWishes(
+            choice = request.tracks ?: TrackChoice(),
+            remembered = queries.fetchTitleTracks(userId, titleId),
+            preferences = queries.fetchTrackPreferences(userId),
+        )
+        val info = mediaFileProbe.probeFile(file, wishes::chooseAudio)
             ?: throw StreamStartException("The media file is missing or can't be read")
         val capabilities = request.toCapabilities()
         val original = info.container
@@ -129,6 +150,7 @@ class StreamService(
                 mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
             }
         }
+        val tracks = findTracks(mediaLinkId, metadataId, file, info, wishes)
         val method = plan?.method ?: PlaybackMethod.DIRECT
         val reasons = plan?.reasons.orEmpty()
         logger.debug("Playing {} as {}, reasons: {}", file, method, reasons)
@@ -155,6 +177,8 @@ class StreamService(
                 hasVideo = info.video != null,
                 hasAudio = info.audio != null,
                 audioTrack = info.audio?.position,
+                tracks = tracks,
+                mediaFile = MediaFile(file, info, titleId),
                 original = original,
             ).also { sessions[it.token] = it }
         }
@@ -174,11 +198,79 @@ class StreamService(
                 )
             }
             if (!isSessionActive(session)) throw StreamStartException("The stream was stopped")
+            request.tracks?.let { rememberTracks(session, it) }
         } catch (e: Throwable) {
             endSession(session)
             throw e
         }
         return session
+    }
+
+    private suspend fun findTracks(
+        mediaLinkId: MediaLinkId,
+        metadataId: MetadataId,
+        file: Path,
+        info: MediaInfo,
+        wishes: TrackWishes,
+    ): SessionTracks {
+        val links = queries.fetchMediaLinks(metadataId)
+        val otherVideos = links
+            .filter { it.descriptor == Descriptor.VIDEO && it.id != mediaLinkId }
+            .mapNotNull { it.filePath?.run(fs::getPath) }
+        val external = withContext(IO) {
+            links
+                .filter { it.descriptor == Descriptor.SUBTITLE }
+                .mapNotNull { link ->
+                    val path = link.filePath?.run(fs::getPath)?.takeIf { belongsTo(it, file, otherVideos) }
+                    path?.let { describeSubtitleFile("$EXTERNAL_PREFIX${link.id}", it, file.nameWithoutExtension) }?.to(path)
+                }
+        }
+        val subtitles = info.subtitleTracks + external.map { it.first }
+        val audio = info.audioTracks.find { it.index == info.audio?.position }
+        return SessionTracks(
+            audio = info.audioTracks,
+            subtitles = subtitles,
+            subtitle = wishes.chooseSubtitle(subtitles, audio),
+            subtitleFiles = external.associate { (track, path) -> track.id to path },
+        )
+    }
+
+    /** Look for the same tracks when the user plays another file of the title. */
+    suspend fun rememberTracks(
+        session: PlayerSession,
+        choice: TrackChoice,
+    ) {
+        val userId = session.state.userId
+        val titleId = session.mediaFile.titleId
+        titleTracksLock.withLock {
+            val remembered = queries.fetchTitleTracks(userId, titleId)
+            val tracks = session.tracks.remember(choice, remembered)
+            if (tracks != remembered) queries.saveTitleTracks(userId, titleId, tracks)
+        }
+    }
+
+    /**
+     * The text of a subtitle, null when there is no such session or text.
+     *
+     * @param position of the player, only the ones around it are returned while reading all takes long.
+     */
+    suspend fun getSubtitles(
+        mediaLinkId: MediaLinkId,
+        token: String,
+        trackId: String,
+        position: Duration,
+    ): SubtitleCues? {
+        val session = findSession(mediaLinkId, token) ?: return null
+        val track = session.tracks.subtitles.find { it.id == trackId && !it.isImage } ?: return null
+        val (file, info) = session.mediaFile.run { path to info }
+        session.tracks.subtitleFiles[trackId]?.let {
+            return SubtitleCues(subtitleExtractor.readExternal(it, track.language, info.video?.frameRate))
+        }
+        return if (subtitleExtractor.extract(file, info.subtitleTracks, SUBTITLE_TIMEOUT)) {
+            SubtitleCues(subtitleExtractor.readEmbedded(file, track, info.subtitleTracks, info.start))
+        } else {
+            SubtitleCues(subtitleExtractor.readWindow(file, track, position, info.start), isComplete = false)
+        }
     }
 
     private suspend fun openOriginal(
@@ -287,6 +379,12 @@ class StreamService(
         return session.takeIf { withContext(IO) { original.isUnchanged() } }
     }
 
+    fun getSession(
+        mediaLinkId: MediaLinkId,
+        token: String,
+        userId: UserId,
+    ): PlayerSession? = findSession(mediaLinkId, token)?.takeIf { it.state.userId == userId }
+
     fun getPlaylist(
         mediaLinkId: MediaLinkId,
         token: String,
@@ -317,6 +415,7 @@ class StreamService(
         val stopped = activeSessions()
         stopped.forEach { removeSession(it) }
         transcodeSessionManager.stopAll()
+        subtitleExtractor.close()
         stopped.forEach { completeIfWatched(it) }
     }
 

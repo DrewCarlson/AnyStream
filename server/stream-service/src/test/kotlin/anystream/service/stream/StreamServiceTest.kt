@@ -17,8 +17,10 @@
  */
 package anystream.service.stream
 
+import anystream.db.TitleTracks
 import anystream.models.AudioFormat
 import anystream.models.ClientCapabilities
+import anystream.models.Descriptor
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -28,7 +30,10 @@ import anystream.models.PlaybackReason
 import anystream.models.PlaybackRequest
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
+import anystream.models.TrackChoice
+import anystream.models.TrackPreferences
 import anystream.models.UserId
+import anystream.service.stream.subtitle.SubtitleExtractor
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
@@ -63,6 +68,25 @@ private class FakeQueries(
     private val mediaLink: MediaLink,
 ) : StreamServiceQueries by mockk(relaxed = true) {
     val rows = CopyOnWriteArrayList<PlaybackState>()
+    val subtitleLinks = mutableListOf<MediaLink>()
+    var titleTracks = TitleTracks()
+
+    override suspend fun fetchMediaLinks(metadataId: MetadataId) = subtitleLinks
+
+    override suspend fun fetchTrackPreferences(userId: UserId) = TrackPreferences()
+
+    override suspend fun fetchTitleTracks(
+        userId: UserId,
+        titleId: MetadataId,
+    ) = titleTracks
+
+    override suspend fun saveTitleTracks(
+        userId: UserId,
+        titleId: MetadataId,
+        tracks: TitleTracks,
+    ) {
+        titleTracks = tracks
+    }
 
     override suspend fun fetchMediaLink(mediaLinkId: MediaLinkId) = mediaLink
 
@@ -109,12 +133,13 @@ class StreamServiceTest :
             mockk<MediaLink> {
                 every { filePath } returns path
                 every { metadataId } returns savedState.metadataId
+                every { rootMetadataId } returns null
             }
 
         val queries = FakeQueries(createMediaLink("/movie.mkv"))
         val rows = queries.rows
         val probe = mockk<MediaFileProbe> {
-            coEvery { probeFile(any()) } returns
+            coEvery { probeFile(any(), any()) } returns
                 MediaInfo(setOf("matroska"), 100.minutes, video = null, audio = MediaInfo.AudioTrack(0, "aac"), container = "mkv")
         }
 
@@ -127,10 +152,12 @@ class StreamServiceTest :
             capabilities = ClientCapabilities(direct = listOf(PlayableFormat(setOf("mkv"), audio = listOf(AudioFormat("aac"))))),
         )
 
+        val extractor = SubtitleExtractor(tempdir().toPath()) { error("Nothing to extract") }
+
         fun serviceFor(
             encoder: FakeEncoder = FakeEncoder(),
             storage: StreamServiceQueries = queries,
-        ) = StreamService(storage, probe, TranscodeSessionManager(encoder), tempdir().toPath(), FileSystems.getDefault())
+        ) = StreamService(storage, probe, TranscodeSessionManager(encoder), extractor, tempdir().toPath(), FileSystems.getDefault())
 
         suspend fun StreamService.start(
             request: PlaybackRequest = client,
@@ -360,6 +387,37 @@ class StreamServiceTest :
             val session = service.start()
             service.start(PlaybackRequest(replaces = session.token), UserId("other"))
             service.isSessionActive(session) shouldBe true
+            service.stopAll()
+        }
+
+        test("subtitles next to the video are offered, and a choice is remembered") {
+            val dir = tempdir()
+            val storage = FakeQueries(createMediaLink("$dir/movie.mkv"))
+            dir.resolve("movie.en.srt").writeText("1\n00:00:01,000 --> 00:00:02,000\nHi\n")
+            storage.subtitleLinks += listOf("movie.en.srt", "movie.idx").mapIndexed { index, name ->
+                mockk<MediaLink> {
+                    every { id } returns MediaLinkId("subtitle$index")
+                    every { descriptor } returns Descriptor.SUBTITLE
+                    every { filePath } returns "$dir/$name"
+                }
+            }
+            val service = serviceFor(storage = storage)
+            val session = service.start()
+            val track = session.tracks.subtitles.single()
+            track.language shouldBe "eng"
+            session.tracks.subtitle shouldBe null
+            service
+                .getSubtitles(linkId, session.token, track.id, 0.seconds)
+                ?.cues
+                ?.single()
+                ?.text shouldBe "Hi"
+            service.getSubtitles(linkId, session.token, "file-other", 0.seconds) shouldBe null
+            service.getSubtitles(linkId, "other", track.id, 0.seconds) shouldBe null
+
+            service.rememberTracks(session, TrackChoice(subtitleTrack = track.id))
+            service.start().tracks.subtitle shouldBe track
+            service.start(PlaybackRequest(tracks = TrackChoice(subtitleTrack = TrackChoice.NO_SUBTITLES))).tracks.subtitle shouldBe null
+            service.start().tracks.subtitle shouldBe null
             service.stopAll()
         }
 

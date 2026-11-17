@@ -18,6 +18,7 @@
 package anystream.routes
 
 import anystream.data.UserSession
+import anystream.db.TitleTracks
 import anystream.json
 import anystream.models.AudioFormat
 import anystream.models.ClientCapabilities
@@ -32,6 +33,10 @@ import anystream.models.PlaybackRequest
 import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
+import anystream.models.SubtitleCue
+import anystream.models.SubtitleCues
+import anystream.models.SubtitleTrack
+import anystream.models.TrackPreferences
 import anystream.models.UserId
 import anystream.models.api.PlaybackSessions
 import anystream.service.stream.MediaFileProbe
@@ -41,6 +46,7 @@ import anystream.service.stream.SegmentProcess
 import anystream.service.stream.StreamService
 import anystream.service.stream.StreamServiceQueries
 import anystream.service.stream.TranscodeSessionManager
+import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.util.WebsocketAuthorization
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
@@ -59,8 +65,12 @@ import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
@@ -80,8 +90,10 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
+import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -91,6 +103,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
 import java.net.Socket
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.createDirectories
@@ -102,9 +115,15 @@ import kotlin.time.Duration.Companion.seconds
 import io.ktor.client.plugins.websocket.WebSockets as ClientWebSockets
 import io.ktor.server.websocket.WebSockets as ServerWebSockets
 
+private val SUBTITLES = listOf(
+    SubtitleTrack("embedded-1", "subrip", isForced = true),
+    SubtitleTrack("embedded-2", "hdmv_pgs_subtitle", isImage = true),
+)
+
 class StreamRoutesTest :
     FunSpec({
         val link = MediaLinkId("link")
+        val savedTracks = CopyOnWriteArrayList<TitleTracks>()
         val deletedStates = AtomicInteger()
         val state = PlaybackState(
             id = PlaybackStateId("state"),
@@ -153,20 +172,26 @@ class StreamRoutesTest :
             val mediaLink = mockk<MediaLink> {
                 every { filePath } returns "/movie.mkv"
                 every { metadataId } returns MetadataId("movie")
+                every { rootMetadataId } returns null
             }
             val queries = mockk<StreamServiceQueries>(relaxed = true) {
                 coEvery { completePlayback(any()) } answers { deletedStates.incrementAndGet() > 0 }
                 coEvery { fetchPlaybackState(any(), any()) } returns state
                 coEvery { fetchMediaLink(any()) } returns mediaLink
                 coEvery { fetchMovieById(any()) } returns null
+                coEvery { fetchMediaLinks(any()) } returns emptyList()
+                coEvery { fetchTrackPreferences(any()) } returns TrackPreferences()
+                coEvery { fetchTitleTracks(any(), any()) } returns TitleTracks()
+                coEvery { saveTitleTracks(any(), any(), any()) } answers { savedTracks += thirdArg<TitleTracks>() }
                 coEvery { fetchEpisodeById(any()) } returns null
             }
             val probe = mockk<MediaFileProbe> {
-                coEvery { probeFile(any()) } returns MediaInfo(
+                coEvery { probeFile(any(), any()) } returns MediaInfo(
                     formats = setOf("matroska"),
                     runtime = 12.seconds,
                     video = null,
                     audio = MediaInfo.AudioTrack(0, "aac", position = 1),
+                    subtitleTracks = SUBTITLES,
                 )
             }
             val encoder = SegmentEncoder { job ->
@@ -177,7 +202,12 @@ class StreamRoutesTest :
                 encode()
             }
             val manager = TranscodeSessionManager(encoder)
-            return StreamService(queries, probe, manager, fs.getPath("/transcode"), fs)
+            val extractor = mockk<SubtitleExtractor> {
+                coEvery { extract(any(), SUBTITLES, any()) } returns true
+                coEvery { close() } just Runs
+                coEvery { readEmbedded(any(), SUBTITLES[0], SUBTITLES, any()) } returns listOf(SubtitleCue(1.seconds, 2.seconds, "Hi"))
+            }
+            return StreamService(queries, probe, manager, extractor, fs.getPath("/transcode"), fs)
         }
 
         fun Application.streamModule(
@@ -301,9 +331,50 @@ class StreamRoutesTest :
                         hasVideo = false,
                         hasAudio = true,
                         audioTrack = 1,
+                        subtitleTracks = listOf(
+                            SUBTITLES[0].copy(
+                                url = "/api/stream/link/subtitles/embedded-1?token=${reply.getValue("id").jsonPrimitive.content}",
+                            ),
+                            SUBTITLES[1],
+                        ),
+                        subtitleTrack = "embedded-1",
                     )
                 source.url shouldBe "/api/stream/link/hls/playlist.m3u8?token=${reply.getValue("id").jsonPrimitive.content}"
                 client.get(source.url.removePrefix("/api")).status shouldBe HttpStatusCode.OK
+            }
+        }
+
+        test("a player loads subtitles, and only its user can choose others") {
+            withSocket { client, socket ->
+                val token = json.decodeFromString<PlaybackState>((socket.incoming.receive() as Frame.Text).readText()).id.value
+
+                suspend fun load(
+                    id: String,
+                    token: String,
+                ) = client.get("/stream/link/subtitles/$id?token=$token&position=1000")
+
+                json.decodeFromString<SubtitleCues>(load("embedded-1", token).bodyAsText()) shouldBe
+                    SubtitleCues(listOf(SubtitleCue(1.seconds, 2.seconds, "Hi")))
+                load("embedded-2", token).status shouldBe HttpStatusCode.NotFound
+                load("embedded-1", "other").status shouldBe HttpStatusCode.NotFound
+
+                suspend fun choose(
+                    user: String?,
+                    body: String = """{"subtitleTrack":"off"}""",
+                ) = client
+                    .put("/stream/link/tracks?token=$token") {
+                        user?.let { bearerAuth(it) }
+                        contentType(ContentType.Application.Json)
+                        setBody(body)
+                    }.status
+
+                savedTracks.clear()
+                choose(null) shouldBe HttpStatusCode.Unauthorized
+                choose("admin") shouldBe HttpStatusCode.NotFound
+                choose("owner", "nonsense") shouldBe HttpStatusCode.UnprocessableEntity
+                savedTracks.shouldBeEmpty()
+                choose("owner") shouldBe HttpStatusCode.OK
+                savedTracks.single() shouldBe TitleTracks(hidesSubtitles = true)
             }
         }
 

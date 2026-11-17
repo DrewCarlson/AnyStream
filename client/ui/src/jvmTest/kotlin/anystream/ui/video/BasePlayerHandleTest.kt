@@ -21,6 +21,7 @@ import anystream.client.AnyStreamClient
 import anystream.client.SessionDataStore
 import anystream.client.SessionManager
 import anystream.client.json
+import anystream.models.AudioTrack
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -29,6 +30,7 @@ import anystream.models.PlaybackRequest
 import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
+import anystream.models.TrackChoice
 import anystream.models.UserId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
@@ -56,12 +58,15 @@ import kotlinx.serialization.json.jsonObject
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import io.ktor.client.plugins.websocket.WebSockets as ClientWebSockets
 
 private val SAVED_POSITION = 5.minutes
+
+private val AUDIO_TRACKS = listOf(AudioTrack(0, "aac"), AudioTrack(1, "aac"))
 
 private class FakePlayerHandle(
     client: AnyStreamClient,
@@ -130,7 +135,15 @@ class BasePlayerHandleTest :
                                 createdAt = Clock.System.now(),
                                 updatedAt = Clock.System.now(),
                             )
-                            val source = json.encodeToJsonElement(PlaybackSource("/media", "video/mp4", method))
+                            val source = json.encodeToJsonElement(
+                                PlaybackSource(
+                                    url = "/media",
+                                    mimeType = "video/mp4",
+                                    method = method,
+                                    audioTrack = request.tracks?.audioTrack ?: 0,
+                                    audioTracks = AUDIO_TRACKS,
+                                ),
+                            )
                             send(JsonObject(json.encodeToJsonElement(state).jsonObject + ("source" to source)).toString())
                             for (frame in incoming) Unit
                         }
@@ -225,6 +238,35 @@ class BasePlayerHandleTest :
                 delay(1.seconds)
                 player.opened.tryReceive().isFailure shouldBe true
                 player.stateFlow.value shouldNotBe PlayerHandle.State.ERROR
+            }
+        }
+
+        test("another audio track continues at the same position") {
+            withPlayer {
+                player.tracksFlow.value.audio shouldBe AUDIO_TRACKS
+                player.pause()
+                player.seekTo(6.minutes)
+                player.selectAudioTrack(1)
+                requests.receive().run {
+                    tracks shouldBe TrackChoice(audioTrack = 1)
+                    failedMethod shouldBe null
+                    replaces shouldBe "token-DIRECT"
+                }
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to 6.minutes)
+                player.playWhenReadyFlow.value shouldBe false
+                player.tracksFlow.value.audioTrack shouldBe 1
+
+                // It isn't forgotten when another method is needed.
+                player.failWith(isUnplayable = true)
+                requests.receive().tracks shouldBe TrackChoice(audioTrack = 1)
+            }
+        }
+
+        test("another audio track doesn't bring back the saved position") {
+            withPlayer {
+                player.seekTo(ZERO)
+                player.selectAudioTrack(1)
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to ZERO)
             }
         }
 

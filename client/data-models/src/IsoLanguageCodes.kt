@@ -30,6 +30,12 @@ internal class LangCode(
 
 internal object IsoLanguageCodes {
     @Suppress("ktlint:standard:function-naming")
+    fun by639_1(code: String): LangCode? = by639_1[code.lowercase()]
+
+    /** Finds an English name, some languages have several. */
+    fun byName(name: String): LangCode? = byName[name.trim().lowercase()]
+
+    @Suppress("ktlint:standard:function-naming")
     fun by639_2(code: String): LangCode? {
         val lowercaseCode = code.lowercase()
         return by639_2T[lowercaseCode] ?: by639_2B[lowercaseCode]
@@ -45,7 +51,7 @@ internal object IsoLanguageCodes {
         return by639_2B[code.lowercase()]
     }
 
-    private val codes: List<LangCode> = listOf(
+    val codes: List<LangCode> = listOf(
         LangCode("Serbian", "српски језик", "sr", "srp", "srp"),
         LangCode("Romanian, Moldavian, Moldovan", "Română", "ro", "ron", "rum"),
         LangCode("Sichuan Yi, Nuosu", "ꆈꌠ꒿ Nuosuhxop", "ii", "iii", "iii"),
@@ -93,7 +99,7 @@ internal object IsoLanguageCodes {
         LangCode("Ido", "Ido", "io", "ido", "ido"),
         LangCode("Volapük", "Volapük", "vo", "vol", "vol"),
         LangCode("Bihari languages", "भोजपुरी", "bh", "bih", "bih"),
-        LangCode("Hebrew (modern)", "עברית", "he", "heb", "heb"),
+        LangCode("Hebrew", "עברית", "he", "heb", "heb"),
         LangCode("Sanskrit", "संस्कृतम्", "sa", "san", "san"),
         LangCode(
             "Church Slavic, Church Slavonic, Old Church Slavonic, Old Slavonic, Old Bulgarian",
@@ -157,7 +163,7 @@ internal object IsoLanguageCodes {
         LangCode("Galician", "Galego", "gl", "glg", "glg"),
         LangCode("Georgian", "ქართული", "ka", "kat", "geo"),
         LangCode("German", "Deutsch", "de", "deu", "ger"),
-        LangCode("Greek (modern)", "ελληνικά", "el", "ell", "gre"),
+        LangCode("Greek", "ελληνικά", "el", "ell", "gre"),
         LangCode("Gujarati", "ગુજરાતી", "gu", "guj", "guj"),
         LangCode("Haitian, Haitian Creole", "Kreyòl ayisyen", "ht", "hat", "hat"),
         LangCode("Hausa", "(Hausa) هَوُسَ", "ha", "hau", "hau"),
@@ -221,7 +227,7 @@ internal object IsoLanguageCodes {
         LangCode("Tigrinya", "ትግርኛ", "ti", "tir", "tir"),
         LangCode("Turkmen", "Türkmen, Түркмен", "tk", "tuk", "tuk"),
         LangCode("Tswana", "Setswana", "tn", "tsn", "tsn"),
-        LangCode("Tongan (Tonga Islands)", "Faka Tonga", "to", "ton", "ton"),
+        LangCode("Tongan", "Faka Tonga", "to", "ton", "ton"),
         LangCode("Turkish", "Türkçe", "tr", "tur", "tur"),
         LangCode("Tsonga", "Xitsonga", "ts", "tso", "tso"),
         LangCode("Tatar", "татар теле, tatar tele", "tt", "tat", "tat"),
@@ -238,6 +244,10 @@ internal object IsoLanguageCodes {
         LangCode("Zulu", "isiZulu", "zu", "zul", "zul"),
     )
 
+    private val by639_1 = codes.associateBy(LangCode::iso639_1)
+    private val byName = codes
+        .flatMap { code -> code.name.split(',').map { it.trim().lowercase() to code } }
+        .toMap()
     private val by639_2T = codes.associateBy(LangCode::iso639_2T)
     private val by639_2B = codes.associateBy(LangCode::iso639_2B)
 }

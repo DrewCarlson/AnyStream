@@ -31,4 +31,6 @@ data class PlaybackRequest(
     /** What the player couldn't play, only later methods are chosen. */
     @Serializable(with = PlaybackMethodSerializer::class)
     val failedMethod: PlaybackMethod? = null,
+    /** Remembered for other files of the same title. */
+    val tracks: TrackChoice? = null,
 )

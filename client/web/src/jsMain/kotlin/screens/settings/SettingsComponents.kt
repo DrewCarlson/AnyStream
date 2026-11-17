@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import app.softwork.routingcompose.Router
 import kotlinx.browser.document
+import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 
@@ -267,6 +268,7 @@ fun SettingsToggleRow(
     label: String,
     description: String,
     checked: Boolean,
+    isEnabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Label(attrs = {
@@ -287,13 +289,14 @@ fun SettingsToggleRow(
                 }
             }) { Text(description) }
         }
-        SettingsToggle(checked = checked, onCheckedChange = onCheckedChange)
+        SettingsToggle(checked = checked, isEnabled = isEnabled, onCheckedChange = onCheckedChange)
     }
 }
 
 @Composable
 fun SettingsToggle(
     checked: Boolean,
+    isEnabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Span({
@@ -302,6 +305,7 @@ fun SettingsToggle(
     }) {
         CheckboxInput(checked = checked) {
             classes("as-toggle-input")
+            if (!isEnabled) disabled()
             attr("role", "switch")
             attr("aria-checked", checked.toString())
             onChange { onCheckedChange(it.value) }

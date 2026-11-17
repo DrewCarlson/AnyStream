@@ -28,6 +28,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.AVFoundation.*
+import platform.AVFoundation.AVMediaCharacteristicLegible
+import platform.AVFoundation.loadMediaSelectionGroupForMediaCharacteristic
+import platform.AVFoundation.selectMediaOption
 import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreMedia.CMTimeMakeWithSeconds
 import platform.CoreMedia.kCMTimeZero
@@ -97,6 +100,7 @@ class AvPlayerHandle(
             source.findExtraAudio(item.playerTracks()).forEach { index ->
                 (item.tracks[index] as AVPlayerItemTrack).enabled = false
             }
+            if (source.method == PlaybackMethod.DIRECT) item.hideEmbeddedSubtitles()
             if (startPosition > ZERO) item.seekToStart(startPosition)
         }
         if (playWhenReadyFlow.value) {
@@ -119,6 +123,13 @@ class AvPlayerHandle(
             } finally {
                 center.removeObserver(observer)
             }
+        }
+    }
+
+    /** They are drawn over the picture, like those of HLS streams. */
+    private fun AVPlayerItem.hideEmbeddedSubtitles() {
+        asset.loadMediaSelectionGroupForMediaCharacteristic(AVMediaCharacteristicLegible) { group, _ ->
+            group?.let { scope.launch { selectMediaOption(null, inMediaSelectionGroup = it) } }
         }
     }
 

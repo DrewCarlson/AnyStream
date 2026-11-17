@@ -17,7 +17,9 @@
  */
 package anystream.service.stream
 
+import anystream.db.TitleTracks
 import anystream.models.*
+import anystream.models.TrackPreferences
 import kotlin.time.Duration
 
 interface StreamServiceQueries {
@@ -28,6 +30,23 @@ interface StreamServiceQueries {
     suspend fun fetchEpisodeById(id: MetadataId): Pair<Episode, TvShow>?
 
     suspend fun fetchMediaLink(mediaLinkId: MediaLinkId): MediaLink?
+
+    /** All files of a movie or episode. */
+    suspend fun fetchMediaLinks(metadataId: MetadataId): List<MediaLink>
+
+    suspend fun fetchTrackPreferences(userId: UserId): TrackPreferences
+
+    /** @param titleId of a movie or show. */
+    suspend fun fetchTitleTracks(
+        userId: UserId,
+        titleId: MetadataId,
+    ): TitleTracks
+
+    suspend fun saveTitleTracks(
+        userId: UserId,
+        titleId: MetadataId,
+        tracks: TitleTracks,
+    )
 
     suspend fun fetchPlaybackState(
         mediaLinkId: MediaLinkId,

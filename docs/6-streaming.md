@@ -27,10 +27,28 @@ reported last is the one that is remembered.
 - Direct Play and Direct Stream use the full bitrate of the file. Your connection has to be fast enough for it,
   a lower quality can't be chosen yet.
 - HDR video is sent unchanged to devices that can play it, also when their screen is not an HDR screen.
-- The default audio track of a file is played. If a player can't select that track itself, Direct Stream is used.
+- If a player can't select the chosen audio track itself, Direct Stream is used.
 - Everyone who may watch a file can also download it while they are playing it.
 - Reverse proxies have to forward the `Range` header and WebSocket connections. Most do so by default or have a
   setting for WebSockets.
+
+## Audio and Subtitles
+
+Choose another audio track or subtitles with the subtitle button in the player. Your choice is remembered for the
+movie or the whole show. For everything else, set your languages in **Settings > Playback** of the web app: which
+audio you prefer, and whether subtitles are shown never, only for foreign parts, when the audio is in another
+language, or always.
+
+These subtitles can be shown:
+
+- **Embedded** text subtitles, such as SubRip, ASS and the text format of MP4 files.
+- **Files** next to the video or in a `Subs` or `Subtitles` folder there, such as `Movie.en.srt`, `Movie.en.forced.srt` or
+  `Subs/English.srt`. SRT, ASS, SSA and WebVTT files are supported.
+
+ASS subtitles are shown with simplified styles. Image subtitles, such as those of Blu-rays and DVDs, are listed but
+can't be shown yet. Subtitles are not visible in picture-in-picture or with AirPlay.
+
+Embedded subtitles are extracted when they are first needed and kept in the `subtitles` folder of the data path.
 
 ## Supported Codecs
 

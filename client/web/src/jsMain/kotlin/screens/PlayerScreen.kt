@@ -20,6 +20,7 @@ package anystream.screens
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.client.PlaybackAttempts
+import anystream.client.PlayerTracks
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
 import anystream.components.LinkedText
@@ -53,6 +54,7 @@ import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
+import org.w3c.dom.Element
 import org.w3c.dom.HTMLDivElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLVideoElement
@@ -104,32 +106,86 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
         var lastToken by remember { mutableStateOf<String?>(null) }
         var attempts by remember { mutableStateOf(PlaybackAttempts()) }
         var playWhenReady by remember { mutableStateOf(true) }
+        val client = LocalAnyStreamClient.current
+        val scope = rememberCoroutineScope()
+        val tracks = remember { PlayerTracks(client.stream, scope) }
         val restart = { position: Duration?, token: String? ->
             resumePosition = position ?: resumePosition
             lastToken = token ?: lastToken
             attempt += 1
         }
-        // Every attempt gets a new session and video element.
-        key(attempt) {
-            Player(
-                mediaLinkId = mediaLinkId,
-                resumePosition = resumePosition,
-                replaces = lastToken,
-                isInMiniMode = isInMiniMode,
-                onMiniModeChange = { isInMiniMode = it },
-                attempts = attempts,
-                playWhenReady = playWhenReady,
-                onRetry = { position, token ->
-                    attempts = PlaybackAttempts()
-                    playWhenReady = true
-                    restart(position, token)
-                },
-                onFallback = { position, token, isPlaying ->
-                    playWhenReady = isPlaying
-                    restart(position, token)
-                },
-            )
+        // Kept for all attempts, because the browser leaves fullscreen when the element is removed.
+        PlayerContainer(isInMiniMode) { isFullscreen, setFullscreen ->
+            // Every attempt gets a new session and video element.
+            key(attempt) {
+                Player(
+                    mediaLinkId = mediaLinkId,
+                    resumePosition = resumePosition,
+                    replaces = lastToken,
+                    isInMiniMode = isInMiniMode,
+                    onMiniModeChange = { isInMiniMode = it },
+                    isFullscreen = isFullscreen,
+                    setFullscreen = setFullscreen,
+                    attempts = attempts,
+                    tracks = tracks,
+                    playWhenReady = playWhenReady,
+                    onRetry = { position, token ->
+                        attempts = PlaybackAttempts()
+                        playWhenReady = true
+                        restart(position, token)
+                    },
+                    onFallback = { position, token, isPlaying ->
+                        playWhenReady = isPlaying
+                        restart(position, token)
+                    },
+                    onAudioChange = { position, token, isPlaying ->
+                        // What can't be played doesn't depend on the audio alone.
+                        attempts = PlaybackAttempts(attempts.failedMethod)
+                        playWhenReady = isPlaying
+                        restart(position, token)
+                    },
+                )
+            }
         }
+    }
+}
+
+/** @param content gets null instead of a function when the browser can only show the video in fullscreen. */
+@Composable
+private fun PlayerContainer(
+    isInMiniMode: Boolean,
+    content: @Composable (isFullscreen: Boolean, setFullscreen: ((Boolean) -> Unit)?) -> Unit,
+) {
+    var container by remember { mutableStateOf<Element?>(null) }
+    var isFullscreen by remember { mutableStateOf(document.fullscreenElement != null) }
+    DisposableEffect(Unit) {
+        val listener: (Event) -> Unit = { isFullscreen = document.fullscreenElement != null }
+        document.addEventListener("fullscreenchange", listener)
+        onDispose { document.removeEventListener("fullscreenchange", listener) }
+    }
+    Div({
+        classes("w-100")
+        if (isInMiniMode) {
+            classes("d-flex")
+        } else {
+            classes("position-absolute", "h-100", "overflow-hidden")
+        }
+        style {
+            property("z-index", 100)
+            backgroundColor(playerControlsColor)
+        }
+        ref { element ->
+            container = element
+            onDispose { container = null }
+        }
+    }) {
+        val setFullscreen = container?.takeIf { document.fullscreenEnabled }?.let { element ->
+            { fullscreen: Boolean ->
+                if (fullscreen) element.requestFullscreen() else document.exitFullscreen()
+                Unit
+            }
+        }
+        content(isFullscreen, setFullscreen)
     }
 }
 
@@ -140,18 +196,20 @@ private fun Player(
     replaces: String?,
     isInMiniMode: Boolean,
     onMiniModeChange: (Boolean) -> Unit,
+    isFullscreen: Boolean,
+    setFullscreen: ((Boolean) -> Unit)?,
     attempts: PlaybackAttempts,
+    tracks: PlayerTracks,
     playWhenReady: Boolean,
     onRetry: (position: Duration?, token: String?) -> Unit,
     onFallback: (position: Duration, token: String?, isPlaying: Boolean) -> Unit,
+    onAudioChange: (position: Duration?, token: String?, isPlaying: Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val currentIsInMiniMode by rememberUpdatedState(isInMiniMode)
     val client = LocalAnyStreamClient.current
     var player: VjsPlayer? by remember { mutableStateOf(null) }
     var playerIsPlaying by remember { mutableStateOf(false) }
-    var isFullscreen by remember { mutableStateOf(document.fullscreenElement != null) }
-    var setFullscreen by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var duration by remember { mutableStateOf(1.0) }
     var bufferedProgress by remember { mutableStateOf(0.0) }
     var progress by remember { mutableStateOf(0.0) }
@@ -170,9 +228,10 @@ private fun Player(
                 emit(false)
             }
     }.collectAsState(false)
+    var isChoosingTracks by remember { mutableStateOf(false) }
     val areControlsVisible by remember {
         derivedStateOf {
-            isMouseOnPlayer || !playerIsPlaying
+            isMouseOnPlayer || !playerIsPlaying || isChoosingTracks
         }
     }
     var sessionHandle by remember { mutableStateOf<PlaybackSessionHandle?>(null) }
@@ -199,6 +258,11 @@ private fun Player(
     var source by remember { mutableStateOf<PlaybackSource?>(null) }
     var lastPosition by remember { mutableStateOf<Duration?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    val trackState by tracks.state.collectAsState()
+    val cues by remember {
+        tracks.visibleCues(snapshotFlow { lastPosition ?: ZERO }, snapshotFlow { playerIsPlaying })
+    }.collectAsState(emptyList())
+    DisposableEffect(Unit) { onDispose { tracks.end() } }
     val onError = { message: String ->
         if (errorMessage == null) {
             errorMessage = message
@@ -231,6 +295,7 @@ private fun Player(
             capabilities = ::videoJsCapabilities,
             replaces = replaces,
             failedMethod = attempts.failedMethod,
+            tracks = tracks.choice,
         )
         sessionHandle = session
         launch {
@@ -245,7 +310,9 @@ private fun Player(
             val state = session.initialPlaybackState.await()
             val newSource = session.source.await()
             playbackState = state
-            if (attempts.begin(newSource, resumePosition ?: state.position)) {
+            val startPosition = resumePosition ?: state.position
+            if (attempts.begin(newSource, startPosition)) {
+                tracks.begin(mediaLinkId, session.token, newSource) { lastPosition ?: startPosition }
                 check = PlaybackCheck(newSource)
                 source = newSource
                 attempts.awaitStartTimeout(snapshotFlow { playerIsPlaying && isVisible && !hasStarted })
@@ -257,242 +324,243 @@ private fun Player(
             // Reported by the failure flow
         }
     }
+    if (isInMiniMode) {
+        Div({
+            classes("position-absolute", "w-100")
+            style {
+                left(0.px)
+            }
+        }) {
+            player?.also { player ->
+                SeekBar(player, mediaLinkId, progressScale, bufferedProgress)
+            }
+        }
+    }
+
+    val miniPlayerHeight by remember { mutableStateOf(100.px) }
+    val miniPlayerWidth by remember { derivedStateOf { (miniPlayerHeight * 1.7777f) } }
     Div({
-        classes("w-100")
         if (isInMiniMode) {
-            classes("d-flex")
+            classes("flex-shrink-0", "m-2", "shadow")
+            style {
+                width(miniPlayerWidth)
+                height(miniPlayerHeight)
+            }
         } else {
-            classes("position-absolute", "h-100", "overflow-hidden")
-        }
-        style {
-            property("z-index", 100)
-            backgroundColor(playerControlsColor)
-        }
-        ref { element ->
-            setFullscreen = { fullscreen ->
-                if (fullscreen) element.requestFullscreen() else document.exitFullscreen()
-                isFullscreen = fullscreen
-            }
-            onDispose {
-                setFullscreen = null
-            }
+            classes("h-100", "w-100")
         }
     }) {
         if (isInMiniMode) {
-            Div({
-                classes("position-absolute", "w-100")
-                style {
-                    left(0.px)
-                }
-            }) {
-                player?.also { player ->
-                    SeekBar(player, mediaLinkId, progressScale, bufferedProgress)
-                }
-            }
+            MiniModeOverlay(
+                width = miniPlayerWidth,
+                height = miniPlayerHeight,
+                onExitMiniMode = { onMiniModeChange(false) },
+            )
         }
-
-        val miniPlayerHeight by remember { mutableStateOf(100.px) }
-        val miniPlayerWidth by remember { derivedStateOf { (miniPlayerHeight * 1.7777f) } }
-        Div({
-            if (isInMiniMode) {
-                classes("flex-shrink-0", "m-2", "shadow")
-                style {
-                    width(miniPlayerWidth)
-                    height(miniPlayerHeight)
-                }
-            } else {
-                classes("h-100", "w-100")
+        /*val posterPath by remember {
+            derivedStateOf {
+                "https://image.tmdb.org/t/p/w1920_and_h800_multi_faces${mediaItem.value?.backdropPath}"
             }
-        }) {
-            if (isInMiniMode) {
-                MiniModeOverlay(
-                    width = miniPlayerWidth,
-                    height = miniPlayerHeight,
-                    onExitMiniMode = { onMiniModeChange(false) },
+        }*/
+        Video({
+            id("player")
+            classes("video-js", "h-100", "w-100")
+            style {
+                cursor(if (areControlsVisible) "pointer" else "none")
+            }
+            // iPhones would open their own player without subtitles.
+            attr("playsinline", "")
+            // attr("poster", posterPath)
+            onClick {
+                if (isChoosingTracks) {
+                    isChoosingTracks = false
+                    return@onClick
+                }
+                if (errorMessage != null) return@onClick
+                if (player?.paused() == true) {
+                    player?.play()
+                } else {
+                    player?.pause()
+                }
+            }
+            onTouchStart { mouseMoveFlow.tryEmit(Unit) }
+            onTouchMove { mouseMoveFlow.tryEmit(Unit) }
+            onDoubleClick {
+                setFullscreen?.invoke(document.fullscreenElement == null)
+            }
+            ref { element ->
+                window.document.onmousemove = {
+                    if (!currentIsInMiniMode) {
+                        mouseMoveFlow.tryEmit(Unit)
+                    }
+                }
+                player = VideoJs.default(
+                    element,
+                    VjsOptions {
+                        errorDisplay = false
+                        controlBar = false
+                        loadingSpinner = false
+                    },
                 )
-            }
-            /*val posterPath by remember {
-                derivedStateOf {
-                    "https://image.tmdb.org/t/p/w1920_and_h800_multi_faces${mediaItem.value?.backdropPath}"
+                player?.on("error") {
+                    val code = player?.error()?.code
+                    println("[player] error $code: ${player?.error()?.message}")
+                    val message = player?.error()?.message?.ifBlank { null } ?: PLAYBACK_FAILED
+                    scope.launch { onPlayerError(message, code == ERROR_DECODE || code == ERROR_NOT_SUPPORTED) }
                 }
-            }*/
-            Video({
-                id("player")
-                classes("video-js", "h-100", "w-100")
-                style {
-                    cursor(if (areControlsVisible) "pointer" else "none")
-                }
-                // attr("poster", posterPath)
-                onClick {
-                    if (errorMessage != null) return@onClick
-                    if (player?.paused() == true) {
-                        player?.play()
-                    } else {
-                        player?.pause()
+                element.onprogress = {
+                    val timeSpans = List(element.buffered.length) { i ->
+                        element.buffered.start(i)..element.buffered.end(i)
                     }
-                }
-                onTouchStart { mouseMoveFlow.tryEmit(Unit) }
-                onTouchMove { mouseMoveFlow.tryEmit(Unit) }
-                onDoubleClick {
-                    setFullscreen?.invoke(document.fullscreenElement == null)
-                }
-                ref { element ->
-                    window.document.onmousemove = {
-                        if (!currentIsInMiniMode) {
-                            mouseMoveFlow.tryEmit(Unit)
-                        }
-                    }
-                    player = VideoJs.default(
-                        element,
-                        VjsOptions {
-                            errorDisplay = false
-                            controlBar = false
-                            loadingSpinner = false
-                        },
-                    )
-                    player?.on("error") {
-                        val code = player?.error()?.code
-                        println("[player] error $code: ${player?.error()?.message}")
-                        val message = player?.error()?.message?.ifBlank { null } ?: PLAYBACK_FAILED
-                        scope.launch { onPlayerError(message, code == ERROR_DECODE || code == ERROR_NOT_SUPPORTED) }
-                    }
-                    element.onprogress = {
-                        val timeSpans = List(element.buffered.length) { i ->
-                            element.buffered.start(i)..element.buffered.end(i)
-                        }
 
-                        val closestBufferProgress = timeSpans
-                            .filter { span -> element.currentTime in span }
-                            .maxOfOrNull { span -> span.endInclusive }
-                            ?.div(element.duration)
+                    val closestBufferProgress = timeSpans
+                        .filter { span -> element.currentTime in span }
+                        .maxOfOrNull { span -> span.endInclusive }
+                        ?.div(element.duration)
 
-                        bufferedProgress = closestBufferProgress ?: 0.0
-                        true
-                    }
-                    var hasPicture = false
-                    element.onloadedmetadata = {
-                        element.awaitFrame { hasPicture = true }
-                        duration = player?.duration() ?: 1.0
-                        val startPosition = resumePosition ?: playbackState?.position ?: ZERO
-                        element.currentTime = startPosition.toDouble(SECONDS)
-                        lastPosition = startPosition
-                        true
-                    }
-                    element.ontimeupdate = {
-                        // Ignore the element's own position until the start position is applied.
-                        if (lastPosition != null) {
-                            val position = element.currentTime.seconds
-                            lastPosition = position
-                            sessionHandle?.updatePosition(position)
-                            check?.update(position, isVisible, hasPicture, element.hasSound())?.also { works ->
-                                check = null
-                                if (works) {
-                                    attempts.confirm()
-                                } else if (attempts.hasNext) {
-                                    // Otherwise one missing track is better than an error.
-                                    scope.launch { onPlayerError(PLAYBACK_FAILED, true) }
-                                }
+                    bufferedProgress = closestBufferProgress ?: 0.0
+                    true
+                }
+                var hasPicture = false
+                element.onloadedmetadata = {
+                    element.awaitFrame { hasPicture = true }
+                    duration = player?.duration() ?: 1.0
+                    val startPosition = resumePosition ?: playbackState?.position ?: ZERO
+                    element.currentTime = startPosition.toDouble(SECONDS)
+                    lastPosition = startPosition
+                    true
+                }
+                element.ontimeupdate = {
+                    // Ignore the element's own position until the start position is applied.
+                    if (lastPosition != null) {
+                        val position = element.currentTime.seconds
+                        lastPosition = position
+                        sessionHandle?.updatePosition(position)
+                        check?.update(position, isVisible, hasPicture, element.hasSound())?.also { works ->
+                            check = null
+                            if (works) {
+                                attempts.confirm()
+                            } else if (attempts.hasNext) {
+                                // Otherwise one missing track is better than an error.
+                                scope.launch { onPlayerError(PLAYBACK_FAILED, true) }
                             }
                         }
-                        progress = player?.currentTime() ?: 0.0
-                        true
                     }
-                    element.onplay = {
-                        playerIsPlaying = true
-                        true
-                    }
-                    element.onseeking = {
-                        attempts.seekTo(element.currentTime.seconds)
-                        true
-                    }
-                    element.onplaying = {
-                        hasStarted = true
-                        true
-                    }
-                    element.onpause = {
-                        playerIsPlaying = false
-                        true
-                    }
-
-                    onDispose {
-                        window.document.onmousemove = null
-                        player?.dispose()
-                        player = null
-                        element.ontimeupdate = null
-                        element.onloadedmetadata = null
-                    }
+                    progress = player?.currentTime() ?: 0.0
+                    true
                 }
-            }) {
-                LaunchedEffect(source, player) {
-                    source?.also { source ->
-                        player?.src(source.toVjsSource())
-                        if (playWhenReady) player?.play()
-                    }
+                element.onplay = {
+                    playerIsPlaying = true
+                    true
+                }
+                element.onseeking = {
+                    attempts.seekTo(element.currentTime.seconds)
+                    true
+                }
+                element.onplaying = {
+                    hasStarted = true
+                    true
+                }
+                element.onpause = {
+                    playerIsPlaying = false
+                    true
+                }
+
+                onDispose {
+                    window.document.onmousemove = null
+                    player?.dispose()
+                    player = null
+                    element.ontimeupdate = null
+                    element.onloadedmetadata = null
+                }
+            }
+        }) {
+            LaunchedEffect(source, player) {
+                source?.also { source ->
+                    player?.src(source.toVjsSource())
+                    if (playWhenReady) player?.play()
                 }
             }
         }
+    }
 
-        if (!isInMiniMode) {
-            MaxPlayerTopBar(
-                areControlsVisible = areControlsVisible,
-                isFullscreen = isFullscreen,
-                onToggleFullscreen = { setFullscreen?.invoke(!isFullscreen) },
-                onToggleMiniMode = { onMiniModeChange(!isInMiniMode) },
-            )
-
-            if (!playerIsPlaying && errorMessage == null) {
-                I({
-                    classes(
-                        "bi",
-                        "bi-play-circle-fill",
-                        "user-select-none",
-                        "position-absolute",
-                        "start-50",
-                        "top-50",
-                    )
-                    onClick { if (player?.paused() == true) player?.play() else player?.pause() }
-                    style {
-                        fontSize(82.px)
-                        cursor("pointer")
-                        property("transform", "translate(-50%, -50%)")
-                        color(rgba(199, 8, 28, 0.8))
+    if (!isInMiniMode) {
+        SubtitleOverlay(cues, isRaised = areControlsVisible)
+        if (isChoosingTracks) {
+            TracksMenu(
+                tracks = trackState,
+                onSelectAudio = { index ->
+                    if (tracks.chooseAudio(index)) {
+                        sessionHandle?.close()
+                        // Nothing was paused by the user when it didn't start or has failed.
+                        val isPlaying = if (source == null) playWhenReady else player?.paused() == false || errorMessage != null
+                        onAudioChange(lastPosition, sessionHandle?.token, isPlaying)
                     }
-                })
-                I({
-                    classes("bi", "bi-play-circle", "user-select-none")
-                    classes("position-absolute", "start-50", "top-50")
-                    onClick { if (player?.paused() == true) player?.play() else player?.pause() }
-                    style {
-                        fontSize(82.px)
-                        color(Color.white)
-                        cursor("pointer")
-                        property("transform", "translate(-50%, -50%)")
-                    }
-                })
-            }
-        }
-
-        errorMessage?.also { message ->
-            PlayerErrorPanel(
-                message = message,
-                isInMiniMode = isInMiniMode,
-                onRetry = { onRetry(lastPosition, sessionHandle?.token) },
-                onClose = { playerMediaLinkId.value = null },
+                },
+                onSelectSubtitles = tracks::chooseSubtitles,
             )
         }
+        MaxPlayerTopBar(
+            areControlsVisible = areControlsVisible,
+            isFullscreen = isFullscreen,
+            onToggleFullscreen = setFullscreen?.let { { it(!isFullscreen) } },
+            onToggleMiniMode = { onMiniModeChange(!isInMiniMode) },
+        )
 
-        player?.takeIf { errorMessage == null }?.also { currentPlayer ->
-            PlaybackControls(
-                areControlsVisible = areControlsVisible,
-                player = currentPlayer,
-                mediaLinkId = mediaLinkId,
-                mediaItem = mediaItem,
-                progressScale = progressScale,
-                bufferedPercent = bufferedProgress,
-                overlayMode = !isInMiniMode,
-                onEnterMiniMode = { onMiniModeChange(true) },
-            )
+        if (!playerIsPlaying && errorMessage == null) {
+            I({
+                classes(
+                    "bi",
+                    "bi-play-circle-fill",
+                    "user-select-none",
+                    "position-absolute",
+                    "start-50",
+                    "top-50",
+                )
+                onClick { if (player?.paused() == true) player?.play() else player?.pause() }
+                style {
+                    fontSize(82.px)
+                    cursor("pointer")
+                    property("transform", "translate(-50%, -50%)")
+                    color(rgba(199, 8, 28, 0.8))
+                }
+            })
+            I({
+                classes("bi", "bi-play-circle", "user-select-none")
+                classes("position-absolute", "start-50", "top-50")
+                onClick { if (player?.paused() == true) player?.play() else player?.pause() }
+                style {
+                    fontSize(82.px)
+                    color(Color.white)
+                    cursor("pointer")
+                    property("transform", "translate(-50%, -50%)")
+                }
+            })
         }
+    }
+
+    errorMessage?.takeUnless { isChoosingTracks }?.also { message ->
+        PlayerErrorPanel(
+            message = message,
+            isInMiniMode = isInMiniMode,
+            onChooseTracks = { isChoosingTracks = true }.takeIf { trackState.hasChoice && !isInMiniMode },
+            onRetry = { onRetry(lastPosition, sessionHandle?.token) },
+            onClose = { playerMediaLinkId.value = null },
+        )
+    }
+
+    player?.takeIf { errorMessage == null }?.also { currentPlayer ->
+        PlaybackControls(
+            areControlsVisible = areControlsVisible,
+            player = currentPlayer,
+            mediaLinkId = mediaLinkId,
+            mediaItem = mediaItem,
+            progressScale = progressScale,
+            bufferedPercent = bufferedProgress,
+            overlayMode = !isInMiniMode,
+            onChooseTracks = { isChoosingTracks = !isChoosingTracks }.takeIf { trackState.hasChoice && !isInMiniMode },
+            onEnterMiniMode = { onMiniModeChange(true) },
+        )
     }
 }
 
@@ -500,6 +568,7 @@ private fun Player(
 private fun PlayerErrorPanel(
     message: String,
     isInMiniMode: Boolean,
+    onChooseTracks: (() -> Unit)?,
     onRetry: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -526,6 +595,13 @@ private fun PlayerErrorPanel(
                 classes("btn", "btn-primary")
                 onClick { onRetry() }
             }) { Text("Retry") }
+            // Another audio track can work.
+            onChooseTracks?.let {
+                Button({
+                    classes("btn", "btn-secondary")
+                    onClick { it() }
+                }) { Text("Audio and subtitles") }
+            }
             Button({
                 classes("btn", "btn-secondary")
                 onClick { onClose() }
@@ -563,7 +639,7 @@ private fun MiniModeOverlay(
 private fun MaxPlayerTopBar(
     areControlsVisible: Boolean,
     isFullscreen: Boolean,
-    onToggleFullscreen: () -> Unit,
+    onToggleFullscreen: (() -> Unit)?,
     onToggleMiniMode: () -> Unit,
 ) {
     Div({
@@ -603,13 +679,12 @@ private fun MaxPlayerTopBar(
                 }
             })
         }
+        if (onToggleFullscreen == null) return@Div
         Div({
             style {
                 cursor("pointer")
             }
-            onClick {
-                onToggleFullscreen()
-            }
+            onClick { onToggleFullscreen() }
         }) {
             I({
                 classes(
@@ -639,6 +714,7 @@ private fun PlaybackControls(
     bufferedPercent: Double,
     onEnterMiniMode: () -> Unit,
     overlayMode: Boolean,
+    onChooseTracks: (() -> Unit)?,
 ) {
     Div({
         classes("d-flex", "justify-content-between", "align-items-center", "w-100", "p-3")
@@ -867,6 +943,16 @@ private fun PlaybackControls(
                         }
                     })
                 }
+            }
+
+            if (onChooseTracks != null) {
+                Button({
+                    classes("btn", "p-0", "border-0", "text-white")
+                    title("Audio and subtitles")
+                    attr("aria-label", "Audio and subtitles")
+                    style { fontSize(20.px) }
+                    onClick { onChooseTracks() }
+                }) { I({ classes("bi", "bi-badge-cc", "user-select-none") }) }
             }
 
             var muted by remember { mutableStateOf(player.muted()) }

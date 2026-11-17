@@ -1,0 +1,246 @@
+/*
+ * AnyStream
+ * Copyright (C) 2023 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.client
+
+import anystream.client.api.StreamApiClient
+import anystream.models.AudioTrack
+import anystream.models.MediaLinkId
+import anystream.models.PlaybackSource
+import anystream.models.SubtitleCue
+import anystream.models.SubtitleTrack
+import anystream.models.TrackChoice
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/** While the server reads the file it only knows the cues around the position. */
+private val RELOAD_INTERVAL = 30.seconds
+private val CHECK_INTERVAL = 3.seconds
+private const val MAX_LOAD_FAILURES = 3
+
+/** Players report their position at least this often. */
+private val POSITION_INTERVAL = 500.milliseconds
+
+/**
+ * The audio and subtitle tracks of what is playing. It is kept for all sessions of a file,
+ * and has to be called by one thread at a time.
+ */
+class PlayerTracks(
+    private val client: StreamApiClient,
+    private val scope: CoroutineScope,
+) {
+    data class State(
+        /** Empty for older servers. */
+        val audio: List<AudioTrack> = emptyList(),
+        /** The [AudioTrack.index] that is played. */
+        val audioTrack: Int? = null,
+        val subtitles: List<SubtitleTrack> = emptyList(),
+        /** The [SubtitleTrack.id] that is shown. */
+        val subtitleTrack: String? = null,
+        val subtitleStatus: SubtitleStatus = SubtitleStatus.READY,
+    ) {
+        val hasChoice: Boolean get() = audio.size > 1 || subtitles.isNotEmpty()
+    }
+
+    enum class SubtitleStatus { LOADING, READY, FAILED }
+
+    private class Session(
+        val mediaLinkId: MediaLinkId,
+        val token: String,
+        val position: () -> Duration,
+    )
+
+    private val _state = MutableStateFlow(State())
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    /** Null until the user chooses something, every new session has to request it. */
+    var choice: TrackChoice? = null
+        private set
+
+    private val cues = MutableStateFlow(emptyList<SubtitleCue>())
+    private var hasAllCues = false
+    private var session: Session? = null
+    private var loadJob: Job? = null
+
+    /** Another file will be played. */
+    fun reset() {
+        end()
+        choice = null
+        cues.value = emptyList()
+        hasAllCues = false
+        _state.value = State()
+    }
+
+    /** A session has started. */
+    fun begin(
+        mediaLinkId: MediaLinkId,
+        token: String?,
+        source: PlaybackSource,
+        position: () -> Duration,
+    ) {
+        session = token?.let { Session(mediaLinkId, it, position) }
+        val previousTrack = _state.value.subtitleTrack
+        // The user can have chosen another one after the request was sent.
+        val chosenTrack = choice?.subtitleTrack
+        val subtitleTrack = when (chosenTrack) {
+            null -> source.subtitleTrack
+            TrackChoice.NO_SUBTITLES -> null
+            else -> chosenTrack
+        }
+        _state.update {
+            it.copy(
+                audio = source.audioTracks,
+                audioTrack = source.audioTrack,
+                subtitles = source.subtitleTracks,
+                subtitleTrack = subtitleTrack,
+            )
+        }
+        if (subtitleTrack != source.subtitleTrack) remember()
+        if (subtitleTrack != previousTrack || !hasAllCues) loadCues(keepsCues = subtitleTrack == previousTrack)
+    }
+
+    /** The session has ended, another one can follow. */
+    fun end() {
+        session = null
+        loadJob?.cancel()
+    }
+
+    /** @return whether a new session has to be started. */
+    fun chooseAudio(index: Int): Boolean {
+        if (index == _state.value.audioTrack) return false
+        choice = (choice ?: TrackChoice()).copy(audioTrack = index)
+        _state.update { it.copy(audioTrack = index) }
+        return true
+    }
+
+    /** Show the subtitles with this [id], or none. */
+    fun chooseSubtitles(id: String?) {
+        val current = _state.value
+        if (id == current.subtitleTrack && current.subtitleStatus != SubtitleStatus.FAILED) return
+        choice = (choice ?: TrackChoice()).copy(subtitleTrack = id ?: TrackChoice.NO_SUBTITLES)
+        _state.update { it.copy(subtitleTrack = id) }
+        remember()
+        loadCues(keepsCues = false)
+    }
+
+    /** What to show, also between the reported [positions] while [isAdvancing]. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun visibleCues(
+        positions: Flow<Duration>,
+        isAdvancing: Flow<Boolean>,
+    ): Flow<List<SubtitleCue>> =
+        combine(cues, positions, isAdvancing.distinctUntilChanged(), ::Triple)
+            .transformLatest { (cues, position, isAdvancing) ->
+                emit(cues.filter { position in it.start..<it.end })
+                if (!isAdvancing) return@transformLatest
+                val end = position + POSITION_INTERVAL
+                val changes = cues
+                    .flatMap { listOf(it.start, it.end) }
+                    .filter { it > position && it < end }
+                    .distinct()
+                    .sorted()
+                var current = position
+                changes.forEach { change ->
+                    delay(change - current)
+                    current = change
+                    emit(cues.filter { change in it.start..<it.end })
+                }
+            }.distinctUntilChanged()
+
+    private fun remember() {
+        val session = session ?: return
+        val choice = choice ?: return
+        scope.launch {
+            try {
+                client.rememberTracks(session.mediaLinkId, session.token, choice)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                println("[player] failed to remember the tracks: $e")
+            }
+        }
+    }
+
+    private fun loadCues(keepsCues: Boolean) {
+        loadJob?.cancel()
+        hasAllCues = false
+        if (!keepsCues) cues.value = emptyList()
+        val state = _state.value
+        val track = state.subtitles.find { it.id == state.subtitleTrack && it.url != null }
+        if (track == null) {
+            cues.value = emptyList()
+            return setStatus(SubtitleStatus.READY)
+        }
+        val session = session ?: return
+        setStatus(SubtitleStatus.LOADING)
+        loadJob = scope.launch {
+            var failures = 0
+            while (!hasAllCues && failures < MAX_LOAD_FAILURES) {
+                val position = session.position()
+                try {
+                    val subtitles = client.getSubtitles(track, position)
+                    cues.value = if (subtitles.isComplete) {
+                        subtitles.cues
+                    } else {
+                        (cues.value + subtitles.cues).distinct().sortedBy(SubtitleCue::start)
+                    }
+                    hasAllCues = subtitles.isComplete
+                    failures = 0
+                    setStatus(SubtitleStatus.READY)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    println("[player] failed to load subtitles: $e")
+                    failures += 1
+                }
+                when {
+                    failures > 0 -> delay(CHECK_INTERVAL)
+                    !hasAllCues -> awaitReload(session, position)
+                }
+            }
+            if (!hasAllCues) setStatus(SubtitleStatus.FAILED)
+        }
+    }
+
+    /** Every request makes the server read a part of the file, so it is only repeated early after seeking. */
+    private suspend fun awaitReload(
+        session: Session,
+        loadedPosition: Duration,
+    ) {
+        repeat((RELOAD_INTERVAL / CHECK_INTERVAL).toInt()) {
+            delay(CHECK_INTERVAL)
+            if (session.position() - loadedPosition !in -CHECK_INTERVAL..RELOAD_INTERVAL * 2) return
+        }
+    }
+
+    private fun setStatus(status: SubtitleStatus) = _state.update { it.copy(subtitleStatus = status) }
+}

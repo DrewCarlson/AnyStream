@@ -21,6 +21,7 @@ import anystream.client.AnyStreamClientException
 import anystream.models.InviteCode
 import anystream.models.Permission
 import anystream.models.UpdateUserBody
+import anystream.models.TrackPreferences
 import anystream.models.UserPublic
 import anystream.models.api.AuthProviderType
 import anystream.models.api.CreateOidcSessionBody
@@ -128,6 +129,16 @@ class UserApiClient(
                     ),
                 )
             }.orThrow()
+    }
+
+    suspend fun getTrackPreferences(): TrackPreferences = core.http.get("/api/track-preferences").bodyOrThrow()
+
+    suspend fun updateTrackPreferences(preferences: TrackPreferences): TrackPreferences {
+        return core.http
+            .put("/api/track-preferences") {
+                contentType(ContentType.Application.Json)
+                setBody(preferences)
+            }.bodyOrThrow()
     }
 
     suspend fun deleteUser(id: String) {

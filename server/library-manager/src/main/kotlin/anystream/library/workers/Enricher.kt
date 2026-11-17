@@ -87,7 +87,7 @@ class Enricher(
 
         return try {
             if (metadataId != null) {
-                SupplementaryFileLinker.linkDirectory(mediaLinkDao, video.directoryId)
+                SupplementaryFileLinker.linkDirectory(libraryDao, mediaLinkDao, video.directoryId)
             }
 
             mediaLinkDao.setLifecycleState(videoId, LifecycleState.ENRICHED)

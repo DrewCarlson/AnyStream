@@ -17,11 +17,13 @@
  */
 package anystream.media.processor
 
+import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
 import anystream.media.file.ParsedFileNameResult
 import anystream.media.file.TvFileNameParser
 import anystream.models.Descriptor
+import anystream.models.Directory
 import anystream.models.DirectoryId
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
@@ -31,7 +33,8 @@ import java.nio.file.Path
 
 /**
  * Associates SUBTITLE / IMAGE files with the metadata of the video they belong
- * to in the same directory.
+ * to in the same directory. Subtitles can also be in a `Subs` directory next to
+ * the video, or in a directory with the name of the video inside of that.
  *
  * A file belongs to the video with the longest stem that its own stem starts
  * with. Allowed trailing forms (case-insensitive):
@@ -50,23 +53,31 @@ object SupplementaryFileLinker {
     private val subtitleExt = setOf("srt", "vtt", "ass", "ssa", "sub")
     private val imageMarkers = setOf("poster", "fanart", "thumb", "backdrop", "banner")
     private val subtitleQualifiers = setOf("forced", "sdh", "cc", "hi", "default")
+    private val subtitleDirectories = setOf("subs", "sub", "subtitles", "subtitle")
     private val tvParser = TvFileNameParser()
 
     /**
-     * Link the supplementary files in [directoryId] to their videos, replacing
-     * or clearing wrong links and leaving correct ones untouched.
+     * Link the supplementary files that belong to [directoryId] to their videos,
+     * replacing or clearing wrong links and leaving correct ones untouched.
      */
     suspend fun linkDirectory(
+        libraryDao: LibraryDao,
         mediaLinkDao: MediaLinkDao,
         directoryId: DirectoryId,
     ) {
         val (videos, others) = mediaLinkDao
             .findByDirectoryId(directoryId)
             .partition { it.descriptor.isMediaFileLink() }
-        if (videos.isEmpty()) return
+        if (videos.isEmpty()) {
+            findVideoDirectory(libraryDao, directoryId)?.let { linkDirectory(libraryDao, mediaLinkDao, it) }
+            return
+        }
         val anyMatched = videos.any { it.metadataId != null }
+        val nested = findSubtitleDirectories(libraryDao, directoryId)
+            .flatMap { mediaLinkDao.findByDirectoryId(it.id) }
+            .filter { it.descriptor == Descriptor.SUBTITLE }
 
-        others.forEach { file ->
+        (others + nested).forEach { file ->
             val video = findVideo(file, videos)
             val metadataId = video?.metadataId
             val rootMetadataId = video?.rootMetadataId ?: metadataId
@@ -80,6 +91,30 @@ object SupplementaryFileLinker {
         }
     }
 
+    /** The one that [directoryId] contains subtitles for, null when it isn't for subtitles. */
+    private suspend fun findVideoDirectory(
+        libraryDao: LibraryDao,
+        directoryId: DirectoryId,
+    ): DirectoryId? {
+        val directory = libraryDao.fetchDirectory(directoryId) ?: return null
+        val parentId = directory.parentId ?: return null
+        if (directory.isForSubtitles()) return parentId
+        return libraryDao.fetchDirectory(parentId)?.takeIf { it.isForSubtitles() }?.parentId
+    }
+
+    private suspend fun findSubtitleDirectories(
+        libraryDao: LibraryDao,
+        videoDirectoryId: DirectoryId,
+    ): List<Directory> =
+        libraryDao
+            .fetchChildDirectories(videoDirectoryId)
+            .filter { it.isForSubtitles() }
+            .flatMap { listOf(it) + libraryDao.fetchChildDirectories(it.id) }
+
+    private fun Directory.isForSubtitles(): Boolean = nameOf(filePath).lowercase() in subtitleDirectories
+
+    private fun nameOf(path: String): String = path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+
     /** Visible for testing. */
     internal fun findVideo(
         file: MediaLink,
@@ -90,6 +125,15 @@ object SupplementaryFileLinker {
                 stemOf(video.filename)?.let { isSupplementaryName(it, file.filename, file.descriptor) } == true
             }.maxWithOrNull(compareBy({ it.filename.substringBeforeLast('.').length }, { it.metadataId != null }))
         if (named != null) return named
+
+        // Such as `Subs/Show.S01E01.1080p/2_English.srt`.
+        val directories = file.filePath
+            .orEmpty()
+            .split('/', '\\')
+            .dropLast(1)
+        if (directories.dropLast(1).lastOrNull()?.lowercase() in subtitleDirectories) {
+            videos.find { stemOf(it.filename).equals(directories.last(), ignoreCase = true) }?.let { return it }
+        }
 
         val episode = episodeOf(file)
         val candidates = if (episode == null) {

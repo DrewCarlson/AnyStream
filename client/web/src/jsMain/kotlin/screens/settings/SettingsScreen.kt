@@ -23,6 +23,7 @@ import anystream.screens.admin.ActivityRoutes
 import anystream.screens.settings.library.LibrariesScreen
 import anystream.screens.settings.library.MediaLinkListScreen
 import anystream.screens.settings.sections.DownloadsSection
+import anystream.screens.settings.sections.PlaybackSection
 import anystream.screens.settings.sections.ServerSection
 import anystream.screens.settings.sections.TranscodingSection
 import app.softwork.routingcompose.RouteBuilder
@@ -52,6 +53,10 @@ fun RouteBuilder.SettingsScreen(subscreen: String) {
 
             "downloads" -> {
                 DownloadsSection()
+            }
+
+            "playback" -> {
+                PlaybackSection()
             }
 
             "transcoding" -> {

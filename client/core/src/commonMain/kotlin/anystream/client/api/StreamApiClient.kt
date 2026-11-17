@@ -25,6 +25,9 @@ import anystream.models.PlaybackRequest
 import anystream.models.PlaybackSessionId
 import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
+import anystream.models.SubtitleCues
+import anystream.models.SubtitleTrack
+import anystream.models.TrackChoice
 import anystream.models.api.PlaybackSessions
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.sendSerialized
@@ -32,10 +35,15 @@ import io.ktor.client.plugins.websocket.wss
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.parameter
 import io.ktor.client.request.prepareGet
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.URLBuilder
+import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.http.path
 import io.ktor.http.takeFrom
@@ -93,6 +101,7 @@ class StreamApiClient(
      *
      * @param capabilities called in the background for every session, as displays and audio devices can change.
      * @param replaces the [PlaybackSessionHandle.token] of the previous attempt to play it.
+     * @param tracks what the user chose for this file, see [anystream.client.PlayerTracks].
      * @param failedMethod what the player couldn't play, see [anystream.client.PlaybackAttempts].
      */
     fun playbackSession(
@@ -101,6 +110,7 @@ class StreamApiClient(
         capabilities: suspend () -> ClientCapabilities,
         replaces: String? = null,
         failedMethod: PlaybackMethod? = null,
+        tracks: TrackChoice? = null,
     ): PlaybackSessionHandle {
         val initialState = CompletableDeferred<PlaybackState>()
         val source = CompletableDeferred<PlaybackSource>()
@@ -116,7 +126,7 @@ class StreamApiClient(
                 if (!initialState.isCompleted) connection.cancel()
             }
             try {
-                val request = createRequest(capabilities(), replaces, failedMethod)
+                val request = createRequest(capabilities(), replaces, failedMethod, tracks)
                 core.http.wss(path = "/api/ws/stream/${mediaLinkId.value}/state") {
                     send(core.sessionManager.fetchToken()!!)
                     sendSerialized(request)
@@ -127,7 +137,7 @@ class StreamApiClient(
                     source.complete(
                         reply["source"]
                             ?.let { json.decodeFromJsonElement<PlaybackSource?>(it) }
-                            ?.run { copy(url = URLBuilder(core.serverUrl.orEmpty()).takeFrom(url).buildString()) }
+                            ?.withAbsoluteUrls()
                             ?: createHlsSource(state, request),
                     )
                     syncPosition(state, latestPosition, closeRequested)
@@ -168,6 +178,7 @@ class StreamApiClient(
         capabilities: ClientCapabilities,
         replaces: String?,
         failedMethod: PlaybackMethod?,
+        tracks: TrackChoice?,
     ) = PlaybackRequest(
         supportedVideoCodecs = capabilities.hls
             .flatMap { it.video }
@@ -180,7 +191,39 @@ class StreamApiClient(
         capabilities = capabilities,
         replaces = replaces,
         failedMethod = failedMethod,
+        tracks = tracks,
     )
+
+    private fun PlaybackSource.withAbsoluteUrls(): PlaybackSource {
+        fun resolve(url: String) = URLBuilder(core.serverUrl.orEmpty()).takeFrom(url).buildString()
+        return copy(
+            url = resolve(url),
+            subtitleTracks = subtitleTracks.map { track -> track.copy(url = track.url?.let(::resolve)) },
+        )
+    }
+
+    /** @param track of a [PlaybackSource], with a url. */
+    suspend fun getSubtitles(
+        track: SubtitleTrack,
+        position: Duration,
+    ): SubtitleCues =
+        core.http
+            .get(checkNotNull(track.url)) { parameter("position", position.inWholeMilliseconds) }
+            .bodyOrThrow()
+
+    /** Use [choice] for other files of the same movie or show, too. */
+    suspend fun rememberTracks(
+        mediaLinkId: MediaLinkId,
+        token: String,
+        choice: TrackChoice,
+    ) {
+        core.http
+            .put("/api/stream/${mediaLinkId.value}/tracks") {
+                parameter("token", token)
+                contentType(ContentType.Application.Json)
+                setBody(choice)
+            }.orThrow()
+    }
 
     /** Whether the server still delivers [source], otherwise trying another method doesn't help. */
     suspend fun isReachable(source: PlaybackSource): Boolean =

@@ -1,0 +1,168 @@
+/*
+ * AnyStream
+ * Copyright (C) 2023 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.screens
+
+import androidx.compose.runtime.Composable
+import anystream.client.PlayerTracks
+import anystream.client.PlayerTracks.SubtitleStatus
+import anystream.client.isAtTop
+import anystream.client.toSpans
+import anystream.models.SubtitleCue
+import org.jetbrains.compose.web.attributes.disabled
+import org.jetbrains.compose.web.css.*
+import org.jetbrains.compose.web.dom.*
+
+private const val OUTLINE = "0 0 4px #000, 1px 1px 2px #000, -1px -1px 2px #000, 1px -1px 2px #000, -1px 1px 2px #000"
+
+/** Below this the bars around a wide video start, on upright screens. */
+private const val BAR_HEIGHT = "max(0px, (100vh - 56.25vw) / 2)"
+
+/** Draws [cues] over the picture, [isRaised] keeps them above the controls. */
+@Composable
+fun SubtitleOverlay(
+    cues: List<SubtitleCue>,
+    isRaised: Boolean,
+) {
+    val (topCues, bottomCues) = cues.partition(SubtitleCue::isAtTop)
+    val margin = "calc($BAR_HEIGHT + 4vh)"
+    CueList(topCues, "top", margin)
+    CueList(bottomCues, "bottom", if (isRaised) "max($margin, 112px)" else margin)
+}
+
+@Composable
+private fun CueList(
+    cues: List<SubtitleCue>,
+    edge: String,
+    margin: String,
+) {
+    if (cues.isEmpty()) return
+    Div({
+        classes("position-absolute", "start-50", "translate-middle-x", "text-center", "text-white", "user-select-none")
+        style {
+            property(edge, margin)
+            property("transition", "bottom .2s")
+            property("pointer-events", "none")
+            width(90.percent)
+            property("font-size", "max(16px, min(5.2vh, 2.9vw))")
+            property("line-height", "1.25")
+            fontWeight(500)
+            property("text-shadow", OUTLINE)
+            property("white-space", "pre-line")
+        }
+    }) {
+        cues.forEach { cue ->
+            Div {
+                cue.toSpans().forEach { span ->
+                    Span({
+                        if (span.isBold) classes("fw-bold")
+                        if (span.isItalic) classes("fst-italic")
+                        if (span.isUnderlined) classes("text-decoration-underline")
+                    }) { Text(span.text) }
+                }
+            }
+        }
+    }
+}
+
+/** Lets the user choose the audio and the subtitles. */
+@Composable
+fun TracksMenu(
+    tracks: PlayerTracks.State,
+    onSelectAudio: (index: Int) -> Unit,
+    onSelectSubtitles: (id: String?) -> Unit,
+) {
+    Div({
+        classes("position-absolute", "end-0", "d-flex", "flex-wrap", "rounded", "text-white", "overflow-auto", "m-3", "p-2")
+        style {
+            bottom(100.px)
+            property("z-index", 2)
+            property("max-width", "min(640px, calc(100vw - 32px))")
+            property("max-height", "calc(100vh - 200px)")
+            backgroundColor(rgba(24, 26, 32, .95))
+            fontSize(14.px)
+        }
+    }) {
+        TrackList("Audio") {
+            if (tracks.audio.isEmpty()) TrackButton("No audio", isSelected = true) {}
+            tracks.audio.forEach { track ->
+                TrackButton(track.label, isSelected = track.index == tracks.audioTrack) { onSelectAudio(track.index) }
+            }
+        }
+        TrackList("Subtitles") {
+            TrackButton("Off", isSelected = tracks.subtitleTrack == null) { onSelectSubtitles(null) }
+            tracks.subtitles.forEach { track ->
+                val isSelected = track.id == tracks.subtitleTrack
+                TrackButton(
+                    label = track.label,
+                    isSelected = isSelected,
+                    detail = when {
+                        track.isImage -> "Image subtitles are not supported yet"
+                        !isSelected -> null
+                        tracks.subtitleStatus == SubtitleStatus.LOADING -> "Loading…"
+                        tracks.subtitleStatus == SubtitleStatus.FAILED -> "Could not be loaded, select it to try again"
+                        else -> null
+                    },
+                    isEnabled = !track.isImage,
+                ) { onSelectSubtitles(track.id) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackList(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Div({
+        classes("d-flex", "flex-column", "flex-grow-1")
+        attr("role", "radiogroup")
+        attr("aria-label", title)
+        style { flexBasis(240.px) }
+    }) {
+        Div({ classes("fw-bold", "p-2") }) { Text(title) }
+        content()
+    }
+}
+
+@Composable
+private fun TrackButton(
+    label: String,
+    isSelected: Boolean,
+    detail: String? = null,
+    isEnabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Button({
+        classes("btn", "btn-sm", "text-white", "text-start", "d-flex", "border-0")
+        attr("role", "radio")
+        attr("aria-checked", isSelected.toString())
+        if (!isEnabled) disabled()
+        style { gap(8.px) }
+        onClick { onClick() }
+    }) {
+        I({
+            classes("bi", "bi-check-lg")
+            if (!isSelected) classes("invisible")
+        })
+        Div {
+            Div { Text(label) }
+            detail?.let { Div({ classes("small", "opacity-75") }) { Text(it) } }
+        }
+    }
+}

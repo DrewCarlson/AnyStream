@@ -20,6 +20,8 @@ package anystream.service.stream
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
+import anystream.db.TitleTracks
+import anystream.db.TrackPreferencesDao
 import anystream.db.UserDao
 import anystream.db.WatchedMediaDao
 import anystream.db.tables.references.METADATA
@@ -27,6 +29,7 @@ import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.di.ServerScope
 import anystream.models.*
+import anystream.models.TrackPreferences
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -34,6 +37,7 @@ import dev.zacsweers.metro.binding
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
+import org.jooq.exception.DataAccessException
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -51,6 +55,7 @@ class StreamServiceQueriesJooq(
     private val watchedMediaDao: WatchedMediaDao,
     private val metadataDao: MetadataDao,
     private val mediaLinkDao: MediaLinkDao,
+    private val trackPreferencesDao: TrackPreferencesDao,
 ) : StreamServiceQueries {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -94,6 +99,34 @@ class StreamServiceQueriesJooq(
 
     override suspend fun fetchMediaLink(mediaLinkId: MediaLinkId): MediaLink? {
         return mediaLinkDao.findById(mediaLinkId)
+    }
+
+    override suspend fun fetchMediaLinks(metadataId: MetadataId): List<MediaLink> {
+        return mediaLinkDao.findByMetadataId(metadataId)
+    }
+
+    override suspend fun fetchTrackPreferences(userId: UserId): TrackPreferences {
+        return trackPreferencesDao.find(userId)
+    }
+
+    override suspend fun fetchTitleTracks(
+        userId: UserId,
+        titleId: MetadataId,
+    ): TitleTracks {
+        return trackPreferencesDao.findTitleTracks(userId, titleId)
+    }
+
+    override suspend fun saveTitleTracks(
+        userId: UserId,
+        titleId: MetadataId,
+        tracks: TitleTracks,
+    ) {
+        try {
+            trackPreferencesDao.saveTitleTracks(userId, titleId, tracks)
+        } catch (e: DataAccessException) {
+            // The title can be removed while it is played.
+            logger.error("Failed to remember the tracks of title '$titleId'", e)
+        }
     }
 
     override suspend fun fetchPlaybackState(

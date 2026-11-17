@@ -17,7 +17,11 @@
  */
 package anystream.ui.video
 
+import anystream.client.PlayerTracks
+import anystream.models.AudioTrack
 import anystream.models.MediaLinkId
+import anystream.models.SubtitleCue
+import anystream.models.SubtitleTrack
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.time.Duration
 
@@ -42,6 +46,17 @@ interface PlayerHandle {
     val errorMessageFlow: StateFlow<String?>
     val canSkipForward: StateFlow<Boolean>
     val canSkipBackward: StateFlow<Boolean>
+
+    val tracksFlow: StateFlow<PlayerTracks.State>
+
+    /** The subtitles to draw over the picture. */
+    val cuesFlow: StateFlow<List<SubtitleCue>>
+
+    /** Play another audio track from the same position, [index] is an [AudioTrack.index]. */
+    fun selectAudioTrack(index: Int)
+
+    /** Show the subtitles with this [SubtitleTrack.id], or none. */
+    fun selectSubtitleTrack(id: String?)
 
     fun loadMediaLink(mediaLinkId: MediaLinkId)
 

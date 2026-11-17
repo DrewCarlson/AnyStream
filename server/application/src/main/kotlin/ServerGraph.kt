@@ -33,6 +33,7 @@ import anystream.routes.RoutingControllers
 import anystream.service.stats.ServerTrafficMeter
 import anystream.service.stream.KillableFFmpeg
 import anystream.service.stream.StreamService
+import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.service.user.OidcProviderService
 import anystream.util.SqlSessionStorage
 import com.github.kokorin.jaffree.ffmpeg.FFmpeg
@@ -73,6 +74,13 @@ interface ServerGraph {
     val oidcProviderService: OidcProviderService
     val trafficMeter: ServerTrafficMeter
     val streamService: StreamService
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideSubtitleExtractor(
+        config: AnyStreamConfig,
+        ffmpeg: () -> KillableFFmpeg,
+    ): SubtitleExtractor = SubtitleExtractor(cachePath = config.paths.data.resolve("subtitles"), ffmpeg = ffmpeg)
 
     @Named(DATA_PATH)
     val dataPath: Path

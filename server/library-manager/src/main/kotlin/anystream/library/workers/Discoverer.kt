@@ -231,7 +231,7 @@ class Discoverer(
             .filterNot { it.descriptor.isMediaFileLink() }
             .map { it.directoryId }
             .distinct()
-            .forEach { SupplementaryFileLinker.linkDirectory(mediaLinkDao, it) }
+            .forEach { SupplementaryFileLinker.linkDirectory(libraryDao, mediaLinkDao, it) }
 
         return WorkerOutcome.Success(JobResult.None)
     }

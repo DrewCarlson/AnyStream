@@ -19,12 +19,14 @@ package anystream.ui.video
 
 import anystream.client.AnyStreamClient
 import anystream.client.PlaybackAttempts
+import anystream.client.PlayerTracks
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
+import anystream.models.SubtitleCue
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlin.concurrent.Volatile
@@ -52,6 +54,8 @@ abstract class BasePlayerHandle(
 
     @Volatile
     private var attempts = PlaybackAttempts()
+
+    private val tracks = PlayerTracks(client.stream, scope)
 
     private val _progressFlow = MutableStateFlow(0.seconds)
     private val _durationFlow = MutableStateFlow(0.seconds)
@@ -85,6 +89,15 @@ abstract class BasePlayerHandle(
             }
         }.stateIn(scope, SharingStarted.Eagerly, 0f)
 
+    final override val tracksFlow: StateFlow<PlayerTracks.State> = tracks.state
+
+    final override val cuesFlow: StateFlow<List<SubtitleCue>> =
+        tracks
+            .visibleCues(
+                positions = progressFlow,
+                isAdvancing = combine(playWhenReadyFlow, stateFlow) { play, state -> play && state == PlayerHandle.State.READY },
+            ).stateIn(scope, SharingStarted.Eagerly, emptyList())
+
     override val canSkipBackward: StateFlow<Boolean> =
         _progressFlow
             .map { it > ZERO }
@@ -117,6 +130,7 @@ abstract class BasePlayerHandle(
             currentMediaLinkId = mediaLinkId
             lastToken = null
             attempts = PlaybackAttempts()
+            tracks.reset()
             emitDuration(ZERO)
             emitPlayWhenReady(true)
             startSession(mediaLinkId, resumeAt = null)
@@ -126,12 +140,29 @@ abstract class BasePlayerHandle(
     final override fun retry() {
         scope.launch {
             val mediaLinkId = currentMediaLinkId ?: return@launch
-            val resumeAt = progressFlow.value.takeIf { it > ZERO }
+            // Until the duration is known, no session has told where to start.
+            val resumeAt = progressFlow.value.takeIf { durationFlow.value > ZERO }
             endSession()
             attempts = PlaybackAttempts()
             emitPlayWhenReady(true)
             startSession(mediaLinkId, resumeAt)
         }
+    }
+
+    final override fun selectAudioTrack(index: Int) {
+        scope.launch {
+            val mediaLinkId = currentMediaLinkId ?: return@launch
+            if (!tracks.chooseAudio(index)) return@launch
+            val resumeAt = progressFlow.value
+            endSession()
+            // What can't be played doesn't depend on the audio alone.
+            attempts = PlaybackAttempts(attempts.failedMethod)
+            startSession(mediaLinkId, resumeAt)
+        }
+    }
+
+    final override fun selectSubtitleTrack(id: String?) {
+        scope.launch { tracks.chooseSubtitles(id) }
     }
 
     private fun startSession(
@@ -149,6 +180,7 @@ abstract class BasePlayerHandle(
             capabilities = ::capabilities,
             replaces = lastToken,
             failedMethod = attempts.failedMethod,
+            tracks = tracks.choice,
         )
         session = newSession
         sessionJob = scope.launch {
@@ -167,6 +199,7 @@ abstract class BasePlayerHandle(
                 emitProgress(startPosition)
                 val source = newSession.source.await()
                 if (!attempts.begin(source, startPosition)) return@launch fail(PLAYBACK_FAILED)
+                tracks.begin(mediaLinkId, newSession.token, source) { progressFlow.value }
                 launch {
                     attempts.awaitStartTimeout(playWhenReadyFlow)
                     endAttempt(isUnplayable = true, isTimeout = true)
@@ -191,6 +224,7 @@ abstract class BasePlayerHandle(
         session?.close()
         lastToken = session?.token ?: lastToken
         session = null
+        tracks.end()
         stopMedia()
     }
 

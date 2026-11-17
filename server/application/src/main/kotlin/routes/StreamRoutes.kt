@@ -56,6 +56,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import org.drewcarlson.ktor.permissions.withPermission
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private val HLS_CONTENT_TYPE = ContentType("application", "vnd.apple.mpegURL")
@@ -116,12 +118,14 @@ class StreamRoutes(
                             get { getPlaybackState() }
                             put { updatePlaybackState() }
                         }
+                        put("/tracks") { rememberTracks() }
                     }
 
                     route("/hls") {
                         get("/playlist.m3u8") { getHlsPlaylist() }
                         get("/{segmentFile}") { getHlsSegment() }
                     }
+                    get("/subtitles/{trackId}") { getSubtitles() }
                     // Some players only recognize the format by the file name.
                     get("/direct/{name}") { getOriginalFile() }
                 }
@@ -201,6 +205,26 @@ class StreamRoutes(
         }
     }
 
+    suspend fun RoutingContext.rememberTracks() {
+        val userId = checkNotNull(call.principal<UserSession>()).userId
+        val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
+        val choice = runCatching { call.receive<TrackChoice>() }.getOrNull()
+            ?: return call.respond(UnprocessableEntity)
+        val session = call.parameters["token"]?.let { streamService.getSession(mediaLinkId, it, userId) }
+            ?: return call.respond(NotFound)
+        streamService.rememberTracks(session, choice)
+        call.respond(OK)
+    }
+
+    suspend fun RoutingContext.getSubtitles() {
+        val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
+        val token = call.parameters["token"]
+            ?: return call.respond(Unauthorized)
+        val position = call.parameters["position"]?.toLongOrNull()?.milliseconds ?: Duration.ZERO
+        val subtitles = streamService.getSubtitles(mediaLinkId, token, call.parameters["trackId"]!!, position)
+        call.respond(subtitles ?: NotFound)
+    }
+
     suspend fun RoutingContext.getOriginalFile() {
         val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
         val token = call.parameters["token"]
@@ -237,6 +261,12 @@ class StreamRoutes(
             hasVideo = hasVideo,
             hasAudio = hasAudio,
             audioTrack = audioTrack,
+            audioTracks = tracks.audio,
+            subtitleTracks = tracks.subtitles.map { track ->
+                val url = "/api/stream/${state.mediaLinkId}/subtitles/${track.id}?token=$token"
+                if (track.isImage) track else track.copy(url = url)
+            },
+            subtitleTrack = tracks.subtitle?.id,
         )
     }
 

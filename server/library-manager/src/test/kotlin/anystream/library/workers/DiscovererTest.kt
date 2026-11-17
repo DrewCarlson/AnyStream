@@ -54,6 +54,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.jooq.DSLContext
+import java.nio.file.Path
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectory
 import kotlin.io.path.createFile
@@ -264,5 +265,46 @@ class DiscovererTest :
                 mediaLinkDao.countMatchedUnmatchedByDirectoryIds(listOf(directory.id)).second shouldBe 0
                 SqliteJobDao(db).listItems(verbState = ItemVerbState.ATTENTION).map { it.mediaLinkId } shouldNotContain
                     find("English.srt").id
+            }
+
+        test("subtitles in their own directories are linked to the videos above")
+            .config(timeout = Duration.parse("10s")) {
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.TV }
+                val root = fs.getPath("/tv").createDirectory()
+                val directory = libraryDao.insertDirectory(null, library.id, root.absolutePathString())
+                val season = root
+                    .resolve("Show")
+                    .createDirectory()
+                    .resolve("Season 01")
+                    .createDirectory()
+                val subtitles = season.resolve("Subs").createDirectory()
+
+                suspend fun find(path: Path) = mediaLinkDao.findByFilePath(path.absolutePathString()).shouldNotBeNull()
+
+                val videos = List(2) { season.resolve("Show.S01E0${it + 1}.1080p.mkv").createFile() }
+                val named = subtitles.resolve("Show.S01E02.en.srt").createFile()
+                val generic = subtitles.resolve("English.srt").createFile()
+                val inDirectory = subtitles
+                    .resolve("Show.S01E01.1080p")
+                    .createDirectory()
+                    .resolve("2_English.srt")
+                    .createFile()
+                discover(TargetKind.DIRECTORY, directory.id.value).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+                val episodes = videos.map { video ->
+                    val now = Clock.System.now()
+                    val id = MetadataId(ObjectId.next())
+                    MetadataDao(db).insertMetadata(
+                        Metadata(id = id, mediaKind = MediaKind.TV, mediaType = MediaType.TV_EPISODE, createdAt = now, updatedAt = now),
+                    )
+                    mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(find(video).id, id, id))
+                    id
+                }
+
+                discover(TargetKind.DIRECTORY, directory.id.value).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+
+                find(inDirectory).metadataId shouldBe episodes[0]
+                find(named).metadataId shouldBe episodes[1]
+                find(generic).metadataId shouldBe null
             }
     })
