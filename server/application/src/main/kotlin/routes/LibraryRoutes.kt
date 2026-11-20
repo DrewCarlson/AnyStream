@@ -22,9 +22,14 @@ import anystream.di.ServerScope
 import anystream.library.LibraryCoordinator
 import anystream.library.LibraryReader
 import anystream.models.DirectoryId
+import anystream.models.LibraryFilters
 import anystream.models.LibraryId
+import anystream.models.LibraryQuery
+import anystream.models.LibrarySort
 import anystream.models.MediaKind
+import anystream.models.MediaType
 import anystream.models.Permission
+import anystream.models.TagId
 import anystream.models.api.AddLibraryFolderRequest
 import anystream.models.api.AddLibraryFolderResponse
 import anystream.util.logger
@@ -34,6 +39,7 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
+import io.ktor.http.Parameters
 import io.ktor.server.auth.authenticate
 import io.ktor.server.request.*
 import io.ktor.server.response.*
@@ -60,6 +66,7 @@ class LibraryRoutes(
 
                     route("/{libraryId}") {
                         get { getLibrary() }
+                        get("/filters") { getFilters() }
 
                         withPermission(Permission.ManageCollection) {
                             route("/directories") {
@@ -94,30 +101,35 @@ class LibraryRoutes(
         val library =
             libraryReader.getLibrary(libraryId) ?: return call.respond(NotFound)
 
+        val offset = call.parameters["offset"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val limit = call.parameters["limit"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val query = call.parameters.toLibraryQuery()
+        val userId = currentUserId()
+
         when (library.mediaKind) {
             MediaKind.MOVIE -> {
-                val offset = call.parameters["offset"]?.toIntOrNull() ?: 0
-                val limit = call.parameters["limit"]?.toIntOrNull() ?: 0
-                val response = queries.findMovies(
-                    includeLinks = includeLinks,
-                    offset = offset,
-                    limit = limit,
-                )
-                call.respond(response)
+                call.respond(queries.findMovies(includeLinks, limit, offset, libraryId, query, userId))
             }
 
             MediaKind.TV -> {
-                call.respond(queries.findShows(includeLinks = includeLinks))
-            }
-
-            MediaKind.MUSIC -> {
-                TODO()
+                call.respond(queries.findShows(includeLinks, limit, offset, libraryId, query, userId))
             }
 
             else -> {
                 call.respond(NotFound)
             }
         }
+    }
+
+    suspend fun RoutingContext.getFilters() {
+        val libraryId = LibraryId(call.parameters["libraryId"] ?: return call.respond(NotFound))
+        val library = libraryReader.getLibrary(libraryId) ?: return call.respond(NotFound)
+        val filters = when (library.mediaKind) {
+            MediaKind.MOVIE -> queries.metadataDao.findLibraryFilters(MediaType.MOVIE, libraryId)
+            MediaKind.TV -> queries.metadataDao.findLibraryFilters(MediaType.TV_SHOW, libraryId)
+            else -> LibraryFilters()
+        }
+        call.respond(filters)
     }
 
     suspend fun RoutingContext.getDirectories() {
@@ -177,4 +189,17 @@ class LibraryRoutes(
                 ?: return call.respond(UnprocessableEntity)
         call.respond(coordinator.rescanLibrary(libraryId, currentUserId()))
     }
+}
+
+/** Values that can't be read are ignored. */
+private fun Parameters.toLibraryQuery(): LibraryQuery {
+    fun text(name: String) = get(name)?.ifBlank { null }
+    return LibraryQuery(
+        sort = LibrarySort.entries.firstOrNull { it.name.equals(text("sort"), ignoreCase = true) } ?: LibrarySort.TITLE,
+        descending = text("descending")?.toBooleanStrictOrNull(),
+        genre = text("genre")?.let(::TagId),
+        decade = text("decade")?.toIntOrNull(),
+        contentRating = text("contentRating"),
+        watched = text("watched")?.toBooleanStrictOrNull(),
+    )
 }

@@ -18,7 +18,6 @@
 package anystream.ui.home
 
 import androidx.compose.desktop.ui.tooling.preview.Preview
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -27,68 +26,38 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import anystream.models.MediaLink
 import anystream.models.MetadataId
 import anystream.models.Movie
 import anystream.ui.theme.AppTheme
 import anystream.ui.util.LocalImageProvider
-import coil3.compose.AsyncImagePainter
-import coil3.compose.rememberAsyncImagePainter
+import coil3.compose.AsyncImage
 
 @Composable
 internal fun MediaCarousel(
     pagerState: PagerState,
-    media: List<Pair<Movie, MediaLink?>>,
+    movies: List<Movie>,
     onClick: (MetadataId) -> Unit,
 ) {
-    HorizontalPager(pagerState, modifier = Modifier.height(375.dp)) { page ->
-        val movie = media[page].first
+    HorizontalPager(pagerState, modifier = Modifier.fillMaxSize()) { page ->
+        val movie = movies[page]
         Box(
             Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .clickable(onClickLabel = "Open details") { onClick(movie.id) },
         ) {
-            val imageUrlBuilder = LocalImageProvider.current
-            val painter = rememberAsyncImagePainter(
-                // todo: restore size selection w1920_and_h800_multi_faces
-                model = imageUrlBuilder.url("backdrop", movie.id),
+            AsyncImage(
+                model = LocalImageProvider.current.url("backdrop", movie.id, 1280),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
             )
-            val state by painter.state.collectAsState()
-            Box(
-                modifier = Modifier.height(375.dp),
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                when (state) {
-                    is AsyncImagePainter.State.Success -> {
-                        Image(
-                            painter = painter,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                        )
-                    }
-
-                    is AsyncImagePainter.State.Loading -> {
-                        Box(Modifier.size(375.dp).background(color = Color(0xFFBDBDBD)))
-                    }
-
-                    AsyncImagePainter.State.Empty -> {
-                        Unit
-                    }
-
-                    is AsyncImagePainter.State.Error -> {
-                        Unit
-                    }
-                }
-            }
 
             Spacer(
                 Modifier
@@ -115,6 +84,8 @@ internal fun MediaCarousel(
                 Text(
                     movie.title,
                     style = MaterialTheme.typography.headlineMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(8.dp))
                 /*
@@ -136,5 +107,5 @@ internal fun MediaCarousel(
 @Composable
 private fun MediaCarousel_Preview() =
     AppTheme {
-        MediaCarousel(rememberPagerState(0) { 5 }, media = listOf(), onClick = {})
+        MediaCarousel(rememberPagerState(0) { 5 }, movies = listOf(), onClick = {})
     }

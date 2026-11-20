@@ -53,6 +53,9 @@ interface StreamServiceQueries {
         userId: UserId,
     ): PlaybackState?
 
+    /** Of all users. */
+    suspend fun fetchPlaybackStates(): List<PlaybackState>
+
     suspend fun insertPlaybackState(playbackState: PlaybackState): Boolean
 
     suspend fun updatePlaybackState(

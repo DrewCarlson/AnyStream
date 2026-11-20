@@ -1,0 +1,188 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.screens
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Composition
+import anystream.FakeApp
+import anystream.FakeRouter
+import anystream.FakeServer
+import anystream.all
+import anystream.client.json
+import anystream.models.Library
+import anystream.models.LibraryId
+import anystream.models.MediaKind
+import anystream.models.MetadataId
+import anystream.models.Person
+import anystream.models.TagId
+import anystream.models.TvShow
+import anystream.models.UserMediaState
+import anystream.models.api.CurrentlyWatching
+import anystream.models.api.HomeResponse
+import anystream.models.api.MediaLookupResponse
+import anystream.models.api.PersonResponse
+import anystream.models.api.Popular
+import anystream.models.api.RecentlyAdded
+import anystream.models.api.SearchResponse
+import anystream.models.api.TvShowResponse
+import anystream.models.api.TvShowsResponse
+import anystream.presentation.home.HomeScreenPresenter
+import anystream.presentation.home.HomeScreenProps
+import anystream.presentation.media.MediaScreenPresenter
+import anystream.presentation.media.MediaScreenProps
+import anystream.presentation.media.WatchedChanges
+import anystream.settle
+import anystream.waitUntil
+import kotlinx.browser.document
+import kotlinx.browser.window
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.test.TestResult
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
+import org.jetbrains.compose.web.renderComposable
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+
+/** A show without files stays unwatched on the server, so loading it again brings the same response. */
+class WatchedScreensTest {
+    private val root = document.createElement("div").also { document.body!!.appendChild(it) }
+    private val address = window.location.href
+    private val server = FakeServer()
+    private val show = TvShow(MetadataId("show"), "Show", 1, "", firstAirDate = null, createdAt = Instant.fromEpochSeconds(0))
+    private val states = mapOf(show.id to UserMediaState())
+
+    private var composition: Composition? = null
+
+    @AfterTest
+    fun cleanUp() {
+        composition?.dispose()
+        root.remove()
+        window.history.replaceState(null, "", address)
+    }
+
+    private fun isWatched() = root.querySelector(".as-poster-badge.watched") != null
+
+    /** Marks the show as watched on its card and lets the screen load [path] again. */
+    private fun checkCard(
+        path: String,
+        body: String,
+        canReload: Boolean = true,
+        screen: @Composable () -> Unit,
+    ): TestResult =
+        runTest {
+            server.bodies[path] = body
+            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { screen() } }
+            waitUntil { root.all(".as-poster-menu").isNotEmpty() }
+            settle()
+            root.all(".as-poster-menu").single().click()
+            waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+            assertFalse(isWatched())
+
+            if (!canReload) server.bodies.remove(path)
+            server.requests.clear()
+            val answer = CompletableDeferred<Unit>()
+            server.beforeChange = answer::await
+            root.all("[role=menuitem]").first { it.textContent == "Mark as watched" }.click()
+            waitUntil { isWatched() }
+            assertTrue(isWatched())
+            answer.complete(Unit)
+            waitUntil { "GET $path" in server.requests }
+            assertEquals(listOf("PUT /api/media/show/watched", "GET $path"), server.requests.take(2))
+            settle()
+            assertEquals(!canReload, isWatched())
+        }
+
+    private fun checkHome(canReload: Boolean): TestResult {
+        val home = HomeResponse(
+            currentlyWatching = CurrentlyWatching(emptyList(), emptyMap(), emptyMap(), emptyList()),
+            recentlyAdded = RecentlyAdded(emptyMap(), listOf(show)),
+            popular = Popular(emptyMap(), emptyList()),
+            userStates = states,
+        )
+        server.bodies["/api/library"] = "[]"
+        val presenter = HomeScreenPresenter(server.client)
+        val props = HomeScreenProps(WatchedChanges(server.client, MainScope()))
+        return checkCard("/api/home", json.encodeToString(home), canReload) { HomeScreen(presenter.model(props)) }
+    }
+
+    @Test
+    fun homeShowsWhatTheServerKnows() = checkHome(canReload = true)
+
+    @Test
+    fun aChangeOnHomeStaysWhenItCannotBeLoadedAgain() = checkHome(canReload = false)
+
+    @Test
+    fun aPersonShowsWhatTheServerKnows(): TestResult {
+        val id = TagId("person")
+        val person = PersonResponse(Person(id, "Person", null), tvShows = listOf(show), userStates = states)
+        return checkCard("/api/people/person", json.encodeToString(person)) { PersonScreen(id) }
+    }
+
+    @Test
+    fun theSearchShowsWhatTheServerKnows(): TestResult {
+        window.history.replaceState(null, "", "/search?q=show")
+        val results = SearchResponse(tvShows = listOf(SearchResponse.TvShowResult(show, 1)), userStates = states)
+        return checkCard("/api/search", json.encodeToString(results)) { SearchScreen() }
+    }
+
+    private fun checkLibrary(canReload: Boolean): TestResult {
+        // The screen remembers the titles of the last library.
+        val library = Library(LibraryId("tv-$canReload"), MediaKind.TV, "TV")
+        server.bodies["/api/library"] = json.encodeToString(listOf(library))
+        val shows = TvShowsResponse(listOf(show), emptyList(), total = 1, userStates = states)
+        return checkCard("/api/library/${library.id}", json.encodeToString(shows), canReload) { LibraryScreen(library.id) }
+    }
+
+    @Test
+    fun aLibraryShowsWhatTheServerKnows() = checkLibrary(canReload = true)
+
+    @Test
+    fun aChangeInALibraryStaysWhenItCannotBeLoadedAgain() = checkLibrary(canReload = false)
+
+    @Test
+    fun detailsShowWhatTheServerKnows() =
+        runTest {
+            val response = json.encodeToString<MediaLookupResponse>(TvShowResponse(show, emptyList(), userStates = states))
+            server.bodies["/api/media/show"] = response
+            val presenter = MediaScreenPresenter(server.client)
+            val props = MediaScreenProps(show.id, WatchedChanges(server.client, MainScope()))
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) { MediaScreen(presenter.model(props)) }
+            }
+            settle()
+
+            fun button() = root.all(".as-media-actions button").first { "atched" in it.textContent!! }
+            assertEquals("Mark watched", button().textContent)
+            server.bodies.clear()
+            button().click()
+            settle()
+            assertEquals("Watched", button().textContent)
+
+            server.bodies["/api/media/show"] = response
+            button().click()
+            settle()
+            button().click()
+            settle()
+            assertEquals("Mark watched", button().textContent)
+        }
+}

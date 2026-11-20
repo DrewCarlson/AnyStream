@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import app.softwork.routingcompose.Router
+import org.jetbrains.compose.web.attributes.AttrsScope
 import org.jetbrains.compose.web.css.cursor
 import org.jetbrains.compose.web.css.overflow
 import org.jetbrains.compose.web.css.textDecoration
@@ -43,11 +44,7 @@ fun LinkedText(
     var hovering by remember { mutableStateOf(false) }
     A(url, {
         attrs?.invoke(this)
-        onClick {
-            it.preventDefault()
-            router.navigate(url)
-            afterClick?.invoke()
-        }
+        navigateOnClick(router, url) { afterClick?.invoke() }
         onMouseEnter { hovering = true }
         onMouseLeave { hovering = false }
         classes("plain-link")
@@ -62,5 +59,19 @@ fun LinkedText(
         }
     }) {
         content()
+    }
+}
+
+/** Opens [url] in this tab, unless the user asks the browser for a new one. */
+internal fun AttrsScope<HTMLAnchorElement>.navigateOnClick(
+    router: Router,
+    url: String,
+    afterClick: () -> Unit = {},
+) {
+    onClick { event ->
+        if (event.ctrlKey || event.metaKey || event.shiftKey) return@onClick
+        event.preventDefault()
+        router.navigate(url)
+        afterClick()
     }
 }

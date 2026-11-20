@@ -19,6 +19,10 @@ package anystream.components.media
 
 import anystream.models.*
 import anystream.models.api.*
+import anystream.presentation.media.PlayModel
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.math.roundToInt
 import kotlin.time.Duration
 
 internal class MediaDetails(
@@ -30,7 +34,16 @@ internal class MediaDetails(
         is SeasonResponse -> response.toMediaItem()
         is EpisodeResponse -> response.toMediaItem()
     }
-    val title = if (response is EpisodeResponse) response.episode.name else item.contentTitle
+    val title = when (response) {
+        is EpisodeResponse -> response.episode.name
+        is SeasonResponse -> response.season.name
+        else -> item.contentTitle
+    }
+    val libraryId = when (response) {
+        is MovieResponse -> response.libraryId
+        is TvShowResponse -> response.libraryId
+        else -> null
+    }
     val rootId = item.rootMetadataId ?: item.mediaId
     val posterId = if (response is EpisodeResponse) response.show.id else item.mediaId
     val label = when (response) {
@@ -48,22 +61,81 @@ internal class MediaDetails(
         ?: response.mediaLinks.firstOrNull { it.canPlay() }
     val runtime = item.runtime?.takeIf { it > Duration.ZERO }
         ?: response.streamEncodings[playable?.id]?.firstOrNull { it.type == StreamEncodingType.VIDEO }?.duration
-    val rating = item.contentRating ?: (response as? EpisodeResponse)?.show?.contentRating
-    val subtitle = when (response) {
-        is EpisodeResponse -> "Season ${response.episode.seasonNumber} · Episode ${response.episode.number}"
-        is SeasonResponse -> response.season.name
-        else -> null
+    val rating =
+        item.contentRating ?: (response as? EpisodeResponse)?.show?.contentRating ?: (response as? SeasonResponse)?.show?.contentRating
+    val extras = when (response) {
+        is MovieResponse -> response.extras
+        is TvShowResponse -> response.extras
+        else -> MediaExtras()
+    }
+    val originalTitle = extras.originalTitle?.takeUnless { it.isBlank() || it.equals(title, ignoreCase = true) }
+    val overview = item.overview.ifBlank { (response as? SeasonResponse)?.show?.overview.orEmpty() }
+    val ratings = extras.ratings.filter { it.value > 0 }.ifEmpty {
+        // Older servers only send this one, in percent.
+        val percent = item.tmdbRating ?: (response as? EpisodeResponse)?.episode?.tmdbRating
+        listOfNotNull(percent?.takeIf { it > 0 }?.let { Rating("tmdb", it / 10.0) })
     }
     val facts = listOfNotNull(
-        item.releaseYear,
+        item.releaseDate
+            ?.toLocalDateTime(TimeZone.UTC)
+            ?.year
+            ?.toString(),
         when (response) {
-            is TvShowResponse -> "${response.seasons.size} seasons"
-            is SeasonResponse -> "${response.episodes.size} episodes"
-            else -> runtime?.asFriendlyString()?.takeIf(String::isNotBlank)
-        },
-        item.genres.joinToString(" · ") { it.name }.takeIf(String::isNotBlank),
+            is TvShowResponse -> count(response.seasons.count { it.seasonNumber > 0 }, "season")
+            is SeasonResponse -> count(response.episodes.size, "episode")
+            else -> runtime?.asFriendlyString()
+        }?.takeIf(String::isNotBlank),
+        extras.showStatus?.label,
     )
+
+    /** Everyone once with all their jobs, in the order of the server. */
+    val crew = item.crew.groupBy({ it.person }, { it.job.label }).mapValues { (_, jobs) -> jobs.distinct().joinToString() }
+
+    /** The page of the title on the site of [rating]. */
+    fun ratingUrl(rating: Rating): String? {
+        val (imdbId, tmdbPath) = when (response) {
+            is MovieResponse -> response.movie.imdbId to "movie/${response.movie.tmdbId}".takeIf { response.movie.tmdbId > 0 }
+            is TvShowResponse -> null to "tv/${response.tvShow.tmdbId}".takeIf { response.tvShow.tmdbId > 0 }
+            else -> return null
+        }
+        return when (rating.source) {
+            "imdb" -> imdbId?.takeIf(String::isNotBlank)?.let { "https://www.imdb.com/title/$it" }
+            "tmdb" -> tmdbPath?.let { "https://www.themoviedb.org/$it" }
+            else -> null
+        }
+    }
 }
+
+internal fun count(
+    count: Int,
+    noun: String,
+): String = if (count == 1) "1 $noun" else "$count ${noun}s"
+
+internal val ShowStatus.label: String
+    get() = when (this) {
+        ShowStatus.CONTINUING -> "Continuing"
+        ShowStatus.ENDED -> "Ended"
+        ShowStatus.UPCOMING -> "Upcoming"
+    }
+
+internal val CreditJob.label: String
+    get() = name.lowercase().replaceFirstChar(Char::titlecaseChar)
+
+internal val Rating.sourceName: String
+    get() = when (source) {
+        "imdb" -> "IMDb"
+        "tmdb" -> "TMDB"
+        "rottentomatoes" -> "Rotten Tomatoes"
+        else -> source.replaceFirstChar(Char::titlecaseChar)
+    }
+
+/** The value like its site shows it: 7.8, 74 or 94%. */
+internal fun Rating.text(): String =
+    when (source) {
+        "rottentomatoes" -> "${value.roundToInt()}%"
+        "metacritic" -> value.roundToInt().toString()
+        else -> value.asDynamic().toFixed(1).unsafeCast<String>()
+    }
 
 internal fun MediaLink.canPlay() = descriptor.isMediaFileLink() && (lifecycleState == null || lifecycleState == "READY")
 
@@ -89,3 +161,38 @@ internal fun Long.fileSize(): String =
         this >= 1_000 -> "${this / 1_000} KB"
         else -> "$this B"
     }
+
+/** Tells the files of a title apart, like "4K HDR · HEVC · 24.1 GB". */
+internal fun MediaLink.versionLabel(streams: List<StreamEncoding>): String =
+    listOfNotNull(
+        streams.video()?.quality(),
+        streams.video()?.codecName?.uppercase(),
+        sizeBytes?.fileSize(),
+    ).joinToString(" · ").ifBlank { filename }
+
+/** The main button for another file of the title, whose position isn't known here. */
+internal fun PlayModel.forFile(id: MediaLinkId): PlayModel = if (id == mediaLinkId) this else fromStart().copy(mediaLinkId = id)
+
+internal fun PlayModel.fromStart(): PlayModel = copy(label = label.replaceFirst("Resume", "Play"), progress = null, remaining = null)
+
+/** What the person does in most of the titles first, like "Acting, Director · 4 titles". */
+internal fun PersonResponse.summary(): String {
+    val roles = characters.filterValues { it.isNotEmpty() }.map { "Acting" } + jobs.values.flatten().map { it.label }
+    val byCount = roles
+        .groupingBy { it }
+        .eachCount()
+        .entries
+        .sortedByDescending { it.value }
+        .joinToString { it.key }
+    return listOf(byCount, count(movies.size + tvShows.size, "title")).filter(String::isNotBlank).joinToString(" · ")
+}
+
+/** Like "2019 · as Ava · Director". */
+internal fun PersonResponse.part(
+    id: MetadataId,
+    year: String?,
+): String {
+    val characters = characters[id].orEmpty().filter(String::isNotBlank)
+    val character = if (characters.isEmpty()) null else "as ${characters.joinToString(" / ")}"
+    return (listOfNotNull(year, character) + jobs[id].orEmpty().map { it.label }.distinct()).joinToString(" · ")
+}

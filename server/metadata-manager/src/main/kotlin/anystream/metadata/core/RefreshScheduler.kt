@@ -31,6 +31,7 @@ import kotlinx.coroutines.future.await
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 
 /**
@@ -48,7 +49,7 @@ fun interface RefreshCommandSink {
 /**
  * Periodically polls the `metadata` table for rows with
  * `next_refresh_at <= now()` and submits a [LibraryCommand.RefreshMetadata]
- * for each through the configured [RefreshCommandSink]. The conflict policy
+ * for each movie or show through the configured [RefreshCommandSink]. The conflict policy
  * inside the coordinator handles overlap, so re-issuing on a record that's
  * already mid-refresh just `Coalesces`.
  *
@@ -68,13 +69,14 @@ class RefreshScheduler(
      */
     suspend fun tick(
         nowEpochMillis: Long = System.currentTimeMillis(),
-        batchSize: Int = 200,
+        batchSize: Int = 20,
     ): Int {
+        // A show is always refreshed as a whole.
         val due = db
             .select(METADATA.ID, METADATA.MEDIA_TYPE)
             .from(METADATA)
-            .where(METADATA.NEXT_REFRESH_AT.isNotNull)
-            .and(METADATA.NEXT_REFRESH_AT.le(nowEpochMillis))
+            .where(METADATA.NEXT_REFRESH_AT.le(nowEpochMillis), METADATA.ROOT_ID.isNull)
+            .orderBy(METADATA.NEXT_REFRESH_AT)
             .limit(batchSize)
             .fetchAsync()
             .await()
@@ -83,6 +85,14 @@ class RefreshScheduler(
             val id = row.value1() ?: continue
             val type = row.value2() ?: continue
             val target = targetFor(id, type)
+            // A successful refresh sets the real time. Without one, titles that can't be refreshed
+            // would be due again every minute.
+            db
+                .update(METADATA)
+                .set(METADATA.NEXT_REFRESH_AT, nowEpochMillis + RETRY_DELAY.inWholeMilliseconds)
+                .where(METADATA.ID.eq(id))
+                .executeAsync()
+                .await()
             try {
                 sink.submit(LibraryCommand.RefreshMetadata(target, RefreshDepth.SELF_ONLY))
                 dispatched++
@@ -121,5 +131,6 @@ class RefreshScheduler(
 
     companion object {
         val DEFAULT_INTERVAL: Duration = 1.minutes
+        private val RETRY_DELAY: Duration = 1.days
     }
 }

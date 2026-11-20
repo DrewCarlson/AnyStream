@@ -31,6 +31,7 @@ import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.Serializable
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
@@ -59,6 +60,7 @@ sealed interface MetadataMutation {
         val inserted: Boolean,
         val seasonIds: List<MetadataId>,
         val episodeIds: List<MetadataId>,
+        val newEpisodeIds: List<MetadataId>,
         override val pendingImages: List<PendingImageDownload>,
     ) : MetadataMutation
 }
@@ -81,10 +83,14 @@ data class PendingImageDownload(
 @Inject
 class MetadataWriter(
     private val db: DSLContext,
-    private val refreshCadence: RefreshCadence? = null,
+    private val refreshCadence: RefreshCadence,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
-    private val creditsWriter = MetadataCreditsWriter(db)
+
+    // Both add tags, which must not be added twice.
+    private val tagMutex = Mutex()
+    private val creditsWriter = MetadataCreditsWriter(db, tagMutex)
+    private val extrasWriter = MetadataExtrasWriter(db, tagMutex)
 
     suspend fun write(
         record: ProviderRecord,
@@ -104,16 +110,6 @@ class MetadataWriter(
             WorkerOutcome.Failure.DatabaseFailure(cause = e)
         }
 
-    private suspend fun nextRefreshFor(
-        record: ProviderRecord,
-        now: Instant,
-    ): Long? {
-        val cadence = refreshCadence ?: return null
-        return runCatching { cadence.computeNextRefreshAt(record, now) }
-            .getOrNull()
-            ?.toEpochMilliseconds()
-    }
-
     // ---- Movie --------------------------------------------------------------
 
     private suspend fun writeMovie(
@@ -126,7 +122,7 @@ class MetadataWriter(
         val existingRevision = currentRevisionByRemoteId(remoteIdString)
         val nextRevision = (existingRevision ?: 0) + 1
         val inserted = existingRevision == null
-        val nextRefreshAt = nextRefreshFor(record, now)
+        val nextRefreshAt = refreshCadence.computeNextRefreshAt(record, now).toEpochMilliseconds()
 
         val metadataId = upsertMetadataRow(
             id = provisionalId,
@@ -159,6 +155,7 @@ class MetadataWriter(
         )
 
         creditsWriter.replace(metadataId, record.credits)
+        extrasWriter.replace(metadataId, record)
 
         val pending = record.images.distinctBy { it.imageType }.map { source ->
             PendingImageDownload(
@@ -186,7 +183,7 @@ class MetadataWriter(
         val existingRevision = currentRevisionByRemoteId(showRemote)
         val nextRevision = (existingRevision ?: 0) + 1
         val inserted = existingRevision == null
-        val nextRefreshAt = nextRefreshFor(record, now)
+        val nextRefreshAt = refreshCadence.computeNextRefreshAt(record, now).toEpochMilliseconds()
 
         val showId = upsertMetadataRow(
             id = provisionalShowId,
@@ -214,7 +211,11 @@ class MetadataWriter(
             updatedAt = now,
             fields = mapOf(
                 "title" to record.title,
+                "original_title" to record.originalTitle,
                 "overview" to record.overview,
+                "trailer_id" to record.validTrailerId,
+                "show_status" to parseShowStatus(record.status)?.name,
+                "network" to record.networks.firstOrNull(),
                 "first_air_date" to record.firstAirDate?.toString(),
                 "tmdb_rating" to record.tmdbRating?.toString(),
                 "certification" to record.certification,
@@ -222,9 +223,11 @@ class MetadataWriter(
         )
 
         creditsWriter.replace(showId, record.credits)
+        extrasWriter.replace(showId, record)
 
         val seasonIds = mutableListOf<MetadataId>()
         val episodeIds = mutableListOf<MetadataId>()
+        val newEpisodeIds = mutableListOf<MetadataId>()
         val pending = mutableListOf<PendingImageDownload>()
         record.images.distinctBy { it.imageType }.forEach { src -> pending += PendingImageDownload(showId, src) }
 
@@ -238,7 +241,7 @@ class MetadataWriter(
                 remoteId = seasonRemote,
                 parentId = showId,
                 rootId = showId,
-                title = season.title ?: "Season ${season.seasonNumber}",
+                title = season.title ?: if (season.seasonNumber == 0) "Specials" else "Season ${season.seasonNumber}",
                 overview = season.overview ?: "",
                 tmdbId = season.tmdbId,
                 firstAvailableAt = season.airDate,
@@ -249,7 +252,6 @@ class MetadataWriter(
                 revision = seasonRevision,
                 now = now,
                 insert = seasonExisting == null,
-                nextRefreshAt = nextRefreshFor(season, now),
             )
             seasonIds += seasonId
             season.images.distinctBy { it.imageType }.forEach { src ->
@@ -279,10 +281,10 @@ class MetadataWriter(
                     revision = episodeRevision,
                     now = now,
                     insert = episodeExisting == null,
-                    nextRefreshAt = nextRefreshFor(episode, now),
                 )
                 creditsWriter.replace(episodeId, episode.credits)
                 episodeIds += episodeId
+                if (episodeExisting == null) newEpisodeIds += episodeId
                 episode.images.distinctBy { it.imageType }.forEach { src ->
                     pending += PendingImageDownload(episodeId, src)
                 }
@@ -295,6 +297,7 @@ class MetadataWriter(
             inserted = inserted,
             seasonIds = seasonIds,
             episodeIds = episodeIds,
+            newEpisodeIds = newEpisodeIds,
             pendingImages = pending,
         )
     }
@@ -323,6 +326,7 @@ class MetadataWriter(
         revision: Int,
         now: Instant,
         @Suppress("UNUSED_PARAMETER") insert: Boolean,
+        /** Null for seasons and episodes, which are refreshed with their show. */
         nextRefreshAt: Long? = null,
     ): MetadataId {
         // Find-then-update / insert-new, keyed on `remote_id`. Two callers
@@ -574,7 +578,9 @@ class MetadataWriter(
     private fun movieScalarFields(record: ProviderRecord.Movie): Map<String, String?> =
         mapOf(
             "title" to record.title,
+            "original_title" to record.originalTitle,
             "overview" to record.overview,
+            "trailer_id" to record.validTrailerId,
             "tagline" to record.tagline,
             "runtime" to record.runtime?.toString(),
             "release_date" to record.releaseDate?.toString(),

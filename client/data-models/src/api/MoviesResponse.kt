@@ -20,6 +20,7 @@ package anystream.models.api
 import anystream.models.MediaLink
 import anystream.models.MetadataId
 import anystream.models.Movie
+import anystream.models.UserMediaState
 import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.Serializable
 
@@ -31,6 +32,8 @@ class MoviesResponse(
     val total: Int,
     val offset: Int,
     val limit: Int,
+    /** Of the user who asked, for every title in this response. Empty for older servers. */
+    val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
 ) {
     val nextOffset = (offset + limit).coerceIn(0, total)
 }

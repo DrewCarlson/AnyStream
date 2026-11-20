@@ -18,7 +18,7 @@
 package anystream.models
 
 import dev.drewhamilton.poko.Poko
-import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
 import kotlin.time.Duration
@@ -47,7 +47,7 @@ class Movie(
 ) {
     val releaseYear: String?
         get() = releaseDate
-            ?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
+            ?.toLocalDateTime(TimeZone.UTC)
             ?.year
             ?.toString()
 }
@@ -70,10 +70,10 @@ fun Metadata.toMovieModel(): Movie {
         overview = overview.orEmpty(),
         tmdbId = tmdbId ?: -1,
         imdbId = imdbId,
-        runtime = checkNotNull(runtime),
+        runtime = runtime ?: Duration.ZERO,
         releaseDate = firstAvailableAt,
         createdAt = createdAt,
-        tagline = null, // tagline,
+        tagline = tagline,
         tmdbRating = tmdbRating,
         contentRating = contentRating,
     )

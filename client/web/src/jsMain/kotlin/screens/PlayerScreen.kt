@@ -35,6 +35,7 @@ import anystream.models.api.MovieResponse
 import anystream.models.api.UpNext
 import anystream.models.toMediaItem
 import anystream.playerMediaLinkId
+import anystream.playerStartOver
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.NextEpisodeOffer
 import anystream.presentation.player.findAdjacentEpisodes
@@ -55,6 +56,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
@@ -112,11 +114,15 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
         // Otherwise coming back to it with the previous or next episode would make the player small.
         if (miniMediaLinkId != mediaLinkId) miniMediaLinkId = null
     }
+    val startOver = playerStartOver.collectAsState().value?.takeIf { it.mediaLinkId == mediaLinkId }
+    DisposableEffect(mediaLinkId) {
+        onDispose { playerStartOver.update { it?.takeIf { request -> request.mediaLinkId != mediaLinkId } } }
+    }
     // Kept for all episodes and attempts, because the browser leaves fullscreen when the element is removed.
     PlayerContainer(isInMiniMode) { isFullscreen, setFullscreen ->
-        key(mediaLinkId) {
+        key(mediaLinkId, startOver) {
             var attempt by remember { mutableStateOf(0) }
-            var resumePosition by remember { mutableStateOf<Duration?>(null) }
+            var resumePosition by remember { mutableStateOf(startOver?.let { ZERO }) }
             var lastToken by remember { mutableStateOf<String?>(null) }
             var attempts by remember { mutableStateOf(PlaybackAttempts()) }
             var playWhenReady by remember { mutableStateOf(true) }

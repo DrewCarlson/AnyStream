@@ -25,6 +25,7 @@ import anystream.models.api.TvShowResponse
 import anystream.models.api.UpNext
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
+import anystream.presentation.changes
 import anystream.presentation.episode
 import anystream.presentation.link
 import anystream.presentation.present
@@ -69,7 +70,8 @@ private suspend fun load(response: MediaLookupResponse): MediaScreenModel.Loaded
     server.bodies["/api/media/id"] = { json.encodeToString(response) }
     val presenter = MediaScreenPresenter(server.client())
     lateinit var loaded: MediaScreenModel.Loaded
-    present({ presenter.model(MediaScreenProps(MetadataId("id"))) }) { models ->
+    val props = MediaScreenProps(MetadataId("id"), server.changes())
+    present({ presenter.model(props) }) { models ->
         loaded = models.awaitModel<MediaScreenModel.Loaded>()
     }
     return loaded

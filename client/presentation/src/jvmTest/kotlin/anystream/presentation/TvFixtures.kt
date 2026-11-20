@@ -61,6 +61,7 @@ internal fun season(number: Int) =
 internal fun episode(
     season: Int,
     number: Int,
+    airDate: Instant? = null,
 ) = Episode(
     id = MetadataId("s${season}e$number"),
     showId = MetadataId("show"),
@@ -68,7 +69,7 @@ internal fun episode(
     name = "Episode $number",
     tmdbId = 1,
     overview = "",
-    airDate = null,
+    airDate = airDate,
     number = number,
     seasonNumber = season,
     tmdbRating = null,

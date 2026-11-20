@@ -18,21 +18,23 @@
 package anystream.library.workers
 
 import anystream.commands.WorkerOutcome
+import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.db.tables.references.MEDIA_LINK_PROBLEM
 import anystream.db.tables.references.METADATA
 import anystream.library.jobs.JobPayload
-import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
-
 import anystream.library.jobs.encode
+import anystream.library.jobs.testNewJobRow
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.MetadataImageStore
+import anystream.metadata.core.MetadataMutation
 import anystream.metadata.core.MetadataWriter
 import anystream.metadata.core.ProviderChain
 import anystream.metadata.core.RefreshCadence
@@ -44,11 +46,17 @@ import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.metadata.core.api.ProviderRecord
+import anystream.models.Descriptor
+import anystream.models.Directory
 import anystream.models.ImageType
 import anystream.models.MediaKind
+import anystream.models.MediaLink
+import anystream.models.MediaLinkId
+import anystream.models.MediaLinkType
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
+import anystream.models.ProblemCode
 import anystream.models.RefreshDepth
 import anystream.models.RemoteId
 import anystream.models.Stage
@@ -338,13 +346,14 @@ class MetadataRefresherTest :
                 queue.claimNext(Stage.REFRESH_METADATA, "test").shouldBeNull()
 
                 // The children landed in the canonical metadata table and
-                // both have a non-null next_refresh_at written by the writer.
+                // leave it to the show when they are refreshed again.
                 val seasonRow = metadataDao.findByRemoteId(seasonRemote.canonical)
                 seasonRow.shouldNotBeNull()
-                seasonRow.nextRefreshAt.shouldNotBeNull()
+                seasonRow.nextRefreshAt.shouldBeNull()
                 val episodeRow = metadataDao.findByRemoteId(episodeRemote.canonical)
                 episodeRow.shouldNotBeNull()
-                episodeRow.nextRefreshAt.shouldNotBeNull()
+                episodeRow.nextRefreshAt.shouldBeNull()
+                metadataDao.findByRemoteId(showRemote.canonical)?.nextRefreshAt.shouldNotBeNull()
             }
 
         test("initial import: refresh job for a metadata id with no row creates the row")
@@ -614,5 +623,111 @@ class MetadataRefresherTest :
                 refresher
                     .run(claimed)
                     .shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
+            }
+
+        test("a refresh with new episodes identifies the files that were missing one")
+            .config(timeout = Duration.parse("10s")) {
+                val showRemote = RemoteId.parseOrThrow("wire:tv:99")
+
+                fun season(number: Int) =
+                    ProviderRecord.TvSeason(
+                        remoteId = RemoteId.parseOrThrow("wire:tv:99-$number"),
+                        showRemoteId = showRemote,
+                        seasonNumber = number,
+                        episodes = listOf(
+                            ProviderRecord.TvEpisode(
+                                remoteId = RemoteId.parseOrThrow("wire:tv:99-$number-1"),
+                                showRemoteId = showRemote,
+                                seasonNumber = number,
+                                episodeNumber = 1,
+                                title = "Episode",
+                            ),
+                        ),
+                    )
+                val record = ProviderRecord.TvShow(remoteId = showRemote, title = "Show", seasons = listOf(season(1)))
+                val writer = MetadataWriter(db, RefreshCadence(FakeSettings()))
+                val show = writer
+                    .write(record, ProviderId("wire"))
+                    .shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+                    .value
+                    .shouldBeInstanceOf<MetadataMutation.TvShow>()
+
+                val libraryDao = LibraryDao(db)
+                libraryDao.insertDefaultLibraries()
+                val libraryId = libraryDao.all().first { it.mediaKind == MediaKind.TV }.id
+                val showFolder = libraryDao.insertDirectory(null, libraryId, "/tv/Show")
+                val otherFolder = libraryDao.insertDirectory(null, libraryId, "/tv/Other")
+                val now = Clock.System.now()
+
+                suspend fun addFile(
+                    id: String,
+                    parent: Directory,
+                    metadataId: MetadataId? = null,
+                ) {
+                    val folder = libraryDao.insertDirectory(parent.id, libraryId, "${parent.filePath}/$id")
+                    mediaLinkDao.insertLink(
+                        MediaLink(
+                            id = MediaLinkId(id),
+                            directoryId = folder.id,
+                            filePath = "${folder.filePath}/file.mkv",
+                            descriptor = Descriptor.VIDEO,
+                            mediaKind = MediaKind.TV,
+                            type = MediaLinkType.LOCAL,
+                            createdAt = now,
+                            updatedAt = now,
+                            metadataId = metadataId,
+                            rootMetadataId = metadataId?.let { show.metadataId },
+                        ),
+                    )
+                    if (metadataId != null) return
+                    db
+                        .insertInto(MEDIA_LINK_PROBLEM)
+                        .set(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID, MediaLinkId(id))
+                        .set(MEDIA_LINK_PROBLEM.STAGE, Stage.IDENTIFY.name)
+                        .set(MEDIA_LINK_PROBLEM.CODE, ProblemCode.NEEDS_EPISODE.name)
+                        .set(MEDIA_LINK_PROBLEM.FIRST_AT, 1L)
+                        .set(MEDIA_LINK_PROBLEM.LAST_AT, 1L)
+                        .set(MEDIA_LINK_PROBLEM.CAUSE, "SYSTEM")
+                        .execute()
+                }
+                addFile("linked", showFolder, show.episodeIds.single())
+                addFile("special", showFolder)
+                addFile("unrelated", otherFolder)
+
+                val queue = SqliteJobQueue(SqliteJobDao(db))
+                val provider = StubProvider(record = record.copy(seasons = listOf(season(0), season(1))))
+                val refresher = MetadataRefresher(
+                    coreMetadataService = CoreMetadataService(ProviderChain(setOf(provider)), writer),
+                    imageStore = imageStore,
+                    metadataDao = metadataDao,
+                    mediaLinkDao = mediaLinkDao,
+                    queue = queue,
+                    lifecycle = LifecyclePublisher(),
+                )
+
+                suspend fun refresh() {
+                    queue.submit(
+                        testNewJobRow(
+                            stage = Stage.REFRESH_METADATA,
+                            targetKind = TargetKind.METADATA,
+                            targetId = show.metadataId.value,
+                            targetPath = "/metadata/${show.metadataId.value}",
+                            nextAttemptAt = 0,
+                        ),
+                    )
+                    refresher
+                        .run(queue.claimNext(Stage.REFRESH_METADATA, "test")!!)
+                        .shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+                }
+                refresh()
+                queue
+                    .claimNext(Stage.IDENTIFY, "test")
+                    .shouldNotBeNull()
+                    .row.targetId shouldBe "special"
+                queue.claimNext(Stage.IDENTIFY, "test").shouldBeNull()
+
+                // Nothing new, so the files that are still unknown are left alone.
+                refresh()
+                queue.claimNext(Stage.IDENTIFY, "test").shouldBeNull()
             }
     })

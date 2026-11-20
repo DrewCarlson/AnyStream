@@ -47,6 +47,7 @@ import anystream.presentation.library.LibraryScreenProps
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
+import anystream.presentation.media.WatchedChanges
 import app.cash.molecule.RecompositionMode
 import app.cash.molecule.launchMolecule
 import io.kotest.core.spec.style.FunSpec
@@ -81,7 +82,9 @@ class ScreenPresenterTest :
             val server = FakeServer()
             server.bodies["/api/home"] = { json.encodeToString(emptyHome) }
 
-            present({ HomeScreenPresenter(server.client()).model(HomeScreenProps) }) { models ->
+            val presenter = HomeScreenPresenter(server.client())
+            val props = HomeScreenProps(server.changes())
+            present({ presenter.model(props) }) { models ->
                 models.awaitModel<HomeScreenModel.Empty>()
             }
         }
@@ -95,7 +98,8 @@ class ScreenPresenterTest :
             )
 
             val presenter = HomeScreenPresenter(server.client())
-            present({ presenter.model(HomeScreenProps) }) { models ->
+            val props = HomeScreenProps(server.changes())
+            present({ presenter.model(props) }) { models ->
                 val failed = models.awaitModel<HomeScreenModel.LoadingFailed>()
                 server.bodies["/api/home"] = { json.encodeToString(home) }
                 failed.onRetry()
@@ -111,7 +115,8 @@ class ScreenPresenterTest :
             server.bodies["/api/library/new"] = { emptyMovies() }
 
             val presenter = LibraryScreenPresenter(server.client())
-            present({ presenter.model(LibraryScreenProps(newLibrary.id)) }) { models ->
+            val props = LibraryScreenProps(newLibrary.id, server.changes())
+            present({ presenter.model(props) }) { models ->
                 models.awaitModel<LibraryScreenModel.Loaded>().library shouldBe newLibrary
             }
         }
@@ -120,7 +125,8 @@ class ScreenPresenterTest :
             val server = FakeServer()
 
             val presenter = LibraryScreenPresenter(server.client())
-            present({ presenter.model(LibraryScreenProps(newLibrary.id)) }) { models ->
+            val props = LibraryScreenProps(newLibrary.id, server.changes())
+            present({ presenter.model(props) }) { models ->
                 models.awaitModel<LibraryScreenModel.NotFound>()
             }
         }
@@ -129,7 +135,8 @@ class ScreenPresenterTest :
             val server = FakeServer()
 
             val presenter = LibraryScreenPresenter(server.client())
-            present({ presenter.model(LibraryScreenProps(movies.id)) }) { models ->
+            val props = LibraryScreenProps(movies.id, server.changes())
+            present({ presenter.model(props) }) { models ->
                 val failed = models.awaitModel<LibraryScreenModel.LoadingFailed>()
                 server.bodies["/api/library/movies"] = { emptyMovies() }
                 failed.onRetry()
@@ -141,7 +148,8 @@ class ScreenPresenterTest :
             val server = FakeServer()
 
             val presenter = MediaScreenPresenter(server.client())
-            present({ presenter.model(MediaScreenProps(MetadataId("a"))) }) { models ->
+            val props = MediaScreenProps(MetadataId("a"), server.changes())
+            present({ presenter.model(props) }) { models ->
                 val failed = models.awaitModel<MediaScreenModel.LoadingFailed>()
                 server.bodies["/api/media/a"] = { details("a") }
                 failed.onRetry()
@@ -156,10 +164,10 @@ class ScreenPresenterTest :
             server.bodies["/api/media/b"] = { secondTitle.await() }
 
             val presenter = MediaScreenPresenter(server.client())
-            var mediaId by mutableStateOf(MetadataId("a"))
-            present({ presenter.model(MediaScreenProps(mediaId)) }) { models ->
+            var props by mutableStateOf(MediaScreenProps(MetadataId("a"), server.changes()))
+            present({ presenter.model(props) }) { models ->
                 models.awaitModel<MediaScreenModel.Loaded>().response.title shouldBe "a"
-                mediaId = MetadataId("b")
+                props = MediaScreenProps(MetadataId("b"), props.changes)
                 models.awaitModel<MediaScreenModel.Loading>()
                 secondTitle.complete(details("b"))
                 models.awaitModel<MediaScreenModel.Loaded>().response.title shouldBe "b"
@@ -187,6 +195,8 @@ internal suspend fun present(
     }
 }
 
+internal fun FakeServer.changes(client: AnyStreamClient = client()) = WatchedChanges(client, CoroutineScope(Dispatchers.Default))
+
 /** Answers with the registered [bodies] by path, and an error for any other path. */
 internal class FakeServer(
     private val stored: List<Library>? = null,
@@ -198,12 +208,23 @@ internal class FakeServer(
         put("/api/library") { json.encodeToString(libraries) }
     }
 
+    val contentTypes = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Paths that are answered with 404. */
+    val missing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap
+        .newKeySet()
+
     val requests = java.util.concurrent.CopyOnWriteArrayList<HttpRequestData>()
+
+    /** Of the last [client]. */
+    lateinit var session: SessionManager
+        private set
 
     fun client(): AnyStreamClient {
         val dataStore = InMemoryDataStore()
         if (stored != null) dataStore.write("libraries", json.encodeToString(stored))
         val sessionManager = SessionManager(dataStore)
+        session = sessionManager
         if (signedIn) {
             sessionManager.writeToken("test-token")
             sessionManager.writeUser(UserPublic(UserId("user"), "user", "User"))
@@ -213,8 +234,12 @@ internal class FakeServer(
             val body = bodies[request.url.encodedPath]
             respond(
                 content = body?.invoke().orEmpty(),
-                status = if (body == null) HttpStatusCode.InternalServerError else HttpStatusCode.OK,
-                headers = headersOf("Content-Type", "application/json"),
+                status = when {
+                    request.url.encodedPath in missing -> HttpStatusCode.NotFound
+                    body == null -> HttpStatusCode.InternalServerError
+                    else -> HttpStatusCode.OK
+                },
+                headers = headersOf("Content-Type", contentTypes[request.url.encodedPath] ?: "application/json"),
             )
         }
         return AnyStreamClient(

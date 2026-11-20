@@ -1,0 +1,58 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.util
+
+import anystream.models.LibraryQuery
+import anystream.models.LibrarySort
+import anystream.models.TagId
+import io.ktor.http.formUrlEncode
+import io.ktor.http.parseQueryString
+
+/** The query part of an address, empty for the usual order and all titles. */
+internal fun LibraryQuery.toAddressQuery(): String {
+    val parameters = listOfNotNull(
+        sort.takeIf { it != LibrarySort.TITLE }?.let { "sort" to it.name.lowercase() },
+        descending?.let { "descending" to it.toString() },
+        genre?.let { "genre" to it.value },
+        decade?.let { "decade" to it.toString() },
+        contentRating?.let { "contentRating" to it },
+        watched?.let { "watched" to it.toString() },
+    )
+    return if (parameters.isEmpty()) "" else "?" + parameters.formUrlEncode()
+}
+
+/** Anything unknown is ignored, addresses are edited and shared. */
+internal fun parseLibraryQuery(address: String): LibraryQuery {
+    val parameters = parseQueryString(address.substringAfter('?', ""))
+    return LibraryQuery(
+        sort = LibrarySort.entries.firstOrNull { it.name.equals(parameters["sort"], ignoreCase = true) } ?: LibrarySort.TITLE,
+        descending = parameters["descending"]?.toBooleanStrictOrNull(),
+        genre = parameters["genre"]?.takeIf(String::isNotBlank)?.let(::TagId),
+        decade = parameters["decade"]?.toIntOrNull(),
+        contentRating = parameters["contentRating"]?.takeIf(String::isNotBlank),
+        watched = parameters["watched"]?.toBooleanStrictOrNull(),
+    )
+}
+
+internal val LibraryQuery.isFiltered: Boolean
+    get() = genre != null || decade != null || contentRating != null || watched != null
+
+internal fun LibraryQuery.withoutFilters(): LibraryQuery = LibraryQuery(sort, descending)
+
+internal val LibraryQuery.isDescending: Boolean
+    get() = descending ?: (sort != LibrarySort.TITLE)

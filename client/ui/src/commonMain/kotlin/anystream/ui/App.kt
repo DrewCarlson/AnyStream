@@ -42,6 +42,7 @@ import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.library.LibraryScreenModel
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.pairing.PairingScannerScreenModel
+import anystream.presentation.person.PersonScreenModel
 import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.search.SearchScreenModel
@@ -56,6 +57,7 @@ import anystream.ui.login.SignupScreen
 import anystream.ui.login.WelcomeScreen
 import anystream.ui.media.LibraryScreen
 import anystream.ui.media.MediaScreen
+import anystream.ui.person.PersonScreen
 import anystream.ui.profile.DevicePairingScannerScreen
 import anystream.ui.profile.ProfileScreen
 import anystream.ui.search.SearchScreen
@@ -237,6 +239,8 @@ private fun DisplayScreenModel(
     scrollToTopRequests: Flow<Unit>,
 ) {
     val screen = appUiModel.screen
+    // For lists that scroll behind the navigation bar.
+    val topPadding = PaddingValues(top = padding.calculateTopPadding())
     @Suppress("DEPRECATION")
     BackHandler(
         enabled = appUiModel.canGoBack,
@@ -266,10 +270,7 @@ private fun DisplayScreenModel(
                 onPlayClick = { mediaLinkId ->
                     appUiModel.navigate(Routes.Player(mediaLinkId))
                 },
-                onViewMoviesClick = { libraryId ->
-                    appUiModel.navigate(Routes.Library(libraryId))
-                },
-                onViewTvShowsClick = { libraryId ->
+                onViewLibraryClick = { libraryId ->
                     appUiModel.navigate(Routes.Library(libraryId))
                 },
                 scrollToTopRequests = scrollToTopRequests,
@@ -324,6 +325,20 @@ private fun DisplayScreenModel(
                 onMetadataClick = { metadataId ->
                     appUiModel.navigate(Routes.Details(metadataId))
                 },
+                onPersonClick = { personId -> appUiModel.navigate(Routes.Person(personId)) },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is PersonScreenModel -> {
+            PersonScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onMediaClick = { metadataId ->
+                    appUiModel.navigate(Routes.Details(metadataId))
+                },
                 onBackClick = { appUiModel.goBack() },
             )
         }
@@ -340,8 +355,8 @@ private fun DisplayScreenModel(
             LibraryScreen(
                 model = screenModel,
                 modifier = Modifier
-                    .padding(padding)
-                    .consumeWindowInsets(padding),
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
                 onMediaClick = { metadataId ->
                     appUiModel.navigate(Routes.Details(metadataId))
                 },
@@ -365,6 +380,7 @@ private fun DisplayScreenModel(
                 onPlayMediaClick = { mediaLinkId ->
                     appUiModel.navigate(Routes.Player(mediaLinkId))
                 },
+                onPersonClick = { personId -> appUiModel.navigate(Routes.Person(personId)) },
                 scrollToTopRequests = scrollToTopRequests,
             )
         }

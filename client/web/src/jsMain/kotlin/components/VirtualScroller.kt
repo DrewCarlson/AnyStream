@@ -24,7 +24,6 @@ import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.AttrBuilderContext
 import org.jetbrains.compose.web.dom.Div
 import org.w3c.dom.HTMLDivElement
-import web.animations.awaitAnimationFrame
 import web.dom.ElementId
 import web.resize.ResizeObserver
 import web.resize.ResizeObserverEntry
@@ -33,23 +32,6 @@ import kotlin.math.ceil
 import kotlin.random.Random
 
 private const val DEFAULT_BUFFER_PAGES = 1
-
-// TODO: Use a stable dynamic pool size selection
-private const val HOLDER_POOL_SIZE = 50
-
-val LocalInVirtualScrollCache = compositionLocalOf { false }
-
-private data class ItemStateHolder<T>(
-    val state: MutableState<T?>,
-    val left: MutableState<Int>,
-    val top: MutableState<Int>,
-) {
-    constructor(item: T, top: Int, left: Int) : this(
-        state = mutableStateOf(item),
-        left = mutableStateOf(left),
-        top = mutableStateOf(top),
-    )
-}
 
 private enum class ScrollerDirection {
     Vertical,
@@ -68,11 +50,18 @@ fun <T> VerticalGridScroller(
     bufferPages: Int = DEFAULT_BUFFER_PAGES,
     placeholderBody: (@Composable () -> Unit)? = null,
     attrs: AttrBuilderContext<HTMLDivElement>? = null,
+    initialScrollTop: Int = 0,
+    onScrolled: (top: Int) -> Unit = {},
+    /** The indices of the rendered items, including those just outside of the visible part. */
+    onRendered: (IntRange) -> Unit = {},
     itemBody: @Composable (T) -> Unit,
 ) {
     VirtualScroller(
         items = items,
         attrs = attrs,
+        initialScrollTop = initialScrollTop,
+        onScrolled = onScrolled,
+        onRendered = onRendered,
         layout = ScrollerLayout.GRID,
         direction = ScrollerDirection.Vertical,
         scrollbars = scrollbars,
@@ -145,206 +134,69 @@ fun <T> HorizontalScroller(
     )
 }
 
-@Immutable
-private class VirtualScrollerImpl<T>(
+@Stable
+private class VirtualScrollerState(
     private val layout: ScrollerLayout,
     private val direction: ScrollerDirection,
     private val bufferPages: Int,
 ) {
-    val instanceId = Random.nextLong().absoluteValue
+    private val instanceId = Random.nextLong().absoluteValue
     val parentId = "vs-parent-$instanceId"
-    val containerId = "vs-container-$instanceId"
     val placeHolderId = "vs-placeholder-$instanceId"
-    val itemSizeWH = mutableStateOf(0 to 0)
-    val viewportWH = mutableStateOf(0 to 0)
-    val scrollOffsetXY = mutableStateOf(0 to 0)
-    val bufferedItemStartIndex = mutableStateOf(0)
-    val renderItemStartIndex = derivedStateOf {
-        val (_, _) = scrollOffsetXY.value
-        val (_, _) = itemSizeWH.value
-        val (_, _) = viewportWH.value
-        getRenderStartIndex()
-    }
+    var itemSizeWH by mutableStateOf(0 to 0)
+    var viewportWH by mutableStateOf(0 to 0)
+    var scrollOffsetXY by mutableStateOf(0 to 0)
 
-    // All State holders, inactive or cached, are stored here
-    val stateHolders = mutableStateListOf<ItemStateHolder<T>>()
-
-    // Holders with an item are associated by the item here
-    private val boundHolders = mutableMapOf<T, ItemStateHolder<T>>()
-
-    // Any unused holders are kept here, waiting for a new item
-    private val cachedHolders = ArrayDeque<ItemStateHolder<T>>()
-
-    fun bindHolder(
-        item: T,
-        top: Int,
-        left: Int,
-    ) {
-        // Find the active holder unless the content is unchanged,
-        // or pull one from the cache, otherwise create a new one.
-        val currentBinding = boundHolders[item]
-        val binding = if (currentBinding == null) {
-            val cachedHolder = cachedHolders.removeFirstOrNull()
-            if (cachedHolder == null) {
-                val newHolder = ItemStateHolder(item, top, left)
-                boundHolders[item] = newHolder
-                stateHolders.add(newHolder)
-                return
-            } else {
-                boundHolders[item] = cachedHolder
-                cachedHolder
-            }
-        } else {
-            currentBinding
+    /** The number of items in a row, or in a column when scrolling horizontally. */
+    private val itemsPerLine: Int
+        get() = when {
+            itemSizeWH.first == 0 || itemSizeWH.second == 0 -> 0
+            layout == ScrollerLayout.LINEAR -> 1
+            direction == ScrollerDirection.Vertical -> viewportWH.first / itemSizeWH.first
+            else -> viewportWH.second / itemSizeWH.second
         }
-        binding.state.value = item
-        binding.top.value = top
-        binding.left.value = left
-    }
 
-    fun cacheUnusedStateHolders(itemSlice: List<List<T>>) {
-        // When the list of items to display changes, unbind any unused holders,
-        // returning them to the cache up to the max cache size.
-        (boundHolders.keys - itemSlice.flatten().toSet())
-            .mapNotNull(boundHolders::remove)
-            .forEach { holder ->
-                val remainingCacheSize = HOLDER_POOL_SIZE - cachedHolders.size
-                if (remainingCacheSize > 0) {
-                    // return to cache
-                    holder.state.value = null
-                    cachedHolders.add(holder)
-                } else {
-                    // no room in cache, dispose
-                    holder.state.value = null
-                    stateHolders.remove(holder)
-                }
-            }
-    }
+    /** The space that is left in a row is spread between the items. */
+    private val columnWidth: Int
+        get() = if (layout == ScrollerLayout.GRID && itemsPerLine > 0) viewportWH.first / itemsPerLine else itemSizeWH.first
 
     fun calculateContainerSize(itemCount: Int): Pair<Int, Int> {
-        val (itemWidth, itemHeight) = itemSizeWH.value
-        val (viewportWidth, viewportHeight) = viewportWH.value
-        return when (layout) {
-            ScrollerLayout.GRID -> {
-                when (direction) {
-                    ScrollerDirection.Vertical -> {
-                        val visibleXCount = (viewportWidth / itemWidth)
-                        val visibleYCount = ceil(itemCount / visibleXCount.toFloat()).toInt()
-                        (visibleXCount * itemWidth to visibleYCount * itemHeight)
-                    }
-
-                    ScrollerDirection.Horizontal -> {
-                        val visibleYCount = (viewportHeight / itemHeight)
-                        val visibleXCount = ceil(itemCount / visibleYCount.toFloat()).toInt()
-                        (visibleXCount * itemWidth to visibleYCount * itemHeight)
-                    }
-                }
-            }
-
-            ScrollerLayout.LINEAR -> {
-                when (direction) {
-                    ScrollerDirection.Vertical -> itemWidth to (itemCount * itemHeight)
-                    ScrollerDirection.Horizontal -> (itemCount * itemWidth) to itemHeight
-                }
-            }
+        val (itemWidth, itemHeight) = itemSizeWH
+        val lines = if (itemsPerLine == 0) 0 else ceil(itemCount / itemsPerLine.toFloat()).toInt()
+        return when (direction) {
+            ScrollerDirection.Vertical -> itemsPerLine * columnWidth to lines * itemHeight
+            ScrollerDirection.Horizontal -> lines * itemWidth to itemsPerLine * itemHeight
         }
     }
 
-    /**
-     * Produce the first item index to display given the current container
-     * size, item size, and scroll offset.
-     */
-    fun getRenderStartIndex(): Int {
-        val (scrollOffsetX, scrollOffsetY) = scrollOffsetXY.value
-        val (itemWidth, itemHeight) = itemSizeWH.value
-        val (viewportWidth, viewportHeight) = viewportWH.value
-        return when (layout) {
-            ScrollerLayout.GRID -> {
-                when (direction) {
-                    ScrollerDirection.Vertical -> {
-                        val verticalI = scrollOffsetY / itemHeight
-                        verticalI * (viewportWidth / itemWidth)
-                    }
-
-                    ScrollerDirection.Horizontal -> {
-                        val horizontalI = scrollOffsetX / itemWidth
-                        horizontalI * (viewportHeight / itemHeight)
-                    }
-                }
-            }
-
-            ScrollerLayout.LINEAR -> {
-                when (direction) {
-                    ScrollerDirection.Vertical -> scrollOffsetY / itemHeight
-                    ScrollerDirection.Horizontal -> scrollOffsetX / itemWidth
-                }
-            }
+    /** The indices of the items to render for the current scroll offset. */
+    fun getRenderedRange(itemCount: Int): IntRange {
+        val (viewportSize, lineSize, offset) = when (direction) {
+            ScrollerDirection.Vertical -> Triple(viewportWH.second, itemSizeWH.second, scrollOffsetXY.second)
+            ScrollerDirection.Horizontal -> Triple(viewportWH.first, itemSizeWH.first, scrollOffsetXY.first)
         }
-    }
-
-    fun getItemSlice(items: List<T>): List<List<T>> {
-        val (viewportWidth, viewportHeight) = viewportWH.value
-        val (itemWidth, itemHeight) = itemSizeWH.value
-        return when (layout) {
-            ScrollerLayout.LINEAR -> {
-                when (direction) {
-                    ScrollerDirection.Vertical -> getLinearSlice(viewportHeight, itemHeight, items)
-                    ScrollerDirection.Horizontal -> getLinearSlice(viewportWidth, itemWidth, items)
-                }
-            }
-
-            ScrollerLayout.GRID -> {
-                when (direction) {
-                    ScrollerDirection.Vertical -> {
-                        getGridSlice(viewportWidth, itemWidth, viewportHeight, itemHeight, items)
-                    }
-
-                    ScrollerDirection.Horizontal -> {
-                        getGridSlice(viewportHeight, itemHeight, viewportWidth, itemWidth, items)
-                    }
-                }
-            }
+        if (itemsPerLine == 0 || viewportSize == 0) return IntRange.EMPTY
+        val buffer = when (layout) {
+            ScrollerLayout.GRID -> bufferPages
+            ScrollerLayout.LINEAR -> bufferPages * viewportSize / lineSize
         }
+        val firstLine = (offset / lineSize - buffer).coerceAtLeast(0)
+        val lastLine = (offset + viewportSize) / lineSize + buffer
+        return firstLine * itemsPerLine..((lastLine + 1) * itemsPerLine - 1).coerceAtMost(itemCount - 1)
     }
 
-    private fun getGridSlice(
-        viewportWidth: Int,
-        itemWidth: Int,
-        viewportHeight: Int,
-        itemHeight: Int,
-        items: List<T>,
-    ): List<List<T>> {
-        val itemsPerRow = viewportWidth / itemWidth
-        val totalYCount = viewportHeight / itemHeight.toFloat()
-        val remainder = if (totalYCount % 1 > 0) 1 else 0
-        val count = itemsPerRow * (totalYCount.toInt() + remainder)
-        val buffer = bufferPages * itemsPerRow
-        val startIndex = (renderItemStartIndex.value - buffer).coerceIn(0..items.lastIndex)
-        val finalIndex = (renderItemStartIndex.value + count + buffer).coerceAtMost(items.size)
-        bufferedItemStartIndex.value = startIndex / itemsPerRow
-        return items
-            .subList(startIndex, finalIndex)
-            .takeIf { count > 0 }
-            ?.chunked(itemsPerRow)
-            .orEmpty()
-    }
-
-    private fun getLinearSlice(
-        viewportSize: Int,
-        itemSize: Int,
-        items: List<T>,
-    ): List<List<T>> {
-        val total = viewportSize / itemSize.toFloat()
-        val remainder = if (total % 1 > 0) 1 else 0
-        val count = total.toInt() + remainder
-        val buffer = (bufferPages * total).toInt()
-        bufferedItemStartIndex.value = (renderItemStartIndex.value - buffer).coerceIn(0..items.lastIndex)
-        val startIndex = bufferedItemStartIndex.value
-        val finalIndex = (renderItemStartIndex.value + count + buffer).coerceIn(0, items.size)
-        return listOf(items.subList(startIndex, finalIndex))
+    fun getItemPosition(index: Int): Pair<Int, Int> {
+        val (itemWidth, itemHeight) = itemSizeWH
+        val line = index / itemsPerLine
+        val indexInLine = index % itemsPerLine
+        return when (direction) {
+            ScrollerDirection.Vertical -> indexInLine * columnWidth to line * itemHeight
+            ScrollerDirection.Horizontal -> line * itemWidth to indexInLine * itemHeight
+        }
     }
 }
 
+@OptIn(ExperimentalComposeWebApi::class)
 @Composable
 private fun <T> VirtualScroller(
     items: List<T>,
@@ -353,11 +205,14 @@ private fun <T> VirtualScroller(
     direction: ScrollerDirection = ScrollerDirection.Vertical,
     layout: ScrollerLayout = ScrollerLayout.GRID,
     attrs: AttrBuilderContext<HTMLDivElement>? = null,
+    initialScrollTop: Int = 0,
+    onScrolled: (top: Int) -> Unit = {},
+    onRendered: (IntRange) -> Unit = {},
     placeholderBody: (@Composable () -> Unit)? = null,
     itemBody: @Composable (T) -> Unit,
 ) {
     val scroller = remember(layout, direction, bufferPages) {
-        VirtualScrollerImpl<T>(layout, direction, bufferPages)
+        VirtualScrollerState(layout, direction, bufferPages)
     }
 
     Div(
@@ -384,32 +239,26 @@ private fun <T> VirtualScroller(
             onScroll { event ->
                 val element = (event.target as HTMLDivElement)
                 val top = element.scrollTop.toInt()
-                val left = element.scrollLeft.toInt()
-                val newOffset = left to top
-                if (scroller.scrollOffsetXY.value != newOffset) {
-                    scroller.scrollOffsetXY.value = newOffset
-                }
+                scroller.scrollOffsetXY = element.scrollLeft.toInt() to top
+                onScrolled(top)
             }
         },
     ) {
         ObserverResize(
             id = scroller.parentId,
             onDisposed = {
-                scroller.viewportWH.value = 0 to 0
-                scroller.scrollOffsetXY.value = 0 to 0
+                scroller.viewportWH = 0 to 0
+                scroller.scrollOffsetXY = 0 to 0
             },
         ) { entry ->
-            val (viewportWidth, viewportHeight) = scroller.viewportWH.value
-            val newWidth = entry.contentRect.width.toInt()
-            val newHeight = entry.contentRect.height.toInt()
-
-            if (newWidth != viewportWidth || newHeight != viewportHeight) {
-                scroller.viewportWH.value = newWidth to newHeight
-            }
+            scroller.viewportWH = entry.contentRect.width.toInt() to entry.contentRect.height.toInt()
         }
+        // An invisible item to determine the size
         Div(
             {
                 id(scroller.placeHolderId)
+                attr("inert", "")
+                attr("aria-hidden", "true")
                 style {
                     position(Position.Absolute)
                     opacity(0)
@@ -419,153 +268,51 @@ private fun <T> VirtualScroller(
             },
         ) {
             if (placeholderBody == null) {
-                // Create an invisible dummy item to determine it's size
                 val firstItem = remember(items) { items.firstOrNull() }
                 firstItem?.also { item -> itemBody(item) }
             } else {
                 placeholderBody()
             }
             ObserverResize(scroller.placeHolderId) { entry ->
-                val (itemWidth, itemHeight) = scroller.itemSizeWH.value
-                val newWidth = entry.contentRect.width.toInt()
-                val newHeight = entry.contentRect.height.toInt()
-
-                if (itemWidth != newWidth || itemHeight != newHeight) {
-                    scroller.itemSizeWH.value = newWidth to newHeight
-                }
+                scroller.itemSizeWH = entry.contentRect.width.toInt() to entry.contentRect.height.toInt()
             }
+        }
+        val renderedRange by remember(scroller, items.size) {
+            derivedStateOf { scroller.getRenderedRange(items.size) }
         }
         Div(
             {
-                id(scroller.containerId)
                 style {
                     val (w, h) = scroller.calculateContainerSize(items.size)
                     width(w.px)
                     height(h.px)
+                    position(Position.Relative)
                 }
             },
         ) {
-            scroller.stateHolders.forEach { holder ->
-                DrawHolder(
-                    holder = holder,
-                    itemBody = itemBody,
-                )
-            }
-
-            Div {
-                val itemSlice by remember(items) {
-                    derivedStateOf {
-                        scroller.renderItemStartIndex.value
-                        scroller.viewportWH.value
-                        scroller.itemSizeWH.value
-                        scroller.getItemSlice(items)
-                    }
-                }
-
-                // Determine where each item should be and bind a holder
-                // to that item and position based on scroll offset.
-                val bufferedItemStartIndex by scroller.bufferedItemStartIndex
-                LaunchedEffect(itemSlice, scroller.itemSizeWH.value, bufferedItemStartIndex) {
-                    scroller.cacheUnusedStateHolders(itemSlice)
-
-                    val (itemWidth, itemHeight) = scroller.itemSizeWH.value
-                    when (layout) {
-                        ScrollerLayout.GRID -> {
-                            when (direction) {
-                                ScrollerDirection.Vertical -> {
-                                    val base = bufferedItemStartIndex * itemHeight
-                                    itemSlice.forEachIndexed { rowI, row ->
-                                        val itemTop = base + (rowI * itemHeight)
-                                        row.forEachIndexed { columnI, item ->
-                                            val itemLeft = (columnI * itemWidth)
-                                            scroller.bindHolder(item, itemTop, itemLeft)
-                                        }
-                                    }
-                                }
-
-                                ScrollerDirection.Horizontal -> {
-                                    val base = bufferedItemStartIndex * itemWidth
-                                    itemSlice.forEachIndexed { columnI, row ->
-                                        val itemLeft = base + (columnI * itemWidth)
-                                        row.forEachIndexed { rowI, item ->
-                                            val itemTop = (rowI * itemHeight)
-                                            scroller.bindHolder(item, itemTop, itemLeft)
-                                        }
-                                    }
-                                }
+            // The order in the document has to match the order on the screen for the keyboard and screen readers.
+            renderedRange.forEach { index ->
+                val item = items[index]
+                key(item) {
+                    Div(
+                        {
+                            style {
+                                val (left, top) = scroller.getItemPosition(index)
+                                position(Position.Absolute)
+                                transform { translate(left.px, top.px) }
                             }
-                        }
-
-                        ScrollerLayout.LINEAR -> {
-                            val itemList = itemSlice.firstOrNull().orEmpty()
-                            when (direction) {
-                                ScrollerDirection.Vertical -> {
-                                    val base = (bufferedItemStartIndex * itemHeight)
-                                    itemList.forEachIndexed { index, item ->
-                                        val itemTop = base + (index * itemHeight)
-                                        scroller.bindHolder(item, itemTop, 0)
-                                    }
-                                }
-
-                                ScrollerDirection.Horizontal -> {
-                                    val base = (bufferedItemStartIndex * itemWidth)
-                                    itemList.forEachIndexed { index, item ->
-                                        val itemLeft = base + (index * itemWidth)
-                                        scroller.bindHolder(item, 0, itemLeft)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                        },
+                    ) { itemBody(item) }
                 }
             }
         }
-    }
-}
-
-@OptIn(ExperimentalComposeWebApi::class)
-@Composable
-private fun <T> DrawHolder(
-    holder: ItemStateHolder<T>,
-    itemBody: @Composable (T) -> Unit,
-) {
-    val initial = remember { holder.state.value!! }
-    var isCached by remember { mutableStateOf(false) }
-    Div(
-        {
-            style {
-                position(Position.Absolute)
-                transform {
-                    translate(holder.left.value.px, holder.top.value.px)
-                }
-                property("will-change", "transform")
-                // Hide cached item
-                if (isCached) {
-                    visibility(VisibilityStyle.Hidden)
-                    property("z-index", -100)
-                    property("pointer-events", "none")
-                }
-            }
-        },
-    ) {
-        val currentItem by produceState(initial, holder.state.value) {
-            val newHolderValue = holder.state.value
-            if (newHolderValue != null && value != newHolderValue) {
-                isCached = true
-                awaitAnimationFrame()
-                value = newHolderValue
-                awaitAnimationFrame()
-                isCached = false
-            } else {
-                value = newHolderValue ?: value
-                awaitAnimationFrame()
-                isCached = newHolderValue == null
-            }
+        val hasSize = scroller.calculateContainerSize(items.size).second > 0
+        DisposableEffect(hasSize) {
+            if (hasSize && initialScrollTop > 0) scopeElement.scrollTop = initialScrollTop.toDouble()
+            onDispose { }
         }
-        CompositionLocalProvider(
-            LocalInVirtualScrollCache provides isCached,
-        ) {
-            itemBody(currentItem)
+        LaunchedEffect(renderedRange) {
+            if (!renderedRange.isEmpty()) onRendered(renderedRange)
         }
     }
 }

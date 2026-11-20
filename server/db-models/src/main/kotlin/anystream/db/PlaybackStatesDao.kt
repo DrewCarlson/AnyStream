@@ -17,7 +17,6 @@
  */
 package anystream.db
 
-import anystream.db.converter.INSTANT_DATATYPE
 import anystream.db.tables.records.PlaybackStateRecord
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_STATE
@@ -29,83 +28,36 @@ import anystream.models.PlaybackStateId
 import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
-import org.jooq.impl.DSL
 
 @SingleIn(ServerScope::class)
 @Inject
 class PlaybackStatesDao(
     private val db: DSLContext,
 ) {
-    /**
-     * SELECT ps.*
-     * FROM playbackStates ps
-     * JOIN (
-     *     SELECT m1.id AS metadataId,
-     *            CASE
-     *                WHEN m1.rootId IS NULL THEN m1.id
-     *                ELSE m1.rootId
-     *            END AS rootOrSelfGid,
-     *            MAX(ps.updatedAt) AS maxUpdatedAt
-     *     FROM playbackStates ps
-     *     JOIN metadata m1 ON m1.id = ps.metadataId
-     *     WHERE ps.userId = ?
-     *     GROUP BY rootOrSelfGid
-     * ) x ON x.metadataId = ps.metadataId AND x.maxUpdatedAt = ps.updatedAt
-     * ORDER BY ps.updatedAt DESC
-     * LIMIT ?
-     */
-    suspend fun findWithUniqueRootByUserId(
-        userId: UserId,
-        limit: Int,
-    ): List<PlaybackState> {
-        val subquery = DSL
-            .select(
-                METADATA.ID.`as`("metadataId"),
-                DSL
-                    .`when`(METADATA.ROOT_ID.isNull(), METADATA.ID)
-                    .otherwise(METADATA.ROOT_ID)
-                    .`as`("rootOrSelfId"),
-                DSL
-                    .max(PLAYBACK_STATE.UPDATED_AT)
-                    .`as`("maxUpdatedAt"),
-            ).from(PLAYBACK_STATE)
+    suspend fun all(): List<PlaybackState> = db.selectFrom(PLAYBACK_STATE).awaitInto()
+
+    /** The positions of a user with the show they belong to, null for movies. */
+    suspend fun findWithShowByUserId(userId: UserId): List<Pair<PlaybackState, MetadataId?>> {
+        return db
+            .select(PLAYBACK_STATE, METADATA.ROOT_ID)
+            .from(PLAYBACK_STATE)
             .join(METADATA)
             .on(METADATA.ID.eq(PLAYBACK_STATE.METADATA_ID))
             .where(PLAYBACK_STATE.USER_ID.eq(userId))
-            .groupBy(DSL.field("rootOrSelfId"))
-            .asTable("x")
-
-        return db
-            .select(PLAYBACK_STATE)
-            .from(PLAYBACK_STATE)
-            .join(subquery)
-            .on(
-                subquery
-                    .field("metadataId", METADATA.ID.dataType)!!
-                    .eq(PLAYBACK_STATE.METADATA_ID)
-                    .and(
-                        subquery
-                            .field("maxUpdatedAt", INSTANT_DATATYPE)!!
-                            .eq(PLAYBACK_STATE.UPDATED_AT),
-                    ),
-            ).where(PLAYBACK_STATE.USER_ID.eq(userId))
-            .orderBy(PLAYBACK_STATE.UPDATED_AT.desc())
-            .limit(limit)
-            .awaitInto()
+            .fetchAsync()
+            .await()
+            .map { (state, showId) -> state.intoType<PlaybackState>() to showId }
     }
 
+    /** The latest position, a title can have one in each of its files. */
     suspend fun findByUserIdAndMetadataId(
         userId: UserId,
         metadataId: MetadataId,
     ): PlaybackState? {
-        return db
-            .selectFrom(PLAYBACK_STATE)
-            .where(
-                PLAYBACK_STATE.USER_ID.eq(userId),
-                PLAYBACK_STATE.METADATA_ID.eq(metadataId),
-            ).awaitFirstOrNullInto()
+        return findByUserIdAndMetadataIds(userId, listOf(metadataId)).maxByOrNull(PlaybackState::updatedAt)
     }
 
     suspend fun findByUserIdAndMetadataIds(

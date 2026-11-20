@@ -19,13 +19,16 @@ package anystream.db
 
 import anystream.db.tables.records.MediaLinkRecord
 import anystream.db.tables.records.StreamEncodingRecord
+import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_PROBLEM
+import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.tables.references.STREAM_ENCODING
 import anystream.db.util.*
 import anystream.di.ServerScope
 import anystream.models.Descriptor
 import anystream.models.DirectoryId
+import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
@@ -41,6 +44,7 @@ import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import org.jooq.impl.DSL.length
+import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 
 /** Tuple result of [MediaLinkDao.countsByBasePath]. */
@@ -125,28 +129,31 @@ class MediaLinkDao(
             .groupBy { it.mediaLinkId }
     }
 
+    /** Links files to other titles. The positions in them stay valid and belong to the new title. */
     suspend fun updateMetadataIds(updateModels: List<MediaLinkMetadataUpdate>) {
         val updateTime = Clock.System.now()
-        val updates = updateModels.map { update ->
-            db
-                .update(MEDIA_LINK)
-                .set(MEDIA_LINK.METADATA_ID, update.metadataId)
-                .set(MEDIA_LINK.ROOT_METADATA_ID, update.rootMetadataId)
-                .set(MEDIA_LINK.UPDATED_AT, updateTime)
-                .where(MEDIA_LINK.ID.eq(update.mediaLinkId))
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            updateModels.forEach { update ->
+                tx
+                    .update(MEDIA_LINK)
+                    .set(MEDIA_LINK.METADATA_ID, update.metadataId)
+                    .set(MEDIA_LINK.ROOT_METADATA_ID, update.rootMetadataId)
+                    .set(MEDIA_LINK.UPDATED_AT, updateTime)
+                    .where(MEDIA_LINK.ID.eq(update.mediaLinkId))
+                    .awaitFirstOrNull()
+                if (update.metadataId != null) {
+                    tx
+                        .update(PLAYBACK_STATE)
+                        .set(PLAYBACK_STATE.METADATA_ID, update.metadataId)
+                        .where(PLAYBACK_STATE.MEDIA_LINK_ID.eq(update.mediaLinkId))
+                        .awaitFirstOrNull()
+                }
+            }
         }
-        db.batch(updates).executeAsync().await()
     }
 
-    suspend fun updateMetadataIds(update: MediaLinkMetadataUpdate) {
-        db
-            .update(MEDIA_LINK)
-            .set(MEDIA_LINK.METADATA_ID, update.metadataId)
-            .set(MEDIA_LINK.ROOT_METADATA_ID, update.rootMetadataId)
-            .set(MEDIA_LINK.UPDATED_AT, Clock.System.now())
-            .where(MEDIA_LINK.ID.eq(update.mediaLinkId))
-            .awaitFirstOrNull()
-    }
+    suspend fun updateMetadataIds(update: MediaLinkMetadataUpdate) = updateMetadataIds(listOf(update))
 
     suspend fun descriptorForId(mediaLinkId: MediaLinkId): Descriptor? {
         return db
@@ -193,6 +200,50 @@ class MediaLinkDao(
             .selectFrom(MEDIA_LINK)
             .where(MEDIA_LINK.ROOT_METADATA_ID.`in`(ids))
             .awaitInto()
+    }
+
+    /** The library with files of the movie or show [titleId]. */
+    suspend fun findLibraryId(titleId: MetadataId): LibraryId? {
+        return db
+            .select(DIRECTORY.LIBRARY_ID)
+            .from(MEDIA_LINK)
+            .join(DIRECTORY)
+            .on(DIRECTORY.ID.eq(MEDIA_LINK.DIRECTORY_ID))
+            .where(
+                MEDIA_LINK.METADATA_ID.eq(titleId).or(MEDIA_LINK.ROOT_METADATA_ID.eq(titleId)),
+                MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS),
+            ).orderBy(DIRECTORY.LIBRARY_ID)
+            .limit(1)
+            .awaitFirstOrNullInto()
+    }
+
+    /** Unlinked files next to those of the show [showId], whose episode its metadata didn't contain. */
+    suspend fun findFilesMissingEpisode(showId: MetadataId): List<MediaLink> {
+        val showFiles = MEDIA_LINK.`as`("show_files")
+        val seasonFolder = DIRECTORY.`as`("season_folder")
+        return db
+            .select(MEDIA_LINK)
+            .from(MEDIA_LINK)
+            .join(DIRECTORY)
+            .on(DIRECTORY.ID.eq(MEDIA_LINK.DIRECTORY_ID))
+            .where(MEDIA_LINK.METADATA_ID.isNull)
+            .and(
+                MEDIA_LINK.ID.`in`(
+                    DSL
+                        .select(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID)
+                        .from(MEDIA_LINK_PROBLEM)
+                        .where(MEDIA_LINK_PROBLEM.CODE.eq(ProblemCode.NEEDS_EPISODE.name)),
+                ),
+            ).and(
+                DIRECTORY.PARENT_ID.`in`(
+                    DSL
+                        .select(seasonFolder.PARENT_ID)
+                        .from(showFiles)
+                        .join(seasonFolder)
+                        .on(seasonFolder.ID.eq(showFiles.DIRECTORY_ID))
+                        .where(showFiles.ROOT_METADATA_ID.eq(showId)),
+                ),
+            ).awaitInto()
     }
 
     suspend fun findByBasePathAndDescriptor(

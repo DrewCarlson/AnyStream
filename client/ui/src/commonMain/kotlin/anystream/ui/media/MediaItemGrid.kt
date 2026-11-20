@@ -19,54 +19,99 @@ package anystream.ui.media
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import anystream.models.Descriptor
-import anystream.models.MediaItem
-import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.presentation.library.LibraryScreenModel
+import anystream.presentation.library.Paging
+import anystream.presentation.media.MediaCardModel
 import anystream.ui.components.PosterCard
-import anystream.ui.components.PosterCardWidth
+import anystream.ui.components.navigationBarHeight
+
+/** From this width on, there is room for larger posters. */
+private val WideLayoutWidth = 600.dp
+
+/** More are loaded before this many titles are left to scroll to. */
+private const val PREFETCH_DISTANCE = 40
 
 @Composable
 internal fun MediaItemGrid(
-    mediaItems: List<MediaItem>,
+    model: LibraryScreenModel.Loaded,
     onMediaClick: (metadataId: MetadataId) -> Unit,
     onPlayMediaClick: (mediaLinkId: MediaLinkId) -> Unit,
+    onMenuClick: (MediaCardModel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(PosterCardWidth),
-        modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-        contentPadding = PaddingValues(8.dp),
-    ) {
-        items(mediaItems) { movie ->
-            val mediaLink by produceState<MediaLink?>(null, movie) {
-                value = movie.mediaLinks.firstOrNull { it.descriptor == Descriptor.VIDEO }
-            }
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
+    // Another selection starts at the top.
+    val gridState = key(model.loadedQuery) { rememberLazyGridState() }
+    val isNearEnd by remember(gridState) {
+        derivedStateOf {
+            val layout = gridState.layoutInfo
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+            lastVisible >= layout.totalItemsCount - PREFETCH_DISTANCE
+        }
+    }
+    LaunchedEffect(isNearEnd, model.paging, model.cards.size) {
+        if (isNearEnd && model.paging == Paging.READY) model.onLoadMore()
+    }
+    BoxWithConstraints(modifier) {
+        val isWide = maxWidth >= WideLayoutWidth
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(if (isWide) 140.dp else 96.dp),
+            state = gridState,
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(if (isWide) 20.dp else 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isWide) 16.dp else 12.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 8.dp + navigationBarHeight()),
+        ) {
+            items(model.cards, key = { it.metadataId.value }) { card ->
                 PosterCard(
-                    title = movie.contentTitle,
-                    mediaId = movie.mediaId,
-                    onClick = { onMediaClick(movie.mediaId) },
-                    modifier = Modifier,
-                    onPlayClick = mediaLink?.let { link -> { onPlayMediaClick(link.id) } },
+                    title = card.title,
+                    mediaId = card.metadataId,
+                    onClick = { onMediaClick(card.metadataId) },
+                    onPlayClick = card.mediaLinkId?.let { { onPlayMediaClick(it) } },
+                    width = Dp.Unspecified,
+                    subtitle = card.subtitle,
+                    state = card.state,
+                    onMenuClick = { onMenuClick(card) }.takeIf { card.actions.isNotEmpty() },
+                    modifier = Modifier.animateItem(),
                 )
+            }
+            if (model.paging != Paging.COMPLETE) {
+                item(key = "paging", span = { GridItemSpan(maxLineSpan) }) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (model.paging == Paging.FAILED) {
+                            TextButton(onClick = model.onLoadMore) { Text("Couldn't load more. Retry") }
+                        } else {
+                            CircularProgressIndicator()
+                        }
+                    }
+                }
             }
         }
     }

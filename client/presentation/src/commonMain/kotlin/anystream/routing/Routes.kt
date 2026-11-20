@@ -20,6 +20,7 @@ package anystream.routing
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.TagId
 import dev.drewhamilton.poko.Poko
 
 sealed class Routes {
@@ -59,7 +60,13 @@ sealed class Routes {
     data class Details(
         val metadataId: MetadataId,
     ) : Routes() {
-        override val path: String = "details/${metadataId.value}"
+        override val path: String = "media/${metadataId.value}"
+    }
+
+    data class Person(
+        val personId: TagId,
+    ) : Routes() {
+        override val path: String = "person/${personId.value}"
     }
 
     data class Player(
@@ -90,6 +97,7 @@ sealed class Routes {
                 Home,
                 is Library,
                 PairingScanner,
+                is Person,
                 PlaybackSettings,
                 is Player,
                 Profile,

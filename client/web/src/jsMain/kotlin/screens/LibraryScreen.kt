@@ -20,64 +20,262 @@ package anystream.screens
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.components.*
-import anystream.models.Library
-import anystream.models.MediaKind
-import anystream.models.Permission
+import anystream.models.*
+import anystream.models.api.Notification
 import anystream.playerMediaLinkId
-import anystream.presentation.library.LibraryScreenModel
+import anystream.state.LibraryTitles
+import anystream.state.PlaybackEndEffect
+import anystream.state.WatchStates
+import anystream.state.getPage
+import anystream.state.rememberWatchStates
+import anystream.util.isFiltered
+import anystream.util.parseLibraryQuery
+import anystream.util.toAddressQuery
+import anystream.util.withoutFilters
 import app.softwork.routingcompose.Router
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 
+private const val REFETCH_DEBOUNCE_MS = 500L
+
+private data class TitlesKey(
+    val userId: UserId?,
+    val libraryId: LibraryId,
+    val query: LibraryQuery,
+)
+
+/** Returning from a title continues at the same place. */
+private var lastTitles: Pair<TitlesKey, LibraryTitles>? = null
+
 @Composable
-fun LibraryScreen(screenModel: LibraryScreenModel) {
-    when (screenModel) {
-        is LibraryScreenModel.Loaded -> {
-            if (screenModel.mediaItems.isEmpty()) {
-                LibraryEmpty(screenModel.library)
-            } else {
-                val router = Router.current
-                VerticalGridScroller(screenModel.mediaItems) { mediaItem ->
-                    PosterCard(
-                        title = {
-                            LinkedText("/media/${mediaItem.mediaId}") {
-                                Text(mediaItem.contentTitle)
-                            }
-                        },
-                        metadataId = mediaItem.mediaId,
-                        isAdded = true,
-                        onPlayClicked = {
-                            playerMediaLinkId.value = mediaItem.playableMediaLink?.id
-                        }.takeIf { mediaItem.playableMediaLink != null },
-                        onBodyClicked = {
-                            router.navigate("/media/${mediaItem.mediaId}")
-                        },
-                    )
-                }
-            }
-        }
+fun LibraryScreen(libraryId: LibraryId) {
+    val client = LocalAnyStreamClient.current
+    val libraries by client.library.libraries.collectAsState()
+    val library = libraries.firstOrNull { it.id == libraryId }
+    if (library == null) {
+        key(libraryId) { FindLibrary(libraryId) }
+        return
+    }
+    val address by Router.current.getPath("/")
+    val query = remember(address) { parseLibraryQuery(address) }
+    val titlesKey = TitlesKey(client.user.authedUser()?.id, libraryId, query)
+    val titles = remember(titlesKey) {
+        lastTitles?.takeIf { it.first == titlesKey }?.second
+            ?: LibraryTitles { offset, limit -> client.library.getPage(library, query, offset, limit) }
+                .also { lastTitles = titlesKey to it }
+    }
+    key(libraryId) { LibraryContent(library, query, titles) }
+}
 
-        LibraryScreenModel.Loading -> {
-            FullSizeCenteredLoader()
+/** The known list may be out of date, so ask the server before giving up. */
+@Composable
+private fun FindLibrary(libraryId: LibraryId) {
+    val client = LocalAnyStreamClient.current
+    var attempt by remember { mutableStateOf(0) }
+    val isMissing by produceState<Result<Boolean>?>(null, attempt) {
+        value = null
+        value = try {
+            Result.success(client.library.getLibraries().none { it.id == libraryId })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
+    }
+    when {
+        isMissing?.isFailure == true -> LoadFailed("Couldn't load this library.") { attempt++ }
+        isMissing?.getOrNull() == true -> LibraryNotFound()
+        else -> FullSizeCenteredLoader()
+    }
+}
 
-        is LibraryScreenModel.LoadingFailed -> {
+@Composable
+private fun LibraryNotFound() {
+    val router = Router.current
+    EmptyState(
+        kind = EmptyStateKind.LIBRARY,
+        title = "This library doesn't exist.",
+        body = "It may have been removed from the server.",
+        primary = EmptyAction("Go to home", onClick = { router.navigate("/home") }),
+    )
+}
+
+@Composable
+private fun LoadFailed(
+    message: String,
+    onRetry: () -> Unit,
+) {
+    Div({
+        classes("as-media-empty", "text-center")
+        attr("role", "alert")
+    }) {
+        P { Text(message) }
+        Button({
+            classes("as-btn-secondary")
+            onClick { onRetry() }
+        }) { Text("Try again") }
+    }
+}
+
+@Composable
+private fun LibraryContent(
+    library: Library,
+    query: LibraryQuery,
+    titles: LibraryTitles,
+) {
+    val client = LocalAnyStreamClient.current
+    val router = Router.current
+    val scope = rememberCoroutineScope()
+    val refresh: () -> Unit = { scope.launch { titles.refresh() } }
+    val states = rememberWatchStates(titles.userStates, load = titles to titles.loads, onChanged = refresh)
+    PlaybackEndEffect(refresh)
+    LaunchedEffect(titles) {
+        launch { titles.refresh() }
+        client.notifications.notifications
+            .filter { (it is Notification.MediaChanged && it.libraryId == library.id) || it is Notification.SessionReady }
+            .debounce(REFETCH_DEBOUNCE_MS)
+            .collect { titles.refresh() }
+    }
+    // Older servers have no filters and ignore the order.
+    val filters by produceState<LibraryFilters?>(null, library.id) {
+        value = runCatching { client.library.getLibraryFilters(library.id) }.getOrNull()
+    }
+    val total = titles.total
+
+    fun setQuery(newQuery: LibraryQuery) {
+        router.navigate("/library/${library.id}${newQuery.toAddressQuery()}", replace = true)
+    }
+
+    if (total == 0 && !query.isFiltered) {
+        LibraryEmpty(library)
+        return
+    }
+    Div({ classes("as-library") }) {
+        LibraryHeader(library, total, query, filters, ::setQuery)
+        when {
+            total == null && titles.hasFailed -> LoadFailed("Couldn't load this library.", refresh)
+            total == 0 -> NoMatches { setQuery(query.withoutFilters()) }
+            else -> key(titles) { TitleGrid(titles, states) }
+        }
+        if (total != null && titles.hasFailed) {
             Div({
-                classes("as-media-empty")
+                classes("as-library-failure")
                 attr("role", "alert")
             }) {
-                P { Text("Failed to load library") }
+                Text("Some titles couldn't be loaded.")
                 Button({
-                    classes("as-btn-secondary")
-                    onClick { screenModel.onRetry() }
+                    classes("as-btn-ghost")
+                    onClick { refresh() }
                 }) { Text("Try again") }
             }
         }
+    }
+}
 
-        LibraryScreenModel.NotFound -> {
-            Text("Library not found")
+@Composable
+private fun NoMatches(onClear: () -> Unit) {
+    Div({
+        classes("as-media-empty", "text-center")
+        attr("role", "status")
+    }) {
+        P { Text("Nothing in this library matches the filters.") }
+        Button({
+            classes("as-btn-secondary")
+            onClick { onClear() }
+        }) { Text("Clear filters") }
+    }
+}
+
+@Composable
+private fun TitleGrid(
+    titles: LibraryTitles,
+    states: WatchStates,
+) {
+    val total = titles.total
+    if (total == null) {
+        Div({
+            classes("as-library-loading")
+            attr("role", "status")
+            attr("aria-label", "Loading")
+        }) { repeat(40) { PosterCardSkeleton() } }
+        return
+    }
+    val scope = rememberCoroutineScope()
+    val menu = rememberContextMenuState()
+    var rendered by remember { mutableStateOf<IntRange?>(null) }
+    LaunchedEffect(rendered) {
+        val range = rendered ?: return@LaunchedEffect
+        // Skip what is only passed while scrolling quickly.
+        delay(80)
+        scope.launch { titles.show(range) }
+    }
+    VerticalGridScroller(
+        items = remember(total) { List(total) { it } },
+        bufferPages = 2,
+        attrs = { classes("as-library-grid") },
+        placeholderBody = { PosterCardSkeleton() },
+        initialScrollTop = remember { titles.scrollTop },
+        onScrolled = {
+            titles.scrollTop = it
+            menu.close()
+        },
+        onRendered = { rendered = it },
+    ) { index ->
+        val item = titles[index]
+        if (item == null) {
+            PosterCardSkeleton()
+        } else {
+            PosterCard(
+                title = item.contentTitle,
+                url = "/media/${item.mediaId}",
+                images = listOf(CardImage(item.mediaId)),
+                menu = menu,
+                subtitle = item.releaseYear ?: "\u00A0",
+                state = states[item.mediaId],
+                onPlay = item.playableMediaLink
+                    ?.takeIf { item.mediaType == MediaType.MOVIE }
+                    ?.let { { playerMediaLinkId.value = it.id } },
+                menuItems = states.cardMenu(item.mediaId, item.contentTitle),
+            )
         }
     }
+    menu.Render()
+}
+
+@Composable
+private fun LibraryHeader(
+    library: Library,
+    total: Int?,
+    query: LibraryQuery,
+    filters: LibraryFilters?,
+    onQueryChange: (LibraryQuery) -> Unit,
+) {
+    Div({ classes("as-library-header") }) {
+        Div({ classes("as-library-title-row") }) {
+            H1 { Text(library.name) }
+            Span({
+                classes("as-library-count")
+                attr("role", "status")
+            }) { Text(total?.let { library.mediaKind.countLabel(it) }.orEmpty()) }
+        }
+        if (filters != null || query != LibraryQuery()) {
+            LibraryControls(library.mediaKind, query, filters ?: LibraryFilters(), onQueryChange)
+        }
+    }
+}
+
+private fun MediaKind.countLabel(count: Int): String {
+    val noun = when (this) {
+        MediaKind.MOVIE -> if (count == 1) "movie" else "movies"
+        MediaKind.TV -> if (count == 1) "show" else "shows"
+        else -> if (count == 1) "title" else "titles"
+    }
+    return "${count.asDynamic().toLocaleString()} $noun"
 }
 
 private data class LibraryEmptyConfig(

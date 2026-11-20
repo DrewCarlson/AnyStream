@@ -37,9 +37,8 @@ import org.jooq.impl.DSL
 
 internal class MetadataCreditsWriter(
     private val db: DSLContext,
+    private val mutex: Mutex,
 ) {
-    private val mutex = Mutex()
-
     suspend fun replace(
         metadataId: MetadataId,
         credits: List<ProviderCredit>,

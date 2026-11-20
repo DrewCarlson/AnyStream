@@ -1,0 +1,232 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation.media
+
+import anystream.models.Episode
+import anystream.models.MediaItem
+import anystream.models.MediaLink
+import anystream.models.MediaLinkId
+import anystream.models.MediaType
+import anystream.models.MetadataId
+import anystream.models.Movie
+import anystream.models.PlaybackState
+import anystream.models.TvShow
+import anystream.models.UserMediaState
+import anystream.models.api.NextUp
+import anystream.models.completedPercent
+import kotlin.math.roundToInt
+import kotlin.time.Duration
+
+/** A movie, show or episode in a row, grid or list. */
+data class MediaCardModel(
+    val metadataId: MetadataId,
+    val title: String,
+    val subtitle: String? = null,
+    /** The show of an episode, whose image can stand in for a missing one. */
+    val showId: MetadataId? = null,
+    /** Shows have none, the one to play is only known on their own screen. */
+    val mediaLinkId: MediaLinkId? = null,
+    val state: UserMediaState? = null,
+    val remaining: Duration? = null,
+    val actions: List<MediaCardAction> = emptyList(),
+)
+
+sealed interface MediaCardAction {
+    val label: String
+
+    data class Play(
+        val mediaLinkId: MediaLinkId,
+        override val label: String,
+    ) : MediaCardAction
+
+    data class Open(
+        val metadataId: MetadataId,
+        override val label: String,
+    ) : MediaCardAction
+
+    /** Changes what is stored about the user. */
+    sealed interface Change : MediaCardAction {
+        val metadataId: MetadataId
+    }
+
+    data class SetWatched(
+        override val metadataId: MetadataId,
+        val isWatched: Boolean,
+    ) : Change {
+        override val label: String = if (isWatched) "Mark as watched" else "Mark as unwatched"
+    }
+
+    /** For episodes [metadataId] is the show. */
+    data class RemoveFromWatching(
+        override val metadataId: MetadataId,
+        override val label: String,
+    ) : Change
+}
+
+/** For screen readers, null when there is nothing to tell. */
+val UserMediaState.description: String?
+    get() {
+        val progress = progress
+        val unwatchedCount = unwatchedCount
+        return when {
+            progress != null -> "${(progress * 100).roundToInt()}% watched"
+            isWatched -> "Watched"
+            unwatchedCount == 1 -> "1 unwatched episode"
+            unwatchedCount != null -> "$unwatchedCount unwatched episodes"
+            else -> null
+        }
+    }
+
+internal val Episode.label: String
+    get() = "S$seasonNumber E$number"
+
+/**
+ * What users have watched of the titles in one response.
+ * Older servers send nothing and can't change it either.
+ */
+internal class CardFactory(
+    private val states: Map<MetadataId, UserMediaState>,
+) {
+    fun movie(
+        movie: Movie,
+        mediaLinkId: MediaLinkId?,
+        subtitle: String? = movie.releaseYear,
+    ): MediaCardModel = card(movie.id, movie.title, subtitle, mediaLinkId, isShow = false)
+
+    fun show(
+        show: TvShow,
+        subtitle: String? = show.releaseYear,
+    ): MediaCardModel = card(show.id, show.name, subtitle, mediaLinkId = null, isShow = true)
+
+    fun libraryItem(item: MediaItem): MediaCardModel {
+        val isShow = item.mediaType == MediaType.TV_SHOW
+        return card(item.mediaId, item.contentTitle, item.releaseYear, item.playableMediaLink?.id.takeUnless { isShow }, isShow)
+    }
+
+    private fun card(
+        id: MetadataId,
+        title: String,
+        subtitle: String?,
+        mediaLinkId: MediaLinkId?,
+        isShow: Boolean,
+    ) = MediaCardModel(
+        metadataId = id,
+        title = title,
+        subtitle = subtitle,
+        mediaLinkId = mediaLinkId,
+        state = states[id],
+        actions = listOfNotNull(mediaLinkId?.let { play(it, isResumed = states[id]?.progress != null) }) +
+            changeWatched(id, isShow),
+    )
+
+    /** The episode by its own name, like in search results. */
+    fun episode(
+        episode: Episode,
+        show: TvShow,
+        mediaLink: MediaLink?,
+    ) = MediaCardModel(
+        metadataId = episode.id,
+        title = episode.name,
+        subtitle = "${show.name} · ${episode.label}",
+        showId = show.id,
+        mediaLinkId = mediaLink?.id,
+        state = states[episode.id],
+        actions = listOfNotNull(
+            mediaLink?.let { play(it.id, isResumed = states[episode.id]?.progress != null) },
+            MediaCardAction.Open(show.id, "Go to show"),
+        ) + changeWatched(episode.id),
+    )
+
+    fun resumedMovie(
+        movie: Movie,
+        playbackState: PlaybackState,
+    ) = MediaCardModel(
+        metadataId = movie.id,
+        title = movie.title,
+        subtitle = movie.releaseYear,
+        mediaLinkId = playbackState.mediaLinkId,
+        state = states[movie.id].resumedAt(playbackState),
+        remaining = playbackState.remaining,
+        actions = listOf(
+            play(playbackState.mediaLinkId, isResumed = true),
+            MediaCardAction.Open(movie.id, "Go to movie"),
+        ) + changeWatched(movie.id) + removeFromWatching(movie.id, "Continue Watching"),
+    )
+
+    fun resumedEpisode(
+        episode: Episode,
+        show: TvShow,
+        playbackState: PlaybackState,
+    ) = nextEpisode(episode, show, playbackState.mediaLinkId, "Continue Watching", playbackState)
+
+    fun nextUp(nextUp: NextUp): MediaCardModel =
+        nextUp.upNext.run { nextEpisode(episode, nextUp.show, mediaLinkId, "Next Up", playbackState) }
+
+    private fun nextEpisode(
+        episode: Episode,
+        show: TvShow,
+        mediaLinkId: MediaLinkId,
+        section: String,
+        playbackState: PlaybackState?,
+    ) = MediaCardModel(
+        metadataId = episode.id,
+        title = show.name,
+        subtitle = "${episode.label} · ${episode.name}",
+        showId = show.id,
+        mediaLinkId = mediaLinkId,
+        state = if (playbackState == null) states[episode.id] else states[episode.id].resumedAt(playbackState),
+        remaining = playbackState?.remaining,
+        actions = listOf(
+            play(mediaLinkId, isResumed = playbackState != null),
+            MediaCardAction.Open(show.id, "Go to show"),
+            MediaCardAction.Open(episode.id, "Go to episode"),
+        ) + changeWatched(episode.id) + removeFromWatching(show.id, section),
+    )
+
+    private fun play(
+        mediaLinkId: MediaLinkId,
+        isResumed: Boolean,
+    ) = MediaCardAction.Play(mediaLinkId, if (isResumed) "Resume" else "Play")
+
+    private fun changeWatched(
+        id: MetadataId,
+        isShow: Boolean = false,
+    ): List<MediaCardAction> {
+        val state = states[id] ?: UserMediaState()
+        // There is nothing to mark in a show without any file.
+        if (states.isEmpty() || (isShow && state.unwatchedCount == null)) return emptyList()
+        return buildList {
+            if (!state.isWatched || state.progress != null) add(MediaCardAction.SetWatched(id, true))
+            if (state.isWatched) add(MediaCardAction.SetWatched(id, false))
+        }
+    }
+
+    private fun removeFromWatching(
+        id: MetadataId,
+        section: String,
+    ): List<MediaCardAction> = if (states.isEmpty()) emptyList() else listOf(MediaCardAction.RemoveFromWatching(id, "Remove from $section"))
+}
+
+private fun UserMediaState?.resumedAt(playbackState: PlaybackState): UserMediaState =
+    (this ?: UserMediaState()).copy(progress = playbackState.progress)
+
+private val PlaybackState.progress: Float?
+    get() = if (runtime.isPositive()) completedPercent else null
+
+private val PlaybackState.remaining: Duration?
+    get() = (runtime - position).takeIf(Duration::isPositive)

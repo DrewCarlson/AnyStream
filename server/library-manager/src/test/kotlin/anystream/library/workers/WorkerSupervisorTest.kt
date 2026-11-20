@@ -38,8 +38,10 @@ import anystream.library.policy.SqliteCommandPolicyDao
 import anystream.media.analyzer.MediaFileAnalyzer
 import anystream.media.scanner.MediaFileScanner
 import anystream.metadata.core.CoreMetadataService
+import anystream.metadata.core.DatabaseSettingsLookup
 import anystream.metadata.core.MetadataWriter
 import anystream.metadata.core.ProviderChain
+import anystream.metadata.core.RefreshCadence
 import anystream.metadata.core.api.MetadataProvider
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
@@ -154,7 +156,8 @@ class WorkerSupervisorTest :
                     override suspend fun fetchImageBytes(source: ProviderImageSource): WorkerOutcome<ProviderImageBytes> =
                         WorkerOutcome.Failure.IoFailure()
                 }
-                val core = CoreMetadataService(ProviderChain(setOf(provider)), MetadataWriter(db))
+                val core =
+                    CoreMetadataService(ProviderChain(setOf(provider)), MetadataWriter(db, RefreshCadence(DatabaseSettingsLookup(db))))
                 val resolver = PolicyResolver(jobDao, SqliteCommandPolicyDao(db))
                 val coordinator = CommandCoordinator(jobDao, resolver, stubJobScopeResolver())
 

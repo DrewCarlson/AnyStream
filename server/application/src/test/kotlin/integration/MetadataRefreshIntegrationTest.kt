@@ -18,10 +18,13 @@
 package anystream.integration
 
 import anystream.commands.CommandAcceptance
+import anystream.db.tables.references.METADATA
 import anystream.models.MediaKind
 import anystream.models.RefreshDepth
 import anystream.models.api.RefreshMetadataRequest
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.longs.shouldBeGreaterThan
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -39,6 +42,18 @@ private val MEMENTO_LAYOUT =
 
 class MetadataRefreshIntegrationTest :
     FunSpec({
+
+        test("an imported title is refreshed again later") {
+            integrationTest(libraryFileTree = MEMENTO_LAYOUT) {
+                waitForLibrary(MediaKind.MOVIE, signupAdmin())
+                val nextRefreshAt = db
+                    .select(METADATA.NEXT_REFRESH_AT)
+                    .from(METADATA)
+                    .fetchSingle()
+                    .value1()
+                nextRefreshAt.shouldNotBeNull().shouldBeGreaterThan(System.currentTimeMillis())
+            }
+        }
 
         test("POST /api/metadata/{id}/refresh returns CommandAcceptance") {
             integrationTest(libraryFileTree = MEMENTO_LAYOUT) {

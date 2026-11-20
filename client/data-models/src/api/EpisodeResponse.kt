@@ -23,10 +23,12 @@ import anystream.models.Episode
 import anystream.models.Genre
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
 import anystream.models.PlaybackState
 import anystream.models.ProductionCompany
 import anystream.models.StreamEncoding
 import anystream.models.TvShow
+import anystream.models.UserMediaState
 import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.Serializable
 
@@ -47,6 +49,8 @@ class EpisodeResponse(
     /** The closest ones that have a file, null for older servers. */
     val previousPlayable: UpNext? = null,
     val nextPlayable: UpNext? = null,
+    /** Of the user who asked, for every title in this response. Empty for older servers. */
+    val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
 ) : MediaLookupResponse {
     override val title: String = episode.name
 }

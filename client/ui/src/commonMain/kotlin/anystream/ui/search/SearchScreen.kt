@@ -17,8 +17,8 @@
  */
 package anystream.ui.search
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,13 +64,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -78,24 +79,45 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
-import anystream.models.api.SearchResponse
+import anystream.models.Person
+import anystream.models.TagId
+import anystream.presentation.media.MediaCardModel
+import anystream.presentation.media.description
 import anystream.presentation.search.SearchScreenModel
+import anystream.ui.components.MediaImage
+import anystream.ui.components.MediaMenu
+import anystream.ui.components.MenuButton
+import anystream.ui.components.MessageBar
+import anystream.ui.components.PersonImage
+import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.components.StatusScreen
+import anystream.ui.components.WatchedOverlay
 import anystream.ui.util.LocalImageProvider
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-
-private val hintColor = Color(0xFF9E9E9E)
 
 @Composable
 internal fun SearchScreen(
     model: SearchScreenModel,
     onMediaClick: (metadataId: MetadataId) -> Unit,
     onPlayMediaClick: (mediaLinkId: MediaLinkId) -> Unit,
+    onPersonClick: (personId: TagId) -> Unit,
     scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
 ) {
+    var menuCard by remember { mutableStateOf<MediaCardModel?>(null) }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(menuCard) {
+        // The keyboard would cover the menu.
+        if (menuCard != null) focusManager.clearFocus()
+    }
+    MediaMenu(
+        card = menuCard,
+        onDismiss = { menuCard = null },
+        onPlayClick = onPlayMediaClick,
+        onMetadataClick = onMediaClick,
+        onChange = model.onChange,
+    )
     Column(
         modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -122,7 +144,7 @@ internal fun SearchScreen(
         val statusModifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         when (val state = model.state) {
             SearchScreenModel.State.Idle -> {
-                StatusScreen(message = "Find movies, shows and episodes in your library.")
+                StatusScreen(message = "Find movies, shows, episodes and people in your library.")
             }
 
             SearchScreenModel.State.Loading -> {
@@ -130,12 +152,21 @@ internal fun SearchScreen(
             }
 
             is SearchScreenModel.State.Loaded -> {
-                SearchResults(
-                    results = state.results,
-                    onMediaClick = onMediaClick,
-                    onPlayMediaClick = onPlayMediaClick,
-                    scrollToTopRequests = scrollToTopRequests,
-                )
+                Box {
+                    SearchResults(
+                        state = state,
+                        onMediaClick = onMediaClick,
+                        onPlayMediaClick = onPlayMediaClick,
+                        onMenuClick = { menuCard = it },
+                        onPersonClick = onPersonClick,
+                        scrollToTopRequests = scrollToTopRequests,
+                    )
+                    MessageBar(
+                        message = model.message,
+                        onDismiss = model.onMessageShown,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
             }
 
             is SearchScreenModel.State.NoResults -> {
@@ -201,8 +232,8 @@ private fun SearchField(
             focusedBorderColor = MaterialTheme.colorScheme.onBackground,
             unfocusedBorderColor = Color.Transparent,
             unfocusedContainerColor = Color(0xFF1F222A),
-            focusedLabelColor = hintColor,
-            unfocusedLabelColor = hintColor,
+            focusedLabelColor = SecondaryLabelColor,
+            unfocusedLabelColor = SecondaryLabelColor,
         ),
         modifier = modifier.focusRequester(focusRequester),
     )
@@ -210,32 +241,19 @@ private fun SearchField(
 
 @Composable
 private fun SearchResults(
-    results: SearchResponse,
+    state: SearchScreenModel.State.Loaded,
     onMediaClick: (metadataId: MetadataId) -> Unit,
     onPlayMediaClick: (mediaLinkId: MediaLinkId) -> Unit,
+    onMenuClick: (MediaCardModel) -> Unit,
+    onPersonClick: (personId: TagId) -> Unit,
     scrollToTopRequests: Flow<Unit>,
 ) {
     // Without the key, new results above the visible ones stay out of sight.
-    val gridState = key(results) { rememberLazyGridState() }
+    val people = state.results.people
+    val titles = state.sections.flatMap { section -> section.cards.map(MediaCardModel::metadataId) }
+    val gridState = key(titles, people) { rememberLazyGridState() }
     LaunchedEffect(gridState, scrollToTopRequests) {
         scrollToTopRequests.collect { launch { gridState.animateScrollToItem(0) } }
-    }
-
-    @Composable
-    fun ResultRow(
-        metadataId: MetadataId,
-        title: String,
-        details: List<String>,
-        isEpisode: Boolean = false,
-    ) {
-        ResultRow(
-            metadataId = metadataId,
-            title = title,
-            details = details.joinToString(" · "),
-            imageAspectRatio = if (isEpisode) 16f / 9f else 2f / 3f,
-            onClick = { onMediaClick(metadataId) },
-            onPlayClick = results.mediaLink[metadataId]?.let { link -> { onPlayMediaClick(link.id) } },
-        )
     }
 
     LazyVerticalGrid(
@@ -245,42 +263,27 @@ private fun SearchResults(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
     ) {
-        section("Movies", results.movies, id = { it.id }) { movie ->
-            ResultRow(
-                metadataId = movie.id,
-                title = movie.title,
-                details = listOfNotNull(movie.releaseYear, movie.contentRating),
-            )
+        state.sections.forEach { section ->
+            sectionTitle(section.title)
+            items(section.cards, key = { it.metadataId.value }) { card ->
+                ResultRow(
+                    card = card,
+                    onClick = { onMediaClick(card.metadataId) },
+                    onPlayClick = card.mediaLinkId?.let { { onPlayMediaClick(it) } },
+                    onMenuClick = { onMenuClick(card) }.takeIf { card.actions.isNotEmpty() },
+                )
+            }
         }
-        section("Shows", results.tvShows, id = { it.tvShow.id }) { result ->
-            ResultRow(
-                metadataId = result.tvShow.id,
-                title = result.tvShow.name,
-                details = listOfNotNull(
-                    result.tvShow.releaseYear,
-                    if (result.seasonCount == 1) "1 season" else "${result.seasonCount} seasons",
-                ),
-            )
-        }
-        section("Episodes", results.episodes, id = { it.episode.id }) { result ->
-            val episode = result.episode
-            ResultRow(
-                metadataId = episode.id,
-                title = episode.name,
-                details = listOf(result.tvShow.name, "S${episode.seasonNumber} E${episode.number}"),
-                isEpisode = true,
-            )
+        if (people.isNotEmpty()) {
+            sectionTitle("People")
+            items(people, key = { it.id.value }) { person ->
+                PersonRow(person, onClick = { onPersonClick(person.id) })
+            }
         }
     }
 }
 
-private fun <T> LazyGridScope.section(
-    title: String,
-    results: List<T>,
-    id: (T) -> MetadataId,
-    row: @Composable (T) -> Unit,
-) {
-    if (results.isEmpty()) return
+private fun LazyGridScope.sectionTitle(title: String) {
     item(key = title, span = { GridItemSpan(maxLineSpan) }) {
         Text(
             text = title,
@@ -290,51 +293,87 @@ private fun <T> LazyGridScope.section(
                 .semantics { heading() },
         )
     }
-    items(results, key = { id(it).value }) { row(it) }
 }
 
 @Composable
-private fun ResultRow(
-    metadataId: MetadataId,
-    title: String,
-    details: String,
-    imageAspectRatio: Float,
+private fun PersonRow(
+    person: Person,
     onClick: () -> Unit,
-    onPlayClick: (() -> Unit)?,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClickLabel = "Open details", onClick = onClick)
+            .clickable(onClickLabel = "Show titles", role = Role.Button, onClick = onClick)
             .padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = LocalImageProvider.current.url("poster", metadataId, 300),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .height(if (imageAspectRatio > 1f) 60.dp else 84.dp)
-                .aspectRatio(imageAspectRatio)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color(0xFF35383F)),
+        PersonImage(person, size = 56.dp)
+        Text(
+            text = person.name,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun ResultRow(
+    card: MediaCardModel,
+    onClick: () -> Unit,
+    onPlayClick: (() -> Unit)?,
+    onMenuClick: (() -> Unit)?,
+) {
+    val isEpisode = card.showId != null
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .combinedClickable(
+                onClickLabel = "Open details",
+                onLongClickLabel = "More options",
+                onLongClick = onMenuClick,
+                onClick = onClick,
+            ).semantics { card.state?.description?.let { stateDescription = it } }
+            .padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .height(if (isEpisode) 60.dp else 84.dp)
+                .aspectRatio(if (isEpisode) 16f / 9f else 2f / 3f)
+                .clip(RoundedCornerShape(6.dp)),
+        ) {
+            val imageProvider = LocalImageProvider.current
+            MediaImage(
+                urls = remember(card.metadataId, card.showId) {
+                    listOfNotNull(
+                        imageProvider.url("poster", card.metadataId, 300),
+                        card.showId?.let { imageProvider.url("backdrop", it, 300) },
+                    )
+                },
+                title = "",
+                modifier = Modifier.fillMaxSize(),
+            )
+            WatchedOverlay(card.state)
+        }
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = title,
+                text = card.title,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = details,
+                text = card.subtitle.orEmpty(),
                 style = MaterialTheme.typography.bodyMedium,
-                color = hintColor,
+                color = SecondaryLabelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -343,11 +382,12 @@ private fun ResultRow(
             IconButton(onClick = onPlayClick) {
                 Icon(
                     Icons.Default.PlayCircle,
-                    contentDescription = "Play $title",
+                    contentDescription = "Play ${card.title}",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(32.dp),
                 )
             }
         }
+        if (onMenuClick != null) MenuButton(card.title, onMenuClick)
     }
 }

@@ -67,6 +67,19 @@ class ContentIntegrationTest :
                     val detail = detailResponse.body<MovieResponse>()
                     detail.movie.title shouldBe "Memento"
                     detail.movie.tmdbId shouldNotBe null
+
+                    val withExtras = awaitValue("Memento extras") {
+                        client
+                            .get("/api/media/${movie.id.value}") { withSession(session) }
+                            .body<MovieResponse>()
+                            .takeIf { it.extras.ratings.isNotEmpty() }
+                    }
+                    withExtras.movie.tagline shouldBe "Some memories are best forgotten."
+                    withExtras.extras.trailerId shouldBe "Rq9eM4ZXRgs"
+                    withExtras.extras.ratings
+                        .single()
+                        .value shouldBe 8.2
+                    withExtras.genres.map { it.name }.sorted() shouldBe listOf("Mystery", "Thriller")
                 }
             }
 

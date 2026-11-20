@@ -105,6 +105,8 @@ class SearchableContentDaoTest :
                 createMetadata("Action Movie $i", mediaType = MediaType.MOVIE)
             }
             movies.forEach { metadataDao.insertMetadata(it) }
+            val library = TestLibrary(db)
+            movies.take(4).forEach { library.addFile(it.id) }
 
             val results = searchDao.search("Action Movie", MediaType.MOVIE, limit = 3)
             results.shouldHaveSize(3)
@@ -113,6 +115,8 @@ class SearchableContentDaoTest :
         test("search with limit returns all when fewer than limit") {
             val movie = createMetadata("Unique Title")
             metadataDao.insertMetadata(movie)
+            searchDao.search("Unique Title", MediaType.MOVIE, limit = 10).shouldBeEmpty()
+            TestLibrary(db).addFile(movie.id)
 
             val results = searchDao.search("Unique Title", MediaType.MOVIE, limit = 10)
             results.shouldHaveSize(1)

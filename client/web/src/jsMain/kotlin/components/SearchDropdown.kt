@@ -18,11 +18,10 @@
 package anystream.components
 
 import androidx.compose.runtime.Composable
+import anystream.components.media.PersonImage
 import anystream.models.MetadataId
 import anystream.models.api.SearchResponse
-import app.softwork.routingcompose.Router
-import kotlinx.datetime.TimeZoneContext
-import kotlinx.datetime.toLocalDateTime
+import js.uri.encodeURIComponent
 import org.jetbrains.compose.web.css.percent
 import org.jetbrains.compose.web.css.width
 import org.jetbrains.compose.web.dom.*
@@ -35,26 +34,35 @@ sealed class SearchDropdownState {
     ) : SearchDropdownState()
 
     data object Empty : SearchDropdownState()
+
+    data object Failed : SearchDropdownState()
+}
+
+/** The page with all results of [query]. */
+internal fun searchUrl(query: String): String {
+    val text = query.trim()
+    return if (text.isEmpty()) "/search" else "/search?q=${encodeURIComponent(text)}"
 }
 
 @Composable
 fun SearchDropdown(
     state: SearchDropdownState,
     query: String,
-    onSeeAll: () -> Unit,
     onPick: () -> Unit,
     onRequest: () -> Unit,
+    onRetry: () -> Unit,
 ) {
     Div({ classes("as-search-dropdown") }) {
         when (state) {
             SearchDropdownState.Loading -> LoadingState()
+
+            SearchDropdownState.Failed -> FailedState(onRetry)
 
             SearchDropdownState.Empty -> EmptyState(query, onRequest)
 
             is SearchDropdownState.Results -> ResultsState(
                 response = state.response,
                 query = query,
-                onSeeAll = onSeeAll,
                 onPick = onPick,
             )
         }
@@ -91,6 +99,21 @@ private fun LoadingState() {
 }
 
 @Composable
+private fun FailedState(onRetry: () -> Unit) {
+    Div({
+        classes("as-search-empty")
+        attr("role", "alert")
+    }) {
+        Div({ classes("as-search-empty-title") }) { Text("The search didn't work") }
+        Div({ classes("as-search-empty-body") }) { Text("Check your connection and try again.") }
+        Button({
+            classes("as-search-request-btn")
+            onClick { onRetry() }
+        }) { Text("Try again") }
+    }
+}
+
+@Composable
 private fun EmptyState(
     query: String,
     onRequest: () -> Unit,
@@ -119,81 +142,57 @@ private fun EmptyState(
 private fun ResultsState(
     response: SearchResponse,
     query: String,
-    onSeeAll: () -> Unit,
     onPick: () -> Unit,
 ) {
-    val router = Router.current
     Div({
         classes("as-search-section-label")
     }) { Text("In your library") }
 
     response.movies.take(6).forEach { movie ->
-        val year = movie.releaseDate
-            ?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
-            ?.year
-            ?.toString()
-        ResultRow(
-            id = movie.id,
-            title = movie.title,
-            kindLabel = "Movie",
-            year = year,
-            genre = null,
-            accentKind = false,
-            query = query,
-            onClick = {
-                router.navigate("/media/${movie.id.value}")
-                onPick()
-            },
-        )
+        ResultRow("/media/${movie.id}", movie.title, "Movie", movie.releaseYear, query, onPick) { ResultPoster(movie.id) }
     }
     response.tvShows.take(6).forEach { result ->
-        val year = result.tvShow.firstAirDate
-            ?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
-            ?.year
-            ?.toString()
-        ResultRow(
-            id = result.tvShow.id,
-            title = result.tvShow.name,
-            kindLabel = "Series",
-            year = year,
-            genre = null,
-            accentKind = true,
-            query = query,
-            onClick = {
-                router.navigate("/media/${result.tvShow.id.value}")
-                onPick()
-            },
-        )
+        val show = result.tvShow
+        ResultRow("/media/${show.id}", show.name, "Series", show.releaseYear, query, onPick) { ResultPoster(show.id) }
+    }
+    response.episodes.take(3).forEach { result ->
+        val episode = result.episode
+        val show = result.tvShow
+        val detail = "${show.name} · S${episode.seasonNumber} E${episode.number}"
+        ResultRow("/media/${episode.id}", episode.name, "Episode", detail, query, onPick) { ResultPoster(show.id) }
+    }
+    response.people.take(3).forEach { person ->
+        ResultRow("/person/${person.id}", person.name, "Person", null, query, onPick) {
+            Div({ classes("as-search-person") }) { PersonImage(person) }
+        }
     }
 
-    A(attrs = {
-        classes("as-search-see-all")
-        onClick { onSeeAll() }
-    }) {
+    CardLink(searchUrl(query), { classes("as-search-see-all") }, afterClick = onPick) {
         Text("See all results for \"${truncate(query, 30)}\"")
         I({ classes("bi", "bi-arrow-right", "ms-2") })
     }
 }
 
 @Composable
+private fun ResultPoster(id: MetadataId) {
+    Img(src = "/api/image/$id/poster.jpg?width=180") {
+        classes("as-search-poster")
+        attr("loading", "lazy")
+    }
+}
+
+@Composable
 private fun ResultRow(
-    id: MetadataId,
+    url: String,
     title: String,
-    kindLabel: String,
-    year: String?,
-    genre: String?,
-    accentKind: Boolean,
+    kind: String,
+    detail: String?,
     query: String,
-    onClick: () -> Unit,
+    onPick: () -> Unit,
+    image: @Composable () -> Unit,
 ) {
-    A(attrs = {
-        classes("as-search-row", "clickable")
-        onClick { onClick() }
-    }) {
-        Img(src = "/api/image/${id.value}/poster.jpg?width=180") {
-            classes("as-search-poster")
-            attr("loading", "lazy")
-        }
+    CardLink(url, { classes("as-search-row", "clickable") }, afterClick = onPick) {
+        image()
         Div({
             classes("flex-grow-1")
             style { property("min-width", "0") }
@@ -204,15 +203,11 @@ private fun ResultRow(
             Div({ classes("as-search-row-meta") }) {
                 Span({
                     classes("as-search-kind")
-                    if (accentKind) classes("series")
-                }) { Text(kindLabel) }
-                if (year != null) {
+                    if (kind == "Series") classes("series")
+                }) { Text(kind) }
+                if (detail != null) {
                     Span { Text("·") }
-                    Span { Text(year) }
-                }
-                if (genre != null) {
-                    Span { Text("·") }
-                    Span { Text(genre) }
+                    Span({ classes("as-search-row-detail") }) { Text(detail) }
                 }
             }
         }

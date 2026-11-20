@@ -1,0 +1,274 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.ui.media
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import anystream.models.LibraryFilters
+import anystream.models.LibraryQuery
+import anystream.presentation.library.LibraryScreenModel
+import anystream.presentation.library.countLabel
+import anystream.presentation.library.directionLabel
+import anystream.presentation.library.filterCount
+import anystream.presentation.library.isDescending
+import anystream.presentation.library.label
+import anystream.presentation.library.sorts
+import anystream.presentation.library.withoutFilters
+import anystream.ui.components.BottomSheet
+
+/** Shows how the library is sorted and filtered, and opens a sheet to change it. */
+@Composable
+internal fun LibraryControls(
+    model: LibraryScreenModel.Loaded,
+    filters: LibraryFilters,
+    modifier: Modifier = Modifier,
+) {
+    val query = model.query
+    val onQueryChange = model.onQueryChange
+    var isSheetOpen by rememberSaveable { mutableStateOf(false) }
+    Row(
+        modifier = modifier
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ChoiceChip(
+            label = "${query.sort.label}: ${query.sort.directionLabel(query.isDescending)}",
+            isSelected = false,
+            icon = Icons.AutoMirrored.Filled.Sort,
+            description = "Sorted by ${query.sort.label}, ${query.sort.directionLabel(query.isDescending)}",
+            onClick = { isSheetOpen = true },
+        )
+        ChoiceChip(
+            label = "Filter",
+            isSelected = false,
+            icon = Icons.Default.FilterList,
+            onClick = { isSheetOpen = true },
+        )
+        ChoiceChip(
+            label = "Unwatched",
+            isSelected = query.watched == false,
+            onClick = { onQueryChange(query.copy(watched = if (query.watched == false) null else false)) },
+        )
+        if (query.watched == true) {
+            RemovableChip("Watched") { onQueryChange(query.copy(watched = null)) }
+        }
+        query.genre?.let { id ->
+            RemovableChip(filters.genres.firstOrNull { it.id == id }?.name ?: "Genre") { onQueryChange(query.copy(genre = null)) }
+        }
+        query.decade?.let { decade ->
+            RemovableChip("${decade}s") { onQueryChange(query.copy(decade = null)) }
+        }
+        query.contentRating?.let { rating ->
+            RemovableChip(rating) { onQueryChange(query.copy(contentRating = null)) }
+        }
+    }
+    if (isSheetOpen) {
+        BottomSheet(onDismiss = { isSheetOpen = false }) {
+            LibrarySheet(model, filters, onDone = { isSheetOpen = false })
+        }
+    }
+}
+
+/** Every choice is applied at once, the button only leads back to the result. */
+@Composable
+private fun LibrarySheet(
+    model: LibraryScreenModel.Loaded,
+    filters: LibraryFilters,
+    onDone: () -> Unit,
+) {
+    val query = model.query
+    val isUsuallyDescending = LibraryQuery(query.sort).isDescending
+    val onQueryChange = model.onQueryChange
+    Column(
+        modifier = Modifier.padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        ChoiceGroup(
+            title = "Sort by",
+            options = model.library.sorts().map { it to it.label },
+            selected = query.sort,
+            onSelect = { onQueryChange(query.copy(sort = it, descending = null)) },
+        )
+        ChoiceGroup(
+            title = "Order",
+            options = listOf(isUsuallyDescending, !isUsuallyDescending).map { it to query.sort.directionLabel(it) },
+            selected = query.isDescending,
+            onSelect = { onQueryChange(query.copy(descending = it)) },
+        )
+        ChoiceGroup(
+            title = "Show",
+            options = listOf(null to "All", false to "Unwatched", true to "Watched"),
+            selected = query.watched,
+            onSelect = { onQueryChange(query.copy(watched = it)) },
+        )
+        OptionalChoiceGroup(
+            title = "Genre",
+            options = filters.genres.map { it.id to it.name },
+            selected = query.genre,
+            onSelect = { onQueryChange(query.copy(genre = it)) },
+        )
+        OptionalChoiceGroup(
+            title = "Decade",
+            options = filters.decades.sortedDescending().map { it to "${it}s" },
+            selected = query.decade,
+            onSelect = { onQueryChange(query.copy(decade = it)) },
+        )
+        OptionalChoiceGroup(
+            title = "Age rating",
+            options = filters.contentRatings.map { it to it },
+            selected = query.contentRating,
+            onSelect = { onQueryChange(query.copy(contentRating = it)) },
+        )
+        Row {
+            TextButton(
+                enabled = query.filterCount > 0,
+                onClick = { onQueryChange(query.withoutFilters()) },
+            ) {
+                Text("Clear filters")
+            }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onDone) {
+                Text(
+                    if (model.loadedQuery == query) "Show ${model.library.countLabel(model.total)}" else "Show",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> OptionalChoiceGroup(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T?,
+    onSelect: (T?) -> Unit,
+) {
+    if (options.isNotEmpty()) {
+        ChoiceGroup(
+            title = title,
+            options = options,
+            selected = selected,
+            onSelect = { onSelect(it.takeIf { it != selected }) },
+        )
+    }
+}
+
+@Composable
+private fun <T> ChoiceGroup(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+) {
+    Column {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.semantics { heading() },
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (value, label) ->
+                ChoiceChip(label, isSelected = value == selected, onClick = { onSelect(value) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemovableChip(
+    label: String,
+    onRemove: () -> Unit,
+) {
+    ChoiceChip(
+        label = label,
+        isSelected = true,
+        trailingIcon = Icons.Default.Close,
+        description = "Remove filter $label",
+        onClick = onRemove,
+    )
+}
+
+@Composable
+private fun ChoiceChip(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    icon: ImageVector? = null,
+    trailingIcon: ImageVector? = null,
+    description: String? = null,
+) {
+    FilterChip(
+        selected = isSelected,
+        onClick = onClick,
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (description == null) Modifier else Modifier.semantics { contentDescription = description },
+            )
+        },
+        leadingIcon = icon?.let { { ChipIcon(it) } },
+        trailingIcon = trailingIcon?.let { { ChipIcon(it) } },
+        colors = FilterChipDefaults.filterChipColors(
+            labelColor = Color.White,
+            iconColor = Color.White,
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = Color.White,
+            selectedLeadingIconColor = Color.White,
+            selectedTrailingIconColor = Color.White,
+        ),
+    )
+}
+
+@Composable
+private fun ChipIcon(icon: ImageVector) {
+    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+}

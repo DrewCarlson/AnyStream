@@ -18,14 +18,40 @@
 package anystream.ui.media
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.presentation.library.LibraryScreenModel
+import anystream.presentation.library.countLabel
+import anystream.presentation.library.filterCount
+import anystream.presentation.library.withoutFilters
+import anystream.presentation.media.MediaCardModel
+import anystream.ui.components.MediaMenu
+import anystream.ui.components.MessageBar
+import anystream.ui.components.RefreshBox
 import anystream.ui.components.ScreenHeader
+import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.components.StatusScreen
 
 @Composable
@@ -40,21 +66,25 @@ fun LibraryScreen(
         ScreenHeader(
             title = (model as? LibraryScreenModel.Loaded)?.library?.name.orEmpty(),
             onBackClick = onBackClick,
-        )
+        ) {
+            if (model is LibraryScreenModel.Loaded) {
+                Text(
+                    text = model.library.countLabel(model.total),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SecondaryLabelColor,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+        }
 
         // Updates of the same kind of content must not reset the scroll position.
         AnimatedContent(targetState = model, contentKey = { it::class }) { targetState ->
             when (targetState) {
                 is LibraryScreenModel.Loaded -> {
-                    if (targetState.mediaItems.isEmpty()) {
-                        StatusScreen(message = "This library is empty.")
-                    } else {
-                        MediaItemGrid(
-                            mediaItems = targetState.mediaItems,
-                            onMediaClick = onMediaClick,
-                            onPlayMediaClick = onPlayMediaClick,
-                        )
-                    }
+                    LibraryContent(targetState, onMediaClick, onPlayMediaClick)
                 }
 
                 LibraryScreenModel.Loading -> {
@@ -74,4 +104,58 @@ fun LibraryScreen(
             }
         }
     }
+}
+
+@Composable
+private fun LibraryContent(
+    model: LibraryScreenModel.Loaded,
+    onMediaClick: (metadataId: MetadataId) -> Unit,
+    onPlayMediaClick: (mediaLinkId: MediaLinkId) -> Unit,
+) {
+    var menuCard by remember { mutableStateOf<MediaCardModel?>(null) }
+    val isFiltered = model.loadedQuery.filterCount > 0
+    Column {
+        model.filters
+            ?.takeIf { isFiltered || model.query.filterCount > 0 || model.cards.isNotEmpty() }
+            ?.let { LibraryControls(model, it) }
+        Box(modifier = Modifier.fillMaxWidth().height(2.dp)) {
+            if (model.query != model.loadedQuery) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "Updating titles" },
+                )
+            }
+        }
+        RefreshBox(isRefreshing = model.isRefreshing, onRefresh = model.onRefresh) {
+            when {
+                model.cards.isNotEmpty() -> MediaItemGrid(
+                    model = model,
+                    onMediaClick = onMediaClick,
+                    onPlayMediaClick = onPlayMediaClick,
+                    onMenuClick = { menuCard = it },
+                )
+
+                isFiltered -> StatusScreen(
+                    message = "Nothing matches these filters.",
+                    actionLabel = "Clear filters",
+                    onRetry = { model.onQueryChange(model.query.withoutFilters()) },
+                )
+
+                else -> StatusScreen(message = "This library is empty.")
+            }
+            MessageBar(
+                message = model.message,
+                onDismiss = model.onMessageShown,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+            )
+        }
+    }
+    MediaMenu(
+        card = menuCard,
+        onDismiss = { menuCard = null },
+        onPlayClick = onPlayMediaClick,
+        onMetadataClick = onMediaClick,
+        onChange = model.onChange,
+    )
 }

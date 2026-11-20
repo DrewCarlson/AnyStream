@@ -32,11 +32,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-/** Shows a spinner, or [message] with an optional Retry button for error and empty states. */
+/** Shows a spinner, or [message] with an optional button for error and empty states. */
 @Composable
 internal fun StatusScreen(
     modifier: Modifier = Modifier,
     message: String? = null,
+    actionLabel: String = "Retry",
     onRetry: (() -> Unit)? = null,
 ) {
     Column(
@@ -57,7 +58,7 @@ internal fun StatusScreen(
         }
         if (onRetry != null) {
             Button(onClick = onRetry) {
-                Text("Retry", color = Color.White)
+                Text(actionLabel, color = Color.White)
             }
         }
     }

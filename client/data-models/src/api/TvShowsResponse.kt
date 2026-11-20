@@ -18,7 +18,9 @@
 package anystream.models.api
 
 import anystream.models.MediaLink
+import anystream.models.MetadataId
 import anystream.models.TvShow
+import anystream.models.UserMediaState
 import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.Serializable
 
@@ -27,4 +29,8 @@ import kotlinx.serialization.Serializable
 class TvShowsResponse(
     val tvShows: List<TvShow>,
     val mediaLinks: List<MediaLink>,
+    /** Of the user who asked, for every title in this response. Empty for older servers. */
+    val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
+    /** Of all pages, null for older servers. */
+    val total: Int? = null,
 )

@@ -208,17 +208,20 @@ class MetadataDaoTest :
             dao.findRootIdOrSelf(MetadataId("nonexistent")).shouldBeNull()
         }
 
-        test("findByType with limit") {
+        test("findRecentlyAdded with limit") {
             val movies = (1..5).map { i ->
                 createMovieMetadata(title = "Movie $i", tmdbId = 400 + i)
             }
             movies.forEach { dao.insertMetadata(it) }
+            dao.findRecentlyAdded(MediaType.MOVIE, limit = 3).shouldBeEmpty()
+            val library = TestLibrary(db)
+            movies.forEach { library.addFile(it.id) }
 
-            val results = dao.findByType(MediaType.MOVIE, limit = 3)
+            val results = dao.findRecentlyAdded(MediaType.MOVIE, limit = 3)
             results.shouldHaveSize(3)
         }
 
-        test("findAllByTypeSortedByTitle") {
+        test("findLibraryTitles is sorted by title") {
             val movieC = createMovieMetadata(title = "Charlie", tmdbId = 501)
             val movieA = createMovieMetadata(title = "Alpha", tmdbId = 502)
             val movieB = createMovieMetadata(title = "Bravo", tmdbId = 503)
@@ -226,20 +229,8 @@ class MetadataDaoTest :
             dao.insertMetadata(movieA)
             dao.insertMetadata(movieB)
 
-            val results = dao.findAllByTypeSortedByTitle(MediaType.MOVIE)
-            results.shouldHaveSize(3)
-            results.map { it.title }.shouldContainExactly("Alpha", "Bravo", "Charlie")
-        }
-
-        test("findByTypeSortedByTitle with limit and offset") {
-            val movies = ('A'..'E').mapIndexed { i, c ->
-                createMovieMetadata(title = "$c Movie", tmdbId = 600 + i)
-            }
-            movies.forEach { dao.insertMetadata(it) }
-
-            val page = dao.findByTypeSortedByTitle(MediaType.MOVIE, limit = 2, offset = 1)
-            page.shouldHaveSize(2)
-            page.map { it.title }.shouldContainExactly("B Movie", "C Movie")
+            val results = dao.findLibraryTitles(MediaType.MOVIE, libraryId = null)
+            results.map { it.id }.shouldContainExactly(movieA.id, movieB.id, movieC.id)
         }
 
         test("findAllByParentIdAndType") {

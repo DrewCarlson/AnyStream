@@ -1,0 +1,375 @@
+// Cards of titles with the rows, grids and controls around them.
+.as-poster-card {
+  --poster-width: 166px;
+  display: flex;
+  flex-direction: column;
+  width: calc(var(--poster-width) + 20px);
+  padding: 10px;
+
+  &.as-poster-wide {
+    --poster-width: 280px;
+    .as-poster { aspect-ratio: 16 / 9; }
+  }
+}
+
+.as-poster {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  overflow: hidden;
+  background-color: rgba(255, 255, 255, .05);
+  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, .8);
+
+  // Above the artwork and below the buttons
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07);
+    pointer-events: none;
+    transition: background-color .15s, box-shadow .15s;
+  }
+  &:has([aria-current])::after { box-shadow: inset 0 0 0 2px $primary; }
+  &:focus-within:has(:focus-visible)::after { box-shadow: inset 0 0 0 2px white; background-color: rgba(0, 0, 0, .45); }
+}
+
+.as-poster-link {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  text-decoration: none;
+}
+
+.as-poster-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity .2s;
+  &.loaded { opacity: 1; }
+}
+
+.as-poster-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  padding: 14px;
+  background: linear-gradient(145deg, #242933, #111318);
+  color: rgba(255, 255, 255, .6);
+  text-align: center;
+  font-size: 13px;
+  .bi { font-size: 28px; opacity: .6; }
+  span {
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+
+.as-poster-progress {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  height: 4px;
+  background: rgba(0, 0, 0, .65);
+  pointer-events: none;
+  > div { height: 100%; background: $primary; }
+}
+
+.as-poster-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 12px;
+  background: $primary;
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+  &.watched { padding: 0; background: rgba(0, 0, 0, .72); font-size: 15px; }
+}
+
+.as-poster-play,
+.as-poster-menu {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  color: white;
+  opacity: 0;
+  transition: opacity .15s, background-color .15s, transform .15s;
+  &:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+}
+
+.as-poster-play {
+  inset: 0;
+  margin: auto;
+  width: 54px;
+  height: 54px;
+  background: $primary;
+  font-size: 28px;
+  // The triangle looks off center otherwise
+  .bi { margin-left: 3px; }
+  &:hover { transform: scale(1.08); }
+}
+
+.as-poster-menu {
+  right: 6px;
+  bottom: 8px;
+  width: 34px;
+  height: 34px;
+  background: rgba(0, 0, 0, .65);
+  font-size: 16px;
+  &:hover, &[aria-expanded="true"] { background: rgba(0, 0, 0, .9); }
+}
+
+.as-poster:has(:focus-visible),
+.as-poster:has([aria-expanded="true"]) {
+  .as-poster-play, .as-poster-menu { opacity: 1; }
+}
+
+@media (hover: hover) {
+  .as-poster:not(.as-shimmer):hover {
+    &::after { background-color: rgba(0, 0, 0, .45); }
+    .as-poster-play, .as-poster-menu { opacity: 1; }
+  }
+}
+
+// Without a mouse a tap opens the title and the buttons have to be visible.
+@media (hover: none) {
+  .as-poster-menu {
+    opacity: 1;
+    background: rgba(0, 0, 0, .45);
+    // Easier to hit than it looks
+    &::before { content: ''; position: absolute; inset: -6px; }
+  }
+  .as-poster-play { display: none; }
+  .as-poster-wide .as-poster-play {
+    display: grid;
+    opacity: 1;
+    inset: auto auto 10px 8px;
+    margin: 0;
+    width: 40px;
+    height: 40px;
+    font-size: 22px;
+  }
+  .as-context-menu-item { min-height: 44px; }
+}
+
+.as-poster-caption {
+  padding-top: 8px;
+  min-width: 0;
+  line-height: 1.45;
+}
+
+.as-poster-title,
+.as-poster-subtitle {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.as-poster-title {
+  color: white;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  &:is(a):hover { text-decoration: underline; }
+}
+
+.as-poster-subtitle { color: rgba(255, 255, 255, .6); font-size: 12px; }
+.as-poster-skeleton-line { width: 70%; height: 12px; margin: 4px 0; border-radius: 4px; }
+
+.as-poster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 0 -10px 40px;
+
+  &.wide { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+  .as-poster-card { width: auto; min-width: 0; }
+}
+
+.as-home-content {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  padding-bottom: 32px;
+}
+
+.as-shelf { padding-top: 18px; }
+
+.as-shelf-header {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 24px;
+  h2 { flex: 1; margin: 0; font-size: 20px; font-weight: 600; }
+  .as-poster-skeleton-line { width: 180px; }
+}
+
+.as-shelf-button {
+  &:disabled { opacity: .25; cursor: default; }
+  @media (hover: none) { display: none; }
+}
+
+.as-shelf-items {
+  display: flex;
+  margin: 0;
+  padding: 0 14px;
+  list-style: none;
+  overflow: auto hidden;
+  scroll-behavior: smooth;
+  scroll-padding: 0 14px;
+  scrollbar-width: none;
+  > * { flex-shrink: 0; }
+}
+
+.as-library {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.as-library-header { padding: 0 24px 10px; }
+
+.as-library-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  h1 { margin: 0; font-size: 28px; font-weight: 700; overflow-wrap: anywhere; }
+}
+
+.as-library-count { color: rgba(255, 255, 255, .6); font-size: 14px; }
+
+.as-library-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 12px;
+}
+
+.as-library-select {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  border: 1px solid $border-color;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .04);
+  font-size: 13px;
+  &:hover { background: rgba(255, 255, 255, .08); }
+  &:focus-within { outline: 2px solid $primary; outline-offset: 1px; }
+  &.active { border-color: color-mix(in oklab, $primary 60%, transparent); background: color-mix(in oklab, $primary 14%, transparent); }
+  span { padding-left: 12px; color: rgba(255, 255, 255, .6); }
+  select {
+    height: 100%;
+    max-width: 180px;
+    padding: 0 10px 0 6px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: white;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  option { background: $dark; color: white; }
+}
+
+.as-library-direction { flex-shrink: 0; }
+
+.as-library-clear {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: rgba(255, 255, 255, .7);
+  font-size: 13px;
+  &:hover { color: white; }
+  &:focus-visible { outline: 2px solid $primary; }
+}
+
+.as-library-grid,
+.as-library-loading {
+  flex: 1;
+  min-height: 0;
+  padding: 0 14px;
+}
+
+.as-library-loading {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  overflow: hidden;
+}
+
+.as-library-failure {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-top: 1px solid $border-color;
+  background: #17191d;
+  font-size: 13px;
+}
+
+@media (max-width: 767px) {
+  .as-poster-card {
+    // Two and a bit in a row show that there are more, two side by side fill the grid.
+    --poster-width: min(150px, calc((100vw - 24px) / 2 - 12px));
+    width: calc(var(--poster-width) + 12px);
+    padding: 6px;
+    &.as-poster-wide { --poster-width: min(240px, calc(100vw - 72px)); }
+  }
+  .as-library .as-poster-card { --poster-width: calc((100vw - 24px) / 2 - 12px); }
+  .as-shelf { padding-top: 10px; }
+  .as-shelf-header { padding: 0 16px; h2 { font-size: 18px; } }
+  .as-shelf-items { padding: 0 10px; scroll-padding: 0 10px; }
+  .as-library-header { padding: 0 16px 8px; }
+  .as-library-title-row h1 { font-size: 24px; }
+  .as-library-controls {
+    flex-wrap: nowrap;
+    margin: 0 -16px;
+    padding: 10px 16px 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .as-library-select, .as-library-clear { height: 44px; flex-shrink: 0; }
+  // Safari zooms into smaller fields
+  .as-library-select select { font-size: 16px; }
+  .as-library-grid, .as-library-loading { padding: 0 12px; }
+  .as-library-grid { scrollbar-width: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .as-shelf-items { scroll-behavior: auto; }
+  .as-poster-image, .as-poster-play, .as-poster-menu { transition: none; }
+}

@@ -18,10 +18,15 @@
 package anystream.presentation.home
 
 import anystream.models.Library
+import anystream.models.MetadataId
+import anystream.models.UserMediaState
 import anystream.models.api.CurrentlyWatching
+import anystream.models.api.NextUp
 import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.media.MediaCardAction
+import anystream.presentation.media.MediaCardModel
 
 sealed interface HomeScreenModel : ScreenModel {
     data object Loading : HomeScreenModel
@@ -31,6 +36,16 @@ sealed interface HomeScreenModel : ScreenModel {
         val currentlyWatching: CurrentlyWatching,
         val recentlyAdded: RecentlyAdded,
         val popular: Popular,
+        val nextUp: List<NextUp> = emptyList(),
+        val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
+        /** All of the above except [libraries] as rows of cards. */
+        val sections: List<HomeSection> = emptyList(),
+        val isRefreshing: Boolean = false,
+        val onRefresh: () -> Unit = {},
+        val onChange: (MediaCardAction.Change) -> Unit = {},
+        /** Something that failed and was undone. */
+        val message: String? = null,
+        val onMessageShown: () -> Unit = {},
     ) : HomeScreenModel
 
     data object Empty : HomeScreenModel
@@ -39,3 +54,12 @@ sealed interface HomeScreenModel : ScreenModel {
         val onRetry: () -> Unit,
     ) : HomeScreenModel
 }
+
+data class HomeSection(
+    val title: String,
+    val cards: List<MediaCardModel>,
+    /** Whether the cards continue something instead of opening its details. */
+    val isWatching: Boolean = false,
+    /** Contains more of the same. */
+    val library: Library? = null,
+)

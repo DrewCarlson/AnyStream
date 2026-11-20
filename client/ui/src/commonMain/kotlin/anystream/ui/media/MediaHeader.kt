@@ -21,28 +21,45 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import anystream.models.CrewCredit
-import anystream.models.MediaItem
 import anystream.models.MediaLinkId
 import anystream.models.MediaType
 import anystream.models.MetadataId
-import anystream.models.StreamEncodingType
 import anystream.models.asFriendlyString
+import anystream.presentation.media.FileModel
+import anystream.presentation.media.MediaDetailsModel
+import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.PlayModel
+import anystream.presentation.media.RatingModel
 import anystream.ui.components.PosterCard
 import anystream.ui.components.PosterCardWidth
+import anystream.ui.components.WatchedProgress
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_play
 import anystream.ui.generated.resources.tmdb_small
@@ -50,23 +67,22 @@ import anystream.ui.util.LocalImageProvider
 import coil3.compose.AsyncImage
 import org.jetbrains.compose.resources.painterResource
 
-/** The backdrop with the poster, the title and the main button in front of it. */
+/** The backdrop with the poster, the title and the actions in front of it. */
 @Composable
 internal fun MediaHeader(
-    mediaItem: MediaItem,
-    play: PlayModel?,
+    model: MediaScreenModel.Loaded,
     isWide: Boolean,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
+    onTrailerClick: (url: String) -> Unit,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
 ) {
-    // Older servers don't tell whether a show has episodes.
-    val hasPlayActions = play != null || mediaItem.mediaType != MediaType.TV_SHOW
+    val details = model.details
     Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Backdrop(
-            metadataId = mediaItem.rootMetadataId ?: mediaItem.mediaId,
+            metadataId = details.showId ?: details.mediaId,
             modifier = Modifier.matchParentSize(),
         )
         Column(
@@ -80,18 +96,23 @@ internal fun MediaHeader(
                 horizontalArrangement = Arrangement.spacedBy(if (isWide) 24.dp else 16.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                Poster(mediaItem, width = if (isWide) 200.dp else PosterCardWidth)
+                PosterCard(
+                    title = null,
+                    // The poster of an episode is a still image, the one of its show fits here.
+                    mediaId = details.showId?.takeIf { details.mediaType == MediaType.TV_EPISODE } ?: details.mediaId,
+                    onClick = null,
+                    onPlayClick = null,
+                    width = if (isWide) 200.dp else PosterCardWidth,
+                )
                 Column(Modifier.weight(1f)) {
-                    MediaMetadata(mediaItem, play, onMetadataClick)
+                    MediaMetadata(details, onMetadataClick)
                     if (isWide) {
-                        MediaSummary(mediaItem)
-                        if (hasPlayActions) PlayActions(play, onPlayClick, Modifier.padding(top = 8.dp).width(280.dp))
+                        MediaSummary(details)
+                        MediaActions(model, isWide, onPlayClick, onTrailerClick, Modifier.padding(top = 8.dp))
                     }
                 }
             }
-            if (!isWide && hasPlayActions) {
-                PlayActions(play, onPlayClick, Modifier.fillMaxWidth())
-            }
+            if (!isWide) MediaActions(model, isWide, onPlayClick, onTrailerClick)
         }
     }
 }
@@ -124,116 +145,137 @@ private fun Backdrop(
 }
 
 @Composable
-private fun Poster(
-    mediaItem: MediaItem,
-    width: Dp,
-) {
-    PosterCard(
-        title = null,
-        // The poster of an episode is a still image, the one of its show fits here.
-        mediaId = mediaItem.rootMetadataId?.takeIf { mediaItem.mediaType == MediaType.TV_EPISODE } ?: mediaItem.mediaId,
-        onClick = null,
-        onPlayClick = null,
-        width = width,
-    )
-}
-
-@Composable
 private fun MediaMetadata(
-    mediaItem: MediaItem,
-    play: PlayModel?,
+    details: MediaDetailsModel,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
 ) {
     Column {
-        LinkText(
-            text = mediaItem.contentTitle,
+        TitleText(
+            text = details.title,
             style = MaterialTheme.typography.headlineMedium,
-            onClick = mediaItem.rootMetadataId?.let { showId -> { onMetadataClick(showId) } },
+            onClick = details.showId?.let { showId -> { onMetadataClick(showId) } },
+            modifier = Modifier.semantics { heading() },
         )
-        mediaItem.subtitle1?.let { subtitle ->
-            LinkText(
-                text = subtitle,
+        details.seasonTitle?.let { title ->
+            TitleText(
+                text = title,
                 style = MaterialTheme.typography.titleLarge,
-                onClick = mediaItem.parentMetadataId
-                    ?.takeIf { mediaItem.mediaType == MediaType.TV_EPISODE }
-                    ?.let { seasonId -> { onMetadataClick(seasonId) } },
+                onClick = details.seasonId?.let { seasonId -> { onMetadataClick(seasonId) } },
             )
         }
-        mediaItem.subtitle2?.let { subtitle ->
-            Text(text = subtitle, style = MaterialTheme.typography.titleLarge)
-        }
+        details.episodeTitle?.let { TitleText(text = it, style = MaterialTheme.typography.titleLarge, onClick = null) }
 
-        val facts = remember(mediaItem, play) {
-            val runtime = mediaItem.runtime
-                ?: mediaItem.streamEncodings[play?.mediaLinkId]
-                    ?.firstOrNull { it.type == StreamEncodingType.VIDEO }
-                    ?.duration
-            listOfNotNull(
-                mediaItem.releaseYear,
-                runtime?.asFriendlyString(),
-                mediaItem.contentRating,
-            ).filter(String::isNotBlank)
-        }
-        if (facts.isNotEmpty()) {
+        listOf(details.facts, details.genres).filter { it.isNotEmpty() }.forEach { facts ->
             Text(
                 text = facts.joinToString(" • "),
                 color = SecondaryTextColor,
                 style = MaterialTheme.typography.bodyLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
-        mediaItem.tmdbRating?.let { rating ->
-            Row(
-                modifier = Modifier.padding(top = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        if (details.ratings.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text(
-                    text = "$rating%",
-                    color = SecondaryTextColor,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Image(
-                    painter = painterResource(Res.drawable.tmdb_small),
-                    contentDescription = "TMDB rating",
-                    modifier = Modifier.height(12.dp),
-                )
+                details.ratings.forEach { Rating(it) }
             }
         }
     }
 }
 
-/** A title of a parent, which opens its page. */
 @Composable
-private fun LinkText(
+private fun Rating(rating: RatingModel) {
+    Row(
+        modifier = Modifier.semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = rating.value, style = MaterialTheme.typography.bodyLarge)
+        if (rating.isTmdb) {
+            Image(
+                painter = painterResource(Res.drawable.tmdb_small),
+                contentDescription = "TMDB rating",
+                modifier = Modifier.height(12.dp),
+            )
+        } else {
+            Text(text = rating.source, color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** The title of a parent opens its page. */
+@Composable
+private fun TitleText(
     text: String,
     style: TextStyle,
     onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     Text(
         text = text,
         style = style,
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
-        modifier = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick),
+        modifier = if (onClick == null) modifier else modifier.clickable(onClickLabel = "Open details", onClick = onClick),
     )
 }
 
 @Composable
-private fun PlayActions(
-    play: PlayModel?,
+private fun MediaActions(
+    model: MediaScreenModel.Loaded,
+    isWide: Boolean,
+    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
+    onTrailerClick: (url: String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val details = model.details
+    val play = model.play
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when {
+            play != null -> {
+                PlayButton(play, onPlayClick, if (isWide) Modifier.width(280.dp) else Modifier.fillMaxWidth())
+                if (details.files.size > 1) FileMenu(details.files, play.mediaLinkId, model.onSelectFile)
+            }
+
+            // Older servers don't tell whether a show has episodes.
+            details.mediaType != MediaType.TV_SHOW -> {
+                Text(
+                    text = "Not available in your library",
+                    color = SecondaryTextColor,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            model.onStartOver?.let { ActionButton("Start over", Icons.Default.Replay, it) }
+            val isWatched = model.isWatched
+            val onSetWatched = model.onSetWatched
+            if (isWatched != null && onSetWatched != null) {
+                ActionButton(
+                    text = if (isWatched) "Watched" else "Mark as watched",
+                    icon = if (isWatched) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+                    onClick = { onSetWatched(details.mediaId, !isWatched) },
+                    modifier = Modifier.semantics {
+                        if (isWatched) stateDescription = "Activate to mark as unwatched"
+                    },
+                )
+            }
+            details.trailerUrl?.let { url ->
+                ActionButton("Trailer", Icons.Outlined.Movie, onClick = { onTrailerClick(url) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayButton(
+    play: PlayModel,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (play == null) {
-        Text(
-            text = "Not available in your library",
-            color = SecondaryTextColor,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = modifier,
-        )
-        return
-    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Button(
             onClick = { onPlayClick(play.mediaLinkId) },
@@ -259,35 +301,94 @@ private fun PlayActions(
 }
 
 @Composable
-internal fun WatchedProgress(
-    progress: Float,
+private fun ActionButton(
+    text: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LinearProgressIndicator(
-        progress = { progress },
-        modifier = modifier.fillMaxWidth().height(3.dp),
-        trackColor = Color(0x66FFFFFF),
-        gapSize = 0.dp,
-        drawStopIndicator = {},
-    )
+    FilledTonalButton(
+        onClick = onClick,
+        colors = ButtonDefaults.filledTonalButtonColors(containerColor = CardColor, contentColor = Color.White),
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        modifier = modifier,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Text(text = text, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+/** Chooses which of several files the main button plays. */
+@Composable
+private fun FileMenu(
+    files: List<FileModel>,
+    selected: MediaLinkId,
+    onSelectFile: (MediaLinkId) -> Unit,
+) {
+    var isOpen by remember { mutableStateOf(false) }
+    Box {
+        TextButton(
+            onClick = { isOpen = true },
+            contentPadding = PaddingValues(),
+            modifier = Modifier.semantics { stateDescription = "Choose the version to play" },
+        ) {
+            Text(
+                text = files.firstOrNull { it.id == selected }?.label.orEmpty(),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = Color.White)
+        }
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }, containerColor = CardColor) {
+            files.forEach { file ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .selectable(selected = file.id == selected, role = Role.RadioButton) {
+                            isOpen = false
+                            onSelectFile(file.id)
+                        }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = file.id == selected, onClick = null)
+                    Column(Modifier.widthIn(max = 280.dp)) {
+                        Text(file.label, style = MaterialTheme.typography.titleMedium)
+                        if (file.label != file.name) {
+                            Text(
+                                text = file.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SecondaryTextColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** The overview and the most important credits. */
 @Composable
 internal fun MediaSummary(
-    mediaItem: MediaItem,
+    details: MediaDetailsModel,
     modifier: Modifier = Modifier,
 ) {
-    val credits = remember(mediaItem) {
-        listOfNotNull(
-            mediaItem.directors.toUiString("Directed by "),
-            mediaItem.writers.toUiString("Written by ").takeIf { mediaItem.mediaType != MediaType.MOVIE },
-            mediaItem.creators.toUiString("Created by ").takeIf { mediaItem.mediaType != MediaType.MOVIE },
-        ).take(2)
-    }
     Column(modifier) {
-        if (mediaItem.overview.isNotBlank()) ExpandableText(mediaItem.overview)
-        credits.forEach { credit ->
+        details.tagline?.let { tagline ->
+            Text(
+                text = tagline,
+                color = SecondaryTextColor,
+                style = MaterialTheme.typography.bodyLarge.copy(fontStyle = FontStyle.Italic),
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
+        if (details.overview.isNotBlank()) ExpandableText(details.overview)
+        details.credits.forEach { credit ->
             Text(
                 text = credit,
                 color = SecondaryTextColor,
@@ -296,12 +397,6 @@ internal fun MediaSummary(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (credits.isNotEmpty()) Spacer(Modifier.height(16.dp))
+        if (details.credits.isNotEmpty()) Spacer(Modifier.height(16.dp))
     }
 }
-
-private fun List<CrewCredit>.toUiString(prefix: String): String? =
-    takeIf { it.isNotEmpty() }?.joinToString(
-        separator = if (size > 2) ", " else " & ",
-        prefix = prefix,
-    ) { it.person.name }

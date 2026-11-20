@@ -127,6 +127,9 @@ class MetadataRefresher(
                     JobScope(job.row.libraryId, job.row.directoryId),
                     job.row.trigger,
                 )
+                if (mutation is MetadataMutation.TvShow && !mutation.inserted && mutation.newEpisodeIds.isNotEmpty()) {
+                    retryMissingEpisodes(mutation.metadataId, job)
+                }
                 priorReadyLinkIds.forEach { id ->
                     mediaLinkDao.setLifecycleState(id, LifecycleState.READY)
                     lifecycle.emit(LifecycleEvent.Refreshed(id))
@@ -140,6 +143,28 @@ class MetadataRefresher(
                 }
                 outcome
             }
+        }
+    }
+
+    /** Files can be in the library before the provider knows their episode. */
+    private suspend fun retryMissingEpisodes(
+        showId: MetadataId,
+        job: ClaimedJob,
+    ) {
+        for (link in mediaLinkDao.findFilesMissingEpisode(showId)) {
+            queue.submit(
+                NewJobRow(
+                    stage = Stage.IDENTIFY,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = link.id.value,
+                    targetPath = "/${link.directoryId.value}/${link.id.value}",
+                    libraryId = job.row.libraryId,
+                    directoryId = link.directoryId,
+                    trigger = job.row.trigger,
+                    rootJobId = job.rootJobIdForChildren,
+                    nextAttemptAt = System.currentTimeMillis(),
+                ),
+            )
         }
     }
 

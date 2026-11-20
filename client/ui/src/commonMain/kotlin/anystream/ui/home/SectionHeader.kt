@@ -27,6 +27,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,7 +47,7 @@ internal fun SectionHeader(
             .padding(horizontal = 16.dp)
             .padding(top = 4.dp),
     ) {
-        RowTitle(text = title)
+        RowTitle(text = title, modifier = Modifier.weight(1f))
         if (onCtaClick != null && ctaText != null) {
             TextButton(onClick = onCtaClick) {
                 Text(
@@ -62,10 +64,13 @@ internal fun SectionHeader(
 }
 
 @Composable
-private fun RowTitle(text: String) {
+private fun RowTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
     Text(
         text = text,
         style = MaterialTheme.typography.headlineSmall,
-        modifier = Modifier.padding(vertical = 8.dp),
+        modifier = modifier.padding(vertical = 8.dp).semantics { heading() },
     )
 }

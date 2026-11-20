@@ -1,0 +1,264 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.routes
+
+import anystream.data.MetadataDbQueries
+import anystream.data.UserMediaStateQueries
+import anystream.data.UserSession
+import anystream.data.WatchingQueries
+import anystream.db.LibraryDao
+import anystream.db.MediaLinkDao
+import anystream.db.MetadataDao
+import anystream.db.PlaybackStatesDao
+import anystream.db.SearchableContentDao
+import anystream.db.TagsDao
+import anystream.db.TestLibrary
+import anystream.db.WatchedMediaDao
+import anystream.db.bindForTest
+import anystream.db.bindTestDatabase
+import anystream.json
+import anystream.library.LibraryReader
+import anystream.models.MediaKind
+import anystream.models.MetadataId
+import anystream.models.Permission
+import anystream.models.TagType
+import anystream.models.UserId
+import anystream.models.UserMediaState
+import anystream.models.api.CurrentlyWatching
+import anystream.models.api.EpisodeResponse
+import anystream.models.api.HomeResponse
+import anystream.models.api.MovieResponse
+import anystream.models.api.MoviesResponse
+import anystream.models.api.SearchResponse
+import anystream.models.api.SeasonResponse
+import anystream.models.api.TvShowResponse
+import anystream.models.api.TvShowsResponse
+import anystream.service.search.SearchService
+import anystream.service.stream.StreamService
+import anystream.service.stream.WatchedStateService
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
+import io.ktor.client.request.request
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.install
+import io.ktor.server.auth.Authentication
+import io.ktor.server.auth.bearer
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.routing.routing
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import io.mockk.mockk
+import org.drewcarlson.ktor.permissions.PermissionAuthorization
+import java.nio.file.FileSystems
+
+class WatchedRoutesTest :
+    FunSpec({
+        val db by bindTestDatabase()
+        val library by bindForTest({ TestLibrary(db) })
+
+        fun id(value: String) = MetadataId(value)
+
+        fun watchedTest(block: suspend ApplicationTestBuilder.() -> Unit) =
+            testApplication {
+                val metadataDao = MetadataDao(db)
+                val mediaLinkDao = MediaLinkDao(db)
+                val playbackStatesDao = PlaybackStatesDao(db)
+                val watchedMediaDao = WatchedMediaDao(db)
+                val states = UserMediaStateQueries(db, metadataDao, playbackStatesDao, watchedMediaDao)
+                val queries = MetadataDbQueries(db, metadataDao, TagsDao(db), mediaLinkDao, playbackStatesDao, watchedMediaDao, states)
+                val streamService = StreamService(mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
+                val reader = LibraryReader(mediaLinkDao, LibraryDao(db), FileSystems.getDefault())
+                val controllers = listOf(
+                    HomeRoutes(queries, WatchingQueries(db, metadataDao, mediaLinkDao, playbackStatesDao), states),
+                    MediaRoutes(mockk(), queries, metadataDao, WatchedStateService(streamService, states, watchedMediaDao)),
+                    LibraryRoutes(reader, mockk(), queries),
+                    SearchRoutes(SearchService(SearchableContentDao(db), metadataDao, mediaLinkDao, states)),
+                )
+                application {
+                    install(ContentNegotiation) { json(json) }
+                    install(Authentication) {
+                        bearer {
+                            authenticate {
+                                val permissions = if (it.token == "guest") emptySet() else setOf(Permission.ViewCollection)
+                                UserSession(UserId(it.token), permissions)
+                            }
+                        }
+                    }
+                    install(PermissionAuthorization) {
+                        global(Permission.Global)
+                        extract { (it as UserSession).permissions }
+                    }
+                    routing { controllers.forEach { it.init(this) } }
+                }
+                block()
+            }
+
+        suspend fun ApplicationTestBuilder.send(
+            method: HttpMethod,
+            path: String,
+            user: String = "user",
+        ) = client
+            .request(path) {
+                this.method = method
+                bearerAuth(user)
+            }.status
+
+        suspend fun ApplicationTestBuilder.read(
+            path: String,
+            user: String = "user",
+        ): String {
+            val response = client.get(path) { bearerAuth(user) }
+            response.status shouldBe HttpStatusCode.OK
+            return response.bodyAsText()
+        }
+
+        test("users mark titles for themselves") {
+            watchedTest {
+                listOf("user", "other").forEach { library.addUser(it) }
+                library.addMovie("movie")
+
+                suspend fun state(user: String) =
+                    json.decodeFromString<MovieResponse>(read("/media/movie", user)).userStates.getValue(id("movie"))
+
+                client.request("/media/movie/watched") { method = HttpMethod.Put }.status shouldBe HttpStatusCode.Unauthorized
+                send(HttpMethod.Put, "/media/movie/watched", "guest") shouldBe HttpStatusCode.Forbidden
+                send(HttpMethod.Put, "/media/unknown/watched") shouldBe HttpStatusCode.NotFound
+                send(HttpMethod.Delete, "/media/unknown/watched") shouldBe HttpStatusCode.NotFound
+                send(HttpMethod.Delete, "/media/unknown/progress") shouldBe HttpStatusCode.NotFound
+
+                send(HttpMethod.Put, "/media/movie/watched") shouldBe HttpStatusCode.NoContent
+                state("user").isWatched shouldBe true
+                state("other") shouldBe UserMediaState()
+                send(HttpMethod.Delete, "/media/movie/watched", "other") shouldBe HttpStatusCode.NoContent
+                state("user").isWatched shouldBe true
+                send(HttpMethod.Delete, "/media/movie/watched") shouldBe HttpStatusCode.NoContent
+                state("user") shouldBe UserMediaState()
+
+                library.addPosition(UserId("user"), id("movie"))
+                state("user").progress shouldBe 0.5f
+                send(HttpMethod.Delete, "/media/movie/progress") shouldBe HttpStatusCode.NoContent
+                state("user") shouldBe UserMediaState()
+            }
+        }
+
+        test("every title in a response has a state") {
+            watchedTest {
+                library.addUser("user")
+                library.addMovie("movie")
+                library.addShow("show", mapOf(1 to 3))
+                send(HttpMethod.Put, "/media/show-s1e1/watched") shouldBe HttpStatusCode.NoContent
+
+                val show = json.decodeFromString<TvShowResponse>(read("/media/show"))
+                show.upNext?.episode?.id shouldBe id("show-s1e2")
+                show.userStates.mapValues { it.value.unwatchedCount } shouldBe
+                    mapOf(id("show") to 2, id("show-s1") to 2, id("show-s1e2") to null)
+                val season = json.decodeFromString<SeasonResponse>(read("/media/show-s1"))
+                season.userStates.keys shouldBe setOf("show", "show-s1", "show-s1e1", "show-s1e2", "show-s1e3").map(::id).toSet()
+                season.userStates
+                    .getValue(id("show-s1e1"))
+                    .watchedAt
+                    .shouldNotBeNull()
+                json.decodeFromString<EpisodeResponse>(read("/media/show-s1e2")).userStates.keys shouldBe
+                    setOf("show", "show-s1e1", "show-s1e2", "show-s1e3").map(::id).toSet()
+
+                json.decodeFromString<MoviesResponse>(read("/library/${library.libraryId(MediaKind.MOVIE).value}")).userStates shouldBe
+                    mapOf(id("movie") to UserMediaState())
+                json.decodeFromString<TvShowsResponse>(read("/library/${library.libraryId(MediaKind.TV).value}")).userStates shouldBe
+                    mapOf(id("show") to UserMediaState(unwatchedCount = 2))
+
+                val search = json.decodeFromString<SearchResponse>(read("/search?query=show"))
+                search.userStates.keys shouldBe
+                    (search.tvShows.map { it.tvShow.id } + search.episodes.flatMap { listOf(it.episode.id, it.tvShow.id) }).toSet()
+                search.userStates.getValue(id("show")).unwatchedCount shouldBe 2
+            }
+        }
+
+        test("related titles have a state too, and titles their library") {
+            watchedTest {
+                library.addUser("user")
+                listOf("movie", "similar").forEach { library.addMovie(it) }
+                listOf("show", "alike").forEach { library.addShow(it, mapOf(1 to 2)) }
+                val tagsDao = TagsDao(db)
+                repeat(2) { index ->
+                    val genre = tagsDao.insertTag("Genre $index", TagType.GENRE, null)
+                    listOf("movie", "similar", "show", "alike").forEach { tagsDao.insertMetadataGenreLink(id(it), genre) }
+                }
+                send(HttpMethod.Put, "/media/similar/watched") shouldBe HttpStatusCode.NoContent
+
+                val movie = json.decodeFromString<MovieResponse>(read("/media/movie"))
+                movie.extras.related.movies
+                    .map { it.id } shouldBe listOf(id("similar"))
+                movie.userStates.mapValues { it.value.isWatched } shouldBe mapOf(id("similar") to true, id("movie") to false)
+                movie.libraryId shouldBe library.libraryId(MediaKind.MOVIE)
+
+                val show = json.decodeFromString<TvShowResponse>(read("/media/show"))
+                show.extras.related.tvShows
+                    .map { it.id } shouldBe listOf(id("alike"))
+                show.userStates.getValue(id("alike")).unwatchedCount shouldBe 2
+                show.libraryId shouldBe library.libraryId(MediaKind.TV)
+            }
+        }
+
+        test("an unknown title is not found") {
+            watchedTest {
+                send(HttpMethod.Get, "/media/unknown") shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("the home screen lists what to continue with until it is removed") {
+            watchedTest {
+                listOf("user", "other").forEach { library.addUser(it) }
+                library.addMovie("movie")
+                listOf("open", "next").forEach { library.addShow(it, mapOf(1 to 2)) }
+                library.addPosition(UserId("user"), id("open-s1e1"))
+                library.addPosition(UserId("user"), id("movie"))
+                send(HttpMethod.Put, "/media/next-s1e1/watched") shouldBe HttpStatusCode.NoContent
+
+                suspend fun home(user: String = "user") = json.decodeFromString<HomeResponse>(read("/home", user))
+
+                val home = home()
+                home.nextUp.map { it.upNext.episode.id } shouldBe listOf(id("next-s1e2"))
+                home.userStates.keys shouldBe
+                    setOf("movie", "open", "open-s1", "open-s1e1", "next", "next-s1e2").map(::id).toSet()
+                home.userStates.getValue(id("open-s1e1")).progress shouldBe 0.5f
+                json.decodeFromString<CurrentlyWatching>(read("/home/watching")) shouldBe home.currentlyWatching
+                home("other").run {
+                    nextUp.shouldBeEmpty()
+                    currentlyWatching.playbackStates.shouldBeEmpty()
+                }
+
+                listOf("open", "next", "movie").forEach {
+                    send(HttpMethod.Delete, "/media/$it/progress") shouldBe HttpStatusCode.NoContent
+                }
+                home().run {
+                    nextUp.shouldBeEmpty()
+                    currentlyWatching.playbackStates.shouldBeEmpty()
+                    userStates.getValue(id("next")).unwatchedCount shouldBe 1
+                }
+                send(HttpMethod.Put, "/media/open-s1e1/watched") shouldBe HttpStatusCode.NoContent
+                home().nextUp.map { it.upNext.episode.id } shouldBe listOf(id("open-s1e2"))
+            }
+        }
+    })

@@ -18,7 +18,9 @@
 package anystream.metadata.providers.wire
 
 import anystream.commands.WorkerOutcome
+import anystream.metadata.core.api.ProviderCollection
 import anystream.metadata.core.api.ProviderQuery
+import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
 import anystream.metadata.testing.WireFixtures
 import anystream.models.MediaKind
@@ -30,9 +32,21 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.defaultRequest
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import wire.client.WireApiClient
 import java.io.IOException
+import kotlin.time.Instant
 
 /**
  * The DTO-only [WireMetadataProvider] does not write to the database and does
@@ -45,6 +59,18 @@ class WireMetadataProviderTest :
 
         val imageHttp = HttpClient(MockEngine { _ -> respond(byteArrayOf(), HttpStatusCode.OK, headersOf()) })
         val provider = WireMetadataProvider(WireFixtures.mockWireApi(), imageHttp)
+
+        fun providerWithFixture(
+            name: String,
+            change: (JsonObject) -> Map<String, JsonElement>,
+        ): WireMetadataProvider {
+            val json = WireFixtures::class.java.getResource("/wire/$name.json")!!.readText()
+            val changed = JsonObject(change(Json.parseToJsonElement(json).jsonObject)).toString()
+            val client = HttpClient(
+                MockEngine { _ -> respond(changed, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json")) },
+            ) { defaultRequest { url("http://wire.test/") } }
+            return WireMetadataProvider(WireApiClient(client), imageHttp)
+        }
 
         test("id and supported media kinds") {
             provider.id.value shouldBe "wire"
@@ -82,6 +108,104 @@ class WireMetadataProviderTest :
             show.title shouldBe "The Pitt"
             show.seasons shouldHaveSize 3
             show.seasons.flatMap { it.episodes } shouldHaveSize 30
+        }
+
+        test("fetch movie contains ratings, trailer and recommendations") {
+            val movie = provider
+                .fetch(RemoteId.parseOrThrow("wire:movie:77"))
+                .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
+                .value
+                .shouldBeInstanceOf<ProviderRecord.Movie>()
+            movie.tagline shouldBe "Some memories are best forgotten."
+            movie.tmdbRating shouldBe 82
+            movie.ratings shouldBe listOf(ProviderRating("tmdb", 8.199999809265137, 16073))
+            movie.trailerId shouldBe "Rq9eM4ZXRgs"
+            movie.collection shouldBe null
+            movie.recommendations shouldHaveSize 20
+            movie.recommendations.first() shouldBe RemoteId.parseOrThrow("wire:movie:579047")
+        }
+
+        suspend fun releaseDate(vararg dates: Pair<String, String?>): Instant? =
+            providerWithFixture("movie-memento") { json ->
+                val none = listOf("premiere", "theatricalRelease", "digitalRelease", "physicalRelease").associateWith { JsonNull }
+                json + none + dates.associate { (name, value) -> name to (value?.let(Json::parseToJsonElement) ?: JsonNull) }
+            }.fetch(RemoteId.parseOrThrow("wire:movie:77"))
+                .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
+                .value
+                .shouldBeInstanceOf<ProviderRecord.Movie>()
+                .releaseDate
+
+        test("a movie was released on its earliest date") {
+            // Metropolis, as the provider returns it.
+            releaseDate(
+                "year" to "1927",
+                "premiere" to "\"2010-04-01T00:00:00Z\"",
+                "theatricalRelease" to "\"1927-01-10T00:00:00Z\"",
+                "digitalRelease" to "\"2010-09-10T00:00:00Z\"",
+                "physicalRelease" to "\"1984-10-13T00:00:00Z\"",
+            ) shouldBe Instant.parse("1927-01-10T00:00:00Z")
+        }
+
+        test("a movie that only has dates of a later release uses its year") {
+            val rerelease = "premiere" to "\"2026-11-14T00:00:00Z\""
+            releaseDate("year" to "1926", rerelease) shouldBe Instant.parse("1926-01-01T00:00:00Z")
+            // A festival can be in the year before.
+            releaseDate("year" to "2025", rerelease) shouldBe Instant.parse("2026-11-14T00:00:00Z")
+            releaseDate("year" to null, rerelease) shouldBe Instant.parse("2026-11-14T00:00:00Z")
+            releaseDate("year" to "1926") shouldBe null
+        }
+
+        test("fetch show contains status, network and recommendations") {
+            val show = provider
+                .fetch(RemoteId.parseOrThrow("wire:tv:250307"))
+                .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
+                .value
+                .shouldBeInstanceOf<ProviderRecord.TvShow>()
+            show.status shouldBe "ReturningSeries"
+            show.networks shouldBe listOf("Max")
+            show.trailerId shouldBe "ufR_08V38sQ"
+            show.recommendations.first() shouldBe RemoteId.parseOrThrow("wire:tv:4588")
+        }
+
+        test("fetch movie maps its collection and one rating per site") {
+            val movie = providerWithFixture("movie-memento") { json ->
+                json + mapOf(
+                    "collection" to Json.parseToJsonElement(
+                        """{"id":"c","tmdbId":10,"name":"Memory Collection","overview":"","images":[],
+                        "movies":[{"id":null,"tmdbId":78,"title":"Sequel"}]}""",
+                    ),
+                    "ratings" to Json.parseToJsonElement(
+                        """[{"origin":"RottenTomatoes","type":"User","value":80,"count":5},
+                        {"origin":"RottenTomatoes","type":"Critic","value":94,"count":180}]""",
+                    ),
+                )
+            }.fetch(RemoteId.parseOrThrow("wire:movie:77"))
+                .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
+                .value
+                .shouldBeInstanceOf<ProviderRecord.Movie>()
+            movie.collection shouldBe
+                ProviderCollection("wire:collection:10", "Memory Collection", listOf(RemoteId.parseOrThrow("wire:movie:78")))
+            movie.ratings shouldBe listOf(ProviderRating("rottentomatoes", 94.0, 180))
+        }
+
+        test("fetch show contains the specials") {
+            val show = providerWithFixture("tv-pitt") { json ->
+                val season = json
+                    .getValue("seasons")
+                    .jsonArray
+                    .first()
+                    .jsonObject
+                json + ("seasons" to JsonArray(listOf(JsonObject(season + ("seasonNumber" to JsonPrimitive(0))))))
+            }.fetch(RemoteId.parseOrThrow("wire:tv:250307"))
+                .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
+                .value
+                .shouldBeInstanceOf<ProviderRecord.TvShow>()
+            show.seasons.single().remoteId shouldBe RemoteId.parseOrThrow("wire:tv:250307-0")
+            show.seasons
+                .single()
+                .episodes
+                .first()
+                .seasonNumber shouldBe 0
         }
 
         test("fetch returns ProviderFailure when wire client throws") {

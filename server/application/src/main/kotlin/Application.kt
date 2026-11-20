@@ -137,6 +137,7 @@ fun Application.module(serverGraph: ServerGraph) {
                 put(MediaKind.MUSIC, config.libraries.music.directories)
             },
         )
+        serverGraph.streamService.completeInterrupted()
     }
     applicationScope.launch {
         serverGraph.workerSupervisor.start()

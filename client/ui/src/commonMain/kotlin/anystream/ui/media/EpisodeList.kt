@@ -21,6 +21,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -36,14 +39,13 @@ import anystream.models.Episode
 import anystream.models.MediaLinkId
 import anystream.models.asFriendlyString
 import anystream.presentation.media.EpisodeModel
+import anystream.presentation.media.toDateString
+import anystream.ui.components.WatchedProgress
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_play
 import anystream.ui.util.LocalImageProvider
 import coil3.compose.AsyncImage
-import kotlinx.datetime.TimeZoneContext
-import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.painterResource
-import kotlin.time.Instant
 
 /** Opens the episode, the button on its image plays it right away. */
 @Composable
@@ -52,56 +54,87 @@ internal fun EpisodeRow(
     isWide: Boolean,
     onClick: () -> Unit,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
+    onWatchedChange: ((isWatched: Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val episode = item.episode
-    Row(
+    // Without a file there is nothing to watch, but an old mark can be removed.
+    val onToggleWatched = onWatchedChange?.takeIf { item.mediaLinkId != null || item.isWatched }
+    Column(
         modifier = modifier
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (isWide) 20.dp else 12.dp),
+            .clickable(onClickLabel = "Open details", onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        EpisodeImage(
-            item = item,
-            onPlayClick = onPlayClick,
-            modifier = Modifier.width(if (isWide) 240.dp else 140.dp),
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = "${episode.number}. ${episode.name}",
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+        Row(horizontalArrangement = Arrangement.spacedBy(if (isWide) 20.dp else 12.dp)) {
+            EpisodeImage(
+                item = item,
+                onPlayClick = onPlayClick,
+                modifier = Modifier.width(if (isWide) 240.dp else 128.dp),
             )
-            val facts = remember(item) {
-                listOfNotNull(
-                    item.runtime?.asFriendlyString(),
-                    episode.airDate?.toDateString(),
-                    "Watched".takeIf { item.isWatched },
-                    "Not in your library".takeIf { item.mediaLinkId == null },
-                ).filter(String::isNotBlank)
-            }
-            if (facts.isNotEmpty()) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
-                    text = facts.joinToString(" • "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SecondaryTextColor,
-                )
-            }
-            if (episode.overview.isNotBlank()) {
-                Text(
-                    text = episode.overview,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SecondaryTextColor,
-                    maxLines = if (isWide) 4 else 2,
+                    text = "${episode.number}. ${episode.name}",
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val facts = remember(item, onToggleWatched == null) { item.facts(showWatched = onToggleWatched == null) }
+                if (facts.isNotEmpty()) {
+                    Text(
+                        text = facts.joinToString(" • "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SecondaryTextColor,
+                    )
+                }
+                if (isWide) EpisodeOverview(episode, maxLines = 4)
+            }
+            if (onToggleWatched != null) {
+                IconToggleButton(checked = item.isWatched, onCheckedChange = onToggleWatched) {
+                    Icon(
+                        imageVector = if (item.isWatched) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+                        contentDescription = "Episode ${episode.number} watched",
+                        tint = if (item.isWatched) Color.White else Color(0x80FFFFFF),
+                    )
+                }
             }
         }
+        if (!isWide) EpisodeOverview(episode, maxLines = 2)
     }
+}
+
+@Composable
+private fun EpisodeOverview(
+    episode: Episode,
+    maxLines: Int,
+) {
+    if (episode.overview.isBlank()) return
+    Text(
+        text = episode.overview,
+        style = MaterialTheme.typography.bodySmall,
+        color = SecondaryTextColor,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+private fun EpisodeModel.facts(showWatched: Boolean): List<String> {
+    val runtime = runtime
+    val progress = progress
+    val time = if (runtime != null && progress != null) {
+        (runtime * (1.0 - progress)).asFriendlyString().takeIf(String::isNotEmpty)?.let { "$it left" }
+    } else {
+        runtime?.asFriendlyString()
+    }
+    return listOfNotNull(
+        time,
+        episode.airDate?.toDateString(),
+        "Watched".takeIf { showWatched && isWatched },
+        "Not in your library".takeIf { mediaLinkId == null },
+    ).filter(String::isNotBlank)
 }
 
 @Composable
@@ -114,7 +147,7 @@ private fun EpisodeImage(
         modifier = modifier
             .aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFF35383F)),
+            .background(CardColor),
         contentAlignment = Alignment.Center,
     ) {
         AsyncImage(
@@ -140,16 +173,6 @@ private fun EpisodeImage(
         }
         item.progress?.let { WatchedProgress(it, Modifier.align(Alignment.BottomCenter)) }
     }
-}
-
-// TODO: proper datetime formatter
-private fun Instant.toDateString(): String {
-    val date = toLocalDateTime(TimeZoneContext.System.currentTimeZone())
-    val month = date.month.name
-        .lowercase()
-        .replaceFirstChar(Char::uppercase)
-        .take(3)
-    return "$month ${date.day}, ${date.year}"
 }
 
 @Composable
@@ -183,7 +206,7 @@ private fun NeighborCard(
     Surface(
         onClick = { onEpisodeClick(episode) },
         shape = RoundedCornerShape(6.dp),
-        color = Color(0xFF35383F),
+        color = CardColor,
         modifier = modifier,
     ) {
         Column(Modifier.padding(12.dp)) {

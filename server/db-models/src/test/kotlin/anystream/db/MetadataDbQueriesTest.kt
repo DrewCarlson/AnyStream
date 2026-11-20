@@ -18,6 +18,8 @@
 package anystream.db
 
 import anystream.data.MetadataDbQueries
+import anystream.data.UserMediaStateQueries
+import anystream.data.WatchingQueries
 import anystream.db.pojos.fromTvEpisode
 import anystream.db.pojos.fromTvSeason
 import anystream.db.pojos.toMetadataDb
@@ -54,8 +56,13 @@ class MetadataDbQueriesTest :
         val userDao by bindForTest({ UserDao(db) })
         val watchedMediaDao by bindForTest({ WatchedMediaDao(db) })
         val queries by bindForTest({
-            MetadataDbQueries(db, metadataDao, tagsDao, mediaLinkDao, playbackStatesDao, watchedMediaDao)
+            val userStates = UserMediaStateQueries(db, metadataDao, playbackStatesDao, watchedMediaDao)
+            MetadataDbQueries(db, metadataDao, tagsDao, mediaLinkDao, playbackStatesDao, watchedMediaDao, userStates)
         })
+        val watchingQueries by bindForTest({ WatchingQueries(db, metadataDao, mediaLinkDao, playbackStatesDao) })
+
+        suspend fun findCurrentlyWatching(userId: UserId) =
+            watchingQueries.findWatching(userId, watchingLimit = 10, nextUpLimit = 10).currentlyWatching
 
         fun createMovie(
             title: String = "Test Movie",
@@ -143,7 +150,7 @@ class MetadataDbQueriesTest :
 
         test("insertMovie and findMovieById") {
             val movie = createMovie()
-            queries.insertMovie(movie, emptyList(), emptyList())
+            queries.insertMovie(movie)
 
             val response = queries.findMovieById(movie.id).shouldNotBeNull()
             response.movie.title shouldBe movie.title
@@ -153,16 +160,13 @@ class MetadataDbQueriesTest :
             response.companies.shouldBeEmpty()
         }
 
-        test("insertMovie with genres and companies") {
+        test("findMovieById with genres and companies") {
             val movie = createMovie()
-            val genres = listOf(
-                Genre(id = TagId(""), name = "Action", tmdbId = 28),
-                Genre(id = TagId(""), name = "Comedy", tmdbId = 35),
-            )
-            val companies = listOf(
-                ProductionCompany(id = TagId(""), name = "StudioA", tmdbId = 1),
-            )
-            queries.insertMovie(movie, genres, companies)
+            queries.insertMovie(movie)
+            listOf("Action", "Comedy").forEach {
+                tagsDao.insertMetadataGenreLink(movie.id, tagsDao.insertTag(it, TagType.GENRE, null))
+            }
+            tagsDao.insertMetadataCompanyLink(movie.id, tagsDao.insertTag("StudioA", TagType.COMPANY, 1))
 
             val response = queries.findMovieById(movie.id).shouldNotBeNull()
             response.genres.shouldHaveSize(2)
@@ -178,7 +182,7 @@ class MetadataDbQueriesTest :
         test("findMovieById with includeLinks") {
             val dirId = setupLibraryAndDirectory()
             val movie = createMovie()
-            queries.insertMovie(movie, emptyList(), emptyList())
+            queries.insertMovie(movie)
 
             val link = createMediaLink(dirId, metadataId = movie.id)
             mediaLinkDao.insertLink(link)
@@ -193,7 +197,7 @@ class MetadataDbQueriesTest :
         test("findMovieById with playback state") {
             val dirId = setupLibraryAndDirectory()
             val movie = createMovie()
-            queries.insertMovie(movie, emptyList(), emptyList())
+            queries.insertMovie(movie)
 
             val link = createMediaLink(dirId, metadataId = movie.id)
             mediaLinkDao.insertLink(link)
@@ -220,8 +224,8 @@ class MetadataDbQueriesTest :
         // -- findMovies --
 
         test("findMovies returns all movies sorted by title") {
-            queries.insertMovie(createMovie(title = "Zebra", tmdbId = 10), emptyList(), emptyList())
-            queries.insertMovie(createMovie(title = "Apple", tmdbId = 11), emptyList(), emptyList())
+            queries.insertMovie(createMovie(title = "Zebra", tmdbId = 10))
+            queries.insertMovie(createMovie(title = "Apple", tmdbId = 11))
 
             val response = queries.findMovies()
             response.movies.shouldHaveSize(2)
@@ -232,7 +236,7 @@ class MetadataDbQueriesTest :
 
         test("findMovies with limit and offset") {
             (1..5).forEach { i ->
-                queries.insertMovie(createMovie(title = "Movie $i", tmdbId = 50 + i), emptyList(), emptyList())
+                queries.insertMovie(createMovie(title = "Movie $i", tmdbId = 50 + i))
             }
 
             val page = queries.findMovies(limit = 2, offset = 1)
@@ -245,14 +249,14 @@ class MetadataDbQueriesTest :
         test("findMovies returns the playable link when a movie has subtitles") {
             val dirId = setupLibraryAndDirectory()
             val movie = createMovie()
-            queries.insertMovie(movie, emptyList(), emptyList())
+            queries.insertMovie(movie)
             val video = createMediaLink(dirId, metadataId = movie.id)
             mediaLinkDao.insertLink(video)
             mediaLinkDao.insertLink(
                 createMediaLink(dirId, metadataId = movie.id, filePath = "/movies/a.srt", descriptor = Descriptor.SUBTITLE),
             )
             val audioItem = createMovie(tmdbId = 101)
-            queries.insertMovie(audioItem, emptyList(), emptyList())
+            queries.insertMovie(audioItem)
             val audio = createMediaLink(dirId, metadataId = audioItem.id, filePath = "/movies/a.flac", descriptor = Descriptor.AUDIO)
             mediaLinkDao.insertLink(audio)
 
@@ -264,15 +268,15 @@ class MetadataDbQueriesTest :
 
         test("findMovieByTmdbId") {
             val movie = createMovie(tmdbId = 777)
-            queries.insertMovie(movie, emptyList(), emptyList())
+            queries.insertMovie(movie)
 
             queries.findMovieByTmdbId(777).shouldNotBeNull().title shouldBe movie.title
             queries.findMovieByTmdbId(999).shouldBeNull()
         }
 
         test("findMoviesByTmdbId") {
-            queries.insertMovie(createMovie(title = "M1", tmdbId = 801), emptyList(), emptyList())
-            queries.insertMovie(createMovie(title = "M2", tmdbId = 802), emptyList(), emptyList())
+            queries.insertMovie(createMovie(title = "M1", tmdbId = 801))
+            queries.insertMovie(createMovie(title = "M2", tmdbId = 802))
 
             queries.findMoviesByTmdbId(listOf(801, 802, 999)).shouldHaveSize(2)
         }
@@ -348,7 +352,7 @@ class MetadataDbQueriesTest :
 
         test("findMediaById dispatches to movie") {
             val movie = createMovie()
-            queries.insertMovie(movie, emptyList(), emptyList())
+            queries.insertMovie(movie)
 
             val response = queries.findMediaById(movie.id, includeLinks = false)
             response.shouldNotBeNull()
@@ -362,19 +366,15 @@ class MetadataDbQueriesTest :
             response.shouldNotBeNull()
         }
 
-        test("findMediaById throws for nonexistent id") {
-            // The MediaLookupResponse overload calls findType which returns null,
-            // then hits the else branch which calls error()
-            io.kotest.assertions.throwables.shouldThrow<IllegalStateException> {
-                queries.findMediaById(MetadataId("nonexistent"), includeLinks = false)
-            }
+        test("findMediaById returns null for nonexistent id") {
+            queries.findMediaById(MetadataId("nonexistent"), includeLinks = false).shouldBeNull()
         }
 
         // -- findMediaById (FindMediaResult overload) --
 
         test("findMediaById FindMediaResult - movie") {
             val movie = createMovie()
-            queries.insertMovie(movie, emptyList(), emptyList())
+            queries.insertMovie(movie)
 
             val result = queries.findMediaById(movie.id)
             result.hasResult().shouldBeTrue()
@@ -434,7 +434,7 @@ class MetadataDbQueriesTest :
         test("findRecentlyAddedMovies") {
             val dirId = setupLibraryAndDirectory()
             val movie = createMovie()
-            queries.insertMovie(movie, emptyList(), emptyList())
+            queries.insertMovie(movie)
 
             val link = createMediaLink(dirId, metadataId = movie.id, descriptor = Descriptor.VIDEO)
             mediaLinkDao.insertLink(link)
@@ -448,7 +448,7 @@ class MetadataDbQueriesTest :
             val directoryId = setupLibraryAndDirectory()
             val movies = List(2) { createMovie("Movie $it", tmdbId = it) }
             movies.forEach { movie ->
-                queries.insertMovie(movie, emptyList(), emptyList())
+                queries.insertMovie(movie)
                 repeat(2) { mediaLinkDao.insertLink(createMediaLink(directoryId, movie.id)) }
             }
 
@@ -461,9 +461,11 @@ class MetadataDbQueriesTest :
 
         // -- findRecentlyAddedTv --
 
-        test("findRecentlyAddedTv") {
+        test("findRecentlyAddedTv only lists shows with a file") {
             val show = createTvShow()
             queries.insertTvShow(show.toMetadataDb(), emptyList(), emptyList())
+            queries.findRecentlyAddedTv(limit = 10).shouldBeEmpty()
+            mediaLinkDao.insertLink(createMediaLink(setupTvLibraryAndDirectory(), show.id, show.id, mediaKind = MediaKind.TV))
 
             val recent = queries.findRecentlyAddedTv(limit = 10)
             recent.shouldHaveSize(1)
@@ -705,7 +707,7 @@ class MetadataDbQueriesTest :
         test("findCurrentlyWatching with movie") {
             val dirId = setupLibraryAndDirectory()
             val movie = createMovie()
-            queries.insertMovie(movie, emptyList(), emptyList())
+            queries.insertMovie(movie)
 
             val link = createMediaLink(dirId, metadataId = movie.id)
             mediaLinkDao.insertLink(link)
@@ -724,29 +726,29 @@ class MetadataDbQueriesTest :
             )
             playbackStatesDao.insert(state)
 
-            val result = queries.findCurrentlyWatching(user.id, limit = 10)
+            val result = findCurrentlyWatching(user.id)
             result.playbackStates.shouldHaveSize(1)
-            result.currentlyWatchingMovies.shouldHaveMapSize(1)
-            result.currentlyWatchingTv.shouldBeEmptyMap()
+            result.movies.shouldHaveMapSize(1)
+            result.tvShows.shouldBeEmptyMap()
 
             val finished = createUser("finished")
             playbackStatesDao.insert(state.copy(PlaybackStateId(ObjectId.next()), userId = finished.id, position = 115.minutes))
-            queries.findCurrentlyWatching(finished.id, limit = 10).playbackStates.shouldHaveSize(0)
+            findCurrentlyWatching(finished.id).playbackStates.shouldHaveSize(0)
         }
 
         test("findCurrentlyWatching empty for user with no playback") {
             val user = createUser("nowatch")
-            val result = queries.findCurrentlyWatching(user.id, limit = 10)
+            val result = findCurrentlyWatching(user.id)
             result.playbackStates.shouldBeEmpty()
-            result.currentlyWatchingMovies.shouldBeEmptyMap()
-            result.currentlyWatchingTv.shouldBeEmptyMap()
+            result.movies.shouldBeEmptyMap()
+            result.tvShows.shouldBeEmptyMap()
         }
 
         // -- insertCredits --
 
         test("insertCredits and retrieve via findMovieById") {
             val movie = createMovie()
-            queries.insertMovie(movie, emptyList(), emptyList())
+            queries.insertMovie(movie)
 
             val person = Person(id = TagId(""), name = "Actor", tmdbId = 5000)
             val credits = mapOf(
@@ -774,7 +776,7 @@ class MetadataDbQueriesTest :
 
         test("deleteMovie") {
             val movie = createMovie()
-            queries.insertMovie(movie, emptyList(), emptyList())
+            queries.insertMovie(movie)
 
             queries.deleteMovie(movie.id).shouldBeTrue()
             queries.findMovieById(movie.id).shouldBeNull()
@@ -825,7 +827,7 @@ class MetadataDbQueriesTest :
         test("deleteLinksByContentId") {
             val dirId = setupLibraryAndDirectory()
             val movie = createMovie()
-            queries.insertMovie(movie, emptyList(), emptyList())
+            queries.insertMovie(movie)
 
             val link = createMediaLink(dirId, metadataId = movie.id)
             mediaLinkDao.insertLink(link)
@@ -837,7 +839,7 @@ class MetadataDbQueriesTest :
         test("deleteLinksByRootContentId") {
             val dirId = setupLibraryAndDirectory()
             val movie = createMovie()
-            queries.insertMovie(movie, emptyList(), emptyList())
+            queries.insertMovie(movie)
 
             val link = createMediaLink(dirId, rootMetadataId = movie.id, metadataId = movie.id)
             mediaLinkDao.insertLink(link)

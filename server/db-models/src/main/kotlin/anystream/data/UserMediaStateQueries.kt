@@ -1,0 +1,192 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.data
+
+import anystream.db.MetadataDao
+import anystream.db.PLAYABLE_DESCRIPTORS
+import anystream.db.PlaybackStatesDao
+import anystream.db.WatchedMediaDao
+import anystream.db.tables.MetadataTable
+import anystream.db.tables.references.MEDIA_LINK
+import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.WATCHED_MEDIA
+import anystream.db.util.awaitInto
+import anystream.di.ServerScope
+import anystream.models.MediaType
+import anystream.models.MetadataId
+import anystream.models.PlaybackState
+import anystream.models.UserId
+import anystream.models.UserMediaState
+import anystream.models.completedPercent
+import anystream.models.isComplete
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.future.await
+import org.jooq.Condition
+import org.jooq.DSLContext
+import org.jooq.Field
+import org.jooq.impl.DSL.count
+import org.jooq.impl.DSL.exists
+import org.jooq.impl.DSL.selectOne
+import kotlin.time.Clock
+
+internal fun hasFile(metadataId: Field<MetadataId?>): Condition =
+    exists(
+        selectOne()
+            .from(MEDIA_LINK)
+            .where(MEDIA_LINK.METADATA_ID.eq(metadataId), MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS)),
+    )
+
+internal fun MetadataTable.isRegularEpisode(): Condition = MEDIA_TYPE.eq(MediaType.TV_EPISODE).and(PARENT_INDEX.ne(0))
+
+/**
+ * Restricts a query of [METADATA] to the movies or shows that [userId] has watched, or to all others.
+ * It matches [UserMediaState.isWatched].
+ */
+internal fun isWatched(
+    userId: UserId,
+    type: MediaType,
+    isWatched: Boolean,
+): Condition {
+    val condition = if (type == MediaType.TV_SHOW) {
+        val episode = METADATA.`as`("episode")
+        val episodes = episode.ROOT_ID
+            .eq(METADATA.ID)
+            .and(episode.isRegularEpisode())
+            .and(hasFile(episode.ID))
+        exists(selectOne().from(episode).where(episodes))
+            .andNotExists(selectOne().from(episode).where(episodes.andNot(isMarked(userId, episode.ID))))
+    } else {
+        isMarked(userId, METADATA.ID)
+    }
+    return if (isWatched) condition else condition.not()
+}
+
+private fun isMarked(
+    userId: UserId,
+    metadataId: Field<MetadataId?>,
+): Condition =
+    exists(
+        selectOne()
+            .from(WATCHED_MEDIA)
+            .where(WATCHED_MEDIA.USER_ID.eq(userId), WATCHED_MEDIA.METADATA_ID.eq(metadataId)),
+    )
+
+/** What one user has watched of the titles in a response. */
+@SingleIn(ServerScope::class)
+@Inject
+class UserMediaStateQueries(
+    private val db: DSLContext,
+    private val metadataDao: MetadataDao,
+    private val playbackStatesDao: PlaybackStatesDao,
+    private val watchedMediaDao: WatchedMediaDao,
+) {
+    /**
+     * A state for every id, nothing without a user.
+     *
+     * @param titles movies and episodes.
+     */
+    suspend fun findStates(
+        userId: UserId?,
+        titles: List<MetadataId> = emptyList(),
+        shows: List<MetadataId> = emptyList(),
+        seasons: List<MetadataId> = emptyList(),
+    ): Map<MetadataId, UserMediaState> {
+        if (userId == null) return emptyMap()
+        return findTitleStates(userId, titles) +
+            findEpisodeCounts(userId, METADATA.ROOT_ID, shows) +
+            findEpisodeCounts(userId, METADATA.PARENT_ID, seasons)
+    }
+
+    private suspend fun findTitleStates(
+        userId: UserId,
+        ids: List<MetadataId>,
+    ): Map<MetadataId, UserMediaState> {
+        if (ids.isEmpty()) return emptyMap()
+        val watchedAt = watchedMediaDao.findWatchedAt(userId, ids)
+        val positions = playbackStatesDao.findByUserIdAndMetadataIds(userId, ids).latestByTitle()
+        return ids.associateWith { id ->
+            val position = positions[id]?.takeIf { it.runtime.isPositive() && !it.isComplete }
+            UserMediaState(watchedAt = watchedAt[id], progress = position?.completedPercent)
+        }
+    }
+
+    /**
+     * @param parent refers to the shows or seasons with the [ids]. SQLite reads every episode when both are
+     * searched at once.
+     */
+    private suspend fun findEpisodeCounts(
+        userId: UserId,
+        parent: Field<MetadataId?>,
+        ids: List<MetadataId>,
+    ): Map<MetadataId, UserMediaState> {
+        if (ids.isEmpty()) return emptyMap()
+        val unwatched = db
+            .select(parent, count(), count(WATCHED_MEDIA.METADATA_ID))
+            .from(METADATA)
+            .leftJoin(WATCHED_MEDIA)
+            .on(WATCHED_MEDIA.METADATA_ID.eq(METADATA.ID), WATCHED_MEDIA.USER_ID.eq(userId))
+            .where(
+                parent.`in`(ids),
+                if (parent == METADATA.ROOT_ID) METADATA.isRegularEpisode() else METADATA.MEDIA_TYPE.eq(MediaType.TV_EPISODE),
+                hasFile(METADATA.ID),
+            ).groupBy(parent)
+            .fetchAsync()
+            .await()
+            .associate { (id, episodes, watched) -> id to episodes - watched }
+        return ids.associateWith { UserMediaState(unwatchedCount = unwatched[it]) }
+    }
+
+    /** The episodes of a season or show, or the movie or episode itself. Null for an unknown id. */
+    suspend fun findTitles(
+        metadataId: MetadataId,
+        includeSpecials: Boolean,
+        includeUnreleased: Boolean = true,
+    ): MarkableTitles? {
+        val type = metadataDao.findType(metadataId) ?: return null
+        val parent = when (type) {
+            MediaType.TV_SHOW -> METADATA.ROOT_ID.eq(metadataId)
+            MediaType.TV_SEASON -> METADATA.PARENT_ID.eq(metadataId)
+            else -> return MarkableTitles(type, listOf(metadataId))
+        }
+        val conditions = listOfNotNull(
+            parent,
+            METADATA.MEDIA_TYPE.eq(MediaType.TV_EPISODE),
+            METADATA.PARENT_INDEX.ne(0).takeIf { type == MediaType.TV_SHOW && !includeSpecials },
+            METADATA.FIRST_AVAILABLE_AT
+                .le(Clock.System.now())
+                .or(hasFile(METADATA.ID))
+                .takeIf { !includeUnreleased },
+        )
+        val episodeIds = db
+            .select(METADATA.ID)
+            .from(METADATA)
+            .where(conditions)
+            .awaitInto<MetadataId>()
+        return MarkableTitles(type, episodeIds)
+    }
+}
+
+/** The movies or [episodes][ids] that something of the [type] stands for. */
+class MarkableTitles(
+    val type: MediaType,
+    val ids: List<MetadataId>,
+)
+
+internal fun List<PlaybackState>.latestByTitle(): Map<MetadataId, PlaybackState> =
+    groupBy(PlaybackState::metadataId).mapValues { (_, states) -> states.maxBy(PlaybackState::updatedAt) }

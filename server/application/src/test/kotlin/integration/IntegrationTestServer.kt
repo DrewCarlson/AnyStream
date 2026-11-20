@@ -20,6 +20,9 @@ package anystream.integration
 import anystream.ServerGraph
 import anystream.config.AnyStreamConfig
 import anystream.config.getPath
+import anystream.db.converter.JooqConverterProvider
+import anystream.db.createDataSource
+import anystream.db.runMigrations
 import anystream.json
 import anystream.metadata.testing.WireFixtures
 import anystream.models.Library
@@ -52,7 +55,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import org.jooq.DSLContext
+import org.jooq.SQLDialect
+import org.jooq.impl.DSL
+import org.jooq.impl.DefaultConfiguration
 import java.nio.file.FileSystem
 import java.nio.file.FileSystems
 import java.nio.file.Files
@@ -70,6 +78,8 @@ import kotlin.time.TimeSource
  *  - a [MockEngine] [HttpClient] that serves [WireFixtures] for `wire.anystream.dev` and
  *    empty 200s for any other URL (covers ImageStore image downloads).
  *
+ * [prepare] fills the migrated database before the server starts.
+ *
  * Usage:
  * ```
  * integrationTest {
@@ -82,6 +92,7 @@ fun integrationTest(
     libraryFileTree: String? = null,
     oidc: AnyStreamConfig.Oidc = AnyStreamConfig.Oidc(enable = false),
     httpHandler: ExternalHttpHandler = { null },
+    prepare: suspend (DSLContext) -> Unit = {},
     block: suspend IntegrationTestScope.() -> Unit,
 ) {
     WireFixtures.verifyFixturesAvailable()
@@ -110,7 +121,18 @@ fun integrationTest(
         oidc = oidc,
     )
 
+    val dataSource = createDataSource(databaseUrl)
+    val db = DSL.using(
+        DefaultConfiguration().apply {
+            setDataSource(dataSource)
+            setSQLDialect(SQLDialect.SQLITE)
+            set(JooqConverterProvider())
+        },
+    )
+
     try {
+        check(runMigrations(databaseUrl))
+        runBlocking { prepare(db) }
         testApplication {
             lateinit var serverGraph: ServerGraph
             // Background work must finish before the database file is deleted below.
@@ -123,7 +145,7 @@ fun integrationTest(
                 module(serverGraph)
             }
             startApplication()
-            val scope = IntegrationTestScope(this)
+            val scope = IntegrationTestScope(this, db)
             try {
                 block(scope)
             } finally {
@@ -132,6 +154,7 @@ fun integrationTest(
             }
         }
     } finally {
+        (dataSource as AutoCloseable).close()
         runCatching { fs.close() }
         runCatching { Files.deleteIfExists(dbFile) }
         getPath = { FileSystems.getDefault().getPath(it) }
@@ -235,6 +258,8 @@ private val LIBRARY_KIND_PREFIXES = listOf("movie", "tv", "music")
 
 class IntegrationTestScope(
     val app: ApplicationTestBuilder,
+    /** The database of the server. */
+    val db: DSLContext,
 ) {
     /** A pre-configured client that speaks JSON. */
     val client by lazy {

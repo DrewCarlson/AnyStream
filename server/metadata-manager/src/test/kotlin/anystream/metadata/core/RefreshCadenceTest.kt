@@ -107,6 +107,42 @@ class RefreshCadenceTest :
                 cadence.computeNextRefreshAt(record, now) shouldBe (nextAir + 6.hours)
             }
 
+        test("a show is refreshed every day while an episode airs soon or has just aired")
+            .config(timeout = Duration.parse("10s")) {
+                val showId = RemoteId.parseOrThrow("wire:tv:1")
+
+                fun show(
+                    status: String,
+                    vararg airDates: Instant?,
+                ) = ProviderRecord.TvShow(
+                    remoteId = showId,
+                    title = "x",
+                    status = status,
+                    firstAirDate = now - 365.days,
+                    seasons = listOf(
+                        ProviderRecord.TvSeason(
+                            remoteId = RemoteId.parseOrThrow("wire:tv:1-1"),
+                            showRemoteId = showId,
+                            seasonNumber = 1,
+                            episodes = airDates.mapIndexed { index, airDate ->
+                                ProviderRecord.TvEpisode(
+                                    remoteId = RemoteId.parseOrThrow("wire:tv:1-1-$index"),
+                                    showRemoteId = showId,
+                                    seasonNumber = 1,
+                                    episodeNumber = index,
+                                    title = "x",
+                                    airDate = airDate,
+                                )
+                            },
+                        ),
+                    ),
+                )
+                cadence.computeNextRefreshAt(show("Returning Series", now - 30.days, now - 2.days), now) shouldBe now + 1.days
+                cadence.computeNextRefreshAt(show("Returning Series", now + 5.days), now) shouldBe now + 1.days
+                cadence.computeNextRefreshAt(show("Ended", now - 2.days), now) shouldBe now + 1.days
+                cadence.computeNextRefreshAt(show("Returning Series", now - 30.days, now + 30.days, null), now) shouldBe now + 7.days
+            }
+
         test("ended show uses ended cadence")
             .config(timeout = Duration.parse("10s")) {
                 val record = ProviderRecord.TvShow(

@@ -33,6 +33,7 @@ internal fun ScreenHeader(
     title: String,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    details: @Composable () -> Unit = {},
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -44,7 +45,8 @@ internal fun ScreenHeader(
             style = MaterialTheme.typography.headlineSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.semantics { heading() },
+            modifier = Modifier.weight(1f).semantics { heading() },
         )
+        details()
     }
 }

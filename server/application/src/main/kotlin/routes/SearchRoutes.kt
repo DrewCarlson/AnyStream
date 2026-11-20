@@ -61,6 +61,6 @@ class SearchRoutes(
             .coerceIn(1, MAX_SEARCH_RESULT_LIMIT)
         // val mediaKind = call.parameters[MEDIA_KIND]?.uppercase()?.run(MediaKind::valueOf)
 
-        call.respond(searchService.search(query, limit))
+        call.respond(searchService.search(query, limit, currentUserId()))
     }
 }

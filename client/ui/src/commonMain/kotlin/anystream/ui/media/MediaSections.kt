@@ -1,0 +1,277 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.ui.media
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.TagId
+import anystream.models.TvSeason
+import anystream.models.UserMediaState
+import anystream.presentation.media.FileModel
+import anystream.presentation.media.PersonModel
+import anystream.presentation.media.TitleListModel
+import anystream.ui.components.PersonImage
+import anystream.ui.components.PosterCard
+
+private val PersonImageSize = 104.dp
+
+@Composable
+internal fun SectionTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.headlineSmall,
+        modifier = modifier
+            .padding(horizontal = 16.dp)
+            .semantics { heading() },
+    )
+}
+
+@Composable
+private fun <T> SectionRow(
+    title: String,
+    items: List<T>,
+    key: (T) -> String,
+    modifier: Modifier = Modifier,
+    buildItem: @Composable (T) -> Unit,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle(title)
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+        ) {
+            items(items, key = key) { buildItem(it) }
+        }
+    }
+}
+
+@Composable
+internal fun SeasonRow(
+    seasons: List<TvSeason>,
+    userStates: Map<MetadataId, UserMediaState>,
+    onMetadataClick: (metadataId: MetadataId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SectionRow("Seasons", seasons, key = { it.id.value }, modifier) { season ->
+        PosterCard(
+            title = season.name,
+            mediaId = season.id,
+            onClick = { onMetadataClick(season.id) },
+            onPlayClick = null,
+            state = userStates[season.id],
+        )
+    }
+}
+
+@Composable
+internal fun TitleRow(
+    list: TitleListModel,
+    userStates: Map<MetadataId, UserMediaState>,
+    onMetadataClick: (metadataId: MetadataId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SectionRow(list.name, list.titles.distinctBy { it.id }, key = { it.id.value }, modifier) { title ->
+        PosterCard(
+            title = title.name,
+            mediaId = title.id,
+            onClick = { onMetadataClick(title.id) },
+            onPlayClick = null,
+            state = userStates[title.id],
+        )
+    }
+}
+
+@Composable
+internal fun PeopleRow(
+    people: List<PersonModel>,
+    onPersonClick: (personId: TagId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SectionRow("Cast & Crew", people, key = { it.person.id.value }, modifier) { (person, role) ->
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClickLabel = "Show titles", role = Role.Button) { onPersonClick(person.id) }
+                .padding(4.dp)
+                .width(PersonImageSize),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            PersonImage(person, PersonImageSize)
+            Text(
+                text = person.name,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                overflow = TextOverflow.Ellipsis,
+                maxLines = 1,
+            )
+            if (role.isNotEmpty()) {
+                Text(
+                    text = role,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SecondaryTextColor,
+                    textAlign = TextAlign.Center,
+                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 2,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun InformationSection(
+    information: List<Pair<String, String>>,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle("Details")
+        information.forEach { (label, value) ->
+            Column(Modifier.padding(horizontal = 16.dp).semantics(mergeDescendants = true) {}) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = SecondaryTextColor)
+                Text(value, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+/** The files with their technical details, which are shown on demand. */
+@Composable
+internal fun FilesSection(
+    files: List<FileModel>,
+    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle(if (files.size == 1) "File" else "Files")
+        files.forEach { file ->
+            FileCard(file, onPlayClick = { onPlayClick(file.id) }, Modifier.padding(horizontal = 16.dp))
+        }
+    }
+}
+
+@Composable
+private fun FileCard(
+    file: FileModel,
+    onPlayClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var isExpanded by rememberSaveable(file.id.value) { mutableStateOf(false) }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(CardColor),
+    ) {
+        Row(
+            modifier = Modifier
+                .clickable(onClickLabel = if (isExpanded) "Hide details" else "Show details", role = Role.Button) {
+                    isExpanded = !isExpanded
+                }.semantics { stateDescription = if (isExpanded) "Expanded" else "Collapsed" }
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = file.label,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (file.label != file.name) {
+                    Text(
+                        text = file.name,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SecondaryTextColor,
+                        maxLines = if (isExpanded) Int.MAX_VALUE else 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                    )
+                }
+            }
+            Icon(
+                Icons.Default.ExpandMore,
+                contentDescription = null,
+                modifier = Modifier.rotate(if (isExpanded) 180f else 0f),
+            )
+        }
+        AnimatedVisibility(visible = isExpanded) {
+            Column(
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (file.video.isEmpty() && file.audio.isEmpty() && file.subtitles.isEmpty()) {
+                    Text(
+                        text = "This file wasn't analyzed yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SecondaryTextColor,
+                    )
+                }
+                Tracks("Video", file.video)
+                Tracks("Audio", file.audio)
+                Tracks("Subtitles", file.subtitles)
+                TextButton(onClick = onPlayClick) { Text("Play this file", color = Color.White) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tracks(
+    label: String,
+    tracks: List<String>,
+) {
+    if (tracks.isEmpty()) return
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = SecondaryTextColor)
+        tracks.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    }
+}

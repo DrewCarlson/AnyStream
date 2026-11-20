@@ -24,7 +24,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.models.api.SearchResponse
 import anystream.presentation.core.Presenter
+import anystream.presentation.media.WatchedChanges
+import anystream.presentation.media.applyTo
 import anystream.presentation.search.SearchScreenModel.State
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -40,6 +43,7 @@ private const val SEARCH_LIMIT = 30
 
 data class SearchScreenProps(
     val session: SearchSession,
+    val changes: WatchedChanges,
 )
 
 /** What the user searches for and the last outcome, kept while other screens are open. */
@@ -58,6 +62,7 @@ class SearchSession {
     internal data class Outcome(
         val query: String,
         val state: State,
+        val revision: Int,
     )
 }
 
@@ -73,10 +78,23 @@ class SearchScreenPresenter(
         val outcome = session.outcome
         val isSearching = query.isNotEmpty() && outcome?.query != query
 
+        // Also when coming back, as titles may have been watched in between.
+        // Without clearing the outcome the results stay visible, also when loading them again fails.
+        val changes = props.changes
+        LaunchedEffect(session, changes.settledRevision) {
+            val current = session.outcome
+            if (current == null || current.state is State.LoadingFailed) return@LaunchedEffect
+            val revision = changes.revision
+            val state = search(current.query, onRetry = {})
+            if (state is State.LoadingFailed || session.outcome !== current) return@LaunchedEffect
+            session.outcome = current.copy(state = state, revision = revision)
+        }
+
         LaunchedEffect(session, query, isSearching) {
             if (!isSearching) return@LaunchedEffect
             delay(SEARCH_DEBOUNCE)
-            session.outcome = SearchSession.Outcome(query, search(query, onRetry = { session.outcome = null }))
+            val revision = changes.revision
+            session.outcome = SearchSession.Outcome(query, search(query, onRetry = { session.outcome = null }), revision)
         }
 
         return SearchScreenModel(
@@ -85,12 +103,15 @@ class SearchScreenPresenter(
                 query.isEmpty() -> State.Idle
 
                 // Results stay visible while the query is refined.
-                outcome != null && (!isSearching || outcome.state is State.Loaded) -> outcome.state
+                outcome != null && (!isSearching || outcome.state is State.Loaded) -> outcome.state.with(changes.since(outcome.revision))
 
                 else -> State.Loading
             },
             isSearching = isSearching,
             onQueryChanged = session::changeQuery,
+            onChange = changes::submit,
+            message = changes.message,
+            onMessageShown = { changes.message = null },
         )
     }
 
@@ -106,5 +127,19 @@ class SearchScreenPresenter(
         } catch (_: Throwable) {
             State.LoadingFailed(onRetry)
         }
+    }
+
+    private fun State.with(changes: List<WatchedChanges.Entry>): State {
+        if (this !is State.Loaded || changes.isEmpty()) return this
+        return State.Loaded(
+            SearchResponse(
+                movies = results.movies,
+                tvShows = results.tvShows,
+                episodes = results.episodes,
+                mediaLink = results.mediaLink,
+                userStates = changes.applyTo(results.userStates),
+                people = results.people,
+            ),
+        )
     }
 }

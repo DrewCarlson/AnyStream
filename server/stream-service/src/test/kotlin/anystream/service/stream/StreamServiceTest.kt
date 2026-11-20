@@ -97,6 +97,8 @@ private class FakeQueries(
 
     override suspend fun fetchMediaLink(mediaLinkId: MediaLinkId) = mediaLink
 
+    override suspend fun fetchPlaybackStates() = rows.toList()
+
     override suspend fun fetchPlaybackState(
         mediaLinkId: MediaLinkId,
         userId: UserId,
@@ -117,7 +119,14 @@ private class FakeQueries(
         return index != -1
     }
 
-    override suspend fun completePlayback(playbackState: PlaybackState) = rows.removeIf { it.id == playbackState.id }
+    val completed = CopyOnWriteArrayList<PlaybackStateId>()
+    val watched = CopyOnWriteArrayList<MetadataId>()
+
+    override suspend fun completePlayback(playbackState: PlaybackState): Boolean {
+        completed += playbackState.id
+        watched += playbackState.metadataId
+        return rows.removeIf { it.id == playbackState.id }
+    }
 }
 
 class StreamServiceTest :
@@ -136,10 +145,12 @@ class StreamServiceTest :
             updatedAt = Clock.System.now(),
         )
 
+        var currentTitle = savedState.metadataId
+
         fun createMediaLink(path: String) =
             mockk<MediaLink> {
                 every { filePath } returns path
-                every { metadataId } returns savedState.metadataId
+                every { metadataId } answers { currentTitle }
                 every { rootMetadataId } returns null
             }
 
@@ -153,6 +164,9 @@ class StreamServiceTest :
         beforeTest {
             rows.clear()
             rows += savedState
+            queries.completed.clear()
+            queries.watched.clear()
+            currentTitle = savedState.metadataId
         }
 
         val playsOriginal = PlaybackRequest(
@@ -299,6 +313,175 @@ class StreamServiceTest :
             val updatedAt = session.state.updatedAt
             service.updatePosition(session, 7.minutes)
             session.state.updatedAt shouldBe updatedAt
+            service.stopAll()
+        }
+
+        suspend fun StreamService.mark(isWatched: Boolean) =
+            changeWatched(userId, listOf(savedState.metadataId), isWatched) { rows.clear() }
+
+        suspend fun StreamService.remove() = removePositions(userId, listOf(savedState.metadataId)) { rows.clear() }
+
+        test("marking as watched is not undone by a running player") {
+            val service = serviceFor()
+            val session = service.start()
+            service.mark(isWatched = true)
+            service.updatePosition(session, 6.minutes)
+            service.updatePosition(session, 60.minutes)
+            rows.shouldBeEmpty()
+
+            // Another player starts over, but this one continues when it changes its quality.
+            val other = service.start()
+            other.state.position shouldBe Duration.ZERO
+            service.updatePosition(other, 2.minutes)
+            rows.single().position shouldBe 2.minutes
+            rows.clear()
+            val replaced = service.start(PlaybackRequest(replaces = session.token))
+            replaced.state.position shouldBe 60.minutes
+            service.updatePosition(replaced, 70.minutes)
+            rows.shouldBeEmpty()
+
+            service.closeSession(replaced)
+            queries.completed.shouldBeEmpty()
+            service.stopAll()
+        }
+
+        test("what is watched to the end after marking it counts once") {
+            val service = serviceFor()
+            val session = service.start()
+            service.mark(isWatched = true)
+            service.updatePosition(session, 99.minutes)
+            service.closeSession(session)
+            queries.completed.size shouldBe 1
+
+            val credits = service.start()
+            service.updatePosition(credits, 95.minutes)
+            service.mark(isWatched = true)
+            service.updatePosition(credits, 98.minutes)
+            service.closeSession(credits)
+            queries.completed.size shouldBe 1
+            rows.shouldBeEmpty()
+        }
+
+        test("closing a player at the end does not undo marking as unwatched") {
+            val service = serviceFor()
+            val session = service.start()
+            service.updatePosition(session, 95.minutes)
+            service.mark(isWatched = false)
+            service.updatePosition(session, 98.minutes)
+            rows.shouldBeEmpty()
+
+            // It is watched again from an earlier position.
+            service.updatePosition(session, 10.minutes)
+            rows.single().position shouldBe 10.minutes
+            service.mark(isWatched = false)
+            service.updatePosition(session, 98.minutes)
+            service.closeSession(session)
+            queries.completed.size shouldBe 1
+
+            val credits = service.start()
+            service.updatePosition(credits, 95.minutes)
+            service.mark(isWatched = false)
+            service.closeSession(credits)
+            queries.completed.size shouldBe 1
+        }
+
+        test("a removed position stays away until the player has moved on") {
+            val service = serviceFor()
+            val session = service.start()
+            service.updatePosition(session, 20.minutes)
+            service.remove()
+            service.updatePosition(session, 20.minutes + 30.seconds)
+            rows.shouldBeEmpty()
+            service.updatePosition(session, 22.minutes)
+            rows.single().position shouldBe 22.minutes
+
+            service.updatePosition(session, 95.minutes)
+            service.remove()
+            service.closeSession(session)
+            queries.completed.size shouldBe 1
+        }
+
+        test("removing a position keeps an earlier decision about the title") {
+            val service = serviceFor()
+            val credits = service.start()
+            service.updatePosition(credits, 95.minutes)
+            service.mark(isWatched = false)
+            service.remove()
+            service.closeSession(credits)
+            queries.completed.shouldBeEmpty()
+
+            val session = service.start()
+            service.updatePosition(session, 30.minutes)
+            service.mark(isWatched = true)
+            service.remove()
+            service.updatePosition(session, 32.minutes)
+            service.updatePosition(session, 40.minutes)
+            rows.shouldBeEmpty()
+
+            // The end counts again when the player went back before the removal.
+            val again = service.start()
+            service.updatePosition(again, 95.minutes)
+            service.mark(isWatched = false)
+            service.updatePosition(again, 94.minutes)
+            service.updatePosition(again, 50.minutes)
+            service.remove()
+            service.updatePosition(again, 95.minutes)
+            service.closeSession(again)
+            queries.completed.size shouldBe 1
+            service.stopAll()
+        }
+
+        test("a file that was matched to another title counts for that one") {
+            val service = serviceFor()
+            currentTitle = MetadataId("other")
+            val stale = service.start()
+            stale.state.metadataId shouldBe currentTitle
+            service.updatePosition(stale, 95.minutes)
+            service.closeSession(stale)
+            queries.watched shouldBe listOf(currentTitle)
+
+            // It is matched while a player is open that has no stored position.
+            val open = service.start()
+            currentTitle = MetadataId("another")
+            service.updatePosition(open, 5.minutes)
+            rows.single().metadataId shouldBe currentTitle
+            service.changeWatched(userId, listOf(currentTitle), isWatched = true) { rows.clear() }
+            service.updatePosition(open, 7.minutes)
+            rows.shouldBeEmpty()
+            service.updatePosition(open, 95.minutes)
+            service.closeSession(open)
+            queries.watched.last() shouldBe currentTitle
+        }
+
+        test("what was watched to the end before the server died is completed") {
+            fun state(
+                id: String,
+                position: Duration,
+                runtime: Duration = 100.minutes,
+                age: Duration = Duration.ZERO,
+            ) = savedState.copy(
+                id = PlaybackStateId(id),
+                position = position,
+                runtime = runtime,
+                updatedAt = savedState.updatedAt - age,
+            )
+            rows += listOf(
+                state("late", 99.minutes),
+                state("early", 95.minutes, age = 1.minutes),
+                state("unknown", 95.minutes, runtime = Duration.ZERO),
+            )
+            serviceFor().completeInterrupted()
+            queries.completed.map { it.value } shouldBe listOf("early", "late")
+            rows.map { it.id.value } shouldBe listOf("state", "unknown")
+        }
+
+        test("marking a title leaves the players of other users and titles alone") {
+            val service = serviceFor()
+            val session = service.start()
+            service.changeWatched(UserId("other"), listOf(savedState.metadataId), isWatched = true) {}
+            service.changeWatched(userId, listOf(MetadataId("other")), isWatched = true) {}
+            service.updatePosition(session, 30.minutes)
+            rows.single().position shouldBe 30.minutes
             service.stopAll()
         }
 

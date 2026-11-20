@@ -19,6 +19,7 @@ package anystream.presentation.library
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -26,27 +27,48 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.models.Library
+import anystream.models.LibraryFilters
 import anystream.models.LibraryId
+import anystream.models.LibraryQuery
+import anystream.models.MediaItem
 import anystream.models.MediaKind
+import anystream.models.MetadataId
+import anystream.models.UserMediaState
 import anystream.models.api.Notification
 import anystream.models.toMediaItems
+import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
+import anystream.presentation.media.CardFactory
+import anystream.presentation.media.WatchedChanges
+import anystream.presentation.media.applyTo
+import anystream.presentation.media.changedIds
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class LibraryScreenProps(
     val libraryId: LibraryId,
+    val changes: WatchedChanges,
+    val session: LibrarySession? = null,
+    val lastLoaded: LastLoaded = LastLoaded(),
 )
 
 private const val REFETCH_DEBOUNCE_MS = 500L
+
+private const val PAGE_SIZE = 120
 
 @SingleIn(AppScope::class)
 @Inject
@@ -59,13 +81,14 @@ class LibraryScreenPresenter(
         val library = libraries.firstOrNull { it.id == props.libraryId }
         var retryTick by remember { mutableIntStateOf(0) }
         val onRetry = remember { { retryTick += 1 } }
+        val session = props.session ?: remember(props.libraryId) { LibrarySession() }
 
         // Changing library or retrying starts over from Loading.
         return key(props.libraryId, library, retryTick) {
             if (library == null) {
                 findLibrary(props.libraryId, onRetry)
             } else {
-                loadItems(library, onRetry)
+                loadItems(library, session, props.changes, props.lastLoaded, onRetry)
             }
         }
     }
@@ -92,11 +115,29 @@ class LibraryScreenPresenter(
         return state
     }
 
+    private data class Content(
+        val query: LibraryQuery,
+        val refetchTick: Int,
+        val revision: Int,
+        val page: Page,
+        val filters: LibraryFilters?,
+    )
+
+    private data class Page(
+        val items: List<MediaItem>,
+        val userStates: Map<MetadataId, UserMediaState>,
+        val total: Int,
+    )
+
     @Composable
     private fun loadItems(
         library: Library,
+        session: LibrarySession,
+        changes: WatchedChanges,
+        lastLoaded: LastLoaded,
         onRetry: () -> Unit,
     ): LibraryScreenModel {
+        val scope = rememberCoroutineScope()
         var refetchTick by remember { mutableIntStateOf(0) }
         @OptIn(FlowPreview::class)
         LaunchedEffect(Unit) {
@@ -106,26 +147,161 @@ class LibraryScreenPresenter(
                 .collect { refetchTick += 1 }
         }
 
-        val state by produceState<LibraryScreenModel>(LibraryScreenModel.Loading, refetchTick) {
-            value = try {
-                val items = when (library.mediaKind) {
-                    MediaKind.MOVIE -> client.library.getMovies(library.id).toMediaItems()
-                    MediaKind.TV -> client.library.getTvShows(library.id).toMediaItems()
-                    MediaKind.MUSIC -> emptyList()
-                    else -> null
+        // One at a time, a page has to continue the items it is added to.
+        val requests = remember { Mutex() }
+        var content by remember { mutableStateOf(lastLoaded.content as? Content) }
+        var isUpToDate by remember { mutableStateOf(false) }
+        var message by remember { mutableStateOf<String?>(null) }
+        var hasFailed by remember { mutableStateOf(false) }
+        var isRefreshing by remember { mutableStateOf(false) }
+        var isLoadingMore by remember { mutableStateOf(false) }
+        var hasLoadingMoreFailed by remember { mutableStateOf(false) }
+
+        val query = session.query
+        LaunchedEffect(session, query, refetchTick, changes.settledRevision) {
+            requests.withLock {
+                val shown = content
+                val revision = changes.revision
+                if (isUpToDate && shown?.query == query && shown.refetchTick == refetchTick && shown.revision == revision) {
+                    return@LaunchedEffect
                 }
-                if (items != null) {
-                    LibraryScreenModel.Loaded(library, items)
-                } else {
-                    LibraryScreenModel.LoadingFailed(onRetry)
+                try {
+                    content = coroutineScope {
+                        val filters = async { loadFilters(library) ?: shown?.filters }
+                        val count = if (shown == null || shown.query == query) session.itemCount else 0
+                        val page = loadPage(library, query, offset = 0, limit = count.coerceAtLeast(PAGE_SIZE))
+                        Content(query, refetchTick, revision, page, filters.await())
+                    }
+                    isUpToDate = true
+                    hasLoadingMoreFailed = false
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    if (shown == null || !isUpToDate) {
+                        content = null
+                        hasFailed = true
+                    } else {
+                        if (shown.query != query || isRefreshing) message = "Couldn't update the library."
+                        session.query = shown.query
+                    }
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                // Outdated content is better than none.
-                value.takeIf { it is LibraryScreenModel.Loaded } ?: LibraryScreenModel.LoadingFailed(onRetry)
+                isRefreshing = false
             }
         }
-        return state
+        SideEffect {
+            lastLoaded.content = content
+            content?.let { session.itemCount = it.page.items.size }
+        }
+
+        fun loadMore() {
+            if (isLoadingMore) return
+            isLoadingMore = true
+            hasLoadingMoreFailed = false
+            scope.launch {
+                requests.withLock {
+                    val shown = content ?: return@withLock
+                    if (shown.query != session.query) return@withLock
+                    try {
+                        val page = loadPage(library, shown.query, offset = shown.page.items.size, limit = PAGE_SIZE)
+                        content = shown.copy(page = shown.page + page)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        hasLoadingMoreFailed = true
+                    }
+                }
+                isLoadingMore = false
+            }
+        }
+
+        val shown = content ?: return if (hasFailed) LibraryScreenModel.LoadingFailed(onRetry) else LibraryScreenModel.Loading
+        val pending = changes.since(shown.revision)
+        val changedIds = pending.changedIds
+        val userStates = pending.applyTo(shown.page.userStates)
+        val items = remember(shown, userStates) {
+            shown.page.items.filterNot { item ->
+                item.mediaId in changedIds &&
+                    shown.query.watched != null &&
+                    shown.query.watched != (userStates[item.mediaId]?.isWatched == true)
+            }
+        }
+        return LibraryScreenModel.Loaded(
+            library = library,
+            mediaItems = items,
+            userStates = userStates,
+            cards = remember(items, userStates) { items.map(CardFactory(userStates)::libraryItem) },
+            total = shown.page.total - (shown.page.items.size - items.size),
+            filters = shown.filters,
+            query = query,
+            loadedQuery = shown.query,
+            onQueryChange = { session.query = it },
+            paging = when {
+                shown.page.items.size >= shown.page.total -> Paging.COMPLETE
+                isLoadingMore -> Paging.LOADING
+                hasLoadingMoreFailed -> Paging.FAILED
+                else -> Paging.READY
+            },
+            onLoadMore = ::loadMore,
+            isRefreshing = isRefreshing,
+            onRefresh = {
+                isRefreshing = true
+                refetchTick += 1
+            },
+            onChange = changes::submit,
+            message = message ?: changes.message,
+            onMessageShown = { if (message != null) message = null else changes.message = null },
+        )
     }
+
+    /** Older servers don't have them. */
+    private suspend fun loadFilters(library: Library): LibraryFilters? {
+        if (library.mediaKind == MediaKind.MUSIC) return null
+        return try {
+            client.library.getLibraryFilters(library.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private suspend fun loadPage(
+        library: Library,
+        query: LibraryQuery,
+        offset: Int,
+        limit: Int,
+    ): Page =
+        when (library.mediaKind) {
+            MediaKind.MOVIE -> {
+                val response = client.library.getMovies(library.id, offset, limit, query)
+                val items = response.toMediaItems()
+                // Without more items there would be no end of loading.
+                val total = if (items.isEmpty()) offset else response.total
+                Page(items, response.userStates, total)
+            }
+
+            MediaKind.TV -> {
+                val response = client.library.getTvShows(library.id, offset, limit, query)
+                val items = response.toMediaItems()
+                // Older servers don't have pages and send all shows at once.
+                val total = if (items.isEmpty()) offset else response.total ?: items.size
+                Page(items, response.userStates, total)
+            }
+
+            MediaKind.MUSIC -> {
+                Page(emptyList(), emptyMap(), 0)
+            }
+
+            else -> {
+                error("Unsupported library: ${library.mediaKind}")
+            }
+        }
+
+    /** Titles can move to the next page while others are added. */
+    private operator fun Page.plus(next: Page): Page =
+        Page(
+            items = (items + next.items).distinctBy(MediaItem::mediaId),
+            userStates = userStates + next.userStates,
+            total = next.total,
+        )
 }

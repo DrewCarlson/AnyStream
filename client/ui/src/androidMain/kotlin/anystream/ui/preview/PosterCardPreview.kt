@@ -41,5 +41,5 @@ private fun PosterCardPreview() =
 @Composable
 private fun MediaCarousel_Preview() =
     AppTheme {
-        MediaCarousel(rememberPagerState(0) { 5 }, media = listOf(), onClick = {})
+        MediaCarousel(rememberPagerState(0) { 5 }, movies = listOf(), onClick = {})
     }

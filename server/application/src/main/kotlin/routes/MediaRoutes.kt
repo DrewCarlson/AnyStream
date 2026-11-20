@@ -26,11 +26,13 @@ import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.RemoteId
 import anystream.models.api.*
+import anystream.service.stream.WatchedStateService
 import anystream.util.isRemoteId
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.ktor.http.HttpStatusCode.Companion.NoContent
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.server.auth.*
 import io.ktor.server.response.*
@@ -47,6 +49,7 @@ class MediaRoutes(
     private val core: CoreMetadataService,
     private val queries: MetadataDbQueries,
     private val metadataDao: MetadataDao,
+    private val watchedStateService: WatchedStateService,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/media") {
@@ -54,6 +57,9 @@ class MediaRoutes(
                 withAnyPermission(Permission.ViewCollection) {
                     route("/{metadataId}") {
                         get { getMedia() }
+                        put("/watched") { setWatched(isWatched = true) }
+                        delete("/watched") { setWatched(isWatched = false) }
+                        delete("/progress") { removeFromWatching() }
                     }
                 }
 
@@ -102,5 +108,17 @@ class MediaRoutes(
         } else {
             call.respond(response)
         }
+    }
+
+    suspend fun RoutingContext.setWatched(isWatched: Boolean) {
+        val metadataId = MetadataId(call.parameters["metadataId"]!!)
+        val isKnown = watchedStateService.setWatched(checkNotNull(currentUserId()), metadataId, isWatched)
+        call.respond(if (isKnown) NoContent else NotFound)
+    }
+
+    suspend fun RoutingContext.removeFromWatching() {
+        val metadataId = MetadataId(call.parameters["metadataId"]!!)
+        val isKnown = watchedStateService.removeFromWatching(checkNotNull(currentUserId()), metadataId)
+        call.respond(if (isKnown) NoContent else NotFound)
     }
 }

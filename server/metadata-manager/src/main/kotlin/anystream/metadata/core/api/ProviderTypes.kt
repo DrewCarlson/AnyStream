@@ -75,12 +75,19 @@ sealed interface ProviderRecord {
         val companies: List<String> = emptyList(),
         val credits: List<ProviderCredit> = emptyList(),
         val images: List<ProviderImageSource> = emptyList(),
+        val ratings: List<ProviderRating> = emptyList(),
+        /** The id of a YouTube video. */
+        val trailerId: String? = null,
+        val collection: ProviderCollection? = null,
+        /** Similar titles, best first. */
+        val recommendations: List<RemoteId> = emptyList(),
     ) : ProviderRecord
 
     @Serializable
     data class TvShow(
         override val remoteId: RemoteId,
         val title: String,
+        val originalTitle: String? = null,
         val overview: String? = null,
         val status: String? = null,
         val firstAirDate: Instant? = null,
@@ -93,6 +100,11 @@ sealed interface ProviderRecord {
         val networks: List<String> = emptyList(),
         val credits: List<ProviderCredit> = emptyList(),
         val images: List<ProviderImageSource> = emptyList(),
+        val ratings: List<ProviderRating> = emptyList(),
+        /** The id of a YouTube video. */
+        val trailerId: String? = null,
+        /** Similar titles, best first. */
+        val recommendations: List<RemoteId> = emptyList(),
         val seasons: List<TvSeason> = emptyList(),
     ) : ProviderRecord
 
@@ -139,6 +151,21 @@ data class ProviderCredit(
 
 @Serializable
 enum class ProviderCreditType { CAST, CREW }
+
+@Serializable
+data class ProviderRating(
+    val source: String,
+    /** In the scale of the source. */
+    val value: Double,
+    val votes: Int? = null,
+)
+
+@Serializable
+data class ProviderCollection(
+    val remoteId: String,
+    val name: String,
+    val movies: List<RemoteId> = emptyList(),
+)
 
 @Serializable
 data class ProviderImageSource(

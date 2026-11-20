@@ -17,6 +17,9 @@
  */
 package anystream.db
 
+import anystream.db.tables.references.HIDDEN_NEXT_UP
+import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.tables.references.WATCHED_MEDIA
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
@@ -27,6 +30,8 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.`val`
+import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -65,5 +70,76 @@ class WatchedMediaDao(
                 WATCHED_MEDIA.METADATA_ID.`in`(metadataIds),
             ).awaitInto<WatchedMedia>()
             .associate { it.metadataId to it.watchedAt }
+    }
+
+    /** Mark movies and episodes, or remove their marks. Either way their positions are forgotten. */
+    suspend fun setWatched(
+        userId: UserId,
+        metadataIds: List<MetadataId>,
+        isWatched: Boolean,
+    ) {
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            if (isWatched) {
+                val now = Clock.System.now()
+                tx
+                    .insertInto(WATCHED_MEDIA, WATCHED_MEDIA.USER_ID, WATCHED_MEDIA.METADATA_ID, WATCHED_MEDIA.WATCHED_AT)
+                    .select(
+                        tx
+                            .select(
+                                `val`(userId, WATCHED_MEDIA.USER_ID),
+                                METADATA.ID,
+                                `val`(now, WATCHED_MEDIA.WATCHED_AT),
+                            ).from(METADATA)
+                            .where(METADATA.ID.`in`(metadataIds)),
+                    ).onConflict(WATCHED_MEDIA.USER_ID, WATCHED_MEDIA.METADATA_ID)
+                    .doUpdate()
+                    .set(WATCHED_MEDIA.WATCHED_AT, now)
+                    .awaitFirstOrNull()
+            } else {
+                tx
+                    .deleteFrom(WATCHED_MEDIA)
+                    .where(WATCHED_MEDIA.USER_ID.eq(userId), WATCHED_MEDIA.METADATA_ID.`in`(metadataIds))
+                    .awaitFirstOrNull()
+            }
+            tx.deletePositions(userId, metadataIds)
+        }
+    }
+
+    /**
+     * Forget the positions of movies and episodes.
+     *
+     * @param showId a show that isn't next up until something of it is watched again.
+     */
+    suspend fun removePositions(
+        userId: UserId,
+        metadataIds: List<MetadataId>,
+        showId: MetadataId? = null,
+    ) {
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            tx.deletePositions(userId, metadataIds)
+            if (showId != null) {
+                val now = Clock.System.now()
+                tx
+                    .insertInto(HIDDEN_NEXT_UP)
+                    .set(HIDDEN_NEXT_UP.USER_ID, userId)
+                    .set(HIDDEN_NEXT_UP.METADATA_ID, showId)
+                    .set(HIDDEN_NEXT_UP.HIDDEN_AT, now)
+                    .onConflict(HIDDEN_NEXT_UP.USER_ID, HIDDEN_NEXT_UP.METADATA_ID)
+                    .doUpdate()
+                    .set(HIDDEN_NEXT_UP.HIDDEN_AT, now)
+                    .awaitFirstOrNull()
+            }
+        }
+    }
+
+    private suspend fun DSLContext.deletePositions(
+        userId: UserId,
+        metadataIds: List<MetadataId>,
+    ) {
+        deleteFrom(PLAYBACK_STATE)
+            .where(PLAYBACK_STATE.USER_ID.eq(userId), PLAYBACK_STATE.METADATA_ID.`in`(metadataIds))
+            .awaitFirstOrNull()
     }
 }

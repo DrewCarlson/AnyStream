@@ -20,12 +20,16 @@ package anystream.models.api
 import anystream.models.CastCredit
 import anystream.models.CrewCredit
 import anystream.models.Genre
+import anystream.models.LibraryId
+import anystream.models.MediaExtras
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
 import anystream.models.Movie
 import anystream.models.PlaybackState
 import anystream.models.ProductionCompany
 import anystream.models.StreamEncoding
+import anystream.models.UserMediaState
 import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.Serializable
 
@@ -40,6 +44,11 @@ class MovieResponse(
     override val cast: List<CastCredit> = emptyList(),
     override val crew: List<CrewCredit> = emptyList(),
     val playbackState: PlaybackState? = null,
+    /** Of the user who asked, for every title in this response. Empty for older servers. */
+    val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
+    val extras: MediaExtras = MediaExtras(),
+    /** Where the files are, null without any and for older servers. */
+    val libraryId: LibraryId? = null,
 ) : MediaLookupResponse {
     override val title: String = movie.title
 }

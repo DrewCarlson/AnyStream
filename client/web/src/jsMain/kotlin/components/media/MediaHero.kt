@@ -24,18 +24,163 @@ import anystream.components.LinkedText
 import anystream.components.rememberContextMenuState
 import anystream.models.*
 import anystream.models.api.EpisodeResponse
+import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
 import anystream.playerMediaLinkId
 import anystream.presentation.media.PlayModel
 import anystream.presentation.model.MenuOptionModel
+import anystream.startOver
 import anystream.state.LocalMediaImageVersions
+import anystream.util.clockTimeAfter
+import anystream.util.toAddressQuery
 import app.softwork.routingcompose.Router
+import js.uri.encodeURIComponent
+import kotlinx.browser.window
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.web.attributes.disabled
+import org.jetbrains.compose.web.attributes.selected
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLElement
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 @Composable
 internal fun MediaHero(
+    details: MediaDetails,
+    play: PlayModel?,
+    isWatched: Boolean,
+    onWatchedChange: (Boolean) -> Unit,
+    options: List<MenuOptionModel>,
+    onFiles: () -> Unit,
+) {
+    var selectedFile by remember { mutableStateOf<MediaLinkId?>(null) }
+    val current = selectedFile?.let { play?.forFile(it) } ?: play
+    val streams = details.response.streamEncodings[current?.mediaLinkId].orEmpty()
+    val isVideo = details.response is MovieResponse || details.response is EpisodeResponse
+    Section({ classes("as-media-hero") }) {
+        MediaBackButton()
+        Div({ classes("as-media-hero-content") }) {
+            Div({ classes("as-media-poster") }) { MediaArtwork(details.posterId, "poster", details.title, 600) }
+            Div({ classes("as-media-heading") }) {
+                Div({ classes("as-media-badges") }) {
+                    Span({ classes("as-media-kind") }) { Text(details.label) }
+                    streams.video()?.quality()?.let { Span { Text(it) } }
+                    details.rating?.takeIf(String::isNotBlank)?.let { Span({ attr("aria-label", "Rated $it") }) { Text(it) } }
+                }
+                if (details.response is EpisodeResponse || details.response is SeasonResponse) {
+                    LinkedText("/media/${details.rootId}", attrs = { classes("as-media-parent") }) { Text(details.item.contentTitle) }
+                }
+                H1 { Text(details.title) }
+                details.originalTitle?.let { P({ classes("as-media-original-title") }) { Text("Original title: $it") } }
+                (details.response as? EpisodeResponse)?.episode?.let { episode ->
+                    P({ classes("as-media-subtitle") }) {
+                        LinkedText("/media/${episode.seasonId}") {
+                            Text(if (episode.seasonNumber == 0) "Specials" else "Season ${episode.seasonNumber}")
+                        }
+                        Text(" · Episode ${episode.number}")
+                    }
+                }
+                Div({ classes("as-media-meta") }) {
+                    details.facts.forEach { Span { Text(it) } }
+                    if (isVideo && current != null && current.remaining == null) details.runtime?.let { Span { EndTime(it) } }
+                }
+                if (details.item.genres.isNotEmpty()) {
+                    Div({ classes("as-media-genres") }) { details.item.genres.forEach { GenreLink(it, details) } }
+                }
+                if (details.ratings.isNotEmpty()) MediaRatings(details)
+                Div({ classes("as-media-actions") }) {
+                    Button({
+                        classes("as-media-play")
+                        if (current == null) disabled()
+                        onClick { playerMediaLinkId.value = current?.mediaLinkId }
+                    }) {
+                        MediaIcon("play-fill")
+                        Text(current?.label ?: "Unavailable")
+                    }
+                    if (current?.progress != null) {
+                        MediaAction("Start over", "arrow-counterclockwise") { startOver(current.mediaLinkId) }
+                    }
+                    MediaAction(
+                        label = if (isWatched) "Watched" else "Mark watched",
+                        icon = if (isWatched) "check-circle-fill" else "check-circle",
+                        description = if (isWatched) "Watched, mark as unwatched" else null,
+                        isActive = isWatched,
+                    ) { onWatchedChange(!isWatched) }
+                    details.extras.trailerId?.let { id ->
+                        A("https://www.youtube.com/watch?v=${encodeURIComponent(id)}", {
+                            classes("as-media-action")
+                            attr("target", "_blank")
+                            attr("rel", "noopener noreferrer")
+                            attr("aria-label", "Trailer, opens YouTube in a new tab")
+                        }) {
+                            MediaIcon("film")
+                            Span { Text("Trailer") }
+                        }
+                    }
+                    if (options.isNotEmpty()) MediaMenu(details, current, options, onFiles)
+                }
+                val remaining = current?.remaining
+                if (current?.progress != null && remaining != null) {
+                    Div({ classes("as-media-resume") }) {
+                        Progress({
+                            attr("max", "1")
+                            attr("value", current.progress.toString())
+                            attr("aria-label", "Playback progress")
+                        })
+                        Span { Text("${remaining.asFriendlyString().ifBlank { "Less than a minute" }} left") }
+                        Span { EndTime(remaining) }
+                    }
+                }
+                if (current == null) P({ classes("as-media-availability") }) { Text("No playable file available in your library.") }
+                val files = details.response.mediaLinks.filter { it.canPlay() }
+                if (isVideo && current != null && files.size > 1) {
+                    Label(null, { classes("as-media-version") }) {
+                        Span { Text("Version") }
+                        Select({ onChange { selectedFile = MediaLinkId(it.value!!) } }) {
+                            files.forEach { file ->
+                                Option(file.id.value, { if (file.id == current.mediaLinkId) selected() }) {
+                                    Text(file.versionLabel(details.response.streamEncodings[file.id].orEmpty()))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MediaBackButton() {
+    val router = Router.current
+    Button({
+        classes("as-media-back")
+        attr("aria-label", "Back")
+        onClick { if (window.history.length > 1) window.history.back() else router.navigate("/home") }
+    }) { MediaIcon("chevron-left") }
+}
+
+@Composable
+private fun MediaAction(
+    label: String,
+    icon: String,
+    description: String? = null,
+    isActive: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Button({
+        classes("as-media-action")
+        if (isActive) classes("is-active")
+        description?.let { attr("aria-label", it) }
+        onClick { onClick() }
+    }) {
+        MediaIcon(icon)
+        Span { Text(label) }
+    }
+}
+
+@Composable
+private fun MediaMenu(
     details: MediaDetails,
     play: PlayModel?,
     options: List<MenuOptionModel>,
@@ -44,96 +189,93 @@ internal fun MediaHero(
     val router = Router.current
     val menu = rememberContextMenuState()
     var anchor by remember { mutableStateOf<HTMLElement?>(null) }
-    val item = details.item
-    val streams = details.response.streamEncodings[play?.mediaLinkId].orEmpty()
-    Section({ classes("as-media-hero") }) {
-        Button({
-            classes("as-media-back")
-            attr("aria-label", "Back")
-            onClick {
-                if (kotlinx.browser.window.history.length > 1) {
-                    kotlinx.browser.window.history
-                        .back()
-                } else {
-                    router.navigate("/home")
-                }
-            }
-        }) { MediaIcon("chevron-left") }
-        Div({ classes("as-media-hero-content") }) {
-            Div({ classes("as-media-poster") }) { MediaArtwork(details.posterId, "poster", details.title, 600) }
-            Div({ classes("as-media-heading") }) {
-                Div({ classes("as-media-badges") }) {
-                    Span({ classes("as-media-kind") }) { Text(details.label) }
-                    streams.video()?.quality()?.let { Span { Text(it) } }
-                    details.rating?.takeIf(String::isNotBlank)?.let { Span { Text(it) } }
-                }
-                if (details.response is EpisodeResponse || details.response is SeasonResponse) {
-                    LinkedText("/media/${details.rootId}", attrs = { classes("as-media-parent") }) { Text(item.contentTitle) }
-                }
-                H1 { Text(details.title) }
-                details.subtitle?.let { P({ classes("as-media-subtitle") }) { Text(it) } }
-                Div({ classes("as-media-meta") }) { details.facts.forEach { Span { Text(it) } } }
-                Div({ classes("as-media-actions") }) {
-                    Button({
-                        classes("as-media-play")
-                        if (play == null) disabled()
-                        onClick { playerMediaLinkId.value = play?.mediaLinkId }
-                    }) {
-                        MediaIcon("play-fill")
-                        Text(play?.label ?: "Unavailable")
-                    }
-                    if (options.isNotEmpty()) {
-                        Button({
-                            classes("as-media-action")
-                            attr("aria-label", "More options")
-                            attr("aria-haspopup", "menu")
-                            attr("aria-expanded", menu.isOpen.toString())
-                            ref {
-                                anchor = it
-                                onDispose { anchor = null }
-                            }
-                            onClick {
-                                anchor?.let { element ->
-                                    menu.openFrom(
-                                        element,
-                                        options.map { option ->
-                                            if (option.label == "Fix Match") {
-                                                ContextMenuItem.action("Fix match", icon = "bi-search", onClick = {
-                                                    if (details.response is anystream.models.api.MovieResponse ||
-                                                        details.response is EpisodeResponse
-                                                    ) {
-                                                        play?.let { router.navigate("/settings/library/items/${it.mediaLinkId}") }
-                                                            ?: onFiles()
-                                                    } else {
-                                                        onFiles()
-                                                    }
-                                                })
-                                            } else {
-                                                ContextMenuItem.action(option.label, onClick = option.onClick)
-                                            }
-                                        },
-                                    )
+    Button({
+        classes("as-media-action")
+        attr("aria-label", "More options")
+        attr("aria-haspopup", "menu")
+        attr("aria-expanded", menu.isOpen.toString())
+        ref {
+            anchor = it
+            onDispose { anchor = null }
+        }
+        onClick {
+            anchor?.let { element ->
+                menu.openFrom(
+                    element,
+                    options.map { option ->
+                        if (option.label == "Fix Match") {
+                            ContextMenuItem.action("Fix match", icon = "bi-search", onClick = {
+                                if (details.response is MovieResponse || details.response is EpisodeResponse) {
+                                    play?.let { router.navigate("/settings/library/items/${it.mediaLinkId}") } ?: onFiles()
+                                } else {
+                                    onFiles()
                                 }
-                            }
-                        }) {
-                            MediaIcon("three-dots")
-                            Span { Text("More") }
+                            })
+                        } else {
+                            ContextMenuItem.action(option.label, onClick = option.onClick)
                         }
-                        menu.Render()
-                    }
+                    },
+                )
+            }
+        }
+    }) {
+        MediaIcon("three-dots")
+        Span { Text("More") }
+    }
+    menu.Render()
+}
+
+/** When [duration] is over if it starts now. */
+@Composable
+private fun EndTime(duration: Duration) {
+    val time by produceState(clockTimeAfter(duration), duration) {
+        while (true) {
+            value = clockTimeAfter(duration)
+            delay(10.seconds)
+        }
+    }
+    Text("Ends at $time")
+}
+
+/** Leads to the titles of the library with the same genre. */
+@Composable
+internal fun GenreLink(
+    genre: Genre,
+    details: MediaDetails,
+) {
+    val libraries by LocalAnyStreamClient.current.library.libraries
+        .collectAsState()
+    val kind = if (details.item.mediaType == MediaType.MOVIE) MediaKind.MOVIE else MediaKind.TV
+    // Older servers don't send it.
+    val libraryId = details.libraryId ?: libraries.firstOrNull { it.mediaKind == kind }?.id
+    if (libraryId == null) {
+        Span { Text(genre.name) }
+    } else {
+        LinkedText("/library/$libraryId${LibraryQuery(genre = genre.id).toAddressQuery()}") { Text(genre.name) }
+    }
+}
+
+@Composable
+private fun MediaRatings(details: MediaDetails) {
+    Ul({
+        classes("as-media-ratings")
+        attr("aria-label", "Ratings")
+    }) {
+        details.ratings.forEach { rating ->
+            Li({ rating.votes?.let { title("$it votes") } }) {
+                val content = @Composable {
+                    Span({ classes("as-media-muted") }) { Text(rating.sourceName) }
+                    B { Text(rating.text()) }
                 }
-                val remaining = play?.remaining
-                if (play?.progress != null && remaining != null) {
-                    Div({ classes("as-media-resume") }) {
-                        Progress({
-                            attr("max", "1")
-                            attr("value", play.progress.toString())
-                            attr("aria-label", "Playback progress")
-                        })
-                        Span { Text("${remaining.asFriendlyString()} left") }
-                    }
+                val url = details.ratingUrl(rating)
+                if (url == null) {
+                    content()
+                } else {
+                    A(url, {
+                        attr("target", "_blank")
+                        attr("rel", "noopener noreferrer")
+                    }) { content() }
                 }
-                if (play == null) P({ classes("as-media-availability") }) { Text("No playable file available in your library.") }
             }
         }
     }

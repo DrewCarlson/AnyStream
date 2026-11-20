@@ -20,10 +20,12 @@ package anystream.presentation.media
 import anystream.models.Episode
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
 import anystream.models.PlaybackState
 import anystream.models.StreamEncoding
 import anystream.models.StreamEncodingType
 import anystream.models.TvSeason
+import anystream.models.UserMediaState
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
@@ -44,27 +46,41 @@ private val MediaLink.isReady: Boolean
 private val PlaybackState.progress: Float?
     get() = if (runtime.isPositive()) completedPercent else null
 
-/** What the main button of a title plays, null without a file. */
-fun MediaLookupResponse.toPlayModel(): PlayModel? =
+internal fun MediaLookupResponse.playableFiles(): List<MediaLink> =
+    mediaLinks.filter(MediaLink::isPlayable).sortedByDescending(MediaLink::isReady)
+
+/**
+ * What the main button of a title plays, null without a file.
+ *
+ * @param fileId the file chosen by the user, if any.
+ * @param marked the titles whose positions were forgotten since this was loaded.
+ */
+fun MediaLookupResponse.toPlayModel(
+    fileId: MediaLinkId? = null,
+    marked: Set<MetadataId> = emptySet(),
+): PlayModel? =
     when (this) {
-        is MovieResponse -> findPlayModel(mediaLinks, playbackState)
+        is MovieResponse -> findPlayModel(fileId, playbackState.takeUnless { movie.id in marked })
 
-        is EpisodeResponse -> findPlayModel(mediaLinks, playbackState)
+        is EpisodeResponse -> findPlayModel(fileId, playbackState.takeUnless { episode.isPartOf(marked) })
 
-        is TvShowResponse -> upNext?.toPlayModel()
+        is TvShowResponse -> upNext?.toPlayModel(marked)
 
         // Older servers don't send what is up next.
-        is SeasonResponse -> (upNext ?: findFirstEpisode())?.toPlayModel()
+        is SeasonResponse -> (upNext ?: findFirstEpisode())?.toPlayModel(marked)
     }
 
-private fun findPlayModel(
-    mediaLinks: List<MediaLink>,
+private fun MediaLookupResponse.findPlayModel(
+    fileId: MediaLinkId?,
     playbackState: PlaybackState?,
 ): PlayModel? {
-    val playable = mediaLinks.filter(MediaLink::isPlayable).sortedByDescending(MediaLink::isReady)
-    val resumed = playable.firstOrNull { it.id == playbackState?.mediaLinkId }
-    val link = resumed ?: playable.firstOrNull() ?: return null
-    return createPlayModel(link.id, playbackState.takeIf { resumed != null })
+    val playable = playableFiles()
+    val link = playable.firstOrNull { it.id == fileId }
+        ?: playable.firstOrNull { it.id == playbackState?.mediaLinkId }
+        ?: playable.firstOrNull()
+        ?: return null
+    // Every file has its own position.
+    return createPlayModel(link.id, playbackState?.takeIf { it.mediaLinkId == link.id })
 }
 
 private fun SeasonResponse.findFirstEpisode(): UpNext? =
@@ -72,7 +88,8 @@ private fun SeasonResponse.findFirstEpisode(): UpNext? =
         mediaLinkMap[episode.id]?.takeIf(MediaLink::isPlayable)?.let { UpNext(episode, it.id) }
     }
 
-private fun UpNext.toPlayModel(): PlayModel = createPlayModel(mediaLinkId, playbackState, episode)
+private fun UpNext.toPlayModel(marked: Set<MetadataId>): PlayModel =
+    createPlayModel(mediaLinkId, playbackState.takeUnless { episode.isPartOf(marked) }, episode)
 
 private fun createPlayModel(
     mediaLinkId: MediaLinkId,
@@ -87,27 +104,30 @@ private fun createPlayModel(
         label = if (episode == null) action else "$action S${episode.seasonNumber} E${episode.number}",
         progress = playbackState?.progress,
         remaining = playbackState?.run { runtime - position }?.takeIf(Duration::isPositive),
+        resumedId = playbackState?.metadataId,
     )
 }
 
 private fun SeasonResponse.sortedEpisodes(): List<Episode> = episodes.sortedBy(Episode::number)
 
-internal fun SeasonResponse.toEpisodeModels(): List<EpisodeModel> {
-    val states = (playbackStates + listOfNotNull(playbackState)).associateBy(PlaybackState::metadataId)
+internal fun SeasonResponse.toEpisodeModels(userStates: Map<MetadataId, UserMediaState> = this.userStates): List<EpisodeModel> {
+    val playbackStates = (playbackStates + listOfNotNull(playbackState)).associateBy(PlaybackState::metadataId)
     return sortedEpisodes().map { episode ->
         val link = mediaLinkMap[episode.id]?.takeIf(MediaLink::isPlayable)
-        val state = states[episode.id]
+        val playbackState = playbackStates[episode.id]
+        // Older servers don't send it.
+        val userState = userStates[episode.id]
         EpisodeModel(
             episode = episode,
             mediaLinkId = link?.id,
-            runtime = (streamEncodings[link?.id]?.videoDuration() ?: state?.runtime)?.takeIf(Duration::isPositive),
-            progress = state?.progress,
-            isWatched = state?.isComplete ?: (episode.id in watchedEpisodeIds),
+            runtime = (streamEncodings[link?.id]?.videoDuration() ?: playbackState?.runtime)?.takeIf(Duration::isPositive),
+            progress = if (userState == null) playbackState?.progress else userState.progress,
+            isWatched = userState?.isWatched ?: playbackState?.isComplete ?: (episode.id in watchedEpisodeIds),
         )
     }
 }
 
-private fun List<StreamEncoding>.videoDuration(): Duration? =
+internal fun List<StreamEncoding>.videoDuration(): Duration? =
     firstNotNullOfOrNull { stream -> stream.duration.takeIf { stream.type == StreamEncodingType.VIDEO } }
 
 /** Seasons in viewing order, with the specials (season 0) at the end. */

@@ -27,6 +27,10 @@ class HomeResponse(
     val currentlyWatching: CurrentlyWatching,
     val recentlyAdded: RecentlyAdded,
     val popular: Popular,
+    /** Shows whose last episode was finished, most recently watched first. */
+    val nextUp: List<NextUp> = emptyList(),
+    /** Of the user who asked, for every title in this response. Empty for older servers. */
+    val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
 )
 
 @Serializable
@@ -49,4 +53,11 @@ class RecentlyAdded(
 class Popular(
     val movies: Map<Movie, MediaLink?>,
     val tvShows: List<TvShow>,
+)
+
+@Poko
+@Serializable
+class NextUp(
+    val show: TvShow,
+    val upNext: UpNext,
 )

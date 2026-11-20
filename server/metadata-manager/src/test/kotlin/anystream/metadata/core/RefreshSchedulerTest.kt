@@ -33,6 +33,7 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.future.await
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 
 class RefreshSchedulerTest :
     FunSpec({
@@ -43,11 +44,13 @@ class RefreshSchedulerTest :
             id: String,
             type: MediaType,
             nextRefreshAt: Long?,
+            rootId: String? = null,
         ) {
             val now = Clock.System.now()
             db
                 .insertInto(METADATA)
                 .set(METADATA.ID, MetadataId(id))
+                .set(METADATA.ROOT_ID, rootId?.let(::MetadataId))
                 .set(METADATA.TITLE, "Title $id")
                 .set(METADATA.OVERVIEW, "")
                 .set(METADATA.CREATED_AT, now)
@@ -91,6 +94,37 @@ class RefreshSchedulerTest :
                     MetadataTarget.Movie(MetadataId("wire:movie:due-equal")),
                     MetadataTarget.Show(MetadataId("wire:tv:show-due")),
                 )
+            }
+
+        test("a show is refreshed as a whole, and not again on the next tick")
+            .config(timeout = Duration.parse("10s")) {
+                seedMetadata("show", MediaType.TV_SHOW, nextRefreshAt = 5_000L)
+                seedMetadata("later-show", MediaType.TV_SHOW, nextRefreshAt = 1.days.inWholeMilliseconds * 9)
+                seedMetadata("later-episode", MediaType.TV_EPISODE, nextRefreshAt = 5_000L, rootId = "later-show")
+                seedMetadata("season", MediaType.TV_SEASON, nextRefreshAt = 5_000L, rootId = "show")
+                seedMetadata("episode-1", MediaType.TV_EPISODE, nextRefreshAt = 5_000L, rootId = "show")
+                seedMetadata("episode-2", MediaType.TV_EPISODE, nextRefreshAt = 6_000L, rootId = "show")
+                val sink = RecordingSink()
+                val scheduler = RefreshScheduler(db, sink)
+
+                scheduler.tick(nowEpochMillis = 10_000L) shouldBe 1
+                scheduler.tick(nowEpochMillis = 70_000L) shouldBe 0
+                sink.commands.map { it.shouldBeInstanceOf<LibraryCommand.RefreshMetadata>().target } shouldBe
+                    listOf(MetadataTarget.Show(MetadataId("show")))
+
+                // The refresh failed.
+                scheduler.tick(nowEpochMillis = 10_000L + 1.days.inWholeMilliseconds) shouldBe 1
+            }
+
+        test("titles that are due the longest come first and a batch is limited")
+            .config(timeout = Duration.parse("10s")) {
+                seedMetadata("late", MediaType.MOVIE, nextRefreshAt = 3_000L)
+                seedMetadata("later", MediaType.MOVIE, nextRefreshAt = 2_000L)
+                seedMetadata("latest", MediaType.MOVIE, nextRefreshAt = 1_000L)
+                val sink = RecordingSink()
+                RefreshScheduler(db, sink).tick(nowEpochMillis = 10_000L, batchSize = 2) shouldBe 2
+                sink.commands.map { it.shouldBeInstanceOf<LibraryCommand.RefreshMetadata>().target } shouldBe
+                    listOf(MetadataTarget.Movie(MetadataId("latest")), MetadataTarget.Movie(MetadataId("later")))
             }
 
         test("tick is a no-op when nothing is due")

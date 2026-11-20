@@ -24,6 +24,7 @@ import anystream.components.LinkedText
 import anystream.models.*
 import anystream.models.api.*
 import anystream.playerMediaLinkId
+import anystream.util.formatReleaseDate
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLElement
 import web.resize.ResizeObserver
@@ -50,7 +51,7 @@ internal fun MediaOverview(details: MediaDetails) {
                 observer.observe(element.unsafeCast<web.dom.Element>())
                 onDispose { observer.disconnect() }
             }
-        }) { Text(details.item.overview.ifBlank { "No overview available." }) }
+        }) { Text(details.overview.ifBlank { "No overview available." }) }
         if (canExpand) {
             Button({
                 classes("as-media-summary-toggle")
@@ -75,143 +76,78 @@ internal fun MediaFacts(
         ?.values
         ?.flatten()
         .orEmpty()
-    val audio = streams.filter { it.type == StreamEncodingType.AUDIO }
-    val facts = listOfNotNull(
-        details.item.directors
-            .map { it.person.name }
-            .distinct()
-            .takeIf { it.isNotEmpty() }
-            ?.let { "Director" to it.joinToString(", ") },
-        details.item.creators
-            .map { it.person.name }
-            .distinct()
-            .takeIf { it.isNotEmpty() }
-            ?.let { "Creator" to it.joinToString(", ") },
-        details.item.genres
-            .takeIf { it.isNotEmpty() }
-            ?.let { "Genre" to it.joinToString(", ") { it.name } },
-        details.item.releaseYear?.let { "Release" to it },
-        details.rating?.takeIf(String::isNotBlank)?.let { "Rating" to it },
-        details.runtime
-            ?.asFriendlyString()
-            ?.takeIf(String::isNotBlank)
-            ?.let { "Runtime" to it },
-        audio
-            .map { listOfNotNull(it.codecName.uppercase(), it.channelLayout).joinToString(" · ") }
-            .distinct()
-            .takeIf { it.isNotEmpty() }
-            ?.let { "Audio" to it.joinToString(", ") },
-        streams
-            .filter { it.type == StreamEncodingType.VIDEO }
-            .mapNotNull { it.quality() }
-            .distinct()
-            .takeIf { it.isNotEmpty() }
-            ?.let { "Quality" to it.joinToString(", ") },
-    )
+
+    fun List<StreamEncoding>.labels(label: StreamEncoding.() -> String?) = mapNotNull { it.label() }.distinct()
+    val audio = streams.filter { it.type == StreamEncodingType.AUDIO }.labels { trackLabel() }
+    val subtitles = streams.filter { it.type == StreamEncodingType.SUBTITLE }.labels { languageName(language) }
+    val quality = streams.filter { it.type == StreamEncodingType.VIDEO }.labels { quality() }
+    val item = details.item
     Aside({
         classes("as-media-facts")
         attr("aria-label", "Title details")
     }) {
         H2 { Text("Details") }
-        if (facts.isEmpty()) P({ classes("as-media-muted") }) { Text("No additional details available.") }
         TagElement<HTMLElement>("dl", {}) {
-            facts.forEach { (label, value) ->
-                Div {
-                    TagElement<HTMLElement>("dt", {}) { Text(label) }
-                    TagElement<HTMLElement>("dd", {}) { Text(value) }
-                }
+            MediaFact("Director", item.directors.map { it.person }.distinct()) { PersonLink(it) }
+            MediaFact("Creator", item.creators.map { it.person }.distinct()) { PersonLink(it) }
+            MediaFact("Writer", item.writers.map { it.person }.distinct()) { PersonLink(it) }
+            MediaFact("Genre", item.genres) { GenreLink(it, details) }
+            MediaFact(if (details.response is EpisodeResponse) "Aired" else "Release", listOfNotNull(item.releaseDate)) {
+                Text(it.formatReleaseDate())
+            }
+            MediaFact("Rating", listOfNotNull(details.rating?.takeIf(String::isNotBlank))) { Text(it) }
+            MediaFact("Network", listOfNotNull(details.extras.network?.takeIf(String::isNotBlank))) { Text(it) }
+            MediaFact(
+                "Studio",
+                item.companies
+                    .map { it.name }
+                    .distinct()
+                    .take(MAX_FACTS),
+            ) { Text(it) }
+            MediaFact("Quality", quality) { Text(it) }
+            MediaFact("Audio", audio.shortened()) { Text(it) }
+            MediaFact("Subtitles", subtitles.shortened()) { Text(it) }
+        }
+    }
+}
+
+private const val MAX_FACTS = 6
+
+private fun List<String>.shortened(): List<String> = if (size <= MAX_FACTS) this else take(MAX_FACTS) + "${size - MAX_FACTS} more"
+
+@Composable
+private fun <T> MediaFact(
+    label: String,
+    values: List<T>,
+    content: @Composable (T) -> Unit,
+) {
+    if (values.isEmpty()) return
+    Div {
+        TagElement<HTMLElement>("dt", {}) { Text(label) }
+        TagElement<HTMLElement>("dd", {}) {
+            values.forEachIndexed { index, value ->
+                if (index > 0) Text(", ")
+                content(value)
             }
         }
     }
 }
 
-@Composable
-internal fun MediaCast(credits: List<CastCredit>) {
-    val client = LocalAnyStreamClient.current
-    if (credits.isEmpty()) {
-        MediaEmpty("No cast information available.")
-        return
-    }
-    Div({ classes("as-media-cast") }) {
-        credits.forEach { credit ->
-            key(credit.person.id, credit.character) {
-                var failed by remember { mutableStateOf(false) }
-                Div({ classes("as-media-person") }) {
-                    Div({ classes("as-media-person-image") }) {
-                        if (failed) {
-                            Span({ attr("aria-hidden", "true") }) {
-                                Text(
-                                    credit.person.name
-                                        .split(' ')
-                                        .mapNotNull { it.firstOrNull()?.toString() }
-                                        .take(2)
-                                        .joinToString(""),
-                                )
-                            }
-                        } else {
-                            Img(client.images.buildImageUrl("people", credit.person.id, 300), credit.person.name) {
-                                attr("loading", "lazy")
-                                ref { element ->
-                                    element.onerror = { _, _, _, _, _ ->
-                                        failed = true
-                                        null
-                                    }
-                                    onDispose { element.onerror = null }
-                                }
-                            }
-                        }
-                    }
-                    Div({ classes("as-media-person-name") }) { Text(credit.person.name) }
-                    if (credit.character.isNotBlank()) Div({ classes("as-media-muted") }) { Text("as ${credit.character}") }
-                }
-            }
-        }
-    }
-}
+private fun StreamEncoding.trackLabel(): String =
+    when (type) {
+        StreamEncodingType.VIDEO -> listOfNotNull(
+            codecName.uppercase(),
+            profile,
+            quality(),
+            bitRate?.let(::megabits),
+        ).joinToString(" · ")
 
-@Composable
-internal fun MediaEpisodes(season: SeasonResponse?) {
-    if (season == null || season.episodes.isEmpty()) {
-        MediaEmpty("No episodes available.")
-        return
+        StreamEncodingType.AUDIO -> AudioTrack(0, codecName, channels, language, title).label
+
+        StreamEncodingType.SUBTITLE -> SubtitleTrack("", codecName, language, title).label
     }
-    Div({ classes("as-media-episodes") }) {
-        season.episodes.sortedBy { it.number }.forEach { episode ->
-            val link = season.mediaLinkMap[episode.id]?.takeIf { it.canPlay() }
-            val streams = season.streamEncodings[link?.id].orEmpty()
-            Article({ classes("as-media-episode") }) {
-                LinkedText("/media/${episode.id}", attrs = {
-                    classes("as-media-episode-image")
-                    attr("aria-label", "Details for ${episode.name}")
-                }) {
-                    MediaArtwork(episode.id, "poster", "", 480)
-                }
-                Div({ classes("as-media-episode-copy") }) {
-                    H3 { LinkedText("/media/${episode.id}") { Text("${episode.number}. ${episode.name}") } }
-                    Div({ classes("as-media-episode-meta") }) {
-                        streams
-                            .video()
-                            ?.duration
-                            ?.asFriendlyString()
-                            ?.takeIf(String::isNotBlank)
-                            ?.let { Span { Text(it) } }
-                        streams.video()?.quality()?.let { Span { Text(it) } }
-                        if (episode.id in season.watchedEpisodeIds) Span { Text("Watched") }
-                        if (link == null) Span({ classes("as-media-unavailable") }) { Text("Unavailable in library") }
-                    }
-                    P { Text(episode.overview.ifBlank { "No overview available." }) }
-                }
-                if (link != null) {
-                    Button({
-                        classes("as-media-episode-play")
-                        attr("aria-label", "Play episode ${episode.number}: ${episode.name}")
-                        onClick { playerMediaLinkId.value = link.id }
-                    }) { MediaIcon("play-fill") }
-                }
-            }
-        }
-    }
-}
+
+private fun megabits(bitRate: Int) = "${(bitRate / 100_000.0).toInt() / 10.0} Mbps"
 
 @Composable
 internal fun MediaFiles(
@@ -252,7 +188,7 @@ internal fun MediaFiles(
                             Span({ classes("as-media-file-resolution") }) { Text("${video.width}×${video.height}") }
                         }
                         video?.codecName?.let { Span { Text(it.uppercase()) } }
-                        video?.bitRate?.let { Span { Text("${(it / 100_000.0).toInt() / 10.0} Mbps") } }
+                        video?.bitRate?.let { Span { Text(megabits(it)) } }
                         link.sizeBytes?.let { Span { Text(it.fileSize()) } }
                     }
                     MediaIcon("chevron-down")
@@ -267,6 +203,7 @@ internal fun MediaFiles(
                     P({ classes("as-media-file-path") }) { Text(link.filePath ?: link.filename) }
                     if (streams.isEmpty()) P { Text("Stream information is not available yet.") }
                     streams.forEach { stream ->
+                        val label = stream.trackLabel()
                         Div({ classes("as-media-stream") }) {
                             Span({ classes("as-media-muted") }) {
                                 Text(
@@ -275,18 +212,7 @@ internal fun MediaFiles(
                                         .replaceFirstChar(Char::titlecaseChar),
                                 )
                             }
-                            Span {
-                                Text(
-                                    listOfNotNull(
-                                        stream.codecName.uppercase(),
-                                        stream.language,
-                                        stream.channelLayout,
-                                        stream.title,
-                                    ).filter {
-                                        it.isNotBlank()
-                                    }.joinToString(" · "),
-                                )
-                            }
+                            Span { Text(if (stream.default) "$label · Default" else label) }
                         }
                     }
                     Div({ classes("as-media-file-actions") }) {
@@ -324,5 +250,49 @@ internal fun MediaLoading(label: String) {
         attr("aria-label", label)
     }) {
         repeat(3) { Div({ classes("as-skeleton-line") }) }
+    }
+}
+
+/** Shown until the title is known, with the place its picture and texts will take. */
+@Composable
+internal fun MediaPageLoading(label: String) {
+    Div({
+        classes("as-media-page")
+        attr("role", "status")
+        attr("aria-label", label)
+    }) {
+        Section({ classes("as-media-hero") }) {
+            MediaBackButton()
+            Div({ classes("as-media-hero-content") }) {
+                Div({ classes("as-media-poster", "as-media-placeholder") })
+                Div({ classes("as-media-heading", "as-media-heading-loading") }) { repeat(4) { Div({ classes("as-skeleton-line") }) } }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MediaPageError(
+    title: String,
+    message: String,
+    onRetry: (() -> Unit)?,
+) {
+    Div({ classes("as-media-page", "as-media-page-plain") }) {
+        Section({ classes("as-media-hero") }) {
+            MediaBackButton()
+            Div({
+                classes("as-media-empty")
+                attr("role", "alert")
+            }) {
+                H1 { Text(title) }
+                P { Text(message) }
+                onRetry?.let {
+                    Button({
+                        classes("as-btn-secondary")
+                        onClick { onRetry() }
+                    }) { Text("Try again") }
+                }
+            }
+        }
     }
 }

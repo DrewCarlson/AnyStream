@@ -19,18 +19,18 @@ package anystream.components
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
-import anystream.models.api.SearchResponse
 import anystream.util.ExternalClickMask
 import anystream.util.rememberDomElement
 import anystream.util.tooltip
 import app.softwork.routingcompose.Router
-import js.uri.encodeURIComponent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.web.attributes.placeholder
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
+import org.w3c.dom.Node
 
 @Composable
 fun Navbar() {
@@ -71,7 +71,6 @@ fun Navbar() {
                 }) { I({ classes("bi", "bi-list") }) }
             }
             SearchBar(hidden = isSearchPage)
-            Div({ classes("flex-grow-1") })
             IconActionButton("bi-bell", "Notifications", showBadge = false)
         }
     }
@@ -85,7 +84,7 @@ private fun IconActionButton(
 ) {
     A(
         attrs = {
-            classes("as-iconbtn", "position-relative")
+            classes("as-iconbtn", "position-relative", "ms-auto")
             tooltip(label, "bottom")
         },
     ) {
@@ -122,18 +121,19 @@ private fun SearchBar(hidden: Boolean = false) {
         value = query
     }
 
-    val searchResponse by produceState<SearchResponse?>(null, debouncedQuery) {
-        value = debouncedQuery.trim().takeIf { it.isNotEmpty() }?.let { q ->
-            runCatching { client.library.search(q) }.getOrNull()
+    var attempt by remember { mutableStateOf(0) }
+    val searchState by produceState<SearchDropdownState>(SearchDropdownState.Loading, debouncedQuery, attempt) {
+        value = SearchDropdownState.Loading
+        val text = debouncedQuery.trim()
+        if (text.isEmpty()) return@produceState
+        value = try {
+            val response = client.library.search(text)
+            if (response.hasResult()) SearchDropdownState.Results(response) else SearchDropdownState.Empty
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            SearchDropdownState.Failed
         }
-    }
-
-    val resolvedState: SearchDropdownState = when {
-        query.isBlank() -> SearchDropdownState.Loading
-        debouncedQuery.trim() != query.trim() -> SearchDropdownState.Loading
-        searchResponse == null -> SearchDropdownState.Loading
-        !searchResponse!!.hasResult() -> SearchDropdownState.Empty
-        else -> SearchDropdownState.Results(searchResponse!!)
     }
 
     fun clearSearch() {
@@ -144,23 +144,26 @@ private fun SearchBar(hidden: Boolean = false) {
     }
 
     fun goToSearchPage() {
-        val q = query.trim()
-        focused.value = false
-        dropdownOpen = false
-        if (q.isNotEmpty()) {
-            router.navigate("/search?q=${encodeURIComponent(q)}")
-        } else {
-            router.navigate("/search")
-        }
+        router.navigate(searchUrl(query))
         // Clear the topbar's local state now that the handoff is committed.
-        query = ""
-        inputRef.value?.value = ""
+        clearSearch()
     }
     val showDropdown = dropdownOpen && query.isNotBlank() && !hidden
 
     Div({
         classes("as-topbar-search")
         if (hidden) classes("hidden")
+        onKeyDown { event ->
+            if (event.key == "Escape") {
+                clearSearch()
+                inputRef.value?.focus()
+            }
+        }
+        onFocusOut { event ->
+            // Without a target it was a click on something in the dropdown, or the window lost the focus.
+            val target = event.relatedTarget as? Node ?: return@onFocusOut
+            if (!(event.currentTarget as Node).contains(target)) dropdownOpen = false
+        }
     }) {
         val element by rememberDomElement()
         // Close the dropdown when the user clicks outside of the search wrapper.
@@ -201,8 +204,6 @@ private fun SearchBar(hidden: Boolean = false) {
                     if (event.key == "Enter" && query.isNotBlank()) {
                         event.preventDefault()
                         goToSearchPage()
-                    } else if (event.key == "Escape") {
-                        clearSearch()
                     }
                 }
             }
@@ -222,11 +223,15 @@ private fun SearchBar(hidden: Boolean = false) {
         if (showDropdown) {
             Div({ classes("as-topbar-search-dropdown") }) {
                 SearchDropdown(
-                    state = resolvedState,
+                    state = if (debouncedQuery.trim() == query.trim()) searchState else SearchDropdownState.Loading,
                     query = query,
-                    onSeeAll = { goToSearchPage() },
                     onPick = { clearSearch() },
                     onRequest = { goToSearchPage() },
+                    onRetry = {
+                        // The button goes away.
+                        inputRef.value?.focus()
+                        attempt++
+                    },
                 )
             }
         }

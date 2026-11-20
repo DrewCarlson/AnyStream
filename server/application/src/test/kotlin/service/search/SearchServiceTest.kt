@@ -17,20 +17,26 @@
  */
 package anystream.service.search
 
-import anystream.db.LibraryDao
+import anystream.data.UserMediaStateQueries
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
+import anystream.db.PlaybackStatesDao
 import anystream.db.SearchableContentDao
+import anystream.db.TagsDao
+import anystream.db.TestLibrary
+import anystream.db.WatchedMediaDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.models.CreditType
 import anystream.models.Descriptor
 import anystream.models.MediaKind
-import anystream.models.MediaLink
 import anystream.models.MediaLinkId
-import anystream.models.MediaLinkType
 import anystream.models.MediaType
 import anystream.models.Metadata
+import anystream.models.MetadataCredit
 import anystream.models.MetadataId
+import anystream.models.Person
+import anystream.models.TagType
 import anystream.util.ObjectId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -47,9 +53,10 @@ class SearchServiceTest :
         val metadataDao by bindForTest({ MetadataDao(db) })
         val searchDao by bindForTest({ SearchableContentDao(db) })
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
-        val libraryDao by bindForTest({ LibraryDao(db) })
+        val library by bindForTest({ TestLibrary(db) })
         val searchService by bindForTest({
-            SearchService(searchDao, metadataDao, mediaLinkDao)
+            val userStates = UserMediaStateQueries(db, metadataDao, PlaybackStatesDao(db), WatchedMediaDao(db))
+            SearchService(searchDao, metadataDao, mediaLinkDao, userStates)
         })
 
         fun createMovie(
@@ -88,6 +95,11 @@ class SearchServiceTest :
             )
         }
 
+        suspend fun addTitle(metadata: Metadata): MediaLinkId {
+            metadataDao.insertMetadata(metadata)
+            return library.addFile(metadata.id)
+        }
+
         test("search returns empty response for no matches") {
             val result = searchService.search("nonexistent", limit = 10)
 
@@ -99,7 +111,7 @@ class SearchServiceTest :
 
         test("search finds movies") {
             val movie = createMovie("The Shawshank Redemption")
-            metadataDao.insertMetadata(movie)
+            addTitle(movie)
 
             val result = searchService.search("Shawshank", limit = 10)
 
@@ -110,38 +122,60 @@ class SearchServiceTest :
         test("the best matches come first") {
             // The oldest record is the worst match.
             val titles = listOf("Alien and many other words in a long title", "Alien Covenant", "Alien")
-            titles.forEachIndexed { index, title -> metadataDao.insertMetadata(createMovie(title, tmdbId = 100 + index)) }
+            titles.forEachIndexed { index, title -> addTitle(createMovie(title, tmdbId = 100 + index)) }
 
             searchService.search("alien", limit = 10).movies.map { it.title } shouldBe titles.reversed()
         }
 
         test("search returns the video of a movie with subtitles") {
             val movie = createMovie("Subtitled")
-            metadataDao.insertMetadata(movie)
-            val now = Clock.System.now()
-            val directoryId = libraryDao.insertDirectory(null, libraryDao.insertLibrary(MediaKind.MOVIE).id, "/movies").id
-            listOf("video" to Descriptor.VIDEO, "subtitle" to Descriptor.SUBTITLE).forEach { (id, descriptor) ->
-                mediaLinkDao.insertLink(
-                    MediaLink(
-                        id = MediaLinkId(id),
-                        directoryId = directoryId,
-                        filePath = "/movies/$id",
-                        descriptor = descriptor,
-                        mediaKind = MediaKind.MOVIE,
-                        type = MediaLinkType.LOCAL,
-                        createdAt = now,
-                        updatedAt = now,
-                        metadataId = movie.id,
-                    ),
+            val video = addTitle(movie)
+            library.addFile(movie.id, descriptor = Descriptor.SUBTITLE)
+
+            searchService.search("Subtitled", limit = 10).mediaLink[movie.id]?.id shouldBe video
+        }
+
+        test("search leaves out what has no file") {
+            val show = createTvShow("Missing Show")
+            metadataDao.insertMetadata(createMovie("Missing Movie"))
+            metadataDao.insertMetadata(show)
+            val episodes = (1..2).map { number ->
+                show.copy(
+                    id = MetadataId("episode$number"),
+                    rootId = show.id,
+                    parentId = show.id,
+                    parentIndex = 1,
+                    index = number,
+                    title = "Missing Episode $number",
+                    mediaType = MediaType.TV_EPISODE,
+                    tmdbId = null,
                 )
             }
+            episodes.forEach { metadataDao.insertMetadata(it) }
+            searchService.search("Missing", limit = 10).hasResult() shouldBe false
 
-            searchService.search("Subtitled", limit = 10).mediaLink[movie.id]?.id shouldBe MediaLinkId("video")
+            library.addFile(episodes[0].id, show.id)
+            val result = searchService.search("Missing", limit = 10)
+            result.movies.shouldBeEmpty()
+            result.tvShows.map { it.tvShow.id } shouldBe listOf(show.id)
+            result.episodes.map { it.episode.id } shouldBe listOf(episodes[0].id)
+        }
+
+        test("search finds people in the library") {
+            val movie = createMovie("Unrelated")
+            addTitle(movie)
+            val tagsDao = TagsDao(db)
+            val person = tagsDao.insertTag("Some One", TagType.PERSON, 1)
+            tagsDao.insertCredits(listOf(MetadataCredit(person, movie.id, CreditType.CAST, "Hero", order = 0, job = null)))
+
+            val result = searchService.search("one so", limit = 10)
+            result.people shouldBe listOf(Person(person, "Some One", 1))
+            result.hasResult() shouldBe true
         }
 
         test("search finds tv shows") {
             val show = createTvShow("Breaking Bad")
-            metadataDao.insertMetadata(show)
+            addTitle(show)
 
             val result = searchService.search("Breaking Bad", limit = 10)
 
@@ -153,7 +187,7 @@ class SearchServiceTest :
 
         test("search sanitizes quotes in input") {
             val movie = createMovie("Test Movie")
-            metadataDao.insertMetadata(movie)
+            addTitle(movie)
 
             // Input with embedded quotes should not cause SQL errors
             val result = searchService.search("\"Test\" \"Movie\"", limit = 10)
@@ -163,7 +197,7 @@ class SearchServiceTest :
 
         test("search handles leading and trailing whitespace") {
             val movie = createMovie("Whitespace Test")
-            metadataDao.insertMetadata(movie)
+            addTitle(movie)
 
             val result = searchService.search("  Whitespace Test  ", limit = 10)
 
@@ -172,7 +206,7 @@ class SearchServiceTest :
 
         test("search handles multi-word queries") {
             val movie = createMovie("Lord of the Rings")
-            metadataDao.insertMetadata(movie)
+            addTitle(movie)
 
             val result = searchService.search("Lord Rings", limit = 10)
 
@@ -182,8 +216,8 @@ class SearchServiceTest :
         test("search returns movies and shows simultaneously") {
             val movie = createMovie("Batman Movie", tmdbId = 101)
             val show = createTvShow("Batman Series", tmdbId = 201)
-            metadataDao.insertMetadata(movie)
-            metadataDao.insertMetadata(show)
+            addTitle(movie)
+            addTitle(show)
 
             val result = searchService.search("Batman", limit = 10)
 
@@ -193,7 +227,7 @@ class SearchServiceTest :
 
         test("search respects limit") {
             (1..5).forEach { i ->
-                metadataDao.insertMetadata(createMovie("Action Film $i", tmdbId = 100 + i))
+                addTitle(createMovie("Action Film $i", tmdbId = 100 + i))
             }
 
             val result = searchService.search("Action Film", limit = 2)
@@ -203,7 +237,7 @@ class SearchServiceTest :
 
         test("search with empty query returns empty results") {
             val movie = createMovie("Some Movie")
-            metadataDao.insertMetadata(movie)
+            addTitle(movie)
 
             val result = searchService.search("", limit = 10)
 

@@ -1,0 +1,391 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation.media
+
+import anystream.models.AudioTrack
+import anystream.models.CastCredit
+import anystream.models.CreditJob
+import anystream.models.CrewCredit
+import anystream.models.MediaExtras
+import anystream.models.MediaLink
+import anystream.models.MediaLinkId
+import anystream.models.MediaType
+import anystream.models.MetadataId
+import anystream.models.Movie
+import anystream.models.Person
+import anystream.models.ShowStatus
+import anystream.models.StreamEncoding
+import anystream.models.StreamEncodingType
+import anystream.models.SubtitleTrack
+import anystream.models.TvShow
+import anystream.models.api.EpisodeResponse
+import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MovieResponse
+import anystream.models.api.SeasonResponse
+import anystream.models.api.TvShowResponse
+import anystream.models.asFriendlyString
+import anystream.models.filename
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.math.roundToInt
+import kotlin.time.Instant
+
+/** What the details of a title show, ready to be displayed. */
+data class MediaDetailsModel(
+    val mediaId: MetadataId,
+    val mediaType: MediaType,
+    /** The name of the show for its seasons and episodes. */
+    val title: String,
+    /** Like "Season 2", null for movies and shows. */
+    val seasonTitle: String? = null,
+    /** Like "Episode 5 - Name". */
+    val episodeTitle: String? = null,
+    /** The parents, null when this is one itself. */
+    val showId: MetadataId? = null,
+    val seasonId: MetadataId? = null,
+    val tagline: String? = null,
+    val overview: String = "",
+    /** Year, runtime, age rating and the like. */
+    val facts: List<String> = emptyList(),
+    val genres: List<String> = emptyList(),
+    val ratings: List<RatingModel> = emptyList(),
+    val trailerUrl: String? = null,
+    /** Like "Directed by …". */
+    val credits: List<String> = emptyList(),
+    val people: List<PersonModel> = emptyList(),
+    val collection: TitleListModel? = null,
+    val related: TitleListModel? = null,
+    /** Less important facts with their label. */
+    val information: List<Pair<String, String>> = emptyList(),
+    /** What can be played, only for movies and episodes. */
+    val files: List<FileModel> = emptyList(),
+)
+
+data class RatingModel(
+    val source: String,
+    val value: String,
+) {
+    val isTmdb: Boolean get() = source == TMDB
+}
+
+data class PersonModel(
+    val person: Person,
+    /** The characters and jobs, empty when unknown. */
+    val role: String,
+)
+
+data class TitleListModel(
+    val name: String,
+    val titles: List<TitleModel>,
+)
+
+data class TitleModel(
+    val id: MetadataId,
+    val name: String,
+    val year: String?,
+)
+
+data class FileModel(
+    val id: MediaLinkId,
+    val name: String,
+    /** What tells it apart from other files, like "4K HDR · HEVC · 12.4 GB", empty when nothing is known. */
+    val summary: String,
+    val video: List<String>,
+    val audio: List<String>,
+    val subtitles: List<String>,
+) {
+    val label: String get() = summary.ifEmpty { name }
+}
+
+private const val TMDB = "TMDB"
+
+fun MediaLookupResponse.toDetails(): MediaDetailsModel =
+    when (this) {
+        is MovieResponse -> {
+            MediaDetailsModel(
+                mediaId = movie.id,
+                mediaType = MediaType.MOVIE,
+                title = movie.title,
+                tagline = movie.tagline?.takeIf(String::isNotBlank),
+                overview = movie.overview,
+                facts = facts(
+                    movie.releaseYear,
+                    movie.runtime.asFriendlyString().ifBlank { fileRuntime() },
+                    movie.contentRating,
+                ),
+                genres = genres.map { it.name },
+                ratings = extras.ratingModels(movie.tmdbRating),
+                trailerUrl = extras.trailerUrl(),
+                credits = listOfNotNull(crew.names("Directed by ", CreditJob.DIRECTOR)),
+                people = people(cast, crew),
+                collection = extras.collection?.let { collection ->
+                    titleList(collection.name, collection.movies.filterNot { it.id == movie.id }.map(Movie::toTitle))
+                },
+                related = extras.relatedTitles(movie.id),
+                information = information(
+                    "Original title" to extras.originalTitle?.takeIf { it != movie.title },
+                    "Released" to movie.releaseDate?.toDateString(),
+                    "Written by" to crew.names("", CreditJob.WRITER, CreditJob.SCREENPLAY),
+                    "Studio" to companies.joinToString { it.name },
+                ),
+                files = files(),
+            )
+        }
+
+        is TvShowResponse -> {
+            val seasonCount = seasons.count { it.seasonNumber > 0 }
+            MediaDetailsModel(
+                mediaId = tvShow.id,
+                mediaType = MediaType.TV_SHOW,
+                title = tvShow.name,
+                tagline = tvShow.tagline?.takeIf(String::isNotBlank),
+                overview = tvShow.overview,
+                facts = facts(
+                    tvShow.releaseYear,
+                    when (seasonCount) {
+                        0 -> null
+                        1 -> "1 season"
+                        else -> "$seasonCount seasons"
+                    },
+                    tvShow.contentRating,
+                ),
+                genres = genres.map { it.name },
+                ratings = extras.ratingModels(tvShow.tmdbRating),
+                trailerUrl = extras.trailerUrl(),
+                credits = listOfNotNull(crew.names("Created by ", CreditJob.CREATOR)),
+                people = people(cast, crew),
+                related = extras.relatedTitles(tvShow.id),
+                information = information(
+                    "Original title" to extras.originalTitle?.takeIf { it != tvShow.name },
+                    "Status" to when (extras.showStatus) {
+                        ShowStatus.CONTINUING -> "Continuing"
+                        ShowStatus.ENDED -> "Ended"
+                        ShowStatus.UPCOMING -> "Upcoming"
+                        null -> null
+                    },
+                    "First aired" to tvShow.firstAirDate?.toDateString(),
+                    "Network" to extras.network,
+                    "Studio" to companies.joinToString { it.name },
+                ),
+            )
+        }
+
+        is SeasonResponse -> {
+            MediaDetailsModel(
+                mediaId = season.id,
+                mediaType = MediaType.TV_SEASON,
+                title = show.name,
+                seasonTitle = season.name.ifBlank { "Season ${season.seasonNumber}" },
+                showId = show.id,
+                overview = season.overview,
+                facts = facts(
+                    season.airDate
+                        ?.toUtcDate()
+                        ?.year
+                        ?.toString(),
+                    show.contentRating,
+                ),
+                genres = genres.map { it.name },
+            )
+        }
+
+        is EpisodeResponse -> {
+            MediaDetailsModel(
+                mediaId = episode.id,
+                mediaType = MediaType.TV_EPISODE,
+                title = show.name,
+                seasonTitle = if (episode.seasonNumber == 0) "Specials" else "Season ${episode.seasonNumber}",
+                episodeTitle = "Episode ${episode.number} - ${episode.name}",
+                showId = show.id,
+                seasonId = episode.seasonId,
+                overview = episode.overview,
+                facts = facts(episode.airDate?.toDateString(), fileRuntime(), show.contentRating),
+                genres = genres.map { it.name },
+                ratings = MediaExtras().ratingModels(episode.tmdbRating),
+                credits = listOfNotNull(
+                    crew.names("Directed by ", CreditJob.DIRECTOR),
+                    crew.names("Written by ", CreditJob.WRITER),
+                ),
+                people = people(cast, crew),
+                files = files(),
+            )
+        }
+    }
+
+/** Dates are stored as the start of the day in UTC, other time zones could show the day before. */
+private fun Instant.toUtcDate(): LocalDate = toLocalDateTime(TimeZone.UTC).date
+
+/** Like "Jan 5, 2024". */
+fun Instant.toDateString(): String {
+    val date = toUtcDate()
+    val month = date.month.name
+        .lowercase()
+        .replaceFirstChar(Char::uppercase)
+        .take(3)
+    return "$month ${date.day}, ${date.year}"
+}
+
+private fun facts(vararg facts: String?): List<String> = facts.filterNot { it.isNullOrBlank() }.map { it.orEmpty() }
+
+private fun information(vararg rows: Pair<String, String?>): List<Pair<String, String>> =
+    rows.mapNotNull { (label, value) -> value?.takeIf(String::isNotBlank)?.let { label to it } }
+
+/** Movies and episodes without a runtime take the one of their file. */
+private fun MediaLookupResponse.fileRuntime(): String? =
+    playableFiles().firstNotNullOfOrNull { streamEncodings[it.id]?.videoDuration() }?.asFriendlyString()
+
+private fun MediaExtras.ratingModels(tmdbPercent: Int?): List<RatingModel> {
+    val models = ratings.filter { it.value > 0 }.map { rating ->
+        when (rating.source) {
+            "imdb" -> RatingModel("IMDb", rating.value.toOneDecimal())
+
+            // Shown like on the site.
+            "tmdb" -> RatingModel(TMDB, "${(rating.value * 10).roundToInt()}%")
+
+            "metacritic" -> RatingModel("Metacritic", rating.value.toOneDecimal())
+
+            "rottentomatoes" -> RatingModel("Rotten Tomatoes", "${rating.value.roundToInt()}%")
+
+            else -> RatingModel(rating.source.replaceFirstChar(Char::titlecaseChar), rating.value.toOneDecimal())
+        }
+    }
+    val hasTmdb = models.any(RatingModel::isTmdb)
+    // Without any votes it is 0.
+    return if (hasTmdb || tmdbPercent == null || tmdbPercent <= 0) models else models + RatingModel(TMDB, "$tmdbPercent%")
+}
+
+/** Without the decimal when it is 0, on all platforms. */
+private fun Double.toOneDecimal(): String {
+    val tenths = (this * 10).roundToInt()
+    return if (tenths % 10 == 0) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
+}
+
+private val YOUTUBE_ID = Regex("[A-Za-z0-9_-]+")
+
+private fun MediaExtras.trailerUrl(): String? = trailerId?.takeIf(YOUTUBE_ID::matches)?.let { "https://www.youtube.com/watch?v=$it" }
+
+private fun List<CrewCredit>.names(
+    prefix: String,
+    vararg jobs: CreditJob,
+): String? {
+    val names = filter { it.job in jobs }.map { it.person.name }.distinct()
+    if (names.isEmpty()) return null
+    return names.joinToString(separator = if (names.size > 2) ", " else " & ", prefix = prefix)
+}
+
+/** Everybody once, the cast first. */
+private fun people(
+    cast: List<CastCredit>,
+    crew: List<CrewCredit>,
+): List<PersonModel> {
+    val credits = cast.sortedBy(CastCredit::order).map { it.person to it.character } +
+        crew.sortedBy { CREW_ORDER.indexOf(it.job) }.map { it.person to it.job.label }
+    return credits
+        .filter { (person) -> person.name.isNotBlank() }
+        .groupBy({ (person) -> person.id }) { it }
+        .values
+        .map { roles ->
+            PersonModel(
+                roles.first().first,
+                roles
+                    .map { it.second }
+                    .filter(String::isNotBlank)
+                    .distinct()
+                    .joinToString(),
+            )
+        }
+}
+
+private val CREW_ORDER = listOf(
+    CreditJob.CREATOR,
+    CreditJob.DIRECTOR,
+    CreditJob.WRITER,
+    CreditJob.SCREENPLAY,
+    CreditJob.STORY,
+    CreditJob.CHARACTERS,
+    CreditJob.PRODUCER,
+)
+
+internal val CreditJob.label: String
+    get() = name.lowercase().replaceFirstChar(Char::titlecaseChar)
+
+internal fun Movie.toTitle() = TitleModel(id, title, releaseYear)
+
+internal fun TvShow.toTitle() = TitleModel(id, name, releaseYear)
+
+private fun titleList(
+    name: String,
+    titles: List<TitleModel>,
+): TitleListModel? = if (titles.isEmpty()) null else TitleListModel(name, titles)
+
+private fun MediaExtras.relatedTitles(mediaId: MetadataId): TitleListModel? =
+    titleList("More like this", (related.movies.map(Movie::toTitle) + related.tvShows.map(TvShow::toTitle)).filterNot { it.id == mediaId })
+
+private fun MediaLookupResponse.files(): List<FileModel> =
+    playableFiles().map { link ->
+        val streams = streamEncodings[link.id].orEmpty()
+        val video = streams.filter { it.type == StreamEncodingType.VIDEO }
+        val mainVideo = video.firstOrNull(StreamEncoding::default) ?: video.firstOrNull()
+        FileModel(
+            id = link.id,
+            name = link.filename,
+            summary = listOfNotNull(
+                mainVideo?.resolutionLabel(),
+                mainVideo?.codecName?.uppercase(),
+                link.sizeBytes?.toSizeString(),
+            ).joinToString(" · "),
+            video = video.map(StreamEncoding::videoLabel),
+            audio = streams.filter { it.type == StreamEncodingType.AUDIO }.mapIndexed { index, stream ->
+                AudioTrack(index, stream.codecName, stream.channels, stream.language, stream.title).label
+            },
+            subtitles = streams.filter { it.type == StreamEncodingType.SUBTITLE }.map { stream ->
+                SubtitleTrack(stream.id.value, stream.codecName, stream.language, stream.title).label
+            },
+        )
+    }
+
+/** The bars of wide movies are often cut off, so the height alone doesn't tell. */
+private fun StreamEncoding.resolutionLabel(): String? {
+    val width = width ?: return null
+    val height = height ?: return null
+    val size = when {
+        width >= 3200 || height >= 1800 -> "4K"
+        width >= 1600 || height >= 900 -> "1080p"
+        width >= 1100 || height >= 650 -> "720p"
+        else -> "${height}p"
+    }
+    return if (colorTransfer in HDR_TRANSFERS) "$size HDR" else size
+}
+
+private val HDR_TRANSFERS = setOf("smpte2084", "arib-std-b67")
+
+private fun StreamEncoding.videoLabel(): String =
+    listOfNotNull(
+        codecName.uppercase(),
+        if (width != null && height != null) "$width×$height" else null,
+        "HDR".takeIf { colorTransfer in HDR_TRANSFERS },
+        bitRate?.takeIf { it > 0 }?.let { "${(it / 1_000_000.0).toOneDecimal()} Mbps" },
+    ).joinToString(" · ")
+
+private fun Long.toSizeString(): String? =
+    when {
+        this <= 0 -> null
+        this >= 1_000_000_000 -> "${(this / 1_000_000_000.0).toOneDecimal()} GB"
+        else -> "${(this / 1_000_000.0).roundToInt().coerceAtLeast(1)} MB"
+    }

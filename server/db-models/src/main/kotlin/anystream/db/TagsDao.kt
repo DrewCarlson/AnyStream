@@ -21,6 +21,7 @@ import anystream.db.tables.records.MetadataCompanyRecord
 import anystream.db.tables.records.MetadataCreditRecord
 import anystream.db.tables.records.MetadataGenreRecord
 import anystream.db.tables.records.TagRecord
+import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_COMPANY
 import anystream.db.tables.references.METADATA_CREDIT
 import anystream.db.tables.references.METADATA_GENRE
@@ -44,6 +45,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.coalesce
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -170,6 +172,31 @@ class TagsDao(
             }.await()
 
         return Pair(cast.distinctBy { it.person.id to it.character }, crew.distinctBy { it.person.id to it.job })
+    }
+
+    suspend fun findPerson(personId: TagId): Person? {
+        return db
+            .selectFrom(TAG)
+            .where(TAG.ID.eq(personId))
+            .and(TAG.TYPE.eq(TagType.PERSON))
+            .awaitFirstOrNullInto()
+    }
+
+    /** What a person did in movies and shows, with the credits of episodes given to their show. */
+    suspend fun findTitleCredits(personId: TagId): List<MetadataCredit> {
+        val titleId = coalesce(METADATA.ROOT_ID, METADATA.ID)
+        return db
+            .select(titleId, METADATA_CREDIT.TYPE, METADATA_CREDIT.CHARACTER, METADATA_CREDIT.ORDER, METADATA_CREDIT.JOB)
+            .from(METADATA_CREDIT)
+            .join(METADATA)
+            .on(METADATA.ID.eq(METADATA_CREDIT.METADATA_ID))
+            .where(METADATA_CREDIT.PERSON_ID.eq(personId))
+            .orderBy(METADATA_CREDIT.ORDER)
+            .fetchAsync()
+            .await()
+            .map { (metadataId, type, character, order, job) ->
+                MetadataCredit(personId, metadataId!!, type!!, character, order, job)
+            }
     }
 
     suspend fun findPersonByTmdbId(tmdbId: Int): Person? = findByTmdbId(tmdbId, TagType.PERSON)

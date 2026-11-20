@@ -55,7 +55,7 @@ private class StubProvider(
 class CoreMetadataServiceTest :
     FunSpec({
         val db by bindTestDatabase()
-        val writer by bindForTest({ MetadataWriter(db) })
+        val writer by bindForTest({ MetadataWriter(db, RefreshCadence(DatabaseSettingsLookup(db))) })
 
         test("empty searches and provider failures remain distinct") {
             val query = ProviderQuery(MediaKind.MOVIE, text = "Unknown title")

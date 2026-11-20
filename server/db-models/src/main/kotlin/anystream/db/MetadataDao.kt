@@ -17,21 +17,53 @@
  */
 package anystream.db
 
+import anystream.data.isWatched
 import anystream.db.tables.records.MetadataRecord
+import anystream.db.tables.references.DIRECTORY
+import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.METADATA_GENRE
+import anystream.db.tables.references.TAG
 import anystream.db.util.*
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.di.ServerScope
+import anystream.models.Descriptor
+import anystream.models.Genre
+import anystream.models.LibraryFilters
+import anystream.models.LibraryId
+import anystream.models.LibraryQuery
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
+import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
-import org.jooq.impl.DSL
+import org.jooq.Record1
+import org.jooq.Select
 import org.jooq.impl.DSL.coalesce
+import org.jooq.impl.DSL.lower
+import org.jooq.impl.DSL.noCondition
+import org.jooq.impl.DSL.select
+
+internal val PLAYABLE_DESCRIPTORS = Descriptor.entries.filter { it.isMediaFileLink() }
+
+/** Movies and episodes with a file to play. */
+internal fun playableIds(): Select<Record1<MetadataId?>> =
+    select(MEDIA_LINK.METADATA_ID).from(MEDIA_LINK).where(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS))
+
+/** Movies and shows with a file to play, in [libraryId] or in any library. */
+internal fun playableTitleIds(libraryId: LibraryId? = null): Select<Record1<MetadataId?>> {
+    val directories = select(DIRECTORY.ID).from(DIRECTORY).where(DIRECTORY.LIBRARY_ID.eq(libraryId))
+    return select(coalesce(MEDIA_LINK.ROOT_METADATA_ID, MEDIA_LINK.METADATA_ID))
+        .from(MEDIA_LINK)
+        .where(
+            MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS),
+            if (libraryId == null) noCondition() else MEDIA_LINK.DIRECTORY_ID.`in`(directories),
+        )
+}
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -100,6 +132,26 @@ class MetadataDao(
             ).awaitInto()
     }
 
+    suspend fun findAllByIds(ids: Collection<MetadataId>): List<Metadata> {
+        if (ids.isEmpty()) return emptyList()
+        return db
+            .selectFrom(METADATA)
+            .where(METADATA.ID.`in`(ids))
+            .awaitInto()
+    }
+
+    /** The movies and shows of [ids] with something to play, newest first. */
+    suspend fun findPlayableTitles(ids: List<MetadataId>): List<Metadata> {
+        return db
+            .selectFrom(METADATA)
+            .where(
+                METADATA.ID.`in`(ids),
+                METADATA.MEDIA_TYPE.`in`(MediaType.MOVIE, MediaType.TV_SHOW),
+                METADATA.ID.`in`(playableTitleIds()),
+            ).orderBy(METADATA.FIRST_AVAILABLE_AT.desc().nullsLast(), lower(METADATA.TITLE), METADATA.ID)
+            .awaitInto()
+    }
+
     suspend fun find(metadataId: MetadataId): Metadata? {
         return db
             .selectFrom(METADATA)
@@ -123,41 +175,83 @@ class MetadataDao(
             .awaitFirstOrNullInto()
     }
 
-    suspend fun findByType(
+    /** The newest titles of [type] with something to play. */
+    suspend fun findRecentlyAdded(
         type: MediaType,
         limit: Int,
     ): List<Metadata> {
         return db
             .select(METADATA)
             .from(METADATA)
-            .where(METADATA.MEDIA_TYPE.eq(type))
+            .where(METADATA.MEDIA_TYPE.eq(type), METADATA.ID.`in`(playableTitleIds()))
             .orderBy(METADATA.CREATED_AT.desc())
             .limit(limit)
             .awaitInto()
     }
 
-    suspend fun findAllByTypeSortedByTitle(type: MediaType): List<Metadata> {
+    /**
+     * The titles of [type] that match [query], in its order.
+     *
+     * @param libraryId Only titles with a playable file in this library, null for all.
+     * @param userId Whose watched titles [LibraryQuery.watched] refers to.
+     */
+    suspend fun findLibraryTitles(
+        type: MediaType,
+        libraryId: LibraryId?,
+        query: LibraryQuery = LibraryQuery(),
+        userId: UserId? = null,
+    ): List<LibraryTitle> {
+        val conditions = listOfNotNull(
+            METADATA.MEDIA_TYPE.eq(type),
+            libraryId?.let { METADATA.ID.`in`(playableTitleIds(it)) },
+            query.contentRating?.let(METADATA.CONTENT_RATING::eq),
+            query.genre?.let { genre ->
+                METADATA.ID.`in`(
+                    select(METADATA_GENRE.METADATA_ID).from(METADATA_GENRE).where(METADATA_GENRE.GENRE_ID.eq(genre)),
+                )
+            },
+            query.watched?.let { watched -> userId?.let { isWatched(it, type, watched) } },
+        )
         return db
-            .select(METADATA)
-            .from(METADATA)
-            .where(METADATA.MEDIA_TYPE.eq(type))
-            .orderBy(DSL.lower(METADATA.TITLE))
-            .awaitInto()
+            .select(
+                METADATA.ID,
+                METADATA.TITLE,
+                METADATA.FIRST_AVAILABLE_AT,
+                METADATA.CREATED_AT,
+                METADATA.RUNTIME,
+                METADATA.TMDB_RATING,
+                METADATA.CONTENT_RATING,
+            ).from(METADATA)
+            .where(conditions)
+            .fetchAsync()
+            .await()
+            .map { (id, title, releasedAt, addedAt, runtime, rating, contentRating) ->
+                LibraryTitle(id!!, title.orEmpty(), releasedAt, addedAt!!, runtime, rating, contentRating)
+            }.filter { query.decade == null || it.decade == query.decade }
+            .sortedWith(query.comparator())
     }
 
-    suspend fun findByTypeSortedByTitle(
+    suspend fun findLibraryFilters(
         type: MediaType,
-        limit: Int,
-        offset: Int,
-    ): List<Metadata> {
-        return db
-            .select(METADATA)
+        libraryId: LibraryId,
+    ): LibraryFilters {
+        val titles = findLibraryTitles(type, libraryId)
+        val genres = db
+            .selectDistinct(TAG.ID, TAG.NAME, TAG.TMDB_ID)
             .from(METADATA)
-            .where(METADATA.MEDIA_TYPE.eq(type))
-            .orderBy(DSL.lower(METADATA.TITLE))
-            .limit(limit)
-            .offset(offset)
-            .awaitInto()
+            .join(METADATA_GENRE)
+            .on(METADATA_GENRE.METADATA_ID.eq(METADATA.ID))
+            .join(TAG)
+            .on(TAG.ID.eq(METADATA_GENRE.GENRE_ID))
+            .where(METADATA.MEDIA_TYPE.eq(type), METADATA.ID.`in`(playableTitleIds(libraryId)))
+            .fetchAsync()
+            .await()
+            .map { (id, name, tmdbId) -> Genre(id!!, name!!, tmdbId) }
+        return LibraryFilters(
+            genres = genres.sortedBy { it.name.lowercase() },
+            decades = titles.mapNotNull(LibraryTitle::decade).distinct().sortedDescending(),
+            contentRatings = titles.mapNotNull { it.contentRating?.ifBlank { null } }.distinct().sorted(),
+        )
     }
 
     suspend fun findByTmdbIdAndType(

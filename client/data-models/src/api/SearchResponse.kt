@@ -21,7 +21,9 @@ import anystream.models.Episode
 import anystream.models.MediaLink
 import anystream.models.MetadataId
 import anystream.models.Movie
+import anystream.models.Person
 import anystream.models.TvShow
+import anystream.models.UserMediaState
 import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.Serializable
 
@@ -32,9 +34,13 @@ class SearchResponse(
     val tvShows: List<TvShowResult> = emptyList(),
     val episodes: List<EpisodeResult> = emptyList(),
     val mediaLink: Map<MetadataId, MediaLink> = emptyMap(),
+    /** Of the user who asked, for every title in this response. Empty for older servers. */
+    val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
+    /** With titles in the library. */
+    val people: List<Person> = emptyList(),
 ) {
     fun hasResult(): Boolean {
-        return movies.isNotEmpty() || tvShows.isNotEmpty() || episodes.isNotEmpty()
+        return movies.isNotEmpty() || tvShows.isNotEmpty() || episodes.isNotEmpty() || people.isNotEmpty()
     }
 
     @Poko

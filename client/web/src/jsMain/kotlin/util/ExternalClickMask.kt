@@ -36,7 +36,8 @@ class ExternalClickMask(
 
     init {
         listener = EventListener { event: Event ->
-            if (event.currentTarget == target) return@EventListener
+            // A dropdown can be larger than the element that contains it.
+            if (target in event.composedPath()) return@EventListener
             check(event is MouseEvent)
             val rect = target.getBoundingClientRect()
             if (event.x !in rect.x..(rect.x + rect.width) ||

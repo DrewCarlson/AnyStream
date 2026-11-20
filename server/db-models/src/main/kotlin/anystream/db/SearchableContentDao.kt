@@ -17,11 +17,16 @@
  */
 package anystream.db
 
+import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.METADATA_CREDIT
 import anystream.db.tables.references.SEARCHABLE_CONTENT
+import anystream.db.tables.references.SEARCHABLE_PERSON
+import anystream.db.tables.references.TAG
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
 import anystream.models.MediaType
 import anystream.models.MetadataId
+import anystream.models.Person
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import org.jooq.Condition
@@ -29,7 +34,10 @@ import org.jooq.DSLContext
 import org.jooq.Record
 import org.jooq.TableField
 import org.jooq.impl.DSL
+import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.condition
+import org.jooq.impl.DSL.countDistinct
+import org.jooq.impl.DSL.select
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -64,6 +72,7 @@ class SearchableContentDao(
             .map(::MetadataId)
     }
 
+    /** Titles with something to play. */
     suspend fun search(
         query: String,
         type: MediaType,
@@ -75,7 +84,36 @@ class SearchableContentDao(
             .where(
                 SEARCHABLE_CONTENT.CONTENT.match(query),
                 SEARCHABLE_CONTENT.MEDIA_TYPE.eq(type),
+                SEARCHABLE_CONTENT.ID.coerce(METADATA.ID).`in`(
+                    if (type == MediaType.MOVIE || type == MediaType.TV_SHOW) playableTitleIds() else playableIds(),
+                ),
             ).orderBy(RANK)
+            .limit(limit)
+            .awaitInto()
+    }
+
+    /** People with something to play, those with the most titles first. */
+    suspend fun searchPeople(
+        query: String,
+        limit: Int,
+    ): List<Person> {
+        val titleId = coalesce(METADATA.ROOT_ID, METADATA.ID)
+        return db
+            .select(TAG.ID, TAG.NAME, TAG.TMDB_ID)
+            .from(TAG)
+            .join(METADATA_CREDIT)
+            .on(METADATA_CREDIT.PERSON_ID.eq(TAG.ID))
+            .join(METADATA)
+            .on(METADATA.ID.eq(METADATA_CREDIT.METADATA_ID))
+            .where(
+                TAG.ID.`in`(
+                    select(SEARCHABLE_PERSON.ID.coerce(TAG.ID))
+                        .from(SEARCHABLE_PERSON)
+                        .where(SEARCHABLE_PERSON.NAME.match(query)),
+                ),
+                titleId.`in`(playableTitleIds()),
+            ).groupBy(TAG.ID)
+            .orderBy(countDistinct(titleId).desc(), TAG.NAME, TAG.ID)
             .limit(limit)
             .awaitInto()
     }

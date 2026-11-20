@@ -34,13 +34,13 @@ import anystream.di.JsAppGraph
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.TagId
 import anystream.models.api.Notification
 import anystream.models.api.OperationStateView
 import anystream.presentation.app.AppProps
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.home.HomeScreenModel
-import anystream.presentation.library.LibraryScreenModel
 import anystream.presentation.media.MediaScreenModel
 import anystream.routing.Routes
 import anystream.routing.WebRouter
@@ -60,6 +60,19 @@ import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.HTMLDivElement
 
 val playerMediaLinkId = MutableStateFlow<MediaLinkId?>(null)
+
+/** Asks the player to ignore the stored position. Every request is a new object, so a playing video starts over too. */
+class StartOver(
+    val mediaLinkId: MediaLinkId,
+)
+
+val playerStartOver = MutableStateFlow<StartOver?>(null)
+
+fun startOver(mediaLinkId: MediaLinkId) {
+    playerStartOver.value = StartOver(mediaLinkId)
+    playerMediaLinkId.value = mediaLinkId
+}
+
 val LocalAnyStreamClient =
     compositionLocalOf<AnyStreamClient> { error("AnyStream client not provided") }
 
@@ -150,8 +163,8 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                 noMatch { currentRoute = Routes.SignUp }
             }
             route("library") {
-                isWebExclusiveRoute = false
-                string { id -> currentRoute = Routes.Library(LibraryId(id)) }
+                isWebExclusiveRoute = true
+                string { id -> LibraryScreen(LibraryId(id)) }
                 noMatch { redirect("/home") }
             }
             route("requests") {
@@ -190,6 +203,13 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                 string { id -> currentRoute = Routes.Details(MetadataId(id)) }
                 noMatch { redirect("/home") }
             }
+            route("person") {
+                string { id ->
+                    isWebExclusiveRoute = true
+                    PersonScreen(TagId(id))
+                }
+                noMatch { redirect("/home") }
+            }
             noMatch { redirect(if (client.user.isAuthenticated()) "/home" else "/login") }
 
             val launchInviteCode = remember { Url(window.location.href).parameters["inviteCode"] }
@@ -218,10 +238,6 @@ private fun ContentContainer(appGraph: JsAppGraph) {
 
                     is MediaScreenModel -> {
                         MediaScreen(screenModel)
-                    }
-
-                    is LibraryScreenModel -> {
-                        LibraryScreen(screenModel)
                     }
 
                     else -> {}

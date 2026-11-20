@@ -85,12 +85,16 @@ internal fun findUpNext(
         // A show continues with its regular episodes after a special.
         .filterNot { hasRegularEpisodes && it.seasonNumber == 0 && isFinished(it) }
         .filter { lastActivity(it) != null }
+        // Episodes that were marked together have the same time.
+        .asReversed()
         .maxByOrNull { lastActivity(it)!! }
         ?: return candidates.firstOrNull()?.let { upNext(it) }
     if (!isFinished(last)) return upNext(last, states[last.id])
-    val next = playable
+    val following = playable
         .drop(playable.indexOf(last) + 1)
         // A show doesn't continue with its specials.
-        .firstOrNull { (it.seasonNumber == 0) == (last.seasonNumber == 0) }
-    return upNext(next ?: candidates.first(), next?.let { states[it.id] })
+        .filter { (it.seasonNumber == 0) == (last.seasonNumber == 0) }
+    // What was watched before is only repeated when nothing else is left.
+    val next = following.firstOrNull { it.id !in watchedAt } ?: following.firstOrNull()
+    return upNext(next ?: candidates.firstOrNull { it.id !in watchedAt } ?: candidates.first(), next?.let { states[it.id] })
 }

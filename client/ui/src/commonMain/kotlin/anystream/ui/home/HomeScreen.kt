@@ -18,43 +18,34 @@
 package anystream.ui.home
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.*
-import anystream.models.api.CurrentlyWatching
-import anystream.models.api.Popular
-import anystream.models.api.RecentlyAdded
 import anystream.presentation.home.*
+import anystream.presentation.media.MediaCardModel
 import anystream.ui.components.*
-import anystream.ui.components.CarouselAutoPlayHandler
-import anystream.ui.components.PagerIndicator
-import anystream.ui.components.PosterCard
-import anystream.ui.util.LocalImageProvider
-import coil3.compose.AsyncImagePainter
-import coil3.compose.rememberAsyncImagePainter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
-private val CARD_SPACING = 8.dp
+/** From this width on, there is room for larger cards. */
+private val WideLayoutWidth = 600.dp
+
+private const val CAROUSEL_SIZE = 7
 
 @Composable
 fun HomeScreen(
     model: HomeScreenModel,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
-    onViewMoviesClick: (libraryId: LibraryId) -> Unit,
-    onViewTvShowsClick: (libraryId: LibraryId) -> Unit,
+    onViewLibraryClick: (libraryId: LibraryId) -> Unit,
     scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
 ) {
@@ -67,19 +58,12 @@ fun HomeScreen(
 
             is HomeScreenModel.Loaded -> {
                 HomeScreenContent(
-                    modifier = modifier,
-                    libraries = currentModel.libraries,
-                    currentlyWatching = currentModel.currentlyWatching,
-                    recentlyAdded = currentModel.recentlyAdded,
-                    popular = currentModel.popular,
-                    populars = currentModel.popular.movies
-                        .toList()
-                        .take(7),
+                    model = currentModel,
                     onMetadataClick = onMetadataClick,
-                    onViewMoviesClick = onViewMoviesClick,
-                    onViewTvShowsClick = onViewTvShowsClick,
-                    onContinueWatchingClick = onPlayClick,
+                    onPlayClick = onPlayClick,
+                    onViewLibraryClick = onViewLibraryClick,
                     scrollToTopRequests = scrollToTopRequests,
+                    modifier = modifier,
                 )
             }
 
@@ -103,15 +87,10 @@ fun HomeScreen(
 
 @Composable
 private fun HomeScreenContent(
-    libraries: List<Library>,
-    currentlyWatching: CurrentlyWatching,
-    recentlyAdded: RecentlyAdded,
-    popular: Popular,
-    populars: List<Pair<Movie, MediaLink?>>,
+    model: HomeScreenModel.Loaded,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
-    onViewMoviesClick: (LibraryId) -> Unit,
-    onViewTvShowsClick: (LibraryId) -> Unit,
-    onContinueWatchingClick: (mediaLinkId: MediaLinkId) -> Unit,
+    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
+    onViewLibraryClick: (LibraryId) -> Unit,
     scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
 ) {
@@ -120,265 +99,115 @@ private fun HomeScreenContent(
         // Touching the screen cancels the scrolling, but not listening for the next request.
         scrollToTopRequests.collect { launch { scrollState.animateScrollTo(0) } }
     }
-    Column(
-        modifier = Modifier
-            .verticalScroll(scrollState)
-            .then(modifier), // NOTE: Applied after scroll for haze effect
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    var menuCard by remember { mutableStateOf<MediaCardModel?>(null) }
+    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    RefreshBox(
+        isRefreshing = model.isRefreshing,
+        onRefresh = model.onRefresh,
+        indicatorPadding = statusBarHeight,
     ) {
-        if (populars.isEmpty()) {
-            // Only the carousel is meant to draw behind the status bar.
-            Spacer(Modifier.padding(WindowInsets.statusBars.asPaddingValues()))
-        } else {
-            val pagerState = rememberPagerState { populars.count() }
-
-            Box(
-                modifier = Modifier
-                    .height(375.dp)
-                    .fillMaxWidth(),
-            ) {
-                MediaCarousel(pagerState = pagerState, media = populars, onClick = onMetadataClick)
-                PagerIndicator(count = populars.count(), currentPage = pagerState.currentPage)
-            }
-
-            CarouselAutoPlayHandler(pagerState, populars.count())
-        }
-
-        if (currentlyWatching.playbackStates.isNotEmpty()) {
-            SectionHeader(title = "Continue Watching")
-            ContinueWatchingRow(
-                currentlyWatching = currentlyWatching,
-                onPlayClick = onContinueWatchingClick,
-            )
-        }
-
-        if (recentlyAdded.movies.isNotEmpty()) {
-            SectionHeader(
-                title = "Recently Added Movies",
-                ctaText = "All Movies",
-                // todo: get id from home data response
-                onCtaClick = libraries
-                    .firstOrNull { it.mediaKind == MediaKind.MOVIE }
-                    ?.let { library -> { onViewMoviesClick(library.id) } },
-            )
-            MovieRow(
-                movies = recentlyAdded.movies.toList(),
-                onMetadataClick = onMetadataClick,
-                onPlayClick = onContinueWatchingClick,
-            )
-        }
-
-        if (recentlyAdded.tvShows.isNotEmpty()) {
-            SectionHeader(
-                title = "Recently Added TV",
-                ctaText = "All Shows",
-                // todo: get id from home data response
-                onCtaClick = libraries
-                    .firstOrNull { it.mediaKind == MediaKind.TV }
-                    ?.let { library -> { onViewTvShowsClick(library.id) } },
-            )
-            TvRow(
-                shows = recentlyAdded.tvShows,
-                onMetadataClick = onMetadataClick,
-                onPlayClick = onContinueWatchingClick,
-            )
-        }
-
-        if (popular.movies.isNotEmpty()) {
-            SectionHeader(title = "Popular Movies")
-            MovieRow(
-                movies = popular.movies.toList(),
-                onMetadataClick = onMetadataClick,
-                onPlayClick = onContinueWatchingClick,
-            )
-        }
-
-        Spacer(Modifier.height(8.dp))
-    }
-}
-
-@Composable
-private fun ContinueWatchingRow(
-    currentlyWatching: CurrentlyWatching,
-    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val (playbackStates, currentlyWatchingMovies, currentlyWatchingTv, _) = currentlyWatching
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(CARD_SPACING),
-        modifier = modifier,
-        content = {
-            item { Spacer(Modifier.width(CARD_SPACING)) }
-
-            items(playbackStates) { playbackState ->
-                currentlyWatchingMovies[playbackState.id]?.also { movie ->
-                    PosterCard(
-                        title = movie.title,
-                        mediaId = movie.id,
-                        onClick = { onPlayClick(playbackState.mediaLinkId) },
-                        onClickLabel = "Resume",
-                        onPlayClick = { onPlayClick(playbackState.mediaLinkId) },
-                    )
-                }
-                currentlyWatchingTv[playbackState.id]?.also { (episode, show) ->
-                    /*val mediaItem = MediaItem(
-                        mediaId = episode.id,
-                        contentTitle = show.name,
-                        mediaLinks = emptyList(),
-                        releaseDate = episode.airDate,
-                        subtitle1 = episode.name,
-                        subtitle2 = "S${episode.seasonNumber} · E${episode.number}",
-                        overview = "",
-                        mediaType = MediaType.TV_EPISODE,
-                    )
-                    WatchingCard(mediaItem, playbackState, onPlayClick)*/
-                    PosterCard(
-                        title = show.name,
-                        mediaId = show.id, // TODO: episode id
-                        onClick = { onPlayClick(playbackState.mediaLinkId) },
-                        onClickLabel = "Resume",
-                        onPlayClick = { onPlayClick(playbackState.mediaLinkId) },
-                    )
-                }
-            }
-
-            item { Spacer(Modifier.width(CARD_SPACING)) }
-        },
-    )
-}
-
-@Composable
-private fun WatchingCard(
-    mediaItem: MediaItem,
-    playbackState: PlaybackState,
-    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
-) {
-    Card(
-        shape = RoundedCornerShape(2.dp),
-        modifier = Modifier
-            .width(256.dp)
-            .clickable(onClick = { onPlayClick(playbackState.mediaLinkId) }),
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .height(144.dp)
-                    .fillMaxWidth(),
-            ) {
-                val imageUrlBuilder = LocalImageProvider.current
-                val painter = rememberAsyncImagePainter(
-                    model = imageUrlBuilder.url("poster", mediaItem.mediaId, 300),
-                )
-                val state by painter.state.collectAsState()
-
-                when (state) {
-                    is AsyncImagePainter.State.Success -> {
-                        Image(
-                            painter = painter,
-                            contentDescription = "Backdrop for ${mediaItem.contentTitle}",
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-
-                    is AsyncImagePainter.State.Loading -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.DarkGray),
-                        )
-                    }
-
-                    AsyncImagePainter.State.Empty,
-                    is AsyncImagePainter.State.Error,
-                    -> {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.DarkGray),
-                        ) {
-                            Text("No Backdrop")
-                        }
-                    }
-                }
-            }
-
-            LinearProgressIndicator(
-                progress = { (playbackState.position / playbackState.runtime).toFloat() },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
+        BoxWithConstraints {
+            val isWide = maxWidth >= WideLayoutWidth
+            // On small screens and in landscape, the rows below have to be in sight.
+            val carouselHeight = (maxHeight * 0.55f).coerceIn(200.dp, 375.dp)
             Column(
                 modifier = Modifier
-                    .padding(all = 4.dp)
-                    .fillMaxWidth(),
+                    .verticalScroll(scrollState)
+                    .then(modifier), // NOTE: Applied after scroll for haze effect
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = mediaItem.contentTitle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                val populars = remember(model.popular) {
+                    model.popular.movies.keys
+                        .take(CAROUSEL_SIZE)
+                }
+                if (populars.isEmpty()) {
+                    // Only the carousel is meant to draw behind the status bar.
+                    Spacer(Modifier.height(statusBarHeight))
+                } else {
+                    val pagerState = rememberPagerState { populars.size }
+                    Box(
+                        modifier = Modifier
+                            .height(carouselHeight)
+                            .fillMaxWidth(),
+                    ) {
+                        MediaCarousel(pagerState = pagerState, movies = populars, onClick = onMetadataClick)
+                        PagerIndicator(count = populars.size, currentPage = pagerState.currentPage)
+                    }
+                    CarouselAutoPlayHandler(pagerState, populars.size)
+                }
+
+                model.sections.forEach { section ->
+                    key(section.title) {
+                        CardSection(
+                            section = section,
+                            isWide = isWide,
+                            onMetadataClick = onMetadataClick,
+                            onPlayClick = onPlayClick,
+                            onViewLibraryClick = onViewLibraryClick,
+                            onMenuClick = { menuCard = it },
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+        MessageBar(
+            message = model.message,
+            onDismiss = model.onMessageShown,
+            modifier = modifier.align(Alignment.BottomCenter),
+        )
+    }
+    MediaMenu(
+        card = menuCard,
+        onDismiss = { menuCard = null },
+        onPlayClick = onPlayClick,
+        onMetadataClick = onMetadataClick,
+        onChange = model.onChange,
+    )
+}
+
+@Composable
+private fun CardSection(
+    section: HomeSection,
+    isWide: Boolean,
+    onMetadataClick: (metadataId: MetadataId) -> Unit,
+    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
+    onViewLibraryClick: (LibraryId) -> Unit,
+    onMenuClick: (MediaCardModel) -> Unit,
+) {
+    val library = section.library
+    SectionHeader(
+        title = section.title,
+        ctaText = if (library?.mediaKind == MediaKind.TV) "All Shows" else "All Movies",
+        onCtaClick = library?.let { { onViewLibraryClick(it.id) } },
+    )
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(if (isWide) 16.dp else 12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+    ) {
+        items(section.cards, key = { it.metadataId.value }) { card ->
+            if (section.isWatching) {
+                WatchingCard(
+                    card = card,
+                    onPlayClick = onPlayClick,
+                    onMenuClick = { onMenuClick(card) },
+                    width = if (isWide) 280.dp else 220.dp,
+                    modifier = Modifier.animateItem(),
                 )
-                Text(
-                    text = mediaItem.subtitle1 ?: " ",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = mediaItem.subtitle2 ?: " ",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            } else {
+                PosterCard(
+                    title = card.title,
+                    mediaId = card.metadataId,
+                    onClick = { onMetadataClick(card.metadataId) },
+                    onPlayClick = card.mediaLinkId?.let { { onPlayClick(it) } },
+                    width = if (isWide) 150.dp else PosterCardWidth,
+                    subtitle = card.subtitle,
+                    state = card.state,
+                    onMenuClick = { onMenuClick(card) }.takeIf { card.actions.isNotEmpty() },
+                    modifier = Modifier.animateItem(),
                 )
             }
         }
     }
-}
-
-@Composable
-private fun MovieRow(
-    movies: List<Pair<Movie, MediaLink?>>,
-    onMetadataClick: (metadataId: MetadataId) -> Unit,
-    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
-) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(CARD_SPACING),
-        content = {
-            item { Spacer(Modifier.width(CARD_SPACING)) }
-
-            items(movies) { (movie, mediaLink) ->
-                PosterCard(
-                    title = movie.title,
-                    mediaId = movie.id,
-                    onClick = { onMetadataClick(movie.id) },
-                    onPlayClick = mediaLink?.let { link -> { onPlayClick(link.id) } },
-                )
-            }
-
-            item { Spacer(Modifier.width(CARD_SPACING)) }
-        },
-    )
-}
-
-@Composable
-private fun TvRow(
-    shows: List<TvShow>,
-    onMetadataClick: (metadataId: MetadataId) -> Unit,
-    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
-) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(CARD_SPACING),
-        content = {
-            item { Spacer(Modifier.width(CARD_SPACING)) }
-
-            items(shows) { show ->
-                PosterCard(
-                    title = show.name,
-                    mediaId = show.id,
-                    onClick = { onMetadataClick(show.id) },
-                    onPlayClick = null,
-                )
-            }
-
-            item { Spacer(Modifier.width(CARD_SPACING)) }
-        },
-    )
 }

@@ -17,6 +17,7 @@
  */
 package anystream.service.search
 
+import anystream.data.UserMediaStateQueries
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.SearchableContentDao
@@ -33,12 +34,14 @@ class SearchService(
     private val searchableContentDao: SearchableContentDao,
     private val mediaDao: MetadataDao,
     private val mediaLinkDao: MediaLinkDao,
+    private val userMediaStateQueries: UserMediaStateQueries,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
     suspend fun search(
         inputQuery: String,
         limit: Int,
+        userId: UserId? = null,
     ): SearchResponse {
         val query = inputQuery
             .trim()
@@ -84,6 +87,12 @@ class SearchService(
                 tvShows = tvShows,
                 episodes = episodes,
                 mediaLink = mediaLinks,
+                userStates = userMediaStateQueries.findStates(
+                    userId = userId,
+                    titles = searchIds,
+                    shows = (tvShowIds + episodeShowIds).distinct(),
+                ),
+                people = searchableContentDao.searchPeople(query, limit),
             )
         } catch (e: Throwable) {
             logger.error("Search query failed", e)

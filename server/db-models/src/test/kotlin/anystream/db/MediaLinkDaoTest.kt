@@ -314,6 +314,25 @@ class MediaLinkDaoTest :
             mediaLinkDao.findById(link2.id).shouldNotBeNull().metadataId shouldBe meta2.id
         }
 
+        test("positions follow a file to its new title") {
+            val library = TestLibrary(db)
+            val user = library.addUser("user")
+            val (wrong, right) = listOf("wrong", "right").map { library.addMovie(it) }
+            library.addPosition(user, wrong)
+            val link = mediaLinkDao.findByMetadataId(wrong).single()
+            val playbackStatesDao = PlaybackStatesDao(db)
+            val position = playbackStatesDao.findByUserIdAndMetadataId(user, wrong).shouldNotBeNull()
+
+            mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(link.id, right, right))
+            playbackStatesDao.findByUserIdAndMetadataId(user, wrong).shouldBeNull()
+            playbackStatesDao.findByUserIdAndMetadataId(user, right) shouldBe position.copy(metadataId = right)
+
+            mediaLinkDao.updateMetadataIds(listOf(MediaLinkMetadataUpdate(link.id)))
+            playbackStatesDao.findByUserIdAndMetadataId(user, right).shouldNotBeNull()
+            mediaLinkDao.updateMetadataIds(listOf(MediaLinkMetadataUpdate(link.id, wrong, wrong)))
+            playbackStatesDao.findByUserIdAndMetadataId(user, wrong) shouldBe position
+        }
+
         test("deleteById") {
             val dirId = setupLibraryAndDirectory()
             val link = createMediaLink(dirId)

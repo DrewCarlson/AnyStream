@@ -169,8 +169,14 @@ class StreamService(
         logger.debug("Playing {} as {}, reasons: {}", file, method, reasons)
         val session = stateLock.withLock {
             // Every session of a user and file has the same state id, so only one row is stored.
-            val state = queries.fetchPlaybackState(mediaLinkId, userId)
+            val previous = request.replaces
+                ?.let(sessions::get)
+                ?.takeIf { it.state.userId == userId && it.state.mediaLinkId == mediaLinkId && it.watchedChange != null }
+            val stored = previous?.state
+                ?: queries.fetchPlaybackState(mediaLinkId, userId)
                 ?: findActiveState(mediaLinkId, userId)
+            // The file can have been matched to another title since.
+            val state = stored?.copy(metadataId = metadataId)
                 ?: PlaybackState(
                     id = PlaybackStateId(ObjectId.next()),
                     mediaLinkId = mediaLinkId,
@@ -194,7 +200,10 @@ class StreamService(
                 qualities = qualities,
                 mediaFile = MediaFile(file, info, titleId),
                 original = original,
-            ).also { sessions[it.token] = it }
+            ).also {
+                it.watchedChange = previous?.watchedChange
+                sessions[it.token] = it
+            }
         }
         try {
             request.replaces
@@ -318,9 +327,10 @@ class StreamService(
         userId: UserId,
     ): PlaybackState? =
         activeSessions()
-            .map(PlayerSession::state)
-            .filter { it.mediaLinkId == mediaLinkId && it.userId == userId }
-            .maxByOrNull(PlaybackState::updatedAt)
+            .filter { it.state.mediaLinkId == mediaLinkId && it.state.userId == userId }
+            .maxByOrNull { it.state.updatedAt }
+            // A forgotten position is not continued.
+            ?.run { if (watchedChange == null) state else state.copy(position = ZERO) }
 
     /** Move the stored position of a file that isn't playing. */
     suspend fun updateStatePosition(
@@ -337,9 +347,64 @@ class StreamService(
             // Players repeat their position when they are closed, that is no new activity.
             if (!isSessionActive(session) || position == session.state.position) return
             session.state = session.state.copy(position = position, updatedAt = Clock.System.now())
-            storePosition(session.state, position)
+            if (!isForgotten(session)) storePosition(session.state, position)
         }
     }
+
+    /** Whether the position of [session] isn't stored because the user changed what is stored about it. */
+    private fun isForgotten(session: PlayerSession): Boolean {
+        val change = session.watchedChange ?: return false
+        val isAtEnd = change.isAtEnd && session.state.isComplete
+        val hasMovedOn = (session.state.position - change.position).absoluteValue.isPastThreshold()
+        session.watchedChange = change.copy(isAtEnd = isAtEnd).takeIf { isAtEnd || change.isWatched || !hasMovedOn }
+        return session.watchedChange != null
+    }
+
+    /**
+     * Mark movies and episodes with [store], or remove their marks. Players that are open for them neither
+     * bring back their positions nor decide about it again when they are closed.
+     */
+    suspend fun changeWatched(
+        userId: UserId,
+        metadataIds: Collection<MetadataId>,
+        isWatched: Boolean,
+        store: suspend () -> Unit,
+    ) = change(userId, metadataIds, store) { WatchedChange(it.state.position, isWatched, it.state.isComplete) }
+
+    /**
+     * Forget positions with [store]. Players that are open for them still mark what is watched to the end,
+     * unless the user has already decided about that.
+     */
+    suspend fun removePositions(
+        userId: UserId,
+        metadataIds: Collection<MetadataId>,
+        store: suspend () -> Unit,
+    ) = change(userId, metadataIds, store) { session ->
+        val previous = session.watchedChange
+        WatchedChange(
+            position = session.state.position,
+            isWatched = previous?.isWatched == true,
+            isAtEnd = previous?.isAtEnd == true && session.state.isComplete,
+        )
+    }
+
+    private suspend fun change(
+        userId: UserId,
+        metadataIds: Collection<MetadataId>,
+        store: suspend () -> Unit,
+        createChange: (PlayerSession) -> WatchedChange,
+    ) {
+        val ids = metadataIds.toSet()
+        stateLock.withLock {
+            val open = activeSessions().filter { it.state.userId == userId && it.state.withCurrentTitle().metadataId in ids }
+            store()
+            open.forEach { it.watchedChange = createChange(it) }
+        }
+    }
+
+    /** The file can be matched to another title while it is played. */
+    private suspend fun PlaybackState.withCurrentTitle(): PlaybackState =
+        queries.fetchMediaLink(mediaLinkId)?.metadataId?.let { copy(metadataId = it) } ?: this
 
     private suspend fun storePosition(
         state: PlaybackState,
@@ -347,7 +412,7 @@ class StreamService(
     ): Boolean {
         if (!position.isPastThreshold()) return false
         return queries.updatePlaybackState(state.id, position) ||
-            queries.insertPlaybackState(state.copy(position = position, updatedAt = Clock.System.now()))
+            queries.insertPlaybackState(state.withCurrentTitle().copy(position = position, updatedAt = Clock.System.now()))
     }
 
     /** End [session] when its player is gone. */
@@ -379,9 +444,20 @@ class StreamService(
         return true
     }
 
+    /** Mark what was at its end when the server died, before anything is played. */
+    suspend fun completeInterrupted() {
+        queries
+            .fetchPlaybackStates()
+            .filter(PlaybackState::isComplete)
+            .sortedBy(PlaybackState::updatedAt)
+            .forEach { queries.completePlayback(it) }
+    }
+
     private suspend fun completeIfWatched(session: PlayerSession) {
         if (!session.state.isComplete) return
-        stateLock.withLock { queries.completePlayback(session.state) }
+        stateLock.withLock {
+            if (session.watchedChange?.isAtEnd != true) queries.completePlayback(session.state.withCurrentTitle())
+        }
     }
 
     private suspend fun endSession(

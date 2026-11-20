@@ -18,286 +18,267 @@
 package anystream.components
 
 import androidx.compose.runtime.*
-import androidx.compose.runtime.collectAsState
 import anystream.LocalAnyStreamClient
+import anystream.components.activity.BiIcon
 import anystream.models.ImageType
 import anystream.models.MetadataId
+import anystream.models.UserMediaState
 import anystream.state.LocalMediaImageVersions
-import org.jetbrains.compose.web.css.*
-import org.jetbrains.compose.web.css.keywords.auto
-import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.I
-import org.jetbrains.compose.web.dom.Img
-import org.jetbrains.compose.web.dom.Text
-import web.animations.awaitAnimationFrame
+import anystream.state.WatchStates
+import app.softwork.routingcompose.Router
+import org.jetbrains.compose.web.css.percent
+import org.jetbrains.compose.web.css.width
+import org.jetbrains.compose.web.dom.*
+import org.w3c.dom.HTMLAnchorElement
+import org.w3c.dom.HTMLElement
 
-private const val EMPTY_IMG = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="
+internal data class CardImage(
+    val id: MetadataId,
+    val type: ImageType = ImageType.POSTER,
+)
 
+/**
+ * A title with its artwork. [images] are tried in order until one exists,
+ * and [menuItems] are shown by [menu], which the screen has to render.
+ */
 @Composable
-fun PosterCard(
-    title: (@Composable () -> Unit)?,
-    metadataId: MetadataId?,
-    wide: Boolean = false,
-    heightAndWidth: Pair<CSSpxValue, CSSpxValue>? = null,
-    sizeMultiplier: Float = 1f,
-    isAdded: Boolean? = null,
-    completedPercent: Float? = null,
-    subtitle1: (@Composable () -> Unit)? = null,
-    subtitle2: (@Composable () -> Unit)? = null,
-    onPlayClicked: (() -> Unit)? = null,
-    onBodyClicked: (() -> Unit)? = null,
-    buildMenu: (@Composable () -> Unit)? = null,
-    classes: List<String>? = null,
+internal fun PosterCard(
+    title: String,
+    url: String,
+    images: List<CardImage>,
+    menu: ContextMenuState,
+    titleUrl: String = url,
+    subtitle: String? = null,
+    detail: String? = null,
+    state: UserMediaState? = null,
+    progress: Float? = state?.progress,
+    isWide: Boolean = false,
+    isCurrent: Boolean = false,
+    onPlay: (() -> Unit)? = null,
+    menuItems: List<ContextMenuItem> = emptyList(),
 ) {
-    val isMouseOver = remember { mutableStateOf(false) }
-    val isMenuVisible = remember { mutableStateOf(false) }
-    Div({
-        classes("as-poster-card", "d-flex", "flex-column")
-        if (wide) classes("as-poster-wide")
-        if (classes == null) {
-            classes("p-3")
-        } else {
-            classes(*classes.toTypedArray())
-        }
+    val status = when {
+        progress != null -> "${(progress * 100).toInt()}% watched"
+        state?.isWatched == true -> "watched"
+        else -> state?.unwatchedCount?.let { if (it == 1) "1 unwatched episode" else "$it unwatched episodes" }
+    }
+    Article({
+        classes("as-poster-card")
+        if (isWide) classes("as-poster-wide")
     }) {
-        val (posterHeight, posterWidth) = remember(wide, heightAndWidth, sizeMultiplier) {
-            heightAndWidth ?: if (wide) {
-                (166 * sizeMultiplier).px to (250 * sizeMultiplier).px
-            } else {
-                (250 * sizeMultiplier).px to (166 * sizeMultiplier).px
+        Div({ classes("as-poster") }) {
+            CardLink(url, {
+                classes("as-poster-link")
+                if (isCurrent) attr("aria-current", "page")
+                attr("aria-label", listOfNotNull(title, subtitle, detail, status).joinToString(", "))
+            }) {
+                PosterImage(images, title, if (isWide) 480 else 300)
             }
-        }
-
-        Div({
-            classes("card", "movie-card", "border-0", "shadow")
-            onMouseEnter {
-                isMouseOver.value = true
-                it.stopPropagation()
-            }
-            onMouseLeave {
-                isMouseOver.value = false
-                it.stopPropagation()
-            }
-            style {
-                backgroundColor(Color.darkgray)
-                height(posterHeight)
-                width(posterWidth)
-                property("clip-path", "inset(0px 0px 0px 0px round 0.4rem)")
-            }
-        }) {
-            val isOverlayVisible by remember {
-                derivedStateOf {
-                    isMouseOver.value || isMenuVisible.value
-                }
-            }
-
-            CardOverlay(
-                isAdded = isAdded,
-                onPlayClicked = onPlayClicked,
-                onBodyClicked = onBodyClicked,
-                isOverlayVisible = isOverlayVisible,
-                onMenuClicked = { isMenuVisible.value = true }
-                    .takeUnless { buildMenu == null },
-            )
-
-            if (completedPercent != null) {
-                val progressBarHeight = 5.px
-                Div({
-                    classes("position-absolute", "w-100", "fade-in-fast")
-                    style {
-                        height(progressBarHeight)
-                        bottom(0.px)
-                        backgroundColor(rgba(0, 0, 0, .6))
-                        property("transition", "opacity 0.15s ease-in-out 0s;")
-                        if (isOverlayVisible) {
-                            opacity(0)
-                        }
-                        property("z-index", 2)
-                    }
-                }) {
-                    Div({
-                        classes("position-absolute")
-                        style {
-                            height(progressBarHeight)
-                            backgroundColor(rgb(255, 8, 28))
-                            width((completedPercent * 100).toInt().percent)
-                        }
-                    })
-                }
-            }
-
+            WatchedOverlay(state, progress)
             val processing by LocalAnyStreamClient.current.notifications.processing
                 .collectAsState()
-            if (metadataId in processing) {
+            if (images.any { it.id in processing }) {
                 Div({
                     classes("as-poster-processing")
                     attr("role", "status")
                     attr("aria-label", "Updating media")
                 }) { Text("Updating…") }
             }
-
-            var opacity by remember { mutableStateOf(0) }
-            val isInCache = LocalInVirtualScrollCache.current
-            val imageVersions = LocalMediaImageVersions.current
-            val posterVersion = metadataId
-                ?.let { imageVersions.version(it, ImageType.POSTER) }
-                ?: 0L
-            val posterUrl: String by produceState(EMPTY_IMG, metadataId, isInCache, posterVersion) {
-                opacity = 0
-                if (isInCache) {
-                    value = EMPTY_IMG
-                } else {
-                    awaitAnimationFrame()
-                    val versionParam = if (posterVersion > 0L) "&t=$posterVersion" else ""
-                    value = "/api/image/${metadataId?.value}/poster.jpg?width=300$versionParam"
-                }
+            if (onPlay != null) {
+                Button({
+                    classes("as-poster-play")
+                    attr("type", "button")
+                    attr("aria-label", "Play $title")
+                    onClick { onPlay() }
+                }) { BiIcon("bi-play-fill") }
             }
-            Div({ classes("bg-dark-translucent", "h-100", "w-100") }) {
-                if (posterUrl == EMPTY_IMG) {
-                    Img(EMPTY_IMG) { classes("h-100", "w-100") }
-                } else {
-                    Img(src = posterUrl) {
-                        classes("fade-in", "h-100", "w-100")
-                        attr("loading", "lazy")
-                        attr("decoding", "async")
-                        style {
-                            opacity(opacity)
-                            backgroundColor(Color.transparent)
-                        }
-                        ref { ref ->
-                            ref.onload = {
-                                opacity = 1
-                                null
-                            }
-                            onDispose {
-                                ref.onload = null
-                            }
-                        }
-                    }
-                }
-            }
+            if (menuItems.isNotEmpty()) CardMenuButton(title, menu, menuItems)
         }
-
-        Div({
-            classes("as-poster-caption", "d-flex", "flex-column")
-            style {
-                width(posterWidth)
-                overflow("hidden")
-                whiteSpace("nowrap")
+        // The artwork is the link for the keyboard, a second stop with the same target is only in the way.
+        Div({ classes("as-poster-caption") }) {
+            CardLink(titleUrl, {
+                classes("as-poster-title")
+                attr("title", title)
+                attr("tabindex", "-1")
+            }) { Text(title) }
+            if (subtitle != null) {
+                Div({
+                    classes("as-poster-subtitle")
+                    attr("title", subtitle)
+                }) { Text(subtitle) }
             }
-        }) {
-            title?.invoke()
-            subtitle1?.invoke()
-            subtitle2?.invoke()
+            if (detail != null) Div({ classes("as-poster-subtitle") }) { Text(detail) }
         }
     }
 }
 
 @Composable
-private fun CardOverlay(
-    isAdded: Boolean?,
-    isOverlayVisible: Boolean,
-    onPlayClicked: (() -> Unit)? = null,
-    onBodyClicked: (() -> Unit)? = null,
-    onMenuClicked: (() -> Unit)? = null,
+internal fun CardLink(
+    url: String,
+    attrs: AttrBuilderContext<HTMLAnchorElement>,
+    afterClick: () -> Unit = {},
+    content: @Composable () -> Unit,
 ) {
-    Div({
-        classes("position-absolute", "h-100", "w-100")
-        style {
-            property("cursor", "pointer")
-            property("z-index", 1)
-            opacity(if (isOverlayVisible) 1 else 0)
-            property("transition", "opacity 0.15s ease-in-out")
+    val router = Router.current
+    A(url, {
+        attrs()
+        navigateOnClick(router, url, afterClick)
+    }) { content() }
+}
+
+@Composable
+private fun CardMenuButton(
+    title: String,
+    menu: ContextMenuState,
+    items: List<ContextMenuItem>,
+) {
+    var button by remember { mutableStateOf<HTMLElement?>(null) }
+    Button({
+        classes("as-poster-menu")
+        attr("type", "button")
+        attr("aria-label", "More options for $title")
+        attr("aria-haspopup", "menu")
+        attr("aria-expanded", menu.isOpenFrom(button).toString())
+        ref {
+            button = it
+            onDispose { button = null }
         }
-        onClick {
-            it.stopPropagation()
-            onBodyClicked?.invoke()
+        onClick { event ->
+            // Otherwise it counts as a click outside of the menu that is already open.
+            event.stopPropagation()
+            val element = button ?: return@onClick
+            if (menu.isOpenFrom(element)) menu.close() else menu.openFrom(element, items)
         }
-    }) {
-        Div({
-            classes(
-                "d-flex",
-                "flex-column",
-                "justify-content-between",
-                "align-items-center",
-                "position-absolute",
-                "h-100",
-                "w-100",
-                "p-3",
-            )
-            classes("border", "border-white")
-            style {
-                property("z-index", 3)
-                borderRadius(0.4.cssRem)
-            }
-        }) {
-            val isPlaySelected = remember { mutableStateOf(onPlayClicked == null) }
-            LaunchedEffect(onPlayClicked) {
-                isPlaySelected.value = onPlayClicked == null
-            }
-            I({
-                classes("d-flex", "align-self-end", "bi", "bi-three-dots-vertical")
-                style {
-                    fontSize(22.px)
-                    color(rgb(255, 255, 255))
-                    if (onMenuClicked == null) {
-                        opacity(0)
-                    }
-                }
-                if (onMenuClicked != null) {
-                    onClick {
-                        it.stopPropagation()
-                        onMenuClicked()
-                    }
-                }
-            })
+    }) { BiIcon("bi-three-dots-vertical") }
+}
+
+/** What the user has watched, on a picture. Screen readers need a text next to it. */
+@Composable
+internal fun WatchedOverlay(
+    state: UserMediaState?,
+    progress: Float? = state?.progress,
+) {
+    val unwatched = state?.unwatchedCount ?: 0
+    when {
+        progress != null -> {
             Div({
-                classes("d-flex")
-                if (onPlayClicked != null) {
-                    onMouseEnter {
-                        isPlaySelected.value = true
-                        it.stopPropagation()
-                    }
-                    onMouseLeave {
-                        isPlaySelected.value = false
-                        it.stopPropagation()
-                    }
-                    onClick {
-                        it.stopPropagation()
-                        onPlayClicked()
-                    }
-                }
+                classes("as-poster-progress")
+                attr("aria-hidden", "true")
             }) {
-                I({
-                    classes("bi", if (isPlaySelected.value) "bi-play-circle-fill" else "bi-play-circle")
-                    style {
-                        property("margin", auto)
-                        fontSize(48.px)
-                        color(rgb(255, 255, 255))
-                    }
-                })
-            }
-            Div({ classes("d-flex", "align-self-end") }) {
-                I({
-                    classes("bi", if (isAdded == true) "bi-check-lg" else "bi-plus-lg")
-                    style {
-                        color(rgb(255, 255, 255))
-                        if (isAdded == null) {
-                            opacity(0)
-                        }
-                    }
-                })
+                Div({ style { width((progress * 100).percent) } })
             }
         }
 
-        Div({
-            classes("position-absolute")
-            classes("h-100", "w-100")
-            style {
-                backgroundColor(rgb(0, 0, 0))
-                property("z-index", 2)
-                opacity(.7)
-            }
-        })
+        state?.isWatched == true -> {
+            Div({
+                classes("as-poster-badge", "watched")
+                attr("title", "Watched")
+                attr("aria-hidden", "true")
+            }) { BiIcon("bi-check-lg") }
+        }
+
+        unwatched > 0 -> {
+            Div({
+                classes("as-poster-badge")
+                attr("title", "$unwatched unwatched")
+                attr("aria-hidden", "true")
+            }) { Text(if (unwatched > 99) "99+" else unwatched.toString()) }
+        }
     }
 }
+
+@Composable
+private fun PosterImage(
+    images: List<CardImage>,
+    title: String,
+    width: Int,
+) {
+    val client = LocalAnyStreamClient.current
+    val versions = LocalMediaImageVersions.current
+    val urls = images.map { (id, type) ->
+        val version = versions.version(id, type)
+        client.images.buildImageUrl(type.name.lowercase(), id, width) + if (version > 0L) "&t=$version" else ""
+    }
+    var failed by remember(urls) { mutableStateOf(0) }
+    val url = urls.getOrNull(failed)
+    if (url == null) {
+        Div({
+            classes("as-poster-fallback")
+            attr("aria-hidden", "true")
+        }) {
+            BiIcon("bi-film")
+            Span { Text(title) }
+        }
+        return
+    }
+    key(url) {
+        var isLoaded by remember { mutableStateOf(false) }
+        Img(url) {
+            classes("as-poster-image")
+            if (isLoaded) classes("loaded")
+            attr("loading", "lazy")
+            attr("decoding", "async")
+            ref { element ->
+                element.onload = {
+                    isLoaded = true
+                    null
+                }
+                element.onerror = { _, _, _, _, _ ->
+                    failed++
+                    null
+                }
+                onDispose {
+                    element.onload = null
+                    element.onerror = null
+                }
+            }
+        }
+    }
+}
+
+/** An empty card of the same size. */
+@Composable
+internal fun PosterCardSkeleton(isWide: Boolean = false) {
+    Div({
+        classes("as-poster-card")
+        if (isWide) classes("as-poster-wide")
+        attr("aria-hidden", "true")
+    }) {
+        Div({ classes("as-poster", "as-shimmer") })
+        Div({ classes("as-poster-caption") }) {
+            Div({ classes("as-poster-title") }) { Div({ classes("as-poster-skeleton-line", "as-shimmer") }) }
+            Div({ classes("as-poster-subtitle") }) { Text("\u00A0") }
+        }
+    }
+}
+
+/**
+ * The menu of the card of [id], empty when there is nothing to choose.
+ * [watchingId] is the movie or show that can be taken off the list with [listName].
+ */
+internal fun WatchStates.cardMenu(
+    id: MetadataId,
+    title: String,
+    watchingId: MetadataId? = null,
+    listName: String = "",
+    onOpenShow: (() -> Unit)? = null,
+): List<ContextMenuItem> =
+    buildList {
+        val state = get(id)
+        if (state != null) {
+            if (!state.isWatched) {
+                add(ContextMenuItem.action("Mark as watched", icon = "bi-check2-circle") { setWatched(id, title, true) })
+            }
+            if (state.isWatched || state.unwatchedCount != null) {
+                add(ContextMenuItem.action("Mark as unwatched", icon = "bi-circle") { setWatched(id, title, false) })
+            }
+            if (watchingId != null) {
+                add(
+                    ContextMenuItem.action("Remove from $listName", icon = "bi-x-circle") {
+                        removeFromWatching(watchingId, title)
+                    },
+                )
+            }
+        }
+        if (onOpenShow != null) add(ContextMenuItem.action("Go to show", icon = "bi-tv", onClick = onOpenShow))
+    }

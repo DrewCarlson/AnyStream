@@ -22,10 +22,12 @@ import anystream.libs.PopperElement
 import anystream.libs.popperFixedPosition
 import anystream.libs.popperOptions
 import anystream.util.ExternalClickMask
+import kotlinx.browser.document
 import org.jetbrains.compose.web.attributes.AttrsScope
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLDivElement
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.asList
 import org.w3c.dom.events.KeyboardEvent
 
 /**
@@ -86,6 +88,8 @@ class ContextMenuState {
 
     val isOpen: Boolean get() = anchor != null
 
+    fun isOpenFrom(element: HTMLElement?): Boolean = element != null && (anchor as? Anchor.Element)?.element == element
+
     fun openAt(
         clientX: Int,
         clientY: Int,
@@ -111,11 +115,13 @@ class ContextMenuState {
     @Composable
     fun Render() {
         val currentAnchor = anchor ?: return
-        ContextMenuPopup(
-            anchor = currentAnchor,
-            items = items,
-            onClose = ::close,
-        )
+        key(currentAnchor) {
+            ContextMenuPopup(
+                anchor = currentAnchor,
+                items = items,
+                onClose = ::close,
+            )
+        }
     }
 
     sealed class Anchor {
@@ -139,17 +145,28 @@ private fun ContextMenuPopup(
     items: List<ContextMenuItem>,
     onClose: () -> Unit,
 ) {
+    // Closing removes the focused entry, which would send the keyboard back to the top of the page.
+    val opener = remember {
+        (anchor as? ContextMenuState.Anchor.Element)?.element ?: document.activeElement as? HTMLElement
+    }
+
+    fun close() {
+        val hadFocus = document.activeElement?.closest("[role=menu]") != null
+        onClose()
+        if (hadFocus) opener?.focusInPlace()
+    }
+
     // Close on Escape / window blur / resize.
     DisposableEffect(Unit) {
         val keyHandler: (org.w3c.dom.events.Event) -> Unit = { ev ->
-            if ((ev as? KeyboardEvent)?.key == "Escape") onClose()
+            if ((ev as? KeyboardEvent)?.key == "Escape") close()
         }
         val blurHandler: (org.w3c.dom.events.Event) -> Unit = { onClose() }
-        kotlinx.browser.document.addEventListener("keydown", keyHandler)
+        document.addEventListener("keydown", keyHandler)
         kotlinx.browser.window.addEventListener("blur", blurHandler)
         kotlinx.browser.window.addEventListener("resize", blurHandler)
         onDispose {
-            kotlinx.browser.document.removeEventListener("keydown", keyHandler)
+            document.removeEventListener("keydown", keyHandler)
             kotlinx.browser.window.removeEventListener("blur", blurHandler)
             kotlinx.browser.window.removeEventListener("resize", blurHandler)
         }
@@ -168,7 +185,7 @@ private fun ContextMenuPopup(
                 virtualElement,
                 popperOptions(placement = "bottom-start"),
                 attrs = popperAttrs,
-            ) { MenuBody(items, onClose) }
+            ) { MenuBody(items, ::close) }
         }
 
         is ContextMenuState.Anchor.Element -> {
@@ -176,7 +193,7 @@ private fun ContextMenuPopup(
                 anchor.element,
                 popperOptions(placement = "bottom-end"),
                 attrs = popperAttrs,
-            ) { MenuBody(items, onClose) }
+            ) { MenuBody(items, ::close) }
         }
     }
 }
@@ -189,7 +206,25 @@ private fun MenuBody(
     var clickMask by remember { mutableStateOf<ExternalClickMask?>(null) }
     Div({
         classes("as-context-menu")
+        attr("role", "menu")
+        onKeyDown { event ->
+            val entries = (event.currentTarget as HTMLElement).entries()
+            if (entries.isEmpty()) return@onKeyDown
+            val current = entries.indexOf(document.activeElement)
+            val target = when (event.key) {
+                "ArrowDown" -> (current + 1) % entries.size
+                "ArrowUp" -> (current - 1 + entries.size) % entries.size
+                "Home" -> 0
+                "End" -> entries.lastIndex
+                "Tab" -> return@onKeyDown onClose()
+                else -> return@onKeyDown
+            }
+            event.preventDefault()
+            entries.getOrNull(target)?.focus()
+        }
         ref { element ->
+            // Popper hasn't moved the menu yet, scrolling to it would make the page jump.
+            element.entries().firstOrNull()?.focusInPlace()
             clickMask = ExternalClickMask(element) { remove ->
                 onClose()
                 remove()
@@ -215,6 +250,13 @@ private fun MenuBody(
     }
 }
 
+private fun HTMLElement.focusInPlace() {
+    asDynamic().focus(js("{ preventScroll: true }"))
+}
+
+private fun HTMLElement.entries(): List<HTMLElement> =
+    querySelectorAll("[role=menuitem]:not([disabled])").asList().filterIsInstance<HTMLElement>()
+
 @Composable
 private fun ContextMenuActionButton(
     action: ContextMenuItem.Action,
@@ -222,6 +264,9 @@ private fun ContextMenuActionButton(
 ) {
     Button(attrs = {
         classes("as-context-menu-item")
+        attr("type", "button")
+        attr("role", "menuitem")
+        attr("tabindex", "-1")
         if (action.tone == ContextMenuItem.Action.Tone.Danger) classes("danger")
         if (action.disabled) {
             classes("disabled")

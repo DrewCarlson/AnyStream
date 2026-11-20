@@ -18,8 +18,16 @@
 package anystream.presentation.library
 
 import anystream.models.Library
+import anystream.models.LibraryFilters
+import anystream.models.LibraryQuery
+import anystream.models.LibrarySort
 import anystream.models.MediaItem
+import anystream.models.MediaKind
+import anystream.models.MetadataId
+import anystream.models.UserMediaState
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.media.MediaCardAction
+import anystream.presentation.media.MediaCardModel
 
 sealed interface LibraryScreenModel : ScreenModel {
     data object Loading : LibraryScreenModel
@@ -27,6 +35,26 @@ sealed interface LibraryScreenModel : ScreenModel {
     data class Loaded(
         val library: Library,
         val mediaItems: List<MediaItem>,
+        val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
+        /** The [mediaItems] as cards. */
+        val cards: List<MediaCardModel> = emptyList(),
+        /** Including those that aren't loaded yet. */
+        val total: Int = mediaItems.size,
+        /** Null when the server can't sort and filter. */
+        val filters: LibraryFilters? = null,
+        /** What the user chose. */
+        val query: LibraryQuery = LibraryQuery(),
+        /** What [mediaItems] are the result of, follows [query]. */
+        val loadedQuery: LibraryQuery = query,
+        val onQueryChange: (LibraryQuery) -> Unit = {},
+        val paging: Paging = Paging.COMPLETE,
+        val onLoadMore: () -> Unit = {},
+        val isRefreshing: Boolean = false,
+        val onRefresh: () -> Unit = {},
+        val onChange: (MediaCardAction.Change) -> Unit = {},
+        /** Something that failed and was undone. */
+        val message: String? = null,
+        val onMessageShown: () -> Unit = {},
     ) : LibraryScreenModel
 
     data object NotFound : LibraryScreenModel
@@ -34,4 +62,56 @@ sealed interface LibraryScreenModel : ScreenModel {
     data class LoadingFailed(
         val onRetry: () -> Unit,
     ) : LibraryScreenModel
+}
+
+enum class Paging {
+    COMPLETE,
+
+    /** There are more to load. */
+    READY,
+    LOADING,
+    FAILED,
+}
+
+val LibraryQuery.filterCount: Int
+    get() = listOfNotNull(genre, decade, contentRating, watched).size
+
+fun LibraryQuery.withoutFilters(): LibraryQuery = LibraryQuery(sort, descending)
+
+val LibraryQuery.isDescending: Boolean
+    get() = descending ?: (sort != LibrarySort.TITLE)
+
+val LibrarySort.label: String
+    get() = when (this) {
+        LibrarySort.TITLE -> "Title"
+        LibrarySort.ADDED -> "Date added"
+        LibrarySort.RELEASED -> "Release date"
+        LibrarySort.RATING -> "Rating"
+        LibrarySort.RUNTIME -> "Length"
+    }
+
+fun LibrarySort.directionLabel(isDescending: Boolean): String =
+    when (this) {
+        LibrarySort.TITLE -> if (isDescending) "Z to A" else "A to Z"
+        LibrarySort.ADDED, LibrarySort.RELEASED -> if (isDescending) "Newest first" else "Oldest first"
+        LibrarySort.RATING -> if (isDescending) "Highest first" else "Lowest first"
+        LibrarySort.RUNTIME -> if (isDescending) "Longest first" else "Shortest first"
+    }
+
+fun Library.sorts(): List<LibrarySort> = LibrarySort.entries.filter { it != LibrarySort.RUNTIME || mediaKind == MediaKind.MOVIE }
+
+/** Like "1 movie" or "1,204 shows". */
+fun Library.countLabel(count: Int): String {
+    val kind = when (mediaKind) {
+        MediaKind.MOVIE -> "movie"
+        MediaKind.TV -> "show"
+        else -> "title"
+    }
+    val number = count
+        .toString()
+        .reversed()
+        .chunked(3)
+        .joinToString(",")
+        .reversed()
+    return if (count == 1) "1 $kind" else "$number ${kind}s"
 }

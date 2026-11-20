@@ -24,12 +24,18 @@ import anystream.client.AnyStreamClient
 import anystream.client.json
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.TagId
 import anystream.models.UserId
+import anystream.models.UserMediaState
 import anystream.models.UserPublic
 import anystream.models.api.CurrentlyWatching
+import anystream.models.api.EpisodeResponse
 import anystream.models.api.HomeResponse
+import anystream.models.api.MediaLookupResponse
 import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
+import anystream.models.api.SeasonResponse
+import anystream.models.api.TvShowResponse
 import anystream.presentation.app.AppUiModel
 import anystream.presentation.app.AppUiPresenter
 import anystream.presentation.app.AppUiProps
@@ -47,6 +53,8 @@ import anystream.presentation.library.LibraryScreenPresenter
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.pairing.PairingScannerScreenPresenter
+import anystream.presentation.person.PersonScreenModel
+import anystream.presentation.person.PersonScreenPresenter
 import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.profile.ProfileScreenPresenter
@@ -59,10 +67,18 @@ import anystream.presentation.welcome.WelcomeScreenPresenter
 import anystream.routing.Routes
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 private val authed = AuthState.Authed(UserPublic(UserId("user"), "user", "User"), emptySet())
 
@@ -83,15 +99,18 @@ class AppUiPresenterTest :
 
                 search.navigate(Routes.Details(MetadataId("alien")))
                 models.awaitModel<AppUiModel> { it.screen is MediaScreenModel.Loaded }
+                // It may have been watched in between.
+                server.bodies["/api/search"] = { results("aliens") }
                 search.goBack() shouldBe true
                 val back = models.awaitModel<AppUiModel> { it.screen is SearchScreenModel }
                 back.hasResults() shouldBe true
                 (back.screen as SearchScreenModel).query shouldBe "alien"
+                models.awaitModel<AppUiModel> { it.resultIds() == listOf("aliens") }
 
                 authState = authed.copy(user = UserPublic(UserId("other"), "other", "Other"))
                 models.awaitModel<AppUiModel> { (it.screen as? SearchScreenModel)?.query == "" }
             }
-            server.searches() shouldContainExactly listOf("alien")
+            server.searches() shouldContainExactly listOf("alien", "alien")
         }
 
         test("signup is reached from login and leads back to it") {
@@ -129,7 +148,20 @@ class AppUiPresenterTest :
                 val show = Routes.Details(MetadataId("show"))
                 listOf(show, show, Routes.Details(MetadataId("episode")), show).forEach(home.navigate)
                 models.awaitModel<AppUiModel> { it.screen is MediaScreenModel }.screenKeys shouldContainExactly
-                    listOf("0/home", "1/details/show")
+                    listOf("0/home", "1/media/show")
+            }
+        }
+
+        test("a person opens on top of the title and belongs to the same tab") {
+            val presenter = appUiPresenter(FakeServer())
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                val home = models.awaitModel<AppUiModel>()
+                home.navigate(Routes.Details(MetadataId("show")))
+                home.navigate(Routes.Person(TagId("person")))
+                val person = models.awaitModel<AppUiModel> { it.screen is PersonScreenModel }
+                person.screenKeys shouldContainExactly listOf("0/home", "1/media/show", "2/person/person")
+                person.selectedRoute shouldBe Routes.Home
+                person.showNavigationRail shouldBe true
             }
         }
 
@@ -168,6 +200,139 @@ class AppUiPresenterTest :
             }
         }
 
+        test("titles can be changed and started over while they are loaded again") {
+            val server = FakeServer()
+            val first = episode(1, 1)
+
+            fun title(isWatched: Boolean) =
+                json.encodeToString<MediaLookupResponse>(
+                    EpisodeResponse(
+                        episode = first,
+                        show = show("show"),
+                        mediaLinks = listOf(link(first)),
+                        playbackState = watched(first, 10.minutes).takeUnless { isWatched },
+                        userStates = mapOf(first.id to if (isWatched) watchedState else UserMediaState(progress = .25f)),
+                    ),
+                )
+            server.bodies["/api/media/s1e1"] = { title(false) }
+            server.bodies["/api/media/s1e1/watched"] = { "" }
+            val presenter = appUiPresenter(server)
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                val home = models.awaitModel<AppUiModel>()
+                home.navigate(Routes.Details(first.id))
+                models.awaitModel<AppUiModel> { it.screen is MediaScreenModel.Loaded }
+                home.navigate(Routes.Player(link(first).id))
+                models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }
+
+                val reloaded = CompletableDeferred<String>()
+                server.bodies["/api/media/s1e1"] = { reloaded.await() }
+                home.goBack()
+                val cached = models.awaitModel<AppUiModel> { it.screen is MediaScreenModel.Loaded }.screen as MediaScreenModel.Loaded
+                cached.onStartOver.shouldNotBeNull()()
+                models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }
+
+                home.goBack()
+                val again = models.awaitModel<AppUiModel> { it.screen is MediaScreenModel.Loaded }.screen as MediaScreenModel.Loaded
+                again.onSetWatched.shouldNotBeNull()(first.id, true)
+                models.awaitModel<AppUiModel> { (it.screen as? MediaScreenModel.Loaded)?.isWatched == true }
+
+                server.bodies.remove("/api/media/s1e1/watched")
+                again.onSetWatched.shouldNotBeNull()(first.id, false)
+                models.awaitModel<AppUiModel> { (it.screen as? MediaScreenModel.Loaded)?.feedback != null }
+                reloaded.complete(title(true))
+                models.awaitModel<AppUiModel> { (it.screen as? MediaScreenModel.Loaded)?.play?.label == "Play" }
+            }
+        }
+
+        test("changes that are still being sent are shown on the next screen, which loads again after them") {
+            val server = FakeServer()
+            val answer = CompletableDeferred<String>()
+
+            fun show(unwatchedCount: Int) =
+                json.encodeToString<MediaLookupResponse>(
+                    TvShowResponse(
+                        tvShow = show("show"),
+                        seasons = listOf(season(1)),
+                        userStates = listOf(
+                            show("show").id,
+                            season(1).id,
+                        ).associateWith { UserMediaState(unwatchedCount = unwatchedCount) },
+                    ),
+                )
+            server.bodies["/api/media/show"] = { show(3) }
+            server.bodies["/api/media/s1"] = {
+                val season = seasonResponse(1)
+                json.encodeToString<MediaLookupResponse>(
+                    SeasonResponse(
+                        show = season.show,
+                        season = season.season,
+                        episodes = season.episodes,
+                        mediaLinkMap = season.mediaLinkMap,
+                        userStates = season.episodes.associate { it.id to UserMediaState() } +
+                            (season(1).id to UserMediaState(unwatchedCount = 3)),
+                    ),
+                )
+            }
+            server.bodies["/api/media/s1e1/watched"] = { "" }
+            server.bodies["/api/media/s1e2/watched"] = { answer.await() }
+            val presenter = appUiPresenter(server)
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                fun AppUiModel.count() = (screen as? MediaScreenModel.Loaded)?.userStates?.get(show("show").id)?.unwatchedCount
+                val home = models.awaitModel<AppUiModel>()
+                home.navigate(Routes.Details(show("show").id))
+                models.awaitModel<AppUiModel> { it.count() == 3 }
+                home.navigate(Routes.Details(season(1).id))
+                val setWatched = (
+                    models
+                        .awaitModel<AppUiModel> { (it.screen as? MediaScreenModel.Loaded)?.episodes?.size == 3 }
+                        .screen as MediaScreenModel.Loaded
+                ).onSetWatched.shouldNotBeNull()
+                setWatched(episode(1, 1).id, true)
+                setWatched(episode(1, 2).id, true)
+
+                server.bodies["/api/media/show"] = { show(2) }
+                home.goBack()
+                models.awaitModel<AppUiModel> { it.count() == 2 }
+                server.bodies["/api/media/show"] = { show(1) }
+                answer.complete("")
+                models.awaitModel<AppUiModel> { it.count() == 1 }
+            }
+        }
+
+        test("changes that wait are neither sent for nor shown to the next user") {
+            val server = FakeServer()
+            server.bodies["/api/media/show"] = {
+                json.encodeToString<MediaLookupResponse>(
+                    TvShowResponse(show("show"), emptyList(), userStates = mapOf(show("show").id to UserMediaState(unwatchedCount = 3))),
+                )
+            }
+            val answer = CompletableDeferred<String>()
+            server.bodies["/api/media/show/watched"] = { answer.await() }
+            val client = server.client()
+            val presenter = appUiPresenter(server, client)
+            var authState by mutableStateOf<AuthState>(authed)
+            present({ presenter.model(AppUiProps(authState = authState)) }) { models ->
+                fun AppUiModel.count() = (screen as? MediaScreenModel.Loaded)?.userStates?.get(show("show").id)?.unwatchedCount
+                models.awaitModel<AppUiModel>().navigate(Routes.Details(show("show").id))
+                val loaded = models.awaitModel<AppUiModel> { it.count() == 3 }.screen as MediaScreenModel.Loaded
+                repeat(2) { loaded.onSetWatched.shouldNotBeNull()(show("show").id, true) }
+                models.awaitModel<AppUiModel> { it.count() == 0 }
+                withTimeout(5.seconds) { while (server.marks() == 0) delay(5.milliseconds) }
+
+                val other = UserPublic(UserId("other"), "other", "Other")
+                server.session.writeUser(other)
+                authState = authed.copy(user = other)
+                models.awaitModel<AppUiModel> { it.count() == 3 }
+                answer.completeExceptionally(IllegalStateException("offline"))
+                delay(200.milliseconds)
+                server.marks() shouldBe 1
+                (models.value as AppUiModel).run {
+                    count() shouldBe 3
+                    (screen as MediaScreenModel.Loaded).feedback.shouldBeNull()
+                }
+            }
+        }
+
         test("a retry shows that it is loading") {
             val server = FakeServer()
             server.bodies["/api/home"] = { home("old") }
@@ -201,6 +366,10 @@ class AppUiPresenterTest :
         }
     })
 
+private val watchedState = UserMediaState(watchedAt = Instant.fromEpochSeconds(1))
+
+private fun FakeServer.marks() = requests.count { it.url.encodedPath.endsWith("/watched") }
+
 private fun AppUiModel.homeShows() =
     (screen as? HomeScreenModel.Loaded)
         ?.recentlyAdded
@@ -215,6 +384,12 @@ private fun home(showId: String): String =
             popular = Popular(emptyMap(), emptyList()),
         ),
     )
+
+private fun AppUiModel.resultIds() =
+    ((screen as? SearchScreenModel)?.state as? State.Loaded)
+        ?.results
+        ?.tvShows
+        ?.map { it.tvShow.id.value }
 
 private fun AppUiModel.hasResults() = (screen as? SearchScreenModel)?.state is State.Loaded
 
@@ -234,6 +409,7 @@ private fun appUiPresenter(
         ),
         mediaScreenPresenter = MediaScreenPresenter(client),
         pairingScannerScreenPresenter = PairingScannerScreenPresenter(client),
+        personScreenPresenter = PersonScreenPresenter(client),
         playbackSettingsScreenPresenter = PlaybackSettingsScreenPresenter(client),
         profileScreenPresenter = ProfileScreenPresenter(client),
         searchScreenPresenter = SearchScreenPresenter(client),

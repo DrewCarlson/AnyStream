@@ -18,14 +18,14 @@
 package anystream.routes
 
 import anystream.data.MetadataDbQueries
-import anystream.data.UserSession
+import anystream.data.UserMediaStateQueries
+import anystream.data.WatchingQueries
 import anystream.di.ServerScope
 import anystream.models.*
-import anystream.models.api.CurrentlyWatching
 import anystream.models.api.HomeResponse
+import anystream.models.api.NextUp
 import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
-import anystream.models.toTvSeasonModel
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -35,6 +35,7 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 
 private const val CURRENTLY_WATCHING_ITEM_LIMIT = 10
+private const val NEXT_UP_ITEM_LIMIT = 20
 
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -44,6 +45,8 @@ private const val CURRENTLY_WATCHING_ITEM_LIMIT = 10
 @Inject
 class HomeRoutes(
     private val queries: MetadataDbQueries,
+    private val watchingQueries: WatchingQueries,
+    private val userMediaStateQueries: UserMediaStateQueries,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/home") {
@@ -56,14 +59,9 @@ class HomeRoutes(
     }
 
     suspend fun RoutingContext.getHome() {
-        val session = checkNotNull(call.principal<UserSession>())
-
-        // Currently watching
-        val (playbackStates, playbackStateMovies, playbackStateTv) =
-            queries.findCurrentlyWatching(session.userId, CURRENTLY_WATCHING_ITEM_LIMIT)
-
-        val tvSeasonIds = playbackStateTv.values.map { (episode, _) -> episode.seasonId }.distinct()
-        val tvSeasons = queries.findTvSeasonsByIds(tvSeasonIds).map(Metadata::toTvSeasonModel)
+        val userId = checkNotNull(currentUserId())
+        val watching = watchingQueries.findWatching(userId, CURRENTLY_WATCHING_ITEM_LIMIT, NEXT_UP_ITEM_LIMIT)
+        val currentlyWatching = watching.currentlyWatching
 
         // Recently Added
         val recentlyAddedMovies = queries.findRecentlyAddedMovies(20)
@@ -76,14 +74,19 @@ class HomeRoutes(
             popularTvShowsFlow,
         )*/
 
+        val episodes = currentlyWatching.tvShows.values.map { (episode, _) -> episode } + watching.nextUp.map { it.upNext.episode }
+        val movies = currentlyWatching.movies.values + recentlyAddedMovies.keys
+        val shows = currentlyWatching.tvShows.values.map { (_, show) -> show } + watching.nextUp.map(NextUp::show) + recentlyAddedTvShows
+        val userStates = userMediaStateQueries.findStates(
+            userId = userId,
+            titles = (movies.map(Movie::id) + episodes.map(Episode::id)).distinct(),
+            shows = shows.map(TvShow::id).distinct(),
+            seasons = currentlyWatching.tvSeasons.map(TvSeason::id),
+        )
+
         call.respond(
             HomeResponse(
-                currentlyWatching = CurrentlyWatching(
-                    playbackStates = playbackStates,
-                    tvShows = playbackStateTv,
-                    movies = playbackStateMovies,
-                    tvSeasons = tvSeasons,
-                ),
+                currentlyWatching = currentlyWatching,
                 recentlyAdded = RecentlyAdded(
                     movies = recentlyAddedMovies,
                     tvShows = recentlyAddedTvShows,
@@ -92,23 +95,15 @@ class HomeRoutes(
                     movies = emptyMap(), // popularMoviesMap,
                     tvShows = emptyList(), // popularTvShows,
                 ),
+                nextUp = watching.nextUp,
+                userStates = userStates,
             ),
         )
     }
 
     suspend fun RoutingContext.getWatching() {
-        val session = checkNotNull(call.principal<UserSession>())
-        val (playbackStates, playbackStateMovies, playbackStateTv) =
-            queries.findCurrentlyWatching(session.userId, CURRENTLY_WATCHING_ITEM_LIMIT)
-        val tvSeasonIds = playbackStateTv.values.map { (episode, _) -> episode.seasonId }.distinct()
-        val tvSeasons = queries.findTvSeasonsByIds(tvSeasonIds).map(Metadata::toTvSeasonModel)
         call.respond(
-            CurrentlyWatching(
-                playbackStates,
-                playbackStateMovies,
-                playbackStateTv,
-                tvSeasons,
-            ),
+            watchingQueries.findWatching(checkNotNull(currentUserId()), CURRENTLY_WATCHING_ITEM_LIMIT, nextUpLimit = 0).currentlyWatching,
         )
     }
 

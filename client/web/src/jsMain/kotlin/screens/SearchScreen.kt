@@ -19,89 +19,180 @@ package anystream.screens
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.components.*
+import anystream.components.media.MediaArtwork
+import anystream.components.media.PersonCard
+import anystream.models.ImageType
 import anystream.models.MetadataId
 import anystream.models.api.SearchResponse
-import anystream.screens.settings.library.SectionLabel
+import anystream.playerMediaLinkId
+import anystream.state.PlaybackEndEffect
+import anystream.state.rememberWatchStates
 import app.softwork.routingcompose.Router
 import io.ktor.http.Url
+import js.uri.encodeURIComponent
 import kotlinx.browser.window
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.datetime.TimeZoneContext
-import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.attributes.autoFocus
 import org.jetbrains.compose.web.attributes.placeholder
-import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
+
+private const val SEARCH_DEBOUNCE_MS = 320L
+
+private sealed interface SearchState {
+    data object Idle : SearchState
+
+    data object Loading : SearchState
+
+    data object Failed : SearchState
+
+    /** Every load is another object. */
+    class Loaded(
+        val query: String,
+        val response: SearchResponse,
+    ) : SearchState
+}
 
 @Composable
 fun SearchScreen() {
     val client = LocalAnyStreamClient.current
-    val router = Router.current
 
-    // Seed local state from the `?q=` URL parameter on mount (handoff from
-    // topbar), then manage our own state so this screen and the topbar
-    // search box are fully independent.
+    // The topbar hands its text over as `?q=`, afterwards this screen has its own.
     var query by remember {
-        val initial = runCatching {
-            Url(window.location.href).parameters["q"].orEmpty()
-        }.getOrDefault("")
-        mutableStateOf(initial)
+        mutableStateOf(runCatching { Url(window.location.href).parameters["q"] }.getOrNull().orEmpty())
     }
-    // Strip the query param from the address bar so refreshes don't re-apply
-    // a stale query and bookmarks land on a clean `/search`.
-    LaunchedEffect(Unit) {
-        if (window.location.search.isNotEmpty()) {
+    var reload by remember { mutableStateOf(0) }
+    val state by produceState<SearchState>(if (query.isBlank()) SearchState.Idle else SearchState.Loading, query.trim(), reload) {
+        val text = query.trim()
+        if (text.isEmpty()) {
             window.history.replaceState(null, "", "/search")
+            value = SearchState.Idle
+            return@produceState
+        }
+        // The previous results stay until there are new ones.
+        if (value !is SearchState.Loaded) value = SearchState.Loading
+        delay(SEARCH_DEBOUNCE_MS)
+        // Returning from a title and reloading the page show the same results again.
+        window.history.replaceState(null, "", "/search?q=${encodeURIComponent(text)}")
+        value = try {
+            SearchState.Loaded(text, client.library.search(text))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            (value as? SearchState.Loaded)?.takeIf { it.query == text } ?: SearchState.Failed
         }
     }
 
-    val debounced by produceState(query, query) {
-        delay(320)
-        value = query
-    }
-    val trimmed = query.trim()
-
-    val response by produceState<SearchResponse?>(null, debounced) {
-        val q = debounced.trim()
-        value = if (q.isEmpty()) {
-            null
-        } else {
-            runCatching { client.library.search(q) }.getOrNull()
-        }
-    }
-
+    PlaybackEndEffect { reload++ }
     Div({ classes("as-search-page") }) {
         SearchPageInput(
             value = query,
             onChange = { query = it },
             onClear = { query = "" },
         )
+        when (val current = state) {
+            SearchState.Idle -> SearchHint()
+            SearchState.Loading -> SearchLoading()
+            SearchState.Failed -> SearchFailed { reload++ }
+            is SearchState.Loaded -> SearchResults(current, onRefresh = { reload++ })
+        }
+    }
+}
 
-        if (trimmed.isEmpty()) {
-            EmptyBrowse(onSelectQuery = { query = it })
-        } else {
-            val matches = response?.let { collectMatches(it) }.orEmpty()
-            val top = matches.firstOrNull()
-            if (top != null) {
-                TopResultCard(
-                    entry = top,
-                    onOpen = { router.navigate("/media/${top.id.value}") },
-                )
-                SectionLabel("In your library (${matches.size})")
-                Div({ classes("as-search-grid") }) {
-                    matches.forEach { entry ->
-                        PosterTile(
-                            entry = entry,
-                            onClick = { router.navigate("/media/${entry.id.value}") },
-                        )
-                    }
+@Composable
+private fun SearchResults(
+    state: SearchState.Loaded,
+    onRefresh: () -> Unit,
+) {
+    val response = state.response
+    val router = Router.current
+    val states = rememberWatchStates(response.userStates, load = state, onChanged = onRefresh)
+    val menu = rememberContextMenuState()
+    if (!response.hasResult()) {
+        NoMatches(query = state.query)
+        return
+    }
+    val titles = collectMatches(response)
+    titles.firstOrNull()?.let { TopResultCard(it) }
+    if (titles.isNotEmpty()) {
+        SectionLabel("In your library (${titles.size})")
+        Div({ classes("as-poster-grid") }) {
+            titles.forEach { entry ->
+                key(entry.id.value) {
+                    PosterCard(
+                        title = entry.title,
+                        url = "/media/${entry.id}",
+                        images = listOf(CardImage(entry.id)),
+                        menu = menu,
+                        subtitle = listOfNotNull(entry.year, entry.subtitle).joinToString(" · "),
+                        state = states[entry.id],
+                        onPlay = response.mediaLink[entry.id]?.takeIf { entry.isMovie }?.let { { playerMediaLinkId.value = it.id } },
+                        menuItems = states.cardMenu(entry.id, entry.title),
+                    )
                 }
-                RequestPrompt(query = trimmed)
-            } else {
-                NoMatches(query = trimmed)
             }
         }
+    }
+    if (response.episodes.isNotEmpty()) {
+        SectionLabel("Episodes (${response.episodes.size})")
+        Div({ classes("as-poster-grid", "wide") }) {
+            response.episodes.forEach { result ->
+                val episode = result.episode
+                val show = result.tvShow
+                key(episode.id.value) {
+                    PosterCard(
+                        title = episode.name,
+                        url = "/media/${episode.id}",
+                        images = listOf(CardImage(episode.id), CardImage(show.id, ImageType.BACKDROP), CardImage(show.id)),
+                        menu = menu,
+                        subtitle = "${show.name} · S${episode.seasonNumber} E${episode.number}",
+                        state = states[episode.id],
+                        isWide = true,
+                        onPlay = response.mediaLink[episode.id]?.let { { playerMediaLinkId.value = it.id } },
+                        menuItems = states.cardMenu(episode.id, episode.name) { router.navigate("/media/${show.id}") },
+                    )
+                }
+            }
+        }
+    }
+    if (response.people.isNotEmpty()) {
+        SectionLabel("People (${response.people.size})")
+        Div({ classes("as-search-people") }) {
+            response.people.forEach { person -> key(person.id) { PersonCard(person) } }
+        }
+    }
+    RequestPrompt(query = state.query)
+    menu.Render()
+}
+
+@Composable
+private fun SearchHint() {
+    P({ classes("as-search-hint") }) { Text("Find movies, shows, episodes and people by their name.") }
+}
+
+@Composable
+private fun SearchLoading() {
+    Div({
+        classes("as-poster-grid")
+        attr("role", "status")
+        attr("aria-label", "Searching")
+    }) { repeat(12) { PosterCardSkeleton() } }
+}
+
+@Composable
+private fun SearchFailed(onRetry: () -> Unit) {
+    Div({
+        classes("as-search-no-matches")
+        attr("role", "alert")
+    }) {
+        H2({ classes("as-search-no-matches-title") }) { Text("The search didn't work") }
+        P({ classes("as-search-no-matches-body") }) { Text("Check your connection and try again.") }
+        Button({
+            classes("as-btn-secondary")
+            onClick { onRetry() }
+        }) { Text("Try again") }
     }
 }
 
@@ -116,14 +207,17 @@ private fun SearchPageInput(
             I({ classes("bi", "bi-search", "as-search-input-icon") })
             Input(InputType.Text) {
                 value(value)
+                attr("aria-label", "Search")
                 placeholder("Search your library, or request something new…")
                 classes("as-search-input-field")
                 autoFocus()
                 onInput { onChange(it.value) }
             }
             if (value.isNotEmpty()) {
-                A(attrs = {
+                Button({
                     classes("as-iconbtn")
+                    attr("type", "button")
+                    attr("aria-label", "Clear search")
                     onClick { onClear() }
                 }) { I({ classes("bi", "bi-x-lg") }) }
             }
@@ -132,52 +226,15 @@ private fun SearchPageInput(
 }
 
 @Composable
-private fun EmptyBrowse(onSelectQuery: (String) -> Unit) {
-    /*SectionLabel("Trending searches")
-    Div({ classes("as-search-chip-row") }) {
-        TRENDING_QUERIES.forEach { term ->
-            Button(attrs = {
-                classes("as-search-chip")
-                onClick { onSelectQuery(term) }
-            }) { Text(term) }
-        }
-    }*/
-    Text("")
-
-    /*SectionLabel("Browse by genre")
-    Div({ classes("as-search-genre-grid") }) {
-        GENRES.forEachIndexed { index, genre ->
-            val hueA = (index * 36) % 360
-            val hueB = (index * 36 + 40) % 360
-            Div({
-                classes("as-search-genre-tile")
-                style {
-                    background("linear-gradient(135deg, hsl($hueA 45% 30%), hsl($hueB 55% 18%))")
-                }
-            }) { Text(genre) }
-        }
-    }*/
-}
-
-@Composable
 private fun SectionLabel(text: String) {
     H3({ classes("as-search-section") }) { Text(text) }
 }
 
 @Composable
-private fun TopResultCard(
-    entry: MediaEntry,
-    onOpen: () -> Unit,
-) {
+private fun TopResultCard(entry: MediaEntry) {
     SectionLabel("Top result")
-    Div({
-        classes("as-search-top-result")
-        onClick { onOpen() }
-    }) {
-        Img(src = "/api/image/${entry.id.value}/poster.jpg?width=240") {
-            classes("as-search-top-poster")
-            attr("loading", "lazy")
-        }
+    CardLink("/media/${entry.id}", { classes("as-search-top-result") }) {
+        Div({ classes("as-search-top-poster") }) { MediaArtwork(entry.id, "poster", "", 240) }
         Div({ classes("flex-grow-1") }) {
             H2({ classes("as-search-top-title") }) { Text(entry.title) }
             Div({ classes("as-search-top-meta") }) {
@@ -191,26 +248,6 @@ private fun TopResultCard(
             if (entry.overview.isNotBlank()) {
                 P({ classes("as-search-top-overview") }) { Text(entry.overview) }
             }
-        }
-    }
-}
-
-@Composable
-private fun PosterTile(
-    entry: MediaEntry,
-    onClick: () -> Unit,
-) {
-    Div({
-        classes("as-search-tile")
-        onClick { onClick() }
-    }) {
-        Img(src = "/api/image/${entry.id.value}/poster.jpg?width=320") {
-            classes("as-search-tile-poster")
-            attr("loading", "lazy")
-        }
-        Div({ classes("as-search-tile-title") }) { Text(entry.title) }
-        if (entry.year != null) {
-            Div({ classes("as-search-tile-sub") }) { Text(entry.year) }
         }
     }
 }
@@ -254,6 +291,7 @@ private fun NoMatches(query: String) {
 
 private data class MediaEntry(
     val id: MetadataId,
+    val isMovie: Boolean,
     val title: String,
     val year: String?,
     val subtitle: String?,
@@ -264,6 +302,7 @@ private fun collectMatches(response: SearchResponse): List<MediaEntry> {
     val movies = response.movies.map { movie ->
         MediaEntry(
             id = movie.id,
+            isMovie = true,
             title = movie.title,
             year = movie.releaseYear,
             subtitle = null,
@@ -271,14 +310,11 @@ private fun collectMatches(response: SearchResponse): List<MediaEntry> {
         )
     }
     val shows = response.tvShows.map { result ->
-        val year = result.tvShow.firstAirDate
-            ?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
-            ?.year
-            ?.toString()
         MediaEntry(
             id = result.tvShow.id,
+            isMovie = false,
             title = result.tvShow.name,
-            year = year,
+            year = result.tvShow.releaseYear,
             subtitle = "${result.seasonCount} " +
                 if (result.seasonCount == 1) "season" else "seasons",
             overview = result.tvShow.overview,

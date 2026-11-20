@@ -22,11 +22,23 @@ import anystream.metadata.core.api.ProviderRecord
 import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.Metadata
+import anystream.models.ShowStatus
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
+
+/** Understands the names providers use, like "Returning Series" or "InProduction". */
+internal fun parseShowStatus(status: String?): ShowStatus? {
+    val name = status?.lowercase().orEmpty()
+    return when {
+        listOf("end", "cancel", "finish").any(name::contains) -> ShowStatus.ENDED
+        listOf("planned", "production", "pilot", "upcoming").any(name::contains) -> ShowStatus.UPCOMING
+        listOf("returning", "continuing").any(name::contains) -> ShowStatus.CONTINUING
+        else -> null
+    }
+}
 
 /**
  * Pure helper that picks the next refresh time for a metadata record based on
@@ -48,20 +60,35 @@ class RefreshCadence(
         now: Instant,
     ): Instant =
         when (record) {
-            is ProviderRecord.Movie -> computeMovie(record.releaseDate, now)
+            is ProviderRecord.Movie -> {
+                computeMovie(record.releaseDate, now)
+            }
 
-            is ProviderRecord.TvShow -> computeShow(
-                status = record.status,
-                firstAirDate = record.firstAirDate,
-                lastAirDate = record.lastAirDate,
-                nextAirDate = record.nextAirDate,
-                now = now,
-            )
+            is ProviderRecord.TvShow -> {
+                val next = computeShow(
+                    status = record.status,
+                    firstAirDate = record.firstAirDate,
+                    lastAirDate = record.lastAirDate,
+                    nextAirDate = record.nextAirDate,
+                    now = now,
+                )
+                if (record.isAiring(now)) minOf(next, now + ONE_DAY) else next
+            }
 
-            is ProviderRecord.TvSeason -> computeMovie(record.airDate, now)
+            is ProviderRecord.TvSeason -> {
+                computeMovie(record.airDate, now)
+            }
 
             // treat seasons like dated content
-            is ProviderRecord.TvEpisode -> computeMovie(record.airDate, now)
+            is ProviderRecord.TvEpisode -> {
+                computeMovie(record.airDate, now)
+            }
+        }
+
+    /** Whether an episode airs soon or has just aired, when its details are still added. */
+    private fun ProviderRecord.TvShow.isAiring(now: Instant): Boolean =
+        seasons.any { season ->
+            season.episodes.any { episode -> episode.airDate?.let { (it - now).absoluteValue < SEVEN_DAYS } == true }
         }
 
     /**
@@ -98,11 +125,7 @@ class RefreshCadence(
         nextAirDate: Instant?,
         now: Instant,
     ): Instant {
-        val normalized = status?.lowercase()?.trim().orEmpty()
-        val ended = normalized.contains("end") ||
-            normalized.contains("cancel") ||
-            normalized.contains("finish")
-        if (ended) {
+        if (parseShowStatus(status) == ShowStatus.ENDED) {
             return now + settings.refreshEndedCadence()
         }
         // Currently airing with a known next air date.

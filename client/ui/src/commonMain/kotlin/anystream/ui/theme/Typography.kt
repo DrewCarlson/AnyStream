@@ -107,6 +107,18 @@ fun getTypography(): Typography {
             fontSize = 14.sp,
             lineHeight = 19.6.sp,
         ),
+        bodySmall = TextStyle(
+            fontFamily = urbanist,
+            fontWeight = FontWeight.Normal,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+        ),
+        labelLarge = TextStyle(
+            fontFamily = urbanist,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+        ),
         labelMedium = TextStyle(
             fontFamily = urbanist,
             fontWeight = FontWeight.W500,

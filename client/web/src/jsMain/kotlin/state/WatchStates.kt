@@ -1,0 +1,180 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.state
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import anystream.LocalAnyStreamClient
+import anystream.components.LocalToaster
+import anystream.components.ToastLevel
+import anystream.models.MetadataId
+import anystream.models.UserMediaState
+import anystream.playerMediaLinkId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+
+/** What the user has watched of the titles on a screen. Changes show at once and are undone when the server refuses them. */
+@Stable
+internal class WatchStates(
+    private val scope: CoroutineScope,
+    private val sendWatched: suspend (MetadataId, Boolean) -> Unit,
+    private val sendRemoval: suspend (MetadataId) -> Unit,
+    private val onFailed: (message: String) -> Unit,
+    /** The server knows the counts of the show and what comes next, so the screen should load again. */
+    private val onChanged: () -> Unit,
+) {
+    private var saved by mutableStateOf(emptyMap<MetadataId, UserMediaState>())
+    private val changes = mutableStateMapOf<MetadataId, UserMediaState>()
+    private val pending = mutableMapOf<MetadataId, UserMediaState>()
+
+    // Two changes of one title must not overtake each other.
+    private val requests = Mutex()
+
+    /** Null for older servers, which can't change it either. */
+    operator fun get(id: MetadataId): UserMediaState? = changes[id] ?: saved[id]
+
+    /** The titles that were changed since the screen was loaded. */
+    val changed: Set<MetadataId> get() = changes.keys
+
+    fun isChanged(id: MetadataId): Boolean = id in changes
+
+    /** Also for a part of the titles, so it doesn't tell anything about earlier changes. */
+    fun update(states: Map<MetadataId, UserMediaState>) {
+        saved = states
+    }
+
+    /** Everything was loaded again, with all changes the server has answered. */
+    fun settle() {
+        (changes.keys - pending.keys).forEach(changes::remove)
+    }
+
+    /** @param affected [id] and what the server marks with it, like the episodes of a season. */
+    fun setWatched(
+        id: MetadataId,
+        title: String,
+        isWatched: Boolean,
+        affected: Set<MetadataId> = setOf(id),
+    ) {
+        val states = affected.associateWith {
+            if (isWatched) {
+                UserMediaState(watchedAt = Clock.System.now(), unwatchedCount = this[it]?.unwatchedCount?.let { 0 })
+            } else {
+                // Keeps the count until the server sends the new one.
+                UserMediaState(unwatchedCount = this[it]?.unwatchedCount?.takeIf { count -> count > 0 })
+            }
+        }
+        change(states, "Couldn't mark $title as ${if (isWatched) "watched" else "unwatched"}") {
+            sendWatched(id, isWatched)
+        }
+    }
+
+    /** [id] is a movie or show. */
+    fun removeFromWatching(
+        id: MetadataId,
+        title: String,
+    ) {
+        val state = (this[id] ?: UserMediaState()).copy(progress = null)
+        change(mapOf(id to state), "Couldn't remove $title") { sendRemoval(id) }
+    }
+
+    private fun change(
+        states: Map<MetadataId, UserMediaState>,
+        failure: String,
+        request: suspend () -> Unit,
+    ) {
+        changes += states
+        pending += states
+        scope.launch {
+            try {
+                requests.withLock { request() }
+                states.forEach { (id, state) -> if (pending[id] === state) pending.remove(id) }
+                onChanged()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                states.forEach { (id, state) ->
+                    if (pending[id] === state) pending.remove(id)
+                    if (changes[id] === state) changes.remove(id)
+                }
+                onFailed(failure)
+            }
+        }
+    }
+}
+
+/** @param load is another value after every successful load of the whole screen. */
+@Composable
+internal fun rememberWatchStates(
+    states: Map<MetadataId, UserMediaState>,
+    load: Any,
+    onChanged: () -> Unit,
+): WatchStates {
+    val client = LocalAnyStreamClient.current
+    val toaster = LocalToaster.current
+    val currentOnChanged by rememberUpdatedState(onChanged)
+    val watchStates = remember(client, toaster) {
+        WatchStates(
+            // Leaving the screen must not cancel a change.
+            scope = MainScope(),
+            sendWatched = client.library::setWatched,
+            sendRemoval = client.library::removeFromWatching,
+            onFailed = { toaster.show(it, ToastLevel.Error, "Check your connection and try again.") },
+            onChanged = { currentOnChanged() },
+        ).apply { update(states) }
+    }
+    DisposableEffect(watchStates, states) {
+        watchStates.update(states)
+        onDispose { }
+    }
+    DisposableEffect(watchStates, load) {
+        watchStates.settle()
+        onDispose { }
+    }
+    return watchStates
+}
+
+/** The position and what comes next have changed after watching something. */
+@Composable
+internal fun PlaybackEndEffect(action: () -> Unit) {
+    val currentAction by rememberUpdatedState(action)
+    LaunchedEffect(Unit) {
+        // Episodes can be left without closing the player.
+        playerMediaLinkId.drop(1).collectLatest {
+            // The player sends the last position while it closes.
+            delay(1.seconds)
+            currentAction()
+        }
+    }
+}

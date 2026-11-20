@@ -1,0 +1,205 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.metadata.core
+
+import anystream.db.tables.records.MetadataCompanyRecord
+import anystream.db.tables.records.MetadataGenreRecord
+import anystream.db.tables.records.MetadataRatingRecord
+import anystream.db.tables.records.MetadataRecommendationRecord
+import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.METADATA_COLLECTION
+import anystream.db.tables.references.METADATA_COLLECTION_ITEM
+import anystream.db.tables.references.METADATA_COMPANY
+import anystream.db.tables.references.METADATA_GENRE
+import anystream.db.tables.references.METADATA_RATING
+import anystream.db.tables.references.METADATA_RECOMMENDATION
+import anystream.db.tables.references.TAG
+import anystream.metadata.core.api.ProviderCollection
+import anystream.metadata.core.api.ProviderRating
+import anystream.metadata.core.api.ProviderRecord
+import anystream.models.MetadataId
+import anystream.models.RemoteId
+import anystream.models.TagId
+import anystream.models.TagType
+import anystream.util.ObjectId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.jooq.DSLContext
+import org.jooq.impl.DSL
+import kotlin.math.round
+
+private val YOUTUBE_ID = Regex("[A-Za-z0-9_-]{11}")
+private val RATING_SOURCE = Regex("[a-z0-9]{1,32}")
+private val TEN_POINT_SOURCES = setOf("tmdb", "imdb", "tvdb", "trakt")
+
+/** The names that clients know, however a provider spells them. */
+private val KNOWN_SOURCES = TEN_POINT_SOURCES + setOf("rottentomatoes", "metacritic")
+
+internal val ProviderRecord.Movie.validTrailerId: String? get() = trailerId?.takeIf(YOUTUBE_ID::matches)
+internal val ProviderRecord.TvShow.validTrailerId: String? get() = trailerId?.takeIf(YOUTUBE_ID::matches)
+
+/** Null when it can't be a rating, like the 0 of a title nobody rated yet. */
+private fun ProviderRating.validOrNull(): ProviderRating? {
+    val name = source.lowercase()
+    val source = name.filter(Char::isLetterOrDigit).takeIf(KNOWN_SOURCES::contains) ?: name
+    val rounded = if (value.isFinite()) round(value * 10) / 10 else return null
+    val highest = if (source in TEN_POINT_SOURCES) 10.0 else 100.0
+    if (!RATING_SOURCE.matches(source) || rounded <= 0 || rounded > highest) return null
+    return ProviderRating(source, rounded, votes?.takeIf { it > 0 })
+}
+
+/** Writes what the details of a movie or show contain next to its main fields and credits. */
+internal class MetadataExtrasWriter(
+    private val db: DSLContext,
+    private val mutex: Mutex,
+) {
+    suspend fun replace(
+        metadataId: MetadataId,
+        record: ProviderRecord.Movie,
+    ) = transaction { tx ->
+        tx
+            .update(METADATA)
+            .set(METADATA.ORIGINAL_TITLE, record.originalTitle?.ifBlank { null })
+            .set(METADATA.TAGLINE, record.tagline?.ifBlank { null })
+            .set(METADATA.TRAILER_ID, record.validTrailerId)
+            .where(METADATA.ID.eq(metadataId))
+            .execute()
+        tx.replaceGenres(metadataId, record.genres)
+        tx.replaceCompanies(metadataId, record.companies)
+        tx.replaceRatings(metadataId, record.ratings)
+        tx.replaceRecommendations(metadataId, record.recommendations)
+        tx.replaceCollection(record.remoteId, record.collection)
+    }
+
+    suspend fun replace(
+        metadataId: MetadataId,
+        record: ProviderRecord.TvShow,
+    ) = transaction { tx ->
+        tx
+            .update(METADATA)
+            .set(METADATA.ORIGINAL_TITLE, record.originalTitle?.ifBlank { null })
+            .set(METADATA.TRAILER_ID, record.validTrailerId)
+            .set(METADATA.SHOW_STATUS, parseShowStatus(record.status))
+            .set(METADATA.NETWORK, record.networks.firstOrNull(String::isNotBlank))
+            .where(METADATA.ID.eq(metadataId))
+            .execute()
+        tx.replaceGenres(metadataId, record.genres)
+        tx.replaceRatings(metadataId, record.ratings)
+        tx.replaceRecommendations(metadataId, record.recommendations)
+    }
+
+    private suspend fun transaction(block: (DSLContext) -> Unit) =
+        mutex.withLock {
+            withContext(Dispatchers.IO) {
+                db.transaction { configuration -> block(DSL.using(configuration)) }
+            }
+        }
+
+    private fun DSLContext.replaceGenres(
+        metadataId: MetadataId,
+        names: List<String>,
+    ) {
+        deleteFrom(METADATA_GENRE).where(METADATA_GENRE.METADATA_ID.eq(metadataId)).execute()
+        batchInsert(tagIds(names, TagType.GENRE).map { MetadataGenreRecord(metadataId, it) }).execute()
+    }
+
+    private fun DSLContext.replaceCompanies(
+        metadataId: MetadataId,
+        names: List<String>,
+    ) {
+        deleteFrom(METADATA_COMPANY).where(METADATA_COMPANY.METADATA_ID.eq(metadataId)).execute()
+        batchInsert(tagIds(names, TagType.COMPANY).map { MetadataCompanyRecord(metadataId, it) }).execute()
+    }
+
+    private fun DSLContext.tagIds(
+        names: List<String>,
+        type: TagType,
+    ): List<TagId> =
+        names
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .distinctBy(String::lowercase)
+            .map { name ->
+                select(TAG.ID)
+                    .from(TAG)
+                    .where(TAG.TYPE.eq(type))
+                    .and(TAG.NAME.equalIgnoreCase(name))
+                    .fetchAny()
+                    ?.value1()
+                    ?: TagId(ObjectId.next()).also { id ->
+                        insertInto(TAG)
+                            .set(TAG.ID, id)
+                            .set(TAG.NAME, name)
+                            .set(TAG.TYPE, type)
+                            .execute()
+                    }
+            }.distinct()
+
+    private fun DSLContext.replaceRatings(
+        metadataId: MetadataId,
+        ratings: List<ProviderRating>,
+    ) {
+        deleteFrom(METADATA_RATING).where(METADATA_RATING.METADATA_ID.eq(metadataId)).execute()
+        val rows = ratings
+            .mapNotNull(ProviderRating::validOrNull)
+            .distinctBy(ProviderRating::source)
+            .map { MetadataRatingRecord(metadataId, it.source, it.value, it.votes) }
+        batchInsert(rows).execute()
+    }
+
+    private fun DSLContext.replaceRecommendations(
+        metadataId: MetadataId,
+        remoteIds: List<RemoteId>,
+    ) {
+        deleteFrom(METADATA_RECOMMENDATION).where(METADATA_RECOMMENDATION.METADATA_ID.eq(metadataId)).execute()
+        val rows = remoteIds.distinct().mapIndexed { index, remoteId ->
+            MetadataRecommendationRecord(metadataId, remoteId.canonical, index)
+        }
+        batchInsert(rows).execute()
+    }
+
+    private fun DSLContext.replaceCollection(
+        movie: RemoteId,
+        collection: ProviderCollection?,
+    ) {
+        deleteFrom(METADATA_COLLECTION_ITEM).where(METADATA_COLLECTION_ITEM.REMOTE_ID.eq(movie.canonical)).execute()
+        if (collection == null || collection.name.isBlank()) return
+        insertInto(METADATA_COLLECTION)
+            .set(METADATA_COLLECTION.ID, TagId(ObjectId.next()))
+            .set(METADATA_COLLECTION.REMOTE_ID, collection.remoteId)
+            .set(METADATA_COLLECTION.NAME, collection.name)
+            .onConflict(METADATA_COLLECTION.REMOTE_ID)
+            .doUpdate()
+            .set(METADATA_COLLECTION.NAME, collection.name)
+            .execute()
+        val id = select(METADATA_COLLECTION.ID)
+            .from(METADATA_COLLECTION)
+            .where(METADATA_COLLECTION.REMOTE_ID.eq(collection.remoteId))
+            .fetchSingle()
+            .value1()
+        for (remoteId in (collection.movies + movie).distinct()) {
+            insertInto(METADATA_COLLECTION_ITEM)
+                .set(METADATA_COLLECTION_ITEM.COLLECTION_ID, id)
+                .set(METADATA_COLLECTION_ITEM.REMOTE_ID, remoteId.canonical)
+                .onConflictDoNothing()
+                .execute()
+        }
+    }
+}

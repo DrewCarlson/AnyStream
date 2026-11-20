@@ -23,11 +23,14 @@ import anystream.commands.CommandAcceptance
 import anystream.models.Directory
 import anystream.models.DirectoryId
 import anystream.models.Library
+import anystream.models.LibraryFilters
 import anystream.models.LibraryId
+import anystream.models.LibraryQuery
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.RefreshDepth
+import anystream.models.TagId
 import anystream.models.api.AddLibraryFolderRequest
 import anystream.models.api.CurrentlyWatching
 import anystream.models.api.HomeResponse
@@ -38,10 +41,12 @@ import anystream.models.api.MediaLinkResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MediaScanRequest
 import anystream.models.api.MoviesResponse
+import anystream.models.api.PersonResponse
 import anystream.models.api.Popular
 import anystream.models.api.RefreshMetadataRequest
 import anystream.models.api.SearchResponse
 import anystream.models.api.TvShowsResponse
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
@@ -122,6 +127,7 @@ class LibraryApiClient(
         libraryId: LibraryId,
         offset: Int = -1,
         limit: Int = -1,
+        query: LibraryQuery = LibraryQuery(),
     ): MoviesResponse =
         core.http
             .get("/api/library/${libraryId.value}") {
@@ -132,12 +138,14 @@ class LibraryApiClient(
                     parameter("limit", limit)
                 }
                 parameter("includeLinks", true)
+                query(query)
             }.bodyOrThrow()
 
     suspend fun getTvShows(
         libraryId: LibraryId,
         offset: Int = -1,
         limit: Int = -1,
+        query: LibraryQuery = LibraryQuery(),
     ): TvShowsResponse =
         core.http
             .get("/api/library/${libraryId.value}") {
@@ -148,7 +156,36 @@ class LibraryApiClient(
                     parameter("limit", limit)
                 }
                 parameter("includeLinks", false)
+                query(query)
             }.bodyOrThrow()
+
+    private fun HttpRequestBuilder.query(query: LibraryQuery) {
+        parameter("sort", query.sort.name)
+        parameter("descending", query.descending)
+        parameter("genre", query.genre?.value)
+        parameter("decade", query.decade)
+        parameter("contentRating", query.contentRating)
+        parameter("watched", query.watched)
+    }
+
+    suspend fun getLibraryFilters(libraryId: LibraryId): LibraryFilters =
+        core.http.get("/api/library/${libraryId.value}/filters").bodyOrThrow()
+
+    suspend fun getPerson(personId: TagId): PersonResponse = core.http.get("/api/people/${personId.value}").bodyOrThrow()
+
+    /** Mark a movie or episode, or all episodes of a season or show. */
+    suspend fun setWatched(
+        mediaId: MetadataId,
+        isWatched: Boolean,
+    ) {
+        val path = "/api/media/${mediaId.value}/watched"
+        (if (isWatched) core.http.put(path) else core.http.delete(path)).orThrow()
+    }
+
+    /** Forget the position of a movie, or of all episodes of the show, so it isn't continued on the home screen. */
+    suspend fun removeFromWatching(mediaId: MetadataId) {
+        core.http.delete("/api/media/${mediaId.value}/progress").orThrow()
+    }
 
     suspend fun getLibraries(): List<Library> {
         val newList: List<Library> = core.http.get("/api/library").bodyOrThrow()

@@ -27,9 +27,14 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.models.Library
 import anystream.models.api.HomeResponse
 import anystream.models.api.Notification
+import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
+import anystream.presentation.media.WatchedChanges
+import anystream.presentation.media.applyTo
+import anystream.presentation.media.changedIds
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -38,7 +43,10 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 
-data object HomeScreenProps
+data class HomeScreenProps(
+    val changes: WatchedChanges,
+    val lastLoaded: LastLoaded = LastLoaded(),
+)
 
 private const val REFETCH_DEBOUNCE_MS = 500L
 
@@ -60,40 +68,96 @@ class HomeScreenPresenter(
         var retryTick by remember { mutableIntStateOf(0) }
         val onRetry = remember { { retryTick += 1 } }
         // A retry starts over from Loading, a refetch keeps the current content.
-        return key(retryTick) { produceHomeState(refetchTick, onRetry) }
+        return key(retryTick) { produceHomeState(props, refetchTick, onRefetch = { refetchTick += 1 }, onRetry) }
+    }
+
+    private sealed interface LoadState {
+        data object Loading : LoadState
+
+        data class Loaded(
+            val home: HomeResponse,
+            val libraries: List<Library>,
+            val revision: Int,
+        ) : LoadState
+
+        data object Failed : LoadState
     }
 
     @Composable
     private fun produceHomeState(
+        props: HomeScreenProps,
         refetchTick: Int,
+        onRefetch: () -> Unit,
         onRetry: () -> Unit,
     ): HomeScreenModel {
-        val state by produceState<HomeScreenModel>(HomeScreenModel.Loading, refetchTick) {
-            value = try {
-                val homeData = client.library.getHomeData()
-                val libraries = client.library.getLibraries()
-                if (homeData.isEmpty()) {
-                    HomeScreenModel.Empty
-                } else {
-                    HomeScreenModel.Loaded(
-                        libraries = libraries,
-                        currentlyWatching = homeData.currentlyWatching,
-                        recentlyAdded = homeData.recentlyAdded,
-                        popular = homeData.popular,
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                // Outdated content is better than none.
-                value.takeIf { it is HomeScreenModel.Loaded } ?: HomeScreenModel.LoadingFailed(onRetry)
+        val changes = props.changes
+        var message by remember { mutableStateOf<String?>(null) }
+        var isUpToDate by remember { mutableStateOf(false) }
+        var isRefreshing by remember { mutableStateOf(false) }
+        val state by produceState<LoadState>(
+            props.lastLoaded.content as? LoadState.Loaded ?: LoadState.Loading,
+            refetchTick,
+            changes.settledRevision,
+        ) {
+            val loaded = load(changes.revision)
+            if (loaded is LoadState.Loaded || !isUpToDate) {
+                value = loaded
+                isUpToDate = loaded is LoadState.Loaded
+                props.lastLoaded.content = loaded
+            } else if (isRefreshing) {
+                message = "Couldn't refresh."
+            }
+            isRefreshing = false
+        }
+
+        return when (val state = state) {
+            LoadState.Loading -> {
+                HomeScreenModel.Loading
+            }
+
+            LoadState.Failed -> {
+                HomeScreenModel.LoadingFailed(onRetry)
+            }
+
+            is LoadState.Loaded -> {
+                if (state.home.isEmpty()) return HomeScreenModel.Empty
+                val pending = changes.since(state.revision)
+                val changedIds = pending.changedIds
+                val userStates = pending.applyTo(state.home.userStates)
+                val home = remember(state, changedIds) { state.home.withoutWatching(changedIds) }
+                HomeScreenModel.Loaded(
+                    libraries = state.libraries,
+                    currentlyWatching = home.currentlyWatching,
+                    recentlyAdded = home.recentlyAdded,
+                    popular = home.popular,
+                    nextUp = home.nextUp,
+                    userStates = userStates,
+                    sections = remember(home, userStates) { home.toSections(state.libraries, userStates) },
+                    isRefreshing = isRefreshing,
+                    onRefresh = {
+                        isRefreshing = true
+                        onRefetch()
+                    },
+                    onChange = changes::submit,
+                    message = message ?: changes.message,
+                    onMessageShown = { if (message != null) message = null else changes.message = null },
+                )
             }
         }
-        return state
     }
+
+    private suspend fun load(revision: Int): LoadState =
+        try {
+            LoadState.Loaded(client.library.getHomeData(), client.library.getLibraries(), revision)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            LoadState.Failed
+        }
 
     private fun HomeResponse.isEmpty(): Boolean =
         currentlyWatching.playbackStates.isEmpty() &&
+            nextUp.isEmpty() &&
             recentlyAdded.movies.isEmpty() &&
             recentlyAdded.tvShows.isEmpty() &&
             popular.movies.isEmpty() &&

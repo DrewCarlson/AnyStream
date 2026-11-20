@@ -22,19 +22,21 @@ import anystream.client.AnyStreamClient
 import anystream.presentation.auth.AuthScreenPresenter
 import anystream.presentation.auth.AuthScreenProps
 import anystream.presentation.auth.AuthScreenType
+import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
-import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.home.HomeScreenPresenter
 import anystream.presentation.home.HomeScreenProps
-import anystream.presentation.library.LibraryScreenModel
 import anystream.presentation.library.LibraryScreenPresenter
 import anystream.presentation.library.LibraryScreenProps
-import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.library.LibrarySessions
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
+import anystream.presentation.media.WatchedChanges
 import anystream.presentation.pairing.PairingScannerScreenPresenter
 import anystream.presentation.pairing.PairingScannerScreenProps
+import anystream.presentation.person.PersonScreenPresenter
+import anystream.presentation.person.PersonScreenProps
 import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.profile.ProfileScreenPresenter
 import anystream.presentation.profile.ProfileScreenProps
@@ -71,6 +73,7 @@ class AppUiPresenter(
     private val authScreenPresenter: AuthScreenPresenter,
     private val mediaScreenPresenter: MediaScreenPresenter,
     private val pairingScannerScreenPresenter: PairingScannerScreenPresenter,
+    private val personScreenPresenter: PersonScreenPresenter,
     private val playbackSettingsScreenPresenter: PlaybackSettingsScreenPresenter,
     private val profileScreenPresenter: ProfileScreenPresenter,
     private val searchScreenPresenter: SearchScreenPresenter,
@@ -102,21 +105,28 @@ class AppUiPresenter(
                 }
         }
 
-        // Lives outside the search screen so that it is still there when returning from details.
+        // These live outside their screens so that they are still there when returning from details.
         val userId = (props.authState as? AuthState.Authed)?.user?.id
         val searchSession = remember(userId) { SearchSession() }
-
-        val screenModel = produceScreenModel(props, currentRoute, router, searchSession)
+        val librarySessions = remember(userId) { LibrarySessions() }
+        val scope = rememberCoroutineScope()
+        val changes = remember(userId) { WatchedChanges(client, scope) }
 
         // Returning to a screen loads it again, which would lose its place if it started from a spinner.
-        val lastLoaded = remember(userId) { mutableMapOf<String, ScreenModel>() }
-        val screen = if (screenModel.isLoading) lastLoaded[screenKeys.last()] ?: screenModel else screenModel
-        SideEffect {
-            lastLoaded.keys.retainAll(screenKeys)
-            when {
-                screenModel.isLoaded -> lastLoaded[screenKeys.last()] = screenModel
-                !screenModel.isLoading -> lastLoaded.remove(screenKeys.last())
-            }
+        val lastLoaded = remember(userId) { mutableMapOf<String, LastLoaded>() }
+        SideEffect { lastLoaded.keys.retainAll(screenKeys) }
+
+        // Nothing of another user stays, but signing in has to finish.
+        val screen = key(userId.takeUnless { Routes.isOnboardingRoute(currentRoute) }) {
+            produceScreenModel(
+                props = props,
+                route = currentRoute,
+                router = router,
+                searchSession = searchSession,
+                librarySessions = librarySessions,
+                changes = changes,
+                lastLoaded = lastLoaded.getOrPut(screenKeys.last(), ::LastLoaded),
+            )
         }
 
         return AppUiModel(
@@ -140,10 +150,13 @@ class AppUiPresenter(
         route: Routes,
         router: CommonRouter,
         searchSession: SearchSession,
+        librarySessions: LibrarySessions,
+        changes: WatchedChanges,
+        lastLoaded: LastLoaded,
     ): ScreenModel {
         return when (route) {
             Routes.Home -> {
-                homeScreenPresenter.model(HomeScreenProps)
+                homeScreenPresenter.model(HomeScreenProps(changes, lastLoaded))
             }
 
             Routes.Login,
@@ -164,13 +177,18 @@ class AppUiPresenter(
 
             is Routes.Details -> {
                 mediaScreenPresenter.model(
-                    MediaScreenProps(route.metadataId),
+                    MediaScreenProps(
+                        mediaId = route.metadataId,
+                        changes = changes,
+                        lastLoaded = lastLoaded,
+                        onPlay = { router.pushRoute(Routes.Player(it)) },
+                    ),
                 )
             }
 
             is Routes.Library -> {
                 libraryScreenPresenter.model(
-                    LibraryScreenProps(route.libraryId),
+                    LibraryScreenProps(route.libraryId, changes, librarySessions[route.libraryId], lastLoaded),
                 )
             }
 
@@ -181,6 +199,10 @@ class AppUiPresenter(
                         onPairingCancelled = router::popCurrentRoute,
                     ),
                 )
+            }
+
+            is Routes.Person -> {
+                personScreenPresenter.model(PersonScreenProps(route.personId, changes, lastLoaded))
             }
 
             is Routes.Player -> {
@@ -205,7 +227,7 @@ class AppUiPresenter(
             }
 
             Routes.Search -> {
-                searchScreenPresenter.model(SearchScreenProps(searchSession))
+                searchScreenPresenter.model(SearchScreenProps(searchSession, changes))
             }
 
             Routes.Welcome -> {
@@ -218,9 +240,3 @@ class AppUiPresenter(
         }
     }
 }
-
-private val ScreenModel.isLoading: Boolean
-    get() = this is HomeScreenModel.Loading || this is LibraryScreenModel.Loading || this is MediaScreenModel.Loading
-
-private val ScreenModel.isLoaded: Boolean
-    get() = this is HomeScreenModel.Loaded || this is LibraryScreenModel.Loaded || this is MediaScreenModel.Loaded

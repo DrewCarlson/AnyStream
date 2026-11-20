@@ -781,6 +781,12 @@ html, body, #root, #main-panel {
     background: rgba(255, 255, 255, 0.06);
   }
 
+  &:focus-visible {
+    background: rgba(255, 255, 255, 0.06);
+    outline: 2px solid white;
+    outline-offset: -2px;
+  }
+
   &.disabled,
   &:disabled {
     cursor: not-allowed;
@@ -1143,6 +1149,8 @@ html, body, #root, #main-panel {
 
 .as-topbar-search-field {
   flex: 1;
+  // Otherwise it is never narrower than an empty text field.
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1283,6 +1291,17 @@ html, body, #root, #main-panel {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+// The panel cuts off everything outside of the rows.
+.as-search-dropdown a:focus-visible {
+  outline-offset: -2px;
+}
+
+.as-search-row-detail {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .as-search-kind {
@@ -1444,55 +1463,6 @@ html, body, #root, #main-panel {
   margin: 0 0 18px;
 }
 
-.as-search-chip-row {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 40px;
-}
-
-.as-search-chip {
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--bs-border-color);
-  color: #fff;
-  font-size: 13px;
-  cursor: pointer;
-  transition: background .15s;
-
-  &:hover {
-    background: rgba(255, 255, 255, 0.08);
-  }
-}
-
-.as-search-genre-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 14px;
-  margin-bottom: 40px;
-}
-
-.as-search-genre-tile {
-  aspect-ratio: 2.2 / 1;
-  border-radius: 10px;
-  padding: 16px;
-  position: relative;
-  overflow: hidden;
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.3px;
-  color: #fff;
-  cursor: pointer;
-  display: flex;
-  align-items: flex-end;
-  transition: transform .15s;
-
-  &:hover {
-    transform: translateY(-2px);
-  }
-}
-
 .as-search-top-result {
   display: flex;
   gap: 22px;
@@ -1500,9 +1470,15 @@ html, body, #root, #main-panel {
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--bs-border-color);
-  cursor: pointer;
+  color: white;
+  text-decoration: none;
   margin-bottom: 34px;
   transition: background .15s;
+
+  &:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
+  }
 
   &:hover {
     background: rgba(255, 255, 255, 0.05);
@@ -1514,8 +1490,14 @@ html, body, #root, #main-panel {
   height: 180px;
   border-radius: 8px;
   flex-shrink: 0;
-  object-fit: cover;
+  overflow: hidden;
   background: rgba(255, 255, 255, 0.04);
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
 }
 
 .as-search-top-title {
@@ -1539,46 +1521,18 @@ html, body, #root, #main-panel {
   max-width: 620px;
 }
 
-.as-search-grid {
+.as-search-people {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 28px 20px;
   margin-bottom: 40px;
 }
 
-.as-search-tile {
-  cursor: pointer;
-  color: #fff;
-  text-decoration: none;
+.as-search-person { width: 44px; flex-shrink: 0; .as-media-person-image span { font-size: 14px; } }
 
-  &:hover .as-search-tile-poster {
-    transform: translateY(-2px);
-    box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.6);
-  }
-}
-
-.as-search-tile-poster {
-  width: 100%;
-  aspect-ratio: 2 / 3;
-  border-radius: 8px;
-  object-fit: cover;
-  background: rgba(255, 255, 255, 0.04);
-  transition: transform .15s, box-shadow .15s;
-}
-
-.as-search-tile-title {
-  font-size: 13px;
-  font-weight: 600;
-  margin-top: 8px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.as-search-tile-sub {
-  font-size: 11px;
+.as-search-hint {
   color: rgba(255, 255, 255, 0.55);
-  margin-top: 2px;
+  text-align: center;
 }
 
 .as-search-request {
@@ -3350,3 +3304,5 @@ $tone-good:      #7cf2a0;
 @import "library-status";
 
 @import "media-details";
+
+@import "browse";

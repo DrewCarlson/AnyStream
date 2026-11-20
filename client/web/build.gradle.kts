@@ -65,6 +65,8 @@ kotlin {
         named("jsTest") {
             dependencies {
                 implementation(kotlin("test"))
+                implementation(libsCommon.coroutines.test)
+                implementation(libsCommon.ktor.client.mock)
             }
         }
     }

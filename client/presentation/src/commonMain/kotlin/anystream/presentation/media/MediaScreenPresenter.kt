@@ -18,21 +18,23 @@
 package anystream.presentation.media
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.util.CommandAction
 import anystream.client.util.CommandFeedback
+import anystream.client.util.FeedbackLevel
 import anystream.client.util.commandFeedback
 import anystream.client.util.previewFeedback
 import anystream.models.Descriptor
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.RefreshDepth
@@ -41,6 +43,7 @@ import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
+import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.model.MenuOptionModel
 import dev.zacsweers.metro.AppScope
@@ -53,6 +56,9 @@ import kotlinx.coroutines.launch
 
 data class MediaScreenProps(
     val mediaId: MetadataId,
+    val changes: WatchedChanges,
+    val lastLoaded: LastLoaded = LastLoaded(),
+    val onPlay: (MediaLinkId) -> Unit = {},
 )
 
 @SingleIn(AppScope::class)
@@ -65,6 +71,7 @@ class MediaScreenPresenter(
 
         data class Loaded(
             val response: MediaLookupResponse,
+            val revision: Int,
         ) : DataState()
 
         data object LoadingFailed : DataState()
@@ -75,34 +82,45 @@ class MediaScreenPresenter(
         var retryTick by remember { mutableIntStateOf(0) }
         val onRetry = remember { { retryTick += 1 } }
         // Changing title or retrying starts over from Loading.
-        return key(props.mediaId, retryTick) { produceMediaState(props.mediaId, onRetry) }
+        return key(props.mediaId, retryTick) { produceMediaState(props, onRetry) }
     }
 
     @Composable
     private fun produceMediaState(
-        mediaId: MetadataId,
+        props: MediaScreenProps,
         onRetry: () -> Unit,
     ): MediaScreenModel {
-        val state by produceState<DataState>(DataState.Loading) {
-            value = try {
-                val response = client.library.lookupMedia(mediaId)
-                DataState.Loaded(response)
+        val changes = props.changes
+        var state by remember { mutableStateOf<DataState>(props.lastLoaded.content as? DataState.Loaded ?: DataState.Loading) }
+        var isUpToDate by remember { mutableStateOf(false) }
+        LaunchedEffect(changes.settledRevision) {
+            val revision = changes.revision
+            try {
+                state = DataState.Loaded(client.library.lookupMedia(props.mediaId), revision)
+                isUpToDate = true
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                DataState.LoadingFailed
+                if (isUpToDate) return@LaunchedEffect
+                state = DataState.LoadingFailed
             }
+            props.lastLoaded.content = state
         }
 
         return when (val state = state) {
-            is DataState.Loaded -> produceLoadedState(state.response)
+            is DataState.Loaded -> produceLoadedState(state.response, changes.since(state.revision), changes, props.onPlay)
             DataState.Loading -> MediaScreenModel.Loading
             DataState.LoadingFailed -> MediaScreenModel.LoadingFailed(onRetry)
         }
     }
 
     @Composable
-    fun produceLoadedState(response: MediaLookupResponse): MediaScreenModel.Loaded {
+    private fun produceLoadedState(
+        response: MediaLookupResponse,
+        pending: List<WatchedChanges.Entry>,
+        changes: WatchedChanges,
+        onPlay: (MediaLinkId) -> Unit,
+    ): MediaScreenModel.Loaded {
         val scope = rememberCoroutineScope()
         val permissions by remember { client.user.permissions.filterNotNull() }
             .collectAsState(emptySet())
@@ -115,17 +133,65 @@ class MediaScreenPresenter(
         } else {
             produceViewMenuOptions()
         }
+
+        val userStates = remember(response, pending) { response.watchedStatesWith(pending) }
+        var selectedFile by remember { mutableStateOf<MediaLinkId?>(null) }
+        val play = remember(response, pending, selectedFile) {
+            response.toPlayModel(selectedFile, pending.changedIds)
+        }
+        var isStartingOver by remember { mutableStateOf(false) }
+        val canMark = userStates.isNotEmpty()
+        val onSetWatched = remember(changes) {
+            { mediaId: MetadataId, isWatched: Boolean -> changes.submit(MediaCardAction.SetWatched(mediaId, isWatched)) }
+        }
+
+        /** Marking a title as what it already is only forgets its position. */
+        fun startOver(
+            mediaId: MetadataId,
+            mediaLinkId: MediaLinkId,
+        ) {
+            if (isStartingOver) return
+            isStartingOver = true
+            scope.launch {
+                try {
+                    client.library.setWatched(mediaId, isWatched = userStates[mediaId]?.isWatched == true)
+                    onPlay(mediaLinkId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    feedback = failedFeedback("Couldn't start over")
+                } finally {
+                    isStartingOver = false
+                }
+            }
+        }
+
+        val details = remember(response) { response.toDetails() }
         return MediaScreenModel.Loaded(
             response = response,
             menuOptions = menuOptions,
-            play = remember(response) { response.toPlayModel() },
+            play = play,
             seasons = remember(response) { (response as? TvShowResponse)?.seasons.orEmpty().inViewingOrder() },
-            episodes = remember(response) { (response as? SeasonResponse)?.toEpisodeModels().orEmpty() },
+            episodes = remember(response, userStates) { (response as? SeasonResponse)?.toEpisodeModels(userStates).orEmpty() },
             previousEpisode = (response as? EpisodeResponse)?.previousEpisode,
             nextEpisode = (response as? EpisodeResponse)?.nextEpisode,
-            feedback = feedback,
-            onFeedbackShown = { feedback = null },
+            details = details,
+            userStates = userStates,
+            isWatched = userStates[details.mediaId]?.isWatched.takeIf { response.hasWatchedState(details.mediaId) },
+            onSetWatched = if (canMark) onSetWatched else null,
+            onStartOver = play?.takeIf { canMark }?.run { resumedId?.let { { startOver(it, mediaLinkId) } } },
+            onSelectFile = { selectedFile = it },
+            feedback = feedback ?: changes.message?.let { failedFeedback(it.removeSuffix(".")) },
+            onFeedbackShown = { if (feedback != null) feedback = null else changes.message = null },
         )
+    }
+
+    private fun failedFeedback(title: String) = CommandFeedback(title, "Check your connection and try again.", FeedbackLevel.Error)
+
+    /** Seasons and shows without files have nothing to watch. */
+    private fun MediaLookupResponse.hasWatchedState(mediaId: MetadataId): Boolean {
+        val state = watchedStates[mediaId] ?: return false
+        return this is MovieResponse || this is EpisodeResponse || state.unwatchedCount != null
     }
 
     @Composable

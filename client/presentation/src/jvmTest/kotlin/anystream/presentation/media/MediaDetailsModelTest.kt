@@ -1,0 +1,224 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation.media
+
+import anystream.models.CastCredit
+import anystream.models.CreditJob
+import anystream.models.CrewCredit
+import anystream.models.MediaExtras
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.Movie
+import anystream.models.MovieCollection
+import anystream.models.Person
+import anystream.models.Rating
+import anystream.models.RelatedTitles
+import anystream.models.ShowStatus
+import anystream.models.StreamEncoding
+import anystream.models.StreamEncodingId
+import anystream.models.StreamEncodingType
+import anystream.models.TagId
+import anystream.models.api.EpisodeResponse
+import anystream.models.api.MovieResponse
+import anystream.models.api.TvShowResponse
+import anystream.presentation.episode
+import anystream.presentation.link
+import anystream.presentation.season
+import anystream.presentation.show
+import anystream.presentation.watched
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.shouldBe
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+
+private fun movie(
+    id: String,
+    tmdbRating: Int? = null,
+    runtime: Duration = 117.minutes,
+) = Movie(
+    id = MetadataId(id),
+    title = id,
+    overview = "",
+    tmdbId = 1,
+    imdbId = null,
+    runtime = runtime,
+    releaseDate = Instant.parse("1979-05-25T00:00:00Z"),
+    createdAt = Instant.fromEpochSeconds(0),
+    tmdbRating = tmdbRating,
+    contentRating = "R",
+)
+
+private fun person(name: String) = Person(TagId(name), name, null)
+
+private fun stream(
+    type: StreamEncodingType,
+    codec: String,
+    file: String = "a",
+    width: Int? = null,
+    height: Int? = null,
+    colorTransfer: String? = null,
+    language: String? = null,
+    channels: Int? = null,
+) = StreamEncoding(
+    id = StreamEncodingId("$file-$codec-$language"),
+    codecName = codec,
+    type = type,
+    width = width,
+    height = height,
+    colorTransfer = colorTransfer,
+    language = language,
+    channels = channels,
+    duration = 45.minutes,
+    mediaLinkId = MediaLinkId(file),
+    default = false,
+)
+
+class MediaDetailsModelTest :
+    FunSpec({
+        test("a movie of an older server shows only what is known") {
+            val details = MovieResponse(movie("Alien", tmdbRating = 0)).toDetails()
+            details.facts shouldContainExactly listOf("1979", "1 hr 57 min", "R")
+            details.information shouldContainExactly listOf("Released" to "May 25, 1979")
+            details.ratings.shouldBeEmpty()
+            details.people.shouldBeEmpty()
+            details.files.shouldBeEmpty()
+            details.trailerUrl.shouldBeNull()
+            details.collection.shouldBeNull()
+            details.related.shouldBeNull()
+        }
+
+        test("ratings are shown in the scale of their site and TMDB only once") {
+            fun ratings(vararg ratings: Rating) =
+                MovieResponse(movie("Alien", tmdbRating = 81), extras = MediaExtras(ratings = ratings.toList()))
+                    .toDetails()
+                    .ratings
+                    .map { "${it.source} ${it.value}" }
+
+            ratings() shouldContainExactly listOf("TMDB 81%")
+            ratings(
+                Rating("imdb", 8.5),
+                Rating("tmdb", 8.16),
+                Rating("metacritic", 89.0),
+                Rating("rottentomatoes", 93.0),
+                Rating("letterboxd", 4.3),
+                Rating("unrated", 0.0),
+            ) shouldContainExactly listOf("IMDb 8.5", "TMDB 82%", "Metacritic 89", "Rotten Tomatoes 93%", "Letterboxd 4.3")
+        }
+
+        test("only ids of videos lead to a trailer") {
+            fun trailer(id: String) = MovieResponse(movie("Alien"), extras = MediaExtras(trailerId = id)).toDetails().trailerUrl
+
+            trailer("LjLamj-b0I8") shouldBe "https://www.youtube.com/watch?v=LjLamj-b0I8"
+            trailer("x&list=1").shouldBeNull()
+            trailer("").shouldBeNull()
+        }
+
+        test("a title isn't part of its own collection and related titles") {
+            val extras = MediaExtras(
+                collection = MovieCollection(TagId("c"), "Alien Collection", listOf(movie("Alien"), movie("Aliens"))),
+                related = RelatedTitles(movies = listOf(movie("Alien"), movie("The Thing")), tvShows = listOf(show("Raised by Wolves"))),
+            )
+            val details = MovieResponse(movie("Alien"), extras = extras).toDetails()
+            details.collection?.titles?.map { it.name } shouldBe listOf("Aliens")
+            details.related?.titles?.map { it.name } shouldBe listOf("The Thing", "Raised by Wolves")
+
+            val alone = MediaExtras(collection = MovieCollection(TagId("c"), "Alien Collection", listOf(movie("Alien"))))
+            MovieResponse(movie("Alien"), extras = alone).toDetails().collection.shouldBeNull()
+        }
+
+        test("people are listed once with all their roles") {
+            val details = MovieResponse(
+                movie("Movie"),
+                cast = listOf(
+                    CastCredit(person("Second"), "", 2),
+                    CastCredit(person("First"), "Twin A", 1),
+                    CastCredit(person("First"), "Twin B", 3),
+                ),
+                crew = listOf(
+                    CrewCredit(person("Writer"), CreditJob.WRITER),
+                    CrewCredit(person("First"), CreditJob.DIRECTOR),
+                    CrewCredit(person("Other"), CreditJob.DIRECTOR),
+                ),
+            ).toDetails()
+            details.people.map { it.person.name to it.role } shouldContainExactly listOf(
+                "First" to "Twin A, Twin B, Director",
+                "Second" to "",
+                "Other" to "Director",
+                "Writer" to "Writer",
+            )
+            details.credits shouldContainExactly listOf("Directed by First & Other")
+        }
+
+        test("a show counts its regular seasons") {
+            val details = TvShowResponse(
+                show("Show"),
+                listOf(season(0), season(1)),
+                extras = MediaExtras(showStatus = ShowStatus.ENDED, network = "HBO", originalTitle = "Show"),
+            ).toDetails()
+            details.facts shouldContainExactly listOf("1 season")
+            details.information shouldContainExactly listOf("Status" to "Ended", "Network" to "HBO")
+        }
+
+        test("files tell what sets them apart") {
+            val episode = episode(0, 1)
+            val details = EpisodeResponse(
+                episode = episode,
+                show = show("Show"),
+                mediaLinks = listOf(
+                    link(episode, "a").copy(filePath = "/media/a.mkv", sizeBytes = 12_440_000_000),
+                    link(episode, "b").copy(filePath = "C:\\media\\b.mp4", sizeBytes = 0),
+                ),
+                streamEncodings = mapOf(
+                    MediaLinkId("a") to listOf(
+                        // Without the bars.
+                        stream(StreamEncodingType.VIDEO, "hevc", width = 3840, height = 1600, colorTransfer = "smpte2084"),
+                        stream(StreamEncodingType.AUDIO, "eac3", language = "eng", channels = 6),
+                        stream(StreamEncodingType.SUBTITLE, "subrip", language = "ger"),
+                    ),
+                ),
+            ).toDetails()
+            details.seasonTitle shouldBe "Specials"
+            details.facts shouldContainExactly listOf("45 min")
+            val (first, second) = details.files
+            first.label shouldBe "4K HDR · HEVC · 12.4 GB"
+            first.video shouldContainExactly listOf("HEVC · 3840×1600 · HDR")
+            first.audio.single() shouldBe "English · 5.1 Dolby Digital Plus"
+            first.subtitles shouldContainExactly listOf("German")
+            second.label shouldBe "b.mp4"
+        }
+
+        test("the chosen file is played from its own position") {
+            val episode = episode(1, 1)
+            val response = EpisodeResponse(
+                episode = episode,
+                show = show("Show"),
+                mediaLinks = listOf(link(episode, "a"), link(episode, "b")),
+                playbackState = watched(episode, 10.minutes, mediaLinkId = MediaLinkId("a")),
+            )
+            response.toPlayModel()?.resumedId shouldBe episode.id
+            val other = response.toPlayModel(fileId = MediaLinkId("b"))
+            other?.mediaLinkId shouldBe MediaLinkId("b")
+            other?.label shouldBe "Play"
+            other?.resumedId.shouldBeNull()
+            response.toPlayModel(fileId = MediaLinkId("gone"))?.mediaLinkId shouldBe MediaLinkId("a")
+        }
+    })

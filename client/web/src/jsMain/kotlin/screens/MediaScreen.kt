@@ -25,6 +25,10 @@ import anystream.components.show
 import anystream.models.*
 import anystream.models.api.*
 import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.media.toPlayModel
+import anystream.state.PlaybackEndEffect
+import anystream.state.WatchStates
+import anystream.state.rememberWatchStates
 import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.web.attributes.selected
 import org.jetbrains.compose.web.dom.*
@@ -34,68 +38,92 @@ import org.w3c.dom.HTMLElement
 fun MediaScreen(screenModel: MediaScreenModel) {
     when (screenModel) {
         MediaScreenModel.Loading -> {
-            MediaLoading("Loading media details")
+            MediaPageLoading("Loading media details")
         }
 
         is MediaScreenModel.LoadingFailed -> {
-            Div({
-                classes("as-media-empty")
-                attr("role", "alert")
-            }) {
-                H1 { Text("Couldn't load this title") }
-                P { Text("Check your connection and try again.") }
-                Button({
-                    classes("as-btn-secondary")
-                    onClick { screenModel.onRetry() }
-                }) { Text("Try again") }
-            }
+            MediaPageError("Couldn't load this title", "Check your connection and try again.", screenModel.onRetry)
         }
 
         is MediaScreenModel.Loaded -> {
-            val details = remember(screenModel.response) { MediaDetails(screenModel.response) }
-            key(details.item.mediaId) { MediaDetailsPage(details, screenModel) }
+            val id = remember(screenModel.response) { MediaDetails(screenModel.response).item.mediaId }
+            key(id) { MediaDetailsPage(id, screenModel) }
         }
     }
 }
 
+/** The model keeps its first response, which can be outdated when the page is shown again. */
+private var lastShown: MediaLookupResponse? = null
+
 @Composable
 private fun MediaDetailsPage(
-    details: MediaDetails,
+    id: MetadataId,
     model: MediaScreenModel.Loaded,
 ) {
     val client = LocalAnyStreamClient.current
+    var response by remember { mutableStateOf(model.response) }
+    LaunchedEffect(model.response) { response = model.response }
+    val details = remember(response) { MediaDetails(response) }
     val toaster = LocalToaster.current
     LaunchedEffect(model.feedback) {
         val feedback = model.feedback ?: return@LaunchedEffect
         toaster.show(feedback, details.title)
         model.onFeedbackShown()
     }
-    val seasons = (details.response as? TvShowResponse)?.seasons.orEmpty().sortedBy { it.seasonNumber }
     var selectedSeason by remember {
-        val upNext = (details.response as? TvShowResponse)?.upNext?.episode?.seasonId
-        mutableStateOf(upNext ?: seasons.firstOrNull { it.seasonNumber > 0 }?.id ?: seasons.firstOrNull()?.id)
+        mutableStateOf((response as? TvShowResponse)?.upNext?.episode?.seasonId ?: model.seasons.firstOrNull()?.id)
     }
-    var season by remember { mutableStateOf(details.response as? SeasonResponse) }
-    var seasonLoading by remember { mutableStateOf(false) }
+    var loadedSeason by remember { mutableStateOf<SeasonResponse?>(null) }
     var seasonFailed by remember { mutableStateOf(false) }
     var retry by remember { mutableStateOf(0) }
+    val season = response as? SeasonResponse ?: loadedSeason
     LaunchedEffect(selectedSeason, retry) {
-        val id = selectedSeason ?: return@LaunchedEffect
-        season = null
-        seasonLoading = true
+        val seasonId = selectedSeason ?: return@LaunchedEffect
+        loadedSeason = null
         seasonFailed = false
         try {
-            season = client.library.lookupMedia(id) as SeasonResponse
+            loadedSeason = client.library.lookupMedia(seasonId) as SeasonResponse
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             seasonFailed = true
-        } finally {
-            seasonLoading = false
         }
     }
-    val hasEpisodes = details.response is TvShowResponse || details.response is SeasonResponse
-    val tabs = listOfNotNull(if (hasEpisodes) "Episodes" else null, "Cast", "Files")
+
+    var loads by remember { mutableStateOf(0) }
+
+    suspend fun reload() {
+        try {
+            val seasonId = selectedSeason
+            val newSeason = seasonId?.let { client.library.lookupMedia(it) as SeasonResponse }
+            response = client.library.lookupMedia(id)
+            if (newSeason != null && seasonId == selectedSeason) loadedSeason = newSeason
+            loads++
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // What is shown stays.
+        }
+    }
+
+    var reloads by remember {
+        val isOutdated = lastShown === model.response
+        lastShown = model.response
+        mutableStateOf(if (isOutdated) 1 else 0)
+    }
+    LaunchedEffect(reloads) { if (reloads > 0) reload() }
+    PlaybackEndEffect { reloads++ }
+    val states = rememberWatchStates(
+        states = remember(response, season) { season?.watchStates().orEmpty() + response.watchStates() },
+        load = loads to model.response,
+        onChanged = { reloads++ },
+    )
+    val onWatchedChange = { markedId: MetadataId, title: String, isWatched: Boolean ->
+        states.setWatched(markedId, title, isWatched, affectedByMark(markedId, response, season))
+    }
+    val play = response.toPlayModel(marked = states.changed)
+    val hasEpisodes = response is TvShowResponse || season != null
+    val tabs = listOfNotNull(if (hasEpisodes) "Episodes" else null, PEOPLE, "Files")
     var tab by remember { mutableStateOf(tabs.first()) }
     var panel by remember { mutableStateOf<HTMLElement?>(null) }
 
@@ -103,7 +131,7 @@ private fun MediaDetailsPage(
         tab = "Files"
         panel?.scrollIntoView()
     }
-    val filesResponse = if (hasEpisodes) season else details.response
+    val filesResponse = if (hasEpisodes) season else response
     Div({ classes("as-media-page") }) {
         Div({
             classes("as-media-backdrop")
@@ -111,7 +139,14 @@ private fun MediaDetailsPage(
         }) {
             MediaArtwork(details.rootId, "backdrop", "", 1920)
         }
-        MediaHero(details, model.play, model.menuOptions, onFiles = ::openFiles)
+        MediaHero(
+            details = details,
+            play = play,
+            isWatched = states[id]?.isWatched == true,
+            onWatchedChange = { onWatchedChange(id, details.title, it) },
+            options = model.menuOptions,
+            onFiles = ::openFiles,
+        )
         Div({ classes("as-media-body") }) {
             Div({
                 classes("as-media-primary")
@@ -121,6 +156,7 @@ private fun MediaDetailsPage(
                 }
             }) {
                 MediaOverview(details)
+                (response as? EpisodeResponse)?.let { MediaEpisodeNavigation(it) }
                 Div({
                     classes("as-media-tabs")
                     attr("role", "tablist")
@@ -161,33 +197,33 @@ private fun MediaDetailsPage(
                 }) {
                     if (hasEpisodes && (tab == "Episodes" || tab == "Files")) {
                         Div({ classes("as-media-season-picker") }) {
-                            if (seasons.isNotEmpty()) {
+                            if (model.seasons.isNotEmpty()) {
                                 Select({
                                     attr("aria-label", "Season")
                                     onChange { selectedSeason = MetadataId(it.value!!) }
                                 }) {
-                                    seasons.forEach { s ->
+                                    model.seasons.forEach { s ->
                                         Option(s.id.value, { if (s.id == selectedSeason) selected() }) { Text(s.name) }
                                     }
                                 }
                             }
-                            season?.let { s ->
-                                val missing = s.episodes.count { s.mediaLinkMap[it.id]?.canPlay() != true }
-                                Span {
-                                    Text(
-                                        "${s.episodes.size} episodes" +
-                                            if (missing > 0) " · $missing unavailable in library" else " · All available",
-                                    )
+                            season?.let { SeasonSummary(it, states) }
+                            loadedSeason?.takeIf { tab == "Episodes" && it.episodes.isNotEmpty() }?.season?.let { shown ->
+                                val isWatched = states[shown.id]?.isWatched == true
+                                Button({
+                                    classes("as-btn-secondary", "as-media-mark-season")
+                                    onClick { onWatchedChange(shown.id, shown.name, !isWatched) }
+                                }) {
+                                    MediaIcon(if (isWatched) "check-circle-fill" else "check-circle")
+                                    Text(if (isWatched) "Mark season as unwatched" else "Mark season as watched")
                                 }
                             }
                         }
                     }
                     when (tab) {
-                        "Cast" -> MediaCast(details.item.cast)
+                        PEOPLE -> MediaPeople(details)
 
                         else -> when {
-                            seasonLoading -> MediaLoading("Loading season")
-
                             seasonFailed -> Div({
                                 classes("as-media-empty")
                                 attr("role", "alert")
@@ -199,7 +235,11 @@ private fun MediaDetailsPage(
                                 }) { Text("Try again") }
                             }
 
-                            tab == "Episodes" -> MediaEpisodes(season)
+                            selectedSeason != null && season == null -> MediaLoading("Loading season")
+
+                            tab == "Episodes" -> MediaEpisodes(season, states) { episode, isWatched ->
+                                onWatchedChange(episode.id, episode.name, isWatched)
+                            }
 
                             else -> MediaFiles(filesResponse, model.menuOptions.isNotEmpty())
                         }
@@ -208,5 +248,29 @@ private fun MediaDetailsPage(
             }
             MediaFacts(details, filesResponse)
         }
+        MediaRelated(details.extras, id, states)
     }
+}
+
+private const val PEOPLE = "Cast & crew"
+
+@Composable
+private fun SeasonSummary(
+    season: SeasonResponse,
+    states: WatchStates,
+) {
+    val playable = season.episodes.filter { season.mediaLinkMap[it.id]?.canPlay() == true }
+    val unwatched = playable.count { states[it.id]?.isWatched != true }
+    val missing = season.episodes.size - playable.size
+    val parts = listOfNotNull(
+        count(season.episodes.size, "episode"),
+        when {
+            playable.isEmpty() -> null
+            unwatched == 0 -> "All watched"
+            unwatched < playable.size -> "$unwatched unwatched"
+            else -> null
+        },
+        "$missing unavailable in library".takeIf { missing > 0 },
+    )
+    Span { Text(parts.joinToString(" · ")) }
 }

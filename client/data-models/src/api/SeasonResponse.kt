@@ -38,6 +38,8 @@ class SeasonResponse(
     val playbackStates: List<PlaybackState> = emptyList(),
     val watchedEpisodeIds: Set<MetadataId> = emptySet(),
     val upNext: UpNext? = null,
+    /** Of the user who asked, for every title in this response. Empty for older servers. */
+    val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
 ) : MediaLookupResponse {
     override val title: String = season.name
 

@@ -33,7 +33,7 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 class MetadataCreditsWriterTest :
     FunSpec({
         val db by bindTestDatabase()
-        val writer by bindForTest({ MetadataWriter(db) })
+        val writer by bindForTest({ MetadataWriter(db, RefreshCadence(DatabaseSettingsLookup(db))) })
         val tags by bindForTest({ TagsDao(db) })
         val provider = ProviderId("wire")
         val actor = ProviderCredit(

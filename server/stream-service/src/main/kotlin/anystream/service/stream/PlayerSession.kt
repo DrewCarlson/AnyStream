@@ -29,6 +29,7 @@ import java.nio.file.Path
 import java.security.SecureRandom
 import kotlin.io.path.fileSize
 import kotlin.io.path.getLastModifiedTime
+import kotlin.time.Duration
 
 private const val STREAM_TOKEN_BYTES = 32
 
@@ -63,8 +64,20 @@ class PlayerSession internal constructor(
     /** Whether image subtitles can be chosen, by starting another session. */
     val canBurnSubtitles: Boolean get() = mediaFile.info.canBurnSubtitles
 
+    /** Set until the player has moved on from it, guarded like the stored positions. */
+    internal var watchedChange: WatchedChange? = null
+
     internal fun end() = job.cancel()
 }
+
+/** The user marked what the session plays or removed its position, which the player must not undo. */
+internal data class WatchedChange(
+    /** Of the player at that time. */
+    val position: Duration,
+    val isWatched: Boolean,
+    /** Whether the user decided about the end that the player is still at. */
+    val isAtEnd: Boolean,
+)
 
 internal class MediaFile(
     val path: Path,

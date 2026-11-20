@@ -20,7 +20,9 @@ package anystream.presentation.media
 import anystream.client.util.CommandFeedback
 import anystream.models.Episode
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
 import anystream.models.TvSeason
+import anystream.models.UserMediaState
 import anystream.models.api.MediaLookupResponse
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.model.MenuOptionModel
@@ -41,6 +43,17 @@ sealed interface MediaScreenModel : ScreenModel {
         /** The neighbors of an episode. */
         val previousEpisode: Episode? = null,
         val nextEpisode: Episode? = null,
+        val details: MediaDetailsModel = response.toDetails(),
+        /** What the user has watched, for all titles that are shown. Empty for older servers. */
+        val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
+        /** Null when the title can't be marked as watched. */
+        val isWatched: Boolean? = null,
+        /** Mark this title or one of its episodes, null when the server can't. */
+        val onSetWatched: ((mediaId: MetadataId, isWatched: Boolean) -> Unit)? = null,
+        /** Plays from the beginning, null when it would do that anyway. */
+        val onStartOver: (() -> Unit)? = null,
+        /** Choose the file to play. */
+        val onSelectFile: (MediaLinkId) -> Unit = {},
         val feedback: CommandFeedback? = null,
         val onFeedbackShown: () -> Unit = {},
     ) : MediaScreenModel
@@ -56,6 +69,8 @@ data class PlayModel(
     val label: String,
     val progress: Float?,
     val remaining: Duration?,
+    /** The movie or episode that continues where it was left, null when it starts at the beginning. */
+    val resumedId: MetadataId? = null,
 )
 
 data class EpisodeModel(

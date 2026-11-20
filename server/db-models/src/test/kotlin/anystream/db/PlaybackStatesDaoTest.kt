@@ -29,7 +29,11 @@ import io.kotest.matchers.shouldBe
 import org.jooq.DSLContext
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 class PlaybackStatesDaoTest :
     FunSpec({
@@ -111,6 +115,18 @@ class PlaybackStatesDaoTest :
             playbackStatesDao
                 .fetchByIds(listOf(playbackState.id))
                 .shouldContainExactly(playbackState)
+        }
+
+        test("the latest position of a title is found") {
+            val library = TestLibrary(db)
+            val user = library.addUser("user")
+            val movie = library.addMovie("movie")
+            // As text, the first one would be the latest.
+            val time = Instant.parse("2026-01-01T00:00:00Z")
+            library.addPosition(user, movie, 20.minutes, time)
+            library.addPosition(user, movie, 60.minutes, time + 500.milliseconds)
+            library.addPosition(user, movie, 10.minutes, time - 1.days)
+            playbackStatesDao.findByUserIdAndMetadataId(user, movie).shouldNotBeNull().position shouldBe 60.minutes
         }
 
         test("fetch when empty") {

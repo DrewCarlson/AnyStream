@@ -19,287 +19,212 @@ package anystream.screens
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
-import anystream.components.EmptyAction
-import anystream.components.EmptyState
-import anystream.components.EmptyStateKind
-import anystream.components.EmptyStepCard
-import anystream.components.FullSizeCenteredLoader
-import anystream.components.HorizontalScroller
-import anystream.components.LinkedText
-import anystream.components.PosterCard
-import anystream.models.Permission
+import anystream.components.*
+import anystream.models.*
 import anystream.models.api.CurrentlyWatching
-import anystream.models.api.Popular
-import anystream.models.api.RecentlyAdded
-import anystream.models.completedPercent
+import anystream.models.api.NextUp
 import anystream.playerMediaLinkId
 import anystream.presentation.home.HomeScreenModel
+import anystream.state.PlaybackEndEffect
+import anystream.state.WatchStates
+import anystream.state.rememberWatchStates
 import app.softwork.routingcompose.Router
-import kotlinx.browser.localStorage
-import org.jetbrains.compose.web.attributes.InputType
-import org.jetbrains.compose.web.attributes.max
-import org.jetbrains.compose.web.attributes.min
-import org.jetbrains.compose.web.attributes.step
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
-
-private const val KEY_POSTER_SIZE_MULTIPLIER = "key_poster_size_multiplier"
+import kotlin.time.Duration.Companion.minutes
 
 @Composable
 fun HomeScreen(screenModel: HomeScreenModel) {
-    var sizeMultiplier by remember {
-        mutableStateOf(localStorage.getItem(KEY_POSTER_SIZE_MULTIPLIER)?.toFloatOrNull() ?: 1f)
+    LaunchedEffect(Unit) {
+        // It was loaded before another screen was opened.
+        (screenModel as? HomeScreenModel.Loaded)?.onRefresh?.invoke()
     }
-
     when (screenModel) {
-        HomeScreenModel.Loading -> {
-            FullSizeCenteredLoader()
-        }
-
-        HomeScreenModel.Empty -> {
-            HomeEmpty()
-        }
-
-        is HomeScreenModel.LoadingFailed -> {
-            HomeLoadFailed(screenModel.onRetry)
-        }
-
-        is HomeScreenModel.Loaded -> {
-            /*Div({ classes("d-flex", "justify-content-between", "align-items-center", "p-3") }) {
-                Div { H4 { Text("Home") } }
-                PosterSizeSelector(sizeMultiplier) {
-                    sizeMultiplier = it
-                    localStorage.setItem(KEY_POSTER_SIZE_MULTIPLIER, it.toString())
-                }
-            }*/
-
-            Div({
-                classes("as-home-content")
-                style {
-                    overflow("hidden auto")
-                }
-            }) {
-                if (screenModel.currentlyWatching.playbackStates.isNotEmpty()) {
-                    screenModel.currentlyWatching.ContinueWatchingRow(sizeMultiplier)
-                }
-
-                if (screenModel.recentlyAdded.movies.isNotEmpty()) {
-                    screenModel.recentlyAdded.RecentlyAddedMovies(sizeMultiplier)
-                }
-
-                if (screenModel.recentlyAdded.tvShows.isNotEmpty()) {
-                    screenModel.recentlyAdded.RecentlyAddedTv(sizeMultiplier)
-                }
-
-                if (screenModel.popular.movies.isNotEmpty()) {
-                    screenModel.popular.PopularMovies(sizeMultiplier)
-                }
-
-                if (screenModel.popular.tvShows.isNotEmpty()) {
-                    screenModel.popular.PopularTvShows(sizeMultiplier)
-                }
-            }
-        }
+        HomeScreenModel.Loading -> HomeLoading()
+        HomeScreenModel.Empty -> HomeEmpty()
+        is HomeScreenModel.LoadingFailed -> HomeLoadFailed(screenModel.onRetry)
+        is HomeScreenModel.Loaded -> HomeContent(screenModel)
     }
 }
 
 @Composable
-private fun CurrentlyWatching.ContinueWatchingRow(sizeMultiplier: Float) {
-    val router = Router.current
-    MovieRow(title = { Text("Continue Watching") })
-    HorizontalScroller(playbackStates, scrollbars = false) { state ->
-        val movie = movies[state.id]
-        val (episode, show) = tvShows[state.id] ?: (null to null)
-        PosterCard(
-            sizeMultiplier = sizeMultiplier,
-            metadataId = movie?.id ?: show?.id,
-            title = (movie?.title ?: show?.name)?.let { title ->
-                {
-                    LinkedText(url = "/media/${movie?.id ?: show?.id}") {
-                        Text(title)
-                    }
-                }
-            },
-            completedPercent = state.completedPercent,
-            subtitle1 = {
-                movie?.releaseYear?.let {
-                    Text(it)
-                }
-                episode?.run {
-                    LinkedText(url = "/media/${episode.id}") {
-                        Text(name)
-                    }
-                }
-            },
-            subtitle2 = {
-                episode?.run {
-                    "S$seasonNumber"
-                    Div({ classes("d-flex", "flex-row") }) {
-                        tvSeasons
-                        LinkedText(
-                            tvSeasons
-                                .first { it.seasonNumber == seasonNumber }
-                                .run { "/media/$id" },
-                        ) { Text("S$seasonNumber") }
-                        Div { Text(" · ") }
-                        LinkedText(url = "/media/${episode.id}") {
-                            Text("E$number")
-                        }
-                    }
-                }
-            },
-            isAdded = true,
-            onPlayClicked = {
-                playerMediaLinkId.value = state.mediaLinkId
-            },
-            onBodyClicked = {
-                router.navigate("/media/${movie?.id ?: episode?.id}")
-            },
-        )
-    }
-}
-
-@Composable
-private fun RecentlyAdded.RecentlyAddedMovies(sizeMultiplier: Float) {
-    val router = Router.current
-    MovieRow(title = { Text("Recently Added Movies") })
-    HorizontalScroller(movies.toList(), scrollbars = false) { (movie, mediaLink) ->
-        PosterCard(
-            sizeMultiplier = sizeMultiplier,
-            metadataId = movie.id,
-            isAdded = true,
-            onPlayClicked = {
-                playerMediaLinkId.value = mediaLink?.id
-            }.takeIf { mediaLink != null },
-            onBodyClicked = {
-                router.navigate("/media/${movie.id}")
-            },
-            title = {
-                LinkedText(url = "/media/${movie.id}") {
-                    Text(movie.title)
-                }
-            },
-            subtitle1 = movie.releaseYear?.let {
-                {
-                    Text(it)
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun RecentlyAdded.RecentlyAddedTv(sizeMultiplier: Float) {
-    val router = Router.current
-    MovieRow(title = { Text("Recently Added TV") })
-    HorizontalScroller(tvShows, scrollbars = false) { show ->
-        PosterCard(
-            sizeMultiplier = sizeMultiplier,
-            metadataId = show.id,
-            title = {
-                LinkedText(url = "/media/${show.id}") {
-                    Text(show.name)
-                }
-            },
-            isAdded = true,
-            onBodyClicked = {
-                router.navigate("/media/${show.id}")
-            },
-        )
-    }
-}
-
-@Composable
-private fun Popular.PopularMovies(sizeMultiplier: Float) {
-    val router = Router.current
-    MovieRow(title = { Text("Popular Movies") })
-    HorizontalScroller(movies.toList(), scrollbars = false) { (movie, link) ->
-        PosterCard(
-            sizeMultiplier = sizeMultiplier,
-            metadataId = movie.id,
-            isAdded = link != null,
-            onPlayClicked = { playerMediaLinkId.value = link?.id }
-                .takeIf { link != null },
-            onBodyClicked = {
-                router.navigate("/media/${movie.id}")
-            },
-            title = {
-                LinkedText(url = "/media/${movie.id}") {
-                    Text(movie.title)
-                }
-            },
-            subtitle1 = movie.releaseYear?.let {
-                {
-                    Text(it)
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun Popular.PopularTvShows(sizeMultiplier: Float) {
-    val router = Router.current
-    MovieRow(title = { Text("Popular TV") })
-    HorizontalScroller(tvShows, scrollbars = false) { tvShow ->
-        PosterCard(
-            sizeMultiplier = sizeMultiplier,
-            metadataId = tvShow.id,
-            /*onPlayClicked = { window.location.hash = "!play:${ref?.id}" }
-                .takeIf { ref != null },*/
-            onBodyClicked = {
-                router.navigate("/media/${tvShow.id}")
-            },
-            title = {
-                LinkedText(url = "/media/${tvShow.id}") {
-                    Text(tvShow.name)
-                }
-            },
-            subtitle1 = tvShow.releaseYear?.let {
-                {
-                    Text(it)
-                }
-            },
-            isAdded = true,
-        )
-    }
-}
-
-@Composable
-private fun MovieRow(title: @Composable () -> Unit) {
-    Div {
-        H4({
-            classes("px-3", "pt-3", "pb-1")
-        }) {
-            title()
-        }
-    }
-}
-
-@Composable
-private fun PosterSizeSelector(
-    sizeMultiplier: Float,
-    onInput: (Float) -> Unit,
-) {
+private fun HomeLoading() {
     Div({
-        classes("d-flex", "align-items-center", "gap-2")
-        style { width(120.px) }
+        classes("as-home-content")
+        attr("role", "status")
+        attr("aria-label", "Loading")
     }) {
-        Input(InputType.Range) {
-            classes("form-range")
-            value(sizeMultiplier)
-            min("0.8")
-            max("1.2")
-            step(0.01)
-            onInput {
-                it.value
-                    ?.toFloat()
-                    ?.takeUnless(Float::isNaN)
-                    ?.run(onInput)
-            }
-        }
-        I({ classes("bi", "bi-grid-3x3-gap-fill") })
+        MediaShelfSkeleton(isWide = true)
+        MediaShelfSkeleton()
+        MediaShelfSkeleton()
     }
+}
+
+@Composable
+private fun HomeContent(model: HomeScreenModel.Loaded) {
+    // A refresh that brings nothing new only shows in this flag, and one that failed in the message.
+    var loads by remember { mutableStateOf(0) }
+    LaunchedEffect(model.isRefreshing) {
+        if (!model.isRefreshing && model.message == null) loads++
+        model.onMessageShown()
+    }
+    val states = rememberWatchStates(model.userStates, load = loads, onChanged = model.onRefresh)
+    val menu = rememberContextMenuState()
+    PlaybackEndEffect(model.onRefresh)
+    Div({ classes("as-home-content") }) {
+        H1({ classes("visually-hidden") }) { Text("Home") }
+        ContinueWatching(model.currentlyWatching, states, menu)
+        NextUp(model.nextUp, states, menu)
+        Movies("Recently added movies", model.recentlyAdded.movies, states, menu)
+        Shows("Recently added TV", model.recentlyAdded.tvShows, states, menu)
+        Movies("Popular movies", model.popular.movies, states, menu)
+        Shows("Popular TV", model.popular.tvShows, states, menu)
+        menu.Render()
+    }
+}
+
+@Composable
+private fun ContinueWatching(
+    watching: CurrentlyWatching,
+    states: WatchStates,
+    menu: ContextMenuState,
+) {
+    val items = watching.playbackStates.filter { state ->
+        val movie = watching.movies[state.id]
+        val episode = watching.tvShows[state.id]
+        when {
+            movie != null -> !states.isChanged(movie.id)
+
+            // Any change of the show or episode forgets the position.
+            episode != null -> !states.isChanged(episode.first.id) && !states.isChanged(episode.second.id)
+
+            else -> false
+        }
+    }
+    MediaShelf("Continue watching", items, key = { it.id.value }) { state ->
+        val onPlay = { playerMediaLinkId.value = state.mediaLinkId }
+        val movie = watching.movies[state.id]
+        val episode = watching.tvShows[state.id]
+        if (movie != null) {
+            PosterCard(
+                title = movie.title,
+                url = "/media/${movie.id}",
+                images = listOf(CardImage(movie.id, ImageType.BACKDROP), CardImage(movie.id)),
+                menu = menu,
+                subtitle = movie.releaseYear,
+                detail = state.timeLeft(),
+                progress = state.completedPercent,
+                isWide = true,
+                onPlay = onPlay,
+                menuItems = states.cardMenu(movie.id, movie.title, movie.id, "Continue watching"),
+            )
+        } else if (episode != null) {
+            EpisodeCard(
+                show = episode.second,
+                episode = episode.first,
+                states = states,
+                menu = menu,
+                listName = "Continue watching",
+                detail = state.timeLeft(),
+                progress = state.completedPercent,
+                onPlay = onPlay,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NextUp(
+    nextUp: List<NextUp>,
+    states: WatchStates,
+    menu: ContextMenuState,
+) {
+    val items = nextUp.filter { !states.isChanged(it.upNext.episode.id) && !states.isChanged(it.show.id) }
+    MediaShelf("Next up", items, key = { it.show.id.value }) { item ->
+        EpisodeCard(
+            show = item.show,
+            episode = item.upNext.episode,
+            states = states,
+            menu = menu,
+            listName = "Next up",
+            onPlay = { playerMediaLinkId.value = item.upNext.mediaLinkId },
+        )
+    }
+}
+
+@Composable
+private fun EpisodeCard(
+    show: TvShow,
+    episode: Episode,
+    states: WatchStates,
+    menu: ContextMenuState,
+    listName: String,
+    detail: String? = null,
+    progress: Float? = null,
+    onPlay: () -> Unit,
+) {
+    val router = Router.current
+    PosterCard(
+        title = show.name,
+        url = "/media/${episode.id}",
+        titleUrl = "/media/${show.id}",
+        images = listOf(CardImage(episode.id), CardImage(show.id, ImageType.BACKDROP), CardImage(show.id)),
+        menu = menu,
+        subtitle = "S${episode.seasonNumber} E${episode.number} · ${episode.name}",
+        detail = detail,
+        progress = progress,
+        isWide = true,
+        onPlay = onPlay,
+        menuItems = states.cardMenu(episode.id, episode.name, show.id, listName) { router.navigate("/media/${show.id}") },
+    )
+}
+
+@Composable
+private fun Movies(
+    title: String,
+    movies: Map<Movie, MediaLink?>,
+    states: WatchStates,
+    menu: ContextMenuState,
+) {
+    MediaShelf(title, movies.toList(), key = { it.first.id.value }) { (movie, link) ->
+        PosterCard(
+            title = movie.title,
+            url = "/media/${movie.id}",
+            images = listOf(CardImage(movie.id)),
+            menu = menu,
+            subtitle = movie.releaseYear,
+            state = states[movie.id],
+            onPlay = link?.let { { playerMediaLinkId.value = it.id } },
+            menuItems = states.cardMenu(movie.id, movie.title),
+        )
+    }
+}
+
+@Composable
+private fun Shows(
+    title: String,
+    shows: List<TvShow>,
+    states: WatchStates,
+    menu: ContextMenuState,
+) {
+    MediaShelf(title, shows, key = { it.id.value }) { show ->
+        PosterCard(
+            title = show.name,
+            url = "/media/${show.id}",
+            images = listOf(CardImage(show.id)),
+            menu = menu,
+            subtitle = show.releaseYear,
+            state = states[show.id],
+            menuItems = states.cardMenu(show.id, show.name),
+        )
+    }
+}
+
+/** Null for an unknown runtime. */
+private fun PlaybackState.timeLeft(): String? {
+    if (!runtime.isPositive()) return null
+    val left = runtime - position
+    return if (left < 1.minutes) "Less than a minute left" else "${left.asFriendlyString()} left"
 }
 
 @Composable

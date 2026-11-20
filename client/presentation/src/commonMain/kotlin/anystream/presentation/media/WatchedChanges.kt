@@ -1,0 +1,139 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation.media
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import anystream.client.AnyStreamClient
+import anystream.models.MetadataId
+import anystream.models.UserMediaState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.concurrent.Volatile
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+/**
+ * Sends what a user changes about their titles, one after the other. It outlives the screens, which show a change at
+ * once and until they have loaded something newer.
+ */
+@Stable
+class WatchedChanges(
+    private val client: AnyStreamClient,
+    private val scope: CoroutineScope,
+) {
+    internal class Entry(
+        val change: MediaCardAction.Change,
+        val time: Instant = Clock.System.now(),
+    ) {
+        /** The revision that contains it, null until it was saved. */
+        @Volatile
+        var revision: Int? = null
+    }
+
+    private val entries = mutableStateListOf<Entry>()
+
+    // Quick changes of the same title have to arrive in order.
+    private val requests = Mutex()
+
+    /** Counts what was saved. Whatever is loaded from now on contains it. */
+    @Volatile
+    internal var revision = 0
+        private set
+
+    /** The [revision] after which nothing was left to send, a reason to load again. */
+    internal var settledRevision by mutableIntStateOf(0)
+        private set
+
+    /** A change that failed and was undone. */
+    internal var message by mutableStateOf<String?>(null)
+
+    internal fun submit(change: MediaCardAction.Change) {
+        val userId = client.user.authedUser()?.id
+        val entry = Entry(change)
+        entries += entry
+        // Closing the app's window doesn't take it back.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) {
+                requests.withLock {
+                    // Someone else may have signed in while it was waiting.
+                    if (client.user.authedUser()?.id == userId) send(entry)
+                }
+            }
+        }
+    }
+
+    private suspend fun send(entry: Entry) {
+        try {
+            when (val change = entry.change) {
+                is MediaCardAction.SetWatched -> client.library.setWatched(change.metadataId, change.isWatched)
+                is MediaCardAction.RemoveFromWatching -> client.library.removeFromWatching(change.metadataId)
+            }
+            entry.revision = revision + 1
+            revision += 1
+        } catch (_: Throwable) {
+            entries -= entry
+            message = entry.change.failureMessage
+        }
+        if (entries.all { it.revision != null }) settledRevision = revision
+    }
+
+    /** What isn't contained in something that was loaded at [revision]. */
+    internal fun since(revision: Int): List<Entry> = entries.filter { entry -> entry.revision.let { it == null || it > revision } }
+}
+
+internal val List<WatchedChanges.Entry>.changedIds: Set<MetadataId>
+    get() = mapTo(mutableSetOf()) { it.change.metadataId }
+
+/** Older servers send no states, which has to stay visible. */
+internal fun List<WatchedChanges.Entry>.applyTo(states: Map<MetadataId, UserMediaState>): Map<MetadataId, UserMediaState> {
+    if (states.isEmpty()) return states
+    return fold(states) { changed, entry ->
+        val id = entry.change.metadataId
+        changed + (id to entry.applyTo(changed[id] ?: UserMediaState()))
+    }
+}
+
+internal fun WatchedChanges.Entry.applyTo(state: UserMediaState): UserMediaState =
+    when (change) {
+        is MediaCardAction.SetWatched -> when {
+            // How many episodes a show has is only known after loading it again.
+            !change.isWatched -> UserMediaState()
+
+            state.unwatchedCount != null -> UserMediaState(unwatchedCount = 0)
+
+            else -> UserMediaState(watchedAt = time)
+        }
+
+        is MediaCardAction.RemoveFromWatching -> state.copy(progress = null)
+    }
+
+private val MediaCardAction.Change.failureMessage: String
+    get() = when (this) {
+        is MediaCardAction.SetWatched -> if (isWatched) "Couldn't mark as watched." else "Couldn't mark as unwatched."
+        is MediaCardAction.RemoveFromWatching -> "Couldn't remove it."
+    }

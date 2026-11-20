@@ -30,6 +30,7 @@ import anystream.models.ImageType
 import anystream.models.MetadataId
 import anystream.models.RemoteId
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.shouldBe
@@ -38,12 +39,15 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.future.await
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 class MetadataWriterTest :
     FunSpec({
         val db by bindTestDatabase()
-        val writer by bindForTest({ MetadataWriter(db) })
+        val writer by bindForTest({ MetadataWriter(db, RefreshCadence(DatabaseSettingsLookup(db))) })
 
         val wireProvider = ProviderId("wire")
         val nfoProvider = ProviderId("nfo")
@@ -172,6 +176,54 @@ class MetadataWriterTest :
             rows shouldHaveSize 1
             rows.first().value2() shouldBe "Memento (revised)"
             rows.first().value3() shouldBe 2
+        }
+
+        test("only movies and shows are refreshed on their own") {
+            val now = Clock.System.now()
+            val showId = RemoteId.parseOrThrow("wire:tv:1")
+            val episode = ProviderRecord.TvEpisode(
+                remoteId = RemoteId.parseOrThrow("wire:tv:1-1-1"),
+                showRemoteId = showId,
+                seasonNumber = 1,
+                episodeNumber = 1,
+                title = "Pilot",
+                airDate = now - 1.days,
+            )
+            val season = ProviderRecord.TvSeason(
+                remoteId = RemoteId.parseOrThrow("wire:tv:1-1"),
+                showRemoteId = showId,
+                seasonNumber = 1,
+                airDate = now - 1.days,
+                episodes = listOf(episode),
+            )
+            val show = ProviderRecord.TvShow(showId, title = "Show", status = "Returning Series", seasons = listOf(season))
+            writer.write(movieRecord(), wireProvider).shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+            writer.write(show, wireProvider).shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+
+            val scheduled = db
+                .select(METADATA.REMOTE_ID)
+                .from(METADATA)
+                .where(METADATA.NEXT_REFRESH_AT.isNotNull)
+                .fetchAsync()
+                .await()
+                .map { it.value1() }
+            scheduled shouldContainExactlyInAnyOrder listOf("wire:movie:77", "wire:tv:1")
+        }
+
+        test("a refresh corrects the release date") {
+            suspend fun writeDate(date: String): Instant? {
+                val record = movieRecord().copy(releaseDate = Instant.parse(date))
+                writer.write(record, wireProvider).shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+                return db
+                    .select(METADATA.FIRST_AVAILABLE_AT)
+                    .from(METADATA)
+                    .fetchAsync()
+                    .await()
+                    .single()
+                    .value1()
+            }
+            writeDate("2026-11-14T00:00:00Z") shouldBe Instant.parse("2026-11-14T00:00:00Z")
+            writeDate("1926-12-25T00:00:00Z") shouldBe Instant.parse("1926-12-25T00:00:00Z")
         }
 
         test("concurrent writes to the same metadata id all succeed (race-safe)") {

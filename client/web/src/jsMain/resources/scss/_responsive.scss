@@ -24,7 +24,6 @@
 .as-navigation-panel { flex-shrink: 0; min-height: 0; }
 .as-topbar { flex-shrink: 0; }
 .as-topbar-search { min-width: 0; }
-.as-home-content { min-height: 0; overflow: auto; }
 .as-settings-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; }
 .as-settings-content { max-width: 960px; min-width: 0; }
 .as-settings-nav { display: flex; flex-direction: column; align-self: start; }
@@ -78,14 +77,6 @@ button.as-settings-nav-item {
   }
   .as-navigation-close { position: absolute; top: max(16px, env(safe-area-inset-top)); right: 12px; z-index: 1; }
   .as-navigation-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .6); z-index: 1040; }
-  .as-poster-card {
-    --poster-width: min(170px, calc((100vw - 32px) / 2 - 16px));
-    padding: 8px !important;
-    &.as-poster-wide { --poster-width: min(260px, calc(100vw - 32px)); }
-    .movie-card { width: var(--poster-width) !important; height: auto !important; aspect-ratio: 2 / 3; }
-    &.as-poster-wide .movie-card { aspect-ratio: 16 / 9; }
-    .as-poster-caption { width: var(--poster-width) !important; }
-  }
   .as-search-page { padding: 8px 16px 32px; }
   .as-search-input-inner { padding: 12px; }
   .as-search-input-field { font-size: 16px; }
@@ -93,7 +84,6 @@ button.as-settings-nav-item {
   .as-search-top-result > div { min-width: 0; }
   .as-search-top-poster { width: 80px; height: 120px; }
   .as-search-top-title { font-size: 20px; overflow-wrap: anywhere; }
-  .as-search-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .as-topbar { padding: 8px 12px !important; gap: 8px !important; }
   .as-topbar-search { flex: 1; width: auto; }
   .as-topbar-search-input { font-size: 16px; }

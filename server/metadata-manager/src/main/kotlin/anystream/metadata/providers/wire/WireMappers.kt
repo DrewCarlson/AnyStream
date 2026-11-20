@@ -17,13 +17,19 @@
  */
 package anystream.metadata.providers.wire
 
+import anystream.metadata.core.api.ProviderCollection
 import anystream.metadata.core.api.ProviderCredit
 import anystream.metadata.core.api.ProviderCreditType
 import anystream.metadata.core.api.ProviderImageSource
+import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
 import anystream.models.ImageType
 import anystream.models.MediaKind
 import anystream.models.RemoteId
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.toLocalDateTime
 import wire.models.WireCoverType
 import wire.models.WireCredits
 import wire.models.WireImage
@@ -32,8 +38,10 @@ import wire.models.WireRating
 import wire.models.WireTvEpisode
 import wire.models.WireTvSeason
 import wire.models.WireTvShow
+import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 /**
  * Pure Wire model -> [ProviderRecord] conversions. No DB access, no I/O.
@@ -50,7 +58,7 @@ internal object WireMappers {
             overview = overview,
             tagline = tagline,
             runtime = runtime,
-            releaseDate = premiere ?: theatricalRelease ?: digitalRelease ?: physicalRelease,
+            releaseDate = findReleaseDate(),
             certification = certifications
                 .firstOrNull { it.country == "US" }
                 ?.certification
@@ -62,16 +70,28 @@ internal object WireMappers {
             companies = listOfNotNull(studio),
             credits = credits.toProviderCredits(),
             images = images.toMovieOrShowImages(),
+            ratings = ratings.toProviderRatings(),
+            trailerId = youtubeTrailerId,
+            collection = collection?.let { collection ->
+                ProviderCollection(
+                    remoteId = "$PROVIDER:collection:${collection.tmdbId}",
+                    name = collection.name,
+                    movies = collection.movies.map { movieRemoteId(it.tmdbId) },
+                )
+            },
+            recommendations = recommendations.map { movieRemoteId(it.tmdbId) },
         )
 
     fun WireTvShow.toRecord(): ProviderRecord.TvShow {
         val showId = showRemoteId(tmdbId)
-        val nonZeroSeasons = seasons.filter { it.seasonNumber > 0 }
         return ProviderRecord.TvShow(
             remoteId = showId,
             title = title,
+            originalTitle = originalTitle,
             overview = overview,
+            status = status?.name,
             firstAirDate = firstAirDate,
+            lastAirDate = lastAirDate,
             certification = certifications
                 .firstOrNull { it.country == "US" }
                 ?.certification
@@ -79,9 +99,13 @@ internal object WireMappers {
             tmdbId = tmdbId,
             tmdbRating = ratings.tmdbRatingPercent(),
             genres = genres,
+            networks = listOfNotNull(network),
             credits = credits.toProviderCredits(),
             images = images.toMovieOrShowImages(),
-            seasons = nonZeroSeasons.map { it.toRecord(showId) },
+            ratings = ratings.toProviderRatings(),
+            trailerId = youtubeTrailerId,
+            recommendations = recommendations.map { showRemoteId(it.tmdbId) },
+            seasons = seasons.map { it.toRecord(showId) },
         )
     }
 
@@ -92,7 +116,7 @@ internal object WireMappers {
             remoteId = seasonId,
             showRemoteId = showRemoteId,
             seasonNumber = seasonNumber,
-            title = title ?: "Season $seasonNumber",
+            title = title ?: if (seasonNumber == 0) "Specials" else "Season $seasonNumber",
             overview = overview.orEmpty(),
             airDate = airDate,
             tmdbId = tmdbId,
@@ -122,6 +146,15 @@ internal object WireMappers {
             credits = credits.toProviderCredits(),
             images = images.toEpisodeImages(),
         )
+    }
+
+    /** The premiere can be that of a restored version, long after the first release. */
+    private fun WireMovie.findReleaseDate(): Instant? {
+        val date = listOfNotNull(premiere, theatricalRelease, digitalRelease, physicalRelease).minOrNull()
+        val year = year
+        // Festivals and local releases can be around the turn of the year.
+        val isRerelease = date != null && year != null && date.toLocalDateTime(TimeZone.UTC).year > year + 1
+        return if (isRerelease) LocalDate(year, 1, 1).atStartOfDayIn(TimeZone.UTC) else date
     }
 
     // ---- Remote id helpers --------------------------------------------------
@@ -202,8 +235,15 @@ internal object WireMappers {
 
     private fun List<WireRating>.tmdbRatingPercent(): Int? {
         val tmdb = firstOrNull { it.origin.equals("tmdb", ignoreCase = true) } ?: return null
-        return (tmdb.value * 10).toInt()
+        return (tmdb.value * 10).roundToInt()
     }
+
+    /** One rating per site, the one of the critics if it has several. */
+    private fun List<WireRating>.toProviderRatings(): List<ProviderRating> =
+        groupBy { it.origin.lowercase() }.map { (source, ratings) ->
+            val rating = ratings.firstOrNull { it.type.equals("critic", ignoreCase = true) } ?: ratings.first()
+            ProviderRating(source = source, value = rating.value, votes = rating.count)
+        }
 
     private fun Int.toDuration(): Duration = this.minutes
 }

@@ -19,59 +19,67 @@ package anystream.ui.media
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import anystream.models.*
-import anystream.models.api.*
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.TagId
+import anystream.models.api.SeasonResponse
+import anystream.models.api.TvShowResponse
+import anystream.presentation.media.MediaDetailsModel
 import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.model.MenuOptionModel
 import anystream.ui.components.BackButton
-import anystream.ui.components.PosterCard
 import anystream.ui.components.StatusScreen
-import anystream.ui.util.LocalImageProvider
-import coil3.compose.AsyncImagePainter
-import coil3.compose.rememberAsyncImagePainter
+import anystream.ui.components.navigationBarHeight
+import kotlinx.coroutines.launch
 
 /** From this width on, the actions and the summary move next to the poster. */
 private val WideLayoutWidth = 720.dp
+
+/** From this width on, less important facts move next to the other sections. */
+private val SideColumnLayoutWidth = 1000.dp
 
 /** Keeps lines readable and the play button close to its episode on large windows. */
 internal fun Modifier.contentWidth(): Modifier = widthIn(max = 1200.dp).fillMaxWidth()
 
 internal val SecondaryTextColor = Color(0xB3FFFFFF)
 
+internal val CardColor = Color(0xFF35383F)
+
 @Composable
 fun MediaScreen(
     model: MediaScreenModel,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
+    onPersonClick: (personId: TagId) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     when (model) {
         is MediaScreenModel.Loaded -> {
-            val mediaItem = remember(model.response) { model.response.asMediaItem() }
             // A new title must not inherit the scroll position of the previous one, an update keeps it.
-            key(mediaItem.mediaId) {
+            key(model.details.mediaId) {
                 MediaDetails(
                     model = model,
-                    mediaItem = mediaItem,
                     onPlayClick = onPlayClick,
                     onMetadataClick = onMetadataClick,
+                    onPersonClick = onPersonClick,
                     onBackClick = onBackClick,
                     modifier = modifier,
                 )
@@ -112,236 +120,201 @@ private fun MediaStatusScreen(
 @Composable
 private fun MediaDetails(
     model: MediaScreenModel.Loaded,
-    mediaItem: MediaItem,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
+    onPersonClick: (personId: TagId) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val response = model.response
+    val details = model.details
+    val snackbarState = remember { SnackbarHostState() }
+    LaunchedEffect(model.feedback) {
+        val feedback = model.feedback ?: return@LaunchedEffect
+        snackbarState.showSnackbar(listOfNotNull(feedback.title, feedback.detail).joinToString("\n"))
+        model.onFeedbackShown()
+    }
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    val onTrailerClick = { url: String ->
+        try {
+            uriHandler.openUri(url)
+        } catch (_: Exception) {
+            scope.launch { snackbarState.showSnackbar("Couldn't open the trailer") }
+        }
+        Unit
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .consumeWindowInsets(WindowInsets.statusBars)
-            .navigationBarsPadding(),
+            .consumeWindowInsets(WindowInsets.statusBars),
     ) {
         val isWide = maxWidth >= WideLayoutWidth
+        val hasSideColumn = maxWidth >= SideColumnLayoutWidth && (details.information.isNotEmpty() || details.files.isNotEmpty())
         val contentModifier = Modifier.contentWidth()
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = PaddingValues(bottom = 24.dp + navigationBarHeight()),
         ) {
             item(key = "header") {
                 MediaHeader(
-                    mediaItem = mediaItem,
-                    play = model.play,
+                    model = model,
                     isWide = isWide,
                     onPlayClick = onPlayClick,
+                    onTrailerClick = onTrailerClick,
                     onMetadataClick = onMetadataClick,
                 )
             }
 
-            if (!isWide) {
-                item(key = "summary") { MediaSummary(mediaItem, contentModifier.padding(horizontal = 16.dp)) }
+            if (!isWide && details.hasSummary) {
+                item(key = "summary") { MediaSummary(details, contentModifier.padding(horizontal = 16.dp)) }
             }
 
-            if (response is TvShowResponse) {
-                item(key = "seasons") {
-                    if (model.seasons.isEmpty()) {
-                        SectionTitle("No seasons available", contentModifier)
-                    } else {
-                        SeasonRow(model.seasons, onMetadataClick, contentModifier)
+            if (model.response is SeasonResponse) {
+                episodes(model, isWide, onPlayClick, onMetadataClick, contentModifier)
+            }
+
+            val sections = sections(model, onMetadataClick, onPersonClick)
+            val sideSections = sideSections(details, onPlayClick)
+            if (hasSideColumn) {
+                item(key = "columns") {
+                    Row(contentModifier) {
+                        SectionColumn(sections, Modifier.weight(1f))
+                        SectionColumn(sideSections, Modifier.width(360.dp))
                     }
                 }
+            } else {
+                items(sections + sideSections, key = { it.key }) { Box(contentModifier) { it.content() } }
             }
+        }
 
-            if (response is SeasonResponse) {
-                item(key = "episodes") {
-                    SectionTitle(
-                        text = when (val count = model.episodes.size) {
-                            0 -> "No episodes available"
-                            1 -> "1 Episode"
-                            else -> "$count Episodes"
-                        },
-                        modifier = contentModifier,
-                    )
-                }
-                items(model.episodes, key = { it.episode.id.value }) { item ->
-                    EpisodeRow(
-                        item = item,
-                        isWide = isWide,
-                        onClick = { onMetadataClick(item.episode.id) },
-                        onPlayClick = onPlayClick,
-                        modifier = contentModifier,
-                    )
-                }
-            }
+        val buttonModifier = Modifier
+            .padding(WindowInsets.statusBars.asPaddingValues())
+            .padding(4.dp)
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f), CircleShape)
+        BackButton(onClick = onBackClick, modifier = buttonModifier)
+        if (model.menuOptions.isNotEmpty()) {
+            OptionsMenu(model.menuOptions, Modifier.align(Alignment.TopEnd).then(buttonModifier))
+        }
+        SnackbarHost(snackbarState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+    }
+}
 
-            if (model.previousEpisode != null || model.nextEpisode != null) {
-                item(key = "neighbors") {
+private val MediaDetailsModel.hasSummary: Boolean
+    get() = tagline != null || overview.isNotBlank() || credits.isNotEmpty()
+
+private class Section(
+    val key: String,
+    val content: @Composable () -> Unit,
+)
+
+@Composable
+private fun SectionColumn(
+    sections: List<Section>,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        sections.forEach { section -> key(section.key) { section.content() } }
+    }
+}
+
+private fun sections(
+    model: MediaScreenModel.Loaded,
+    onMetadataClick: (metadataId: MetadataId) -> Unit,
+    onPersonClick: (personId: TagId) -> Unit,
+): List<Section> {
+    val details = model.details
+    return buildList {
+        if (model.response is TvShowResponse) {
+            add(
+                Section("seasons") {
+                    if (model.seasons.isEmpty()) {
+                        SectionTitle("No seasons available")
+                    } else {
+                        SeasonRow(model.seasons, model.userStates, onMetadataClick)
+                    }
+                },
+            )
+        }
+        if (model.previousEpisode != null || model.nextEpisode != null) {
+            add(
+                Section("neighbors") {
                     EpisodeNeighbors(
                         previous = model.previousEpisode,
                         next = model.nextEpisode,
                         onEpisodeClick = { onMetadataClick(it.id) },
-                        modifier = contentModifier,
                     )
-                }
-            }
-
-            if (response !is SeasonResponse && response.cast.isNotEmpty()) {
-                item(key = "cast") {
-                    Box(contentModifier) { CastAndCrewView(response.cast) }
-                }
-            }
+                },
+            )
         }
+        if (details.people.isNotEmpty()) {
+            add(Section("people") { PeopleRow(details.people, onPersonClick) })
+        }
+        details.collection?.let { add(Section("collection") { TitleRow(it, model.userStates, onMetadataClick) }) }
+        details.related?.let { add(Section("related") { TitleRow(it, model.userStates, onMetadataClick) }) }
+    }
+}
 
-        BackButton(
-            onClick = onBackClick,
-            modifier = Modifier
-                .padding(WindowInsets.statusBars.asPaddingValues())
-                .padding(4.dp)
-                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f), CircleShape),
+private fun sideSections(
+    details: MediaDetailsModel,
+    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
+): List<Section> =
+    buildList {
+        if (details.information.isNotEmpty()) add(Section("information") { InformationSection(details.information) })
+        if (details.files.isNotEmpty()) add(Section("files") { FilesSection(details.files, onPlayClick) })
+    }
+
+private fun LazyListScope.episodes(
+    model: MediaScreenModel.Loaded,
+    isWide: Boolean,
+    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
+    onMetadataClick: (metadataId: MetadataId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    item(key = "episodes") {
+        SectionTitle(
+            text = when (val count = model.episodes.size) {
+                0 -> "No episodes available"
+                1 -> "1 Episode"
+                else -> "$count Episodes"
+            },
+            modifier = modifier,
+        )
+    }
+    items(model.episodes, key = { it.episode.id.value }) { item ->
+        EpisodeRow(
+            item = item,
+            isWide = isWide,
+            onClick = { onMetadataClick(item.episode.id) },
+            onPlayClick = onPlayClick,
+            onWatchedChange = model.onSetWatched?.let { onSetWatched -> { onSetWatched(item.episode.id, it) } },
+            modifier = modifier,
         )
     }
 }
 
-private fun MediaLookupResponse.asMediaItem(): MediaItem =
-    when (this) {
-        is MovieResponse -> toMediaItem()
-        is TvShowResponse -> toMediaItem()
-        is SeasonResponse -> toMediaItem()
-        is EpisodeResponse -> toMediaItem()
-    }
-
 @Composable
-private fun SeasonRow(
-    seasons: List<TvSeason>,
-    onMetadataClick: (metadataId: MetadataId) -> Unit,
+private fun OptionsMenu(
+    options: List<MenuOptionModel>,
     modifier: Modifier = Modifier,
 ) {
+    var isOpen by remember { mutableStateOf(false) }
     Box(modifier) {
-        BaseRow(
-            title = if (seasons.size == 1) "1 Season" else "${seasons.size} Seasons",
-            items = seasons,
-        ) { season ->
-            PosterCard(
-                title = season.name,
-                mediaId = season.id,
-                onClick = { onMetadataClick(season.id) },
-                onPlayClick = null,
-            )
+        IconButton(onClick = { isOpen = true }) {
+            Icon(Icons.Default.MoreVert, contentDescription = "More options")
         }
-    }
-}
-
-@Composable
-private fun SectionTitle(
-    text: String,
-    modifier: Modifier = Modifier,
-) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.headlineSmall,
-        modifier = modifier.padding(horizontal = 16.dp),
-    )
-}
-
-@Composable
-private fun CastAndCrewView(credits: List<CastCredit>) {
-    val size = 140.dp
-    if (credits.isNotEmpty()) {
-        val imageUrlBuilder = LocalImageProvider.current
-
-        BaseRow(
-            title = "Cast & Crew",
-            items = credits,
-        ) { credit ->
-            Column(
-                modifier = Modifier.width(size),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                val painter = rememberAsyncImagePainter(
-                    model = imageUrlBuilder.url("people", credit.person.id),
-                    contentScale = ContentScale.Crop,
-                )
-                val state by painter.state.collectAsState()
-                when (state) {
-                    is AsyncImagePainter.State.Success -> {
-                        Image(
-                            painter = painter,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(size)
-                                .clip(CircleShape),
-                        )
-                    }
-
-                    AsyncImagePainter.State.Empty,
-                    is AsyncImagePainter.State.Error,
-                    is AsyncImagePainter.State.Loading,
-                    -> {
-                        Box(
-                            modifier = Modifier
-                                .size(size)
-                                .clip(CircleShape)
-                                .background(Color.DarkGray),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = buildString {
-                                    val nameParts = credit.person.name.split(" ")
-                                    append(nameParts.first().first().uppercase())
-                                    if (nameParts.size > 1) {
-                                        append(nameParts.last().first().uppercase())
-                                    }
-                                },
-                                style = MaterialTheme.typography.headlineLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Clip,
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    text = credit.person.name,
-                    overflow = TextOverflow.Ellipsis,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Text(
-                    text = credit.character,
-                    overflow = TextOverflow.Ellipsis,
-                    maxLines = 1,
-                    softWrap = false,
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }, containerColor = CardColor) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    onClick = {
+                        isOpen = false
+                        option.onClick()
+                    },
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun <T> BaseRow(
-    title: String,
-    items: List<T>,
-    buildItem: @Composable (T) -> Unit,
-) {
-    Column {
-        SectionTitle(title)
-        Spacer(modifier = Modifier.height(6.dp))
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item { Spacer(Modifier.width(4.dp)) }
-            items(items) {
-                buildItem(it)
-            }
-            item { Spacer(Modifier.width(4.dp)) }
         }
     }
 }
@@ -354,7 +327,8 @@ internal fun ExpandableText(overview: String) {
         text = overview,
         modifier = Modifier
             .padding(vertical = 12.dp)
-            .clickable { isExpanded = !isExpanded }
+            .widthIn(max = 800.dp)
+            .clickable(onClickLabel = if (isExpanded) "Show less" else "Show more") { isExpanded = !isExpanded }
             .animateContentSize(tween(150)),
         style = MaterialTheme.typography.bodyLarge,
         maxLines = if (isExpanded) Int.MAX_VALUE else 3,

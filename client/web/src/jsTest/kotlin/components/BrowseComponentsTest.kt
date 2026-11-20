@@ -1,0 +1,265 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.components
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import anystream.FakeRouter
+import anystream.all
+import anystream.models.Genre
+import anystream.models.LibraryFilters
+import anystream.models.LibraryQuery
+import anystream.models.LibrarySort
+import anystream.models.MediaKind
+import anystream.models.TagId
+import anystream.settle
+import anystream.util.ExternalClickMask
+import kotlinx.browser.document
+import kotlinx.coroutines.test.runTest
+import org.jetbrains.compose.web.css.height
+import org.jetbrains.compose.web.css.px
+import org.jetbrains.compose.web.css.width
+import org.jetbrains.compose.web.dom.Button
+import org.jetbrains.compose.web.dom.Div
+import org.jetbrains.compose.web.dom.Text
+import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.EventInit
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLSelectElement
+import org.w3c.dom.asList
+import org.w3c.dom.events.Event
+import org.w3c.dom.events.KeyboardEvent
+import org.w3c.dom.events.KeyboardEventInit
+import org.w3c.dom.events.MouseEvent
+import org.w3c.dom.events.MouseEventInit
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class BrowseComponentsTest {
+    private val root = document.createElement("div").also { document.body!!.appendChild(it) }
+
+    private fun render(content: @Composable () -> Unit) = renderComposable(root) { content() }
+
+    @AfterTest
+    fun cleanUp() = root.remove()
+
+    private fun press(key: String) {
+        document.activeElement!!.dispatchEvent(KeyboardEvent("keydown", KeyboardEventInit(key = key, bubbles = true, cancelable = true)))
+    }
+
+    @Test
+    fun theMenuWorksWithTheKeyboard() =
+        runTest {
+            val chosen = mutableListOf<String>()
+            val menu = ContextMenuState()
+            render {
+                Button({ id("opener") }) { Text("More") }
+                menu.Render()
+            }
+            val opener = document.getElementById("opener") as HTMLElement
+            val items = listOf("a", "b", "c").map { ContextMenuItem.action(it) { chosen += it } }
+
+            menu.openFrom(opener, items)
+            settle()
+            assertEquals("a", document.activeElement!!.textContent)
+            press("ArrowUp")
+            assertEquals("c", document.activeElement!!.textContent)
+            press("ArrowDown")
+            press("ArrowDown")
+            assertEquals("b", document.activeElement!!.textContent)
+            (document.activeElement as HTMLElement).click()
+            settle()
+            assertEquals(listOf("b"), chosen)
+            assertNull(root.querySelector("[role=menu]"))
+            assertEquals(opener, document.activeElement)
+
+            menu.openFrom(opener, items)
+            settle()
+            press("Escape")
+            settle()
+            assertNull(root.querySelector("[role=menu]"))
+            assertEquals(opener, document.activeElement)
+        }
+
+    @Test
+    fun theGridRendersOnlyAPartInTheOrderOfTheScreen() =
+        runTest {
+            var rendered = IntRange.EMPTY
+            render {
+                VerticalGridScroller(
+                    items = List(1000) { it },
+                    attrs = {
+                        style {
+                            width(330.px)
+                            height(200.px)
+                        }
+                    },
+                    placeholderBody = {
+                        Div({
+                            style {
+                                width(100.px)
+                                height(50.px)
+                            }
+                        })
+                    },
+                    initialScrollTop = 5000,
+                    onRendered = { rendered = it },
+                ) { Div({ classes("item") }) { Text(it.toString()) } }
+            }
+            settle()
+            val scroller = root.firstElementChild as HTMLElement
+            assertEquals(5000.0, scroller.scrollTop)
+            // Row 100 is at the top, with one more row on both sides.
+            assertEquals(297..317, rendered)
+            assertEquals(rendered.map { it.toString() }, root.all(".item").map { it.textContent })
+
+            scroller.scrollTop = 5050.0
+            settle()
+            assertEquals(300..320, rendered)
+            assertEquals(rendered.map { it.toString() }, root.all(".item").map { it.textContent })
+        }
+
+    private val changes = mutableListOf<LibraryQuery>()
+    private val filters = LibraryFilters(
+        genres = listOf(Genre(TagId("drama"), "Drama", null)),
+        decades = listOf(2010, 1990),
+    )
+
+    private fun renderControls(query: LibraryQuery) {
+        render { LibraryControls(MediaKind.MOVIE, query, filters, changes::add) }
+    }
+
+    private fun choose(
+        label: String,
+        option: String,
+    ) {
+        val select = root.all("label").first { it.firstElementChild!!.textContent == label }.querySelector("select") as HTMLSelectElement
+        select.selectedIndex = select.options.asList().indexOfFirst { it.textContent == option }
+        select.dispatchEvent(Event("change", EventInit(bubbles = true)))
+    }
+
+    @Test
+    fun controlsChangeOneThingAtATime() {
+        val query = LibraryQuery(watched = false)
+        renderControls(query)
+        // There is no content rating to choose from.
+        assertEquals(listOf("Sort by", "Watched", "Genre", "Decade"), root.all("label > span").map { it.textContent })
+        choose("Genre", "Drama")
+        choose("Decade", "1990s")
+        choose("Watched", "All")
+        choose("Sort by", "Length")
+        root.all("[aria-label^=Ascending]").single().click()
+        root.all("button").last().click()
+        assertEquals(
+            listOf(
+                query.copy(genre = TagId("drama")),
+                query.copy(decade = 1990),
+                LibraryQuery(),
+                query.copy(sort = LibrarySort.RUNTIME),
+                query.copy(descending = true),
+                LibraryQuery(),
+            ),
+            changes,
+        )
+    }
+
+    @Test
+    fun aChoiceFromTheAddressStaysVisible() {
+        renderControls(LibraryQuery(contentRating = "PG"))
+        val select = root.all("select").last() as HTMLSelectElement
+        assertEquals(listOf("All", "PG"), select.options.asList().map { it.textContent })
+        assertTrue(select.selectedIndex == 1)
+    }
+
+    @Test
+    fun aClearedFilterShowsAllAfterChoosingItByHand() =
+        runTest {
+            var query by mutableStateOf(LibraryQuery())
+            render { LibraryControls(MediaKind.MOVIE, query, filters) { query = it } }
+            // The browser ignores the selected attribute of options that were chosen by hand.
+            listOf("1990s", "All", "2010s").forEach {
+                choose("Decade", it)
+                settle()
+            }
+            root.all(".as-library-clear").single().click()
+            settle()
+            assertEquals(LibraryQuery(), query)
+            assertEquals(listOf(0, 0, 0, 0), root.all("select").map { (it as HTMLSelectElement).selectedIndex })
+        }
+
+    @Test
+    fun aModifierKeyLeavesALinkToTheBrowser() {
+        val router = FakeRouter()
+        render { LinkedText("/media/a", router) { Text("Title") } }
+        val link = root.querySelector("a") as HTMLElement
+
+        fun click(options: MouseEventInit): Boolean {
+            val event = MouseEvent("click", options)
+            var isTaken = false
+            // The test page must stay where it is.
+            val prevent = { it: Event ->
+                isTaken = it.defaultPrevented
+                it.preventDefault()
+            }
+            document.addEventListener("click", prevent)
+            link.dispatchEvent(event)
+            document.removeEventListener("click", prevent)
+            return isTaken
+        }
+        assertFalse(click(MouseEventInit(metaKey = true, bubbles = true, cancelable = true)))
+        assertFalse(click(MouseEventInit(ctrlKey = true, bubbles = true, cancelable = true)))
+        assertEquals(emptyList(), router.opened)
+        assertTrue(click(MouseEventInit(bubbles = true, cancelable = true)))
+        assertEquals(listOf("/media/a"), router.opened)
+    }
+
+    @Test
+    fun aClickInsideOfADropdownIsNotOutside() {
+        val dropdown = document.createElement("button").also { root.appendChild(it) } as HTMLElement
+        var outside = 0
+        val mask = ExternalClickMask(root as HTMLElement) { outside++ }
+        mask.attachListener()
+        val farAway = MouseEventInit(clientX = -1, clientY = -1, bubbles = true)
+        dropdown.dispatchEvent(MouseEvent("click", farAway))
+        assertEquals(0, outside)
+        document.body!!.dispatchEvent(MouseEvent("click", farAway))
+        assertEquals(1, outside)
+        mask.dispose()
+    }
+
+    @Test
+    fun theSearchBarOffersToTryAgain() {
+        var retries = 0
+        render { SearchDropdown(SearchDropdownState.Failed, "alien", {}, {}, onRetry = { retries++ }) }
+        assertTrue("didn't work" in root.querySelector("[role=alert]")!!.textContent!!)
+        root.all("button").single().click()
+        assertEquals(1, retries)
+    }
+
+    @Test
+    fun aRowWithoutItemsHasNoTitle() {
+        render { MediaShelf("Next up", emptyList<String>(), key = { it }) { Text(it) } }
+        assertEquals("", root.textContent)
+    }
+}

@@ -161,15 +161,16 @@ private fun SideMenuHeader(expanded: Boolean) {
         },
     ) {
         A(
+            href = "/home",
             attrs = {
                 classes("d-flex", "align-items-center")
+                attr("aria-label", "Home")
                 style {
-                    cursor("pointer")
                     overflow("hidden")
                     height(32.px)
                     width(if (expanded) 132.px else 28.px)
                 }
-                onClick { router.navigate("/home") }
+                navigateOnClick(router, "/home")
             },
         ) {
             Img(src = "/images/as-logo.svg") {
@@ -268,11 +269,7 @@ private fun SideNavItem(
             }
             if (!expanded) tooltip(text, "right")
             attr("href", path)
-            onClick {
-                it.preventDefault()
-                navigation?.open = false
-                router.navigate(path)
-            }
+            navigateOnClick(router, path) { navigation?.open = false }
         },
     ) {
         I({ classes("bi", icon, "as-sidenav-icon") })

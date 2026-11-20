@@ -34,6 +34,7 @@ fun Configuration.anystreamConfig(dbUrl: String) {
                 "flyway_.*",
                 // Exclude search meta tables
                 "searchable_content_.*",
+                "searchable_person_.*",
                 // Exclude FTS5 virtual tables (and their shadow tables) added in V2
                 "metadata_fts(_.*)?",
                 "media_link_fts(_.*)?",
@@ -98,6 +99,7 @@ fun forcedTypes(): List<ForcedType> =
         forcedTypeEnum("anystream.models.TagType", "tag.type"),
         forcedTypeEnum("anystream.models.CreditType", "metadata_credit.type"),
         forcedTypeEnum("anystream.models.CreditJob", "metadata_credit.job"),
+        forcedTypeEnum("anystream.models.ShowStatus", "metadata.show_status"),
         forcedType("kotlin.String", "searchable_content.content"),
         // ID type converters
         forcedType(
@@ -110,6 +112,7 @@ fun forcedTypes(): List<ForcedType> =
                 "invite_code.created_by_user_id",
                 "playback_state.user_id",
                 "watched_media.user_id",
+                "hidden_next_up.user_id",
                 "user_title_tracks.user_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.UserIdConverter",
@@ -130,13 +133,17 @@ fun forcedTypes(): List<ForcedType> =
                 "metadata_company.metadata_id",
                 "metadata_genre.metadata_id",
                 "metadata_credit.metadata_id",
+                "metadata_rating.metadata_id",
+                "metadata_recommendation.metadata_id",
                 "playback_state.metadata_id",
                 "watched_media.metadata_id",
+                "hidden_next_up.metadata_id",
                 "user_title_tracks.metadata_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.MetadataIdConverter",
         ),
         forcedType("kotlin.String", "searchable_content.id"),
+        forcedType("kotlin.String", "searchable_person.id|searchable_person.name"),
         forcedType(
             userType = "anystream.models.MediaLinkId",
             includeExpression = listOf(
@@ -172,6 +179,8 @@ fun forcedTypes(): List<ForcedType> =
                 "metadata_company.company_id",
                 "metadata_genre.genre_id",
                 "metadata_credit.person_id",
+                "metadata_collection.id",
+                "metadata_collection_item.collection_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.TagIdConverter",
         ),

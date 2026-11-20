@@ -19,6 +19,9 @@ package anystream.presentation.search
 
 import anystream.models.api.SearchResponse
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.media.CardFactory
+import anystream.presentation.media.MediaCardAction
+import anystream.presentation.media.MediaCardModel
 
 data class SearchScreenModel(
     val query: String = "",
@@ -26,6 +29,10 @@ data class SearchScreenModel(
     /** True while [state] is not up to date with [query], such as when results are being refined. */
     val isSearching: Boolean = false,
     val onQueryChanged: (String) -> Unit = {},
+    val onChange: (MediaCardAction.Change) -> Unit = {},
+    /** Something that failed and was undone. */
+    val message: String? = null,
+    val onMessageShown: () -> Unit = {},
 ) : ScreenModel {
     sealed interface State {
         /** Nothing to search for. */
@@ -35,7 +42,10 @@ data class SearchScreenModel(
 
         data class Loaded(
             val results: SearchResponse,
-        ) : State
+        ) : State {
+            /** Only sections with titles. */
+            val sections: List<SearchSection> = results.toSections()
+        }
 
         data class NoResults(
             val query: String,
@@ -45,4 +55,31 @@ data class SearchScreenModel(
             val onRetry: () -> Unit,
         ) : State
     }
+}
+
+data class SearchSection(
+    val title: String,
+    val cards: List<MediaCardModel>,
+)
+
+private fun SearchResponse.toSections(): List<SearchSection> {
+    val cards = CardFactory(userStates)
+    return listOf(
+        SearchSection(
+            title = "Movies",
+            cards = movies.map { movie ->
+                cards.movie(movie, mediaLink[movie.id]?.id, listOfNotNull(movie.releaseYear, movie.contentRating).joinToString(" · "))
+            },
+        ),
+        SearchSection(
+            title = "Shows",
+            cards = tvShows.map { result ->
+                val show = result.tvShow
+                val seasonCount = result.seasonCount
+                val seasons = if (seasonCount == 1) "1 season" else "$seasonCount seasons"
+                cards.show(show, listOfNotNull(show.releaseYear, seasons).joinToString(" · "))
+            },
+        ),
+        SearchSection("Episodes", episodes.map { cards.episode(it.episode, it.tvShow, mediaLink[it.episode.id]) }),
+    ).filter { it.cards.isNotEmpty() }
 }

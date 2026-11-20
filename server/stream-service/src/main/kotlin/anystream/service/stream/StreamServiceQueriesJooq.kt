@@ -146,6 +146,8 @@ class StreamServiceQueriesJooq(
         }
     }
 
+    override suspend fun fetchPlaybackStates(): List<PlaybackState> = playbackStatesDao.all()
+
     override suspend fun insertPlaybackState(playbackState: PlaybackState): Boolean {
         return playbackStatesDao.insert(playbackState)
     }

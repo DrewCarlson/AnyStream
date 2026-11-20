@@ -81,3 +81,27 @@ Use language codes to indicate the subtitle language:
       /../Movies/Primer (2004)/Primer (2004).mp4
       /../Movies/Primer (2004)/Primer (2004).en.srt
       /../Movies/Primer (2004)/Primer (2004).es.srt
+
+## Browsing
+
+Movie and TV libraries can be sorted by title, date added, release date and rating, movies also by length. Filters limit
+them to a genre, a decade, a content rating, or to what you have or haven't watched. In the web client these choices are
+part of the address, so a filtered library can be bookmarked and shared.
+
+The search finds titles by their name or original name, episodes, and people. The page of a person lists everything they
+took part in. Only titles with a file on the server are found.
+
+## Watched State
+
+Every user has their own watched state. A title is marked as watched when you finish it, and movies, episodes, seasons
+and whole shows can be marked as watched or unwatched in their menu or on their page. Marking a show leaves its specials
+alone, they don't count as unwatched either.
+
+The home screen lists what you started under "Continue watching" and the following episodes of your shows under
+"Next up". A title can be removed from both without changing what you have watched, a show returns to "Next up" once you
+watch something of it again.
+
+## Metadata Updates
+
+After an update of AnyStream that adds more details, existing titles are refreshed one after the other, starting with
+the newest. In a large library it can take a few hours until all titles have ratings, trailers and collections.

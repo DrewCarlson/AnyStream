@@ -18,7 +18,12 @@
 package anystream.presentation
 
 import anystream.client.json
+import anystream.models.MetadataId
+import anystream.models.Person
+import anystream.models.TagId
+import anystream.models.UserMediaState
 import anystream.models.api.SearchResponse
+import anystream.presentation.media.MediaCardAction.SetWatched
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.search.SearchScreenModel.State
 import anystream.presentation.search.SearchScreenPresenter
@@ -84,6 +89,55 @@ class SearchScreenPresenterTest :
                 models.awaitResults("alien")
             }
         }
+
+        test("a search that only finds people has results") {
+            val server = FakeServer()
+            server.bodies["/api/search"] =
+                { json.encodeToString(SearchResponse(people = listOf(Person(TagId("person"), "Some One", null)))) }
+            presentSearch(server) { models ->
+                models.value().onQueryChanged("some")
+                models.awaitModel<SearchScreenModel> { it.state is State.Loaded }
+            }
+        }
+
+        test("a result changes at once and is undone with a message when that fails") {
+            val people = listOf(Person(TagId("person"), "Some One", null))
+
+            fun response(unwatchedCount: Int) =
+                SearchResponse(
+                    tvShows = listOf(SearchResponse.TvShowResult(show("alien"), 1)),
+                    userStates = mapOf(MetadataId("alien") to UserMediaState(unwatchedCount = unwatchedCount)),
+                    people = people,
+                )
+
+            fun SearchScreenModel.unwatchedCount() =
+                (state as? State.Loaded)
+                    ?.sections
+                    ?.single()
+                    ?.cards
+                    ?.single()
+                    ?.state
+                    ?.unwatchedCount
+
+            val server = FakeServer()
+            server.bodies["/api/search"] = { json.encodeToString(response(3)) }
+            presentSearch(server) { models ->
+                models.value().onQueryChanged("alien")
+                models.awaitModel<SearchScreenModel> { it.unwatchedCount() == 3 }
+                val watched = SetWatched(MetadataId("alien"), true)
+                models.value().onChange(watched)
+                models.awaitModel<SearchScreenModel> { it.unwatchedCount() == 3 && it.message != null }.onMessageShown()
+
+                val saved = CompletableDeferred<String>()
+                server.bodies["/api/media/alien/watched"] = { saved.await() }
+                models.value().onChange(watched)
+                val changed = models.awaitModel<SearchScreenModel> { it.unwatchedCount() == 0 }
+                (changed.state as State.Loaded).results.people shouldBe people
+                server.bodies["/api/search"] = { json.encodeToString(response(1)) }
+                saved.complete("")
+                models.awaitModel<SearchScreenModel> { it.unwatchedCount() == 1 }.message shouldBe null
+            }
+        }
     })
 
 private suspend fun presentSearch(
@@ -91,7 +145,7 @@ private suspend fun presentSearch(
     block: suspend (StateFlow<Any>) -> Unit,
 ) {
     val presenter = SearchScreenPresenter(server.client())
-    val props = SearchScreenProps(SearchSession())
+    val props = SearchScreenProps(SearchSession(), server.changes())
     present({ presenter.model(props) }, block)
 }
 
