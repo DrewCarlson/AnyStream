@@ -65,7 +65,7 @@ interface PlayerHandle {
     /** Play another audio track from the same position, [index] is an [AudioTrack.index]. */
     fun selectAudioTrack(index: Int)
 
-    /** Show the subtitles with this [SubtitleTrack.id], or none. */
+    /** Show the subtitles with this [SubtitleTrack.id], or none. Images continue from the same position in a new session. */
     fun selectSubtitleTrack(id: String?)
 
     /** Empty until the server has told how the current media is played. */

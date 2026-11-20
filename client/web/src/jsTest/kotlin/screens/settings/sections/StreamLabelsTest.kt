@@ -66,6 +66,7 @@ class StreamLabelsTest {
     fun joinsReasons() {
         assertEquals("", reasonsLabel(emptySet()))
         assertEquals("Quality chosen by the user", reasonsLabel(setOf(PlaybackReason.QUALITY)))
+        assertEquals("Image subtitles", reasonsLabel(setOf(PlaybackReason.SUBTITLES)))
         assertEquals(
             "HDR, audio codec",
             reasonsLabel(setOf(PlaybackReason.VIDEO_DYNAMIC_RANGE, PlaybackReason.AUDIO_CODEC)),

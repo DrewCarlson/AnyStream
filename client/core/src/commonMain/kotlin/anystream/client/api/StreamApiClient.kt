@@ -197,6 +197,7 @@ class StreamApiClient(
         failedMethod = failedMethod,
         tracks = tracks,
         quality = quality,
+        burnsSubtitles = true,
     )
 
     private fun PlaybackSource.withAbsoluteUrls(): PlaybackSource {

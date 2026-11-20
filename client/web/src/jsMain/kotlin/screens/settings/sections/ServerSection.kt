@@ -261,6 +261,7 @@ internal fun reasonsLabel(reasons: Set<PlaybackReason>): String =
                 PlaybackReason.AUDIO_TRACK -> "chosen audio track"
                 PlaybackReason.KEYFRAMES -> "too few keyframes"
                 PlaybackReason.QUALITY -> "quality chosen by the user"
+                PlaybackReason.SUBTITLES -> "image subtitles"
                 PlaybackReason.PLAYER_FAILED -> "playback failed before"
             }
         }.replaceFirstChar(Char::uppercase)

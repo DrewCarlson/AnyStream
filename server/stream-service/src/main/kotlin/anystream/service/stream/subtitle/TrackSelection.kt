@@ -36,11 +36,16 @@ fun selectAudioTrack(
     )
 }
 
-/** Null when no subtitles should be shown. */
+/**
+ * Null when no subtitles should be shown. Images have to be drawn into the video, so they are only
+ * selected when there is no text and either full subtitles are wanted or the video is encoded anyway.
+ * Those of a commentary are never worth it.
+ */
 fun selectSubtitleTrack(
     tracks: List<SubtitleTrack>,
     audioLanguage: String?,
     preferences: TrackPreferences,
+    isVideoEncoded: Boolean = false,
 ): SubtitleTrack? {
     val understood = preferences.audioLanguages.ifEmpty { preferences.subtitleLanguages }
     val isForeign = audioLanguage != null && understood.isNotEmpty() && understood.none { isSameLanguage(it, audioLanguage) }
@@ -50,8 +55,9 @@ fun selectSubtitleTrack(
         SubtitleMode.FOREIGN_AUDIO -> isForeign
         SubtitleMode.ALWAYS -> true
     }
-    return (if (wantsFull) selectFullSubtitle(tracks, preferences) else null)
-        ?: selectForcedSubtitle(tracks, audioLanguage, preferences)
+    val affordable = tracks.filter { !it.isImage || (!it.isCommentary && (wantsFull || isVideoEncoded)) }
+    return (if (wantsFull) selectFullSubtitle(affordable, preferences) else null)
+        ?: selectForcedSubtitle(affordable, audioLanguage, preferences)
 }
 
 private fun selectFullSubtitle(
@@ -64,10 +70,9 @@ private fun selectFullSubtitle(
         .filter { !it.isForced && (languages.isEmpty() || it.isInAny(languages)) }
         .minWithOrNull(
             compareBy<SubtitleTrack> { it.isCommentary }
+                .thenBy { it.isImage }
                 .thenBy { languageRank(it.language, languages) }
                 .thenBy { it.isHearingImpaired != preferences.prefersHearingImpaired }
-                // Text can be shown by every player.
-                .thenBy { it.isImage }
                 .thenBy { !it.isDefault },
         )
 }
@@ -87,7 +92,7 @@ private fun selectForcedSubtitle(
         // Nothing tells which language is the right one.
         else -> forced.filter { it.isDefault || it.language == null }
     }
-    return candidates.minWithOrNull(compareBy<SubtitleTrack> { languageRank(it.language, languages) }.thenBy { it.isImage })
+    return candidates.minWithOrNull(compareBy<SubtitleTrack> { it.isImage }.thenBy { languageRank(it.language, languages) })
 }
 
 private fun SubtitleTrack.isInAny(languages: List<String>): Boolean = language == null || languages.any { isSameLanguage(it, language) }
@@ -110,7 +115,7 @@ fun findSimilarAudio(
         )
 }
 
-/** Like [findSimilarAudio]. */
+/** Like [findSimilarAudio], text is preferred. */
 fun findSimilarSubtitle(
     tracks: List<SubtitleTrack>,
     other: SubtitleTrack,
@@ -121,7 +126,8 @@ fun findSimilarSubtitle(
                 it.isForced == other.isForced &&
                 it.isCommentary == other.isCommentary
         }.minWithOrNull(
-            compareBy<SubtitleTrack> { it.isHearingImpaired != other.isHearingImpaired }
+            compareBy<SubtitleTrack> { it.isImage }
+                .thenBy { it.isHearingImpaired != other.isHearingImpaired }
                 .thenBy { it.title != other.title }
                 .thenBy { it.isExternal != other.isExternal }
                 .thenBy { it.id != other.id },

@@ -86,15 +86,19 @@ fun defaultBitrate(
 /**
  * The most encoded [video] needs when nobody chose a quality, more can't bring back what the file has lost.
  * Twice its average, as busy scenes need more.
+ *
+ * @param subtitle drawn into the video, which can make it larger.
  */
 internal fun usefulBitrate(
     video: MediaInfo.VideoTrack,
     limit: VideoLimit,
+    subtitle: ImageSubtitle? = null,
 ): Int {
     val scale = limit.scaleFor(video)
+    val size = subtitle?.let { video.overlaySize(it, limit) }
     val enough = defaultBitrate(
-        width = ((video.width ?: limit.width) * scale).roundToInt(),
-        height = ((video.height ?: limit.height) * scale).roundToInt(),
+        width = size?.width ?: ((video.width ?: limit.width) * scale).roundToInt(),
+        height = size?.height ?: ((video.height ?: limit.height) * scale).roundToInt(),
         frameRate = video.frameRate?.coerceAtMost(limit.frameRate.toDouble()),
     )
     val useful = video.bitrate?.let { it * codecEfficiency(video.codec) } ?: return enough

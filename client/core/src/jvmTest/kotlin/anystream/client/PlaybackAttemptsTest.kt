@@ -118,14 +118,22 @@ class PlaybackAttemptsTest :
             val attempts = PlaybackAttempts()
             attempts.begin(DIRECT)
             attempts.next(ZERO)
-            attempts.forNewQuality().failedMethod shouldBe DIRECT
+            attempts.forNewVideo().failedMethod shouldBe DIRECT
 
-            val reduced = attempts.forNewQuality()
+            val reduced = attempts.forNewVideo()
             reduced.begin(PlaybackSource("url", "video/mp4", HLS_PARTIAL, quality = VideoQuality(720, 3_000_000)), start)
             reduced.next(ZERO)
             reduced.failedMethod shouldBe HLS_PARTIAL
             reduced.forNewAudio().failedMethod shouldBe HLS_PARTIAL
-            reduced.forNewAudio().forNewQuality().failedMethod shouldBe DIRECT
+            reduced.forNewAudio().forNewVideo().failedMethod shouldBe DIRECT
+        }
+
+        test("what fails with a subtitle in the video says nothing about the original") {
+            val attempts = PlaybackAttempts()
+            attempts.begin(PlaybackSource("url", "video/mp4", HLS_PARTIAL, burnedSubtitle = "stream-3"), start)
+            attempts.next(ZERO)
+            attempts.failedMethod shouldBe HLS_PARTIAL
+            attempts.forNewVideo().failedMethod shouldBe null
         }
 
         test("an original file has to start within 20 seconds of wanting to play").config(coroutineTestScope = true) {

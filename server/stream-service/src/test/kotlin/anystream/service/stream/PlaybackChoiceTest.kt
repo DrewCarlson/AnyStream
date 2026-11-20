@@ -265,6 +265,27 @@ class PlaybackChoiceTest :
             choosePlayback(info(video, audio, "avi"), client).encodeLimit shouldBe null
         }
 
+        test("a subtitle that is drawn into the video") {
+            fun choose(
+                info: MediaInfo,
+                failed: PlaybackMethod? = null,
+            ) = choosePlayback(info, client, failed, burnsSubtitle = true)
+
+            choose(info(video, audio)).run {
+                method() shouldBe PlaybackMethod.HLS_PARTIAL
+                copyVideo shouldBe false
+                encodeLimit shouldBe VideoLimit(3840, 2160, 30)
+                reasons shouldBe setOf(SUBTITLES)
+            }
+            // The audio is copied next to H.264, no matter what the original video allows.
+            choose(info(hevcVideo, audio.copy(codec = "ac3", profile = null))).copyAudio shouldBe true
+            choose(info(video, audio.copy(codec = "dts"))).run {
+                method() shouldBe PlaybackMethod.HLS_FULL
+                reasons shouldBe setOf(SUBTITLES, AUDIO_CODEC)
+            }
+            choose(info(video, audio), PlaybackMethod.HLS_PARTIAL).method() shouldBe PlaybackMethod.HLS_FULL
+        }
+
         context("a chosen quality") {
             val quality = VideoQuality(1080, 5_000_000)
             val large = video.copy(bitrate = 9_000_000)

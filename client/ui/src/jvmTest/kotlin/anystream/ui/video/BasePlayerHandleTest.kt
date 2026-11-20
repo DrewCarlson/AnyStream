@@ -19,6 +19,7 @@ package anystream.ui.video
 
 import anystream.client.AnyStreamClient
 import anystream.client.PlaybackPreferences
+import anystream.client.PlayerTracks.SubtitleStatus
 import anystream.client.SessionDataStore
 import anystream.client.SessionManager
 import anystream.client.json
@@ -31,15 +32,20 @@ import anystream.models.PlaybackRequest
 import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
+import anystream.models.SubtitleCue
+import anystream.models.SubtitleCues
+import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.UserId
 import anystream.models.VideoQuality
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.install
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
@@ -69,6 +75,11 @@ import io.ktor.client.plugins.websocket.WebSockets as ClientWebSockets
 private val SAVED_POSITION = 5.minutes
 
 private val AUDIO_TRACKS = listOf(AudioTrack(0, "aac"), AudioTrack(1, "aac"))
+
+private val SUBTITLES = listOf(
+    SubtitleTrack("text", "subrip", url = "/subtitles"),
+    SubtitleTrack("image", "hdmv_pgs_subtitle", isImage = true),
+)
 
 private val ORIGINAL_QUALITY = VideoQuality(1080, 10_000_000)
 
@@ -108,7 +119,7 @@ private class FakePlayerHandle(
     suspend fun awaitError() = stateFlow.first { it == PlayerHandle.State.ERROR }
 }
 
-/** The server prefers the original file, then encodes everything. It always encodes for a lower quality. */
+/** The server prefers the original file, then encodes everything. It always encodes for a lower quality or an image subtitle. */
 class BasePlayerHandleTest :
     FunSpec({
         class TestPlayer(
@@ -133,14 +144,20 @@ class BasePlayerHandleTest :
                 install(WebSockets)
                 routing {
                     get("/media") { call.respond(if (isReachable()) HttpStatusCode.OK else HttpStatusCode.NotFound) }
+                    get("/subtitles") {
+                        val cues = SubtitleCues(listOf(SubtitleCue(ZERO, 1.hours, "text")))
+                        call.respondText(json.encodeToString(cues), ContentType.Application.Json)
+                    }
                     webSocket("/api/ws/stream/{id}/state") {
                         val id = checkNotNull(call.parameters["id"])
                         incoming.receive() // token
                         val request = json.decodeFromString<PlaybackRequest>((incoming.receive() as Frame.Text).readText())
                         requests.send(request)
                         val quality = request.quality.takeIf { it in qualities }
+                        val subtitle = request.tracks?.subtitleTrack.takeIf { id -> SUBTITLES.any { it.id == id } }
+                        val burnedSubtitle = subtitle.takeIf { it == "image" && request.burnsSubtitles }
                         val method = if (request.failedMethod == null &&
-                            quality == null
+                            quality == null && burnedSubtitle == null
                         ) {
                             PlaybackMethod.DIRECT
                         } else {
@@ -163,6 +180,10 @@ class BasePlayerHandleTest :
                                 method = method,
                                 audioTrack = request.tracks?.audioTrack ?: 0,
                                 audioTracks = AUDIO_TRACKS,
+                                subtitleTracks = SUBTITLES,
+                                subtitleTrack = subtitle,
+                                canBurnSubtitles = true,
+                                burnedSubtitle = burnedSubtitle,
                                 qualities = qualities,
                                 quality = quality,
                                 originalQuality = ORIGINAL_QUALITY.takeIf { qualities.isNotEmpty() },
@@ -376,6 +397,62 @@ class BasePlayerHandleTest :
                 }
                 player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to SAVED_POSITION)
                 player.errorMessageFlow.value shouldBe null
+            }
+        }
+
+        test("image subtitles are part of the picture of a new session") {
+            withPlayer {
+                player.pause()
+                player.seekTo(6.minutes)
+                player.selectSubtitleTrack("image")
+                requests.receive().run {
+                    tracks shouldBe TrackChoice(subtitleTrack = "image")
+                    failedMethod shouldBe null
+                    replaces shouldBe "token-DIRECT"
+                }
+                player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to 6.minutes)
+                player.playWhenReadyFlow.value shouldBe false
+                player.tracksFlow.value.subtitleTrack shouldBe "image"
+                player.cuesFlow.value shouldBe emptyList()
+
+                // They stay when something else is changed.
+                player.selectAudioTrack(1)
+                requests.receive().tracks shouldBe TrackChoice(1, "image")
+                player.opened.receive()
+                player.selectQuality(QUALITIES[1])
+                requests.receive().tracks shouldBe TrackChoice(1, "image")
+                player.opened.receive()
+                player.selectQuality(null)
+                requests.receive()
+                player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to 6.minutes)
+
+                player.selectSubtitleTrack("text")
+                requests.receive().tracks shouldBe TrackChoice(1, "text")
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to 6.minutes)
+                player.cuesFlow
+                    .first { it.isNotEmpty() }
+                    .single()
+                    .text shouldBe "text"
+                player.selectSubtitleTrack(null)
+                player.cuesFlow.first { it.isEmpty() }
+                requests.tryReceive().isFailure shouldBe true
+            }
+        }
+
+        test("image subtitles can be removed after an error") {
+            withPlayer {
+                player.selectSubtitleTrack("image")
+                requests.receive()
+                player.opened.receive()
+                player.failWith(isUnplayable = true)
+                player.awaitError()
+                player.tracksFlow.first { it.subtitleStatus == SubtitleStatus.FAILED }
+
+                player.selectSubtitleTrack(null)
+                requests.receive().tracks shouldBe TrackChoice(subtitleTrack = TrackChoice.NO_SUBTITLES)
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
+                player.errorMessageFlow.value shouldBe null
+                player.tracksFlow.value.subtitleTrack shouldBe null
             }
         }
 

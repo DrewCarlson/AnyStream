@@ -304,6 +304,7 @@ private fun Player(
             errorMessage = message
             player?.pause()
             sessionHandle?.close()
+            tracks.fail()
         }
     }
     // Gives the server a moment to report why the stream ended, then tries another method.
@@ -542,12 +543,12 @@ private fun Player(
                 tracks = trackState,
                 quality = quality,
                 onSelectAudio = { if (tracks.chooseAudio(it)) restart(attempts.forNewAudio()) },
-                onSelectSubtitles = tracks::chooseSubtitles,
+                onSelectSubtitles = { if (tracks.chooseSubtitles(it)) restart(attempts.forNewVideo()) },
                 onSelectQuality = { selected ->
                     if (selected != quality.selected) {
                         client.playbackPreferences.maxQuality = selected
                         onQualityChange(quality.copy(selected = selected))
-                        restart(attempts.forNewQuality())
+                        restart(attempts.forNewVideo())
                     }
                 },
             )
@@ -660,7 +661,7 @@ private fun PlayerErrorPanel(
                 classes("btn", "btn-primary")
                 onClick { onRetry() }
             }) { Text("Retry") }
-            // Another audio track or quality can work.
+            // Other tracks or another quality can work.
             onChooseTracks?.let {
                 Button({
                     classes("btn", "btn-secondary")

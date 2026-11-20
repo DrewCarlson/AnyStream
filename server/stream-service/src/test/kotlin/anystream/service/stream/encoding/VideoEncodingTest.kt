@@ -43,6 +43,7 @@ import io.kotest.matchers.string.shouldContain
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.outputStream
+import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -124,6 +125,33 @@ class VideoEncodingTest :
                 .map { bytes[it + 3].toInt() and 0x1f }
         }
 
+        /** The times of all frames, after checking that segments start with an IDR frame and join without gaps. */
+        fun checkTimes(
+            segments: List<Path>,
+            plan: StreamPlan,
+            startAt: Int,
+            frameTime: Double,
+        ): List<Double> {
+            val times = segments.mapIndexed { i, segment ->
+                val packets = probeEntries(segment, "packet=pts_time,flags").map { it.split(",") }
+                val start = plan.segmentStarts[startAt + i].toDouble(SECONDS)
+                // MPEG-TS starts at 1.4 seconds.
+                val sorted = packets.map { it[0].toDouble() - 1.4 }.sorted()
+                packets.first()[0].toDouble() - 1.4 shouldBe (sorted.first() plusOrMinus 0.001)
+                // Forced keyframes are timed from the first frame, which can be later than the seek position.
+                sorted.first() shouldBe (start plusOrMinus frameTime * 2)
+                packets.count { it[1].startsWith("K") } shouldBe 1
+                nalTypes(segment).let {
+                    it shouldContain 5
+                    it shouldContain 7
+                }
+                sorted
+            }
+            times.flatten().zipWithNext { a, b -> b - a }.forEach { it shouldBe (frameTime plusOrMinus 0.002) }
+            times.last().last() shouldBe (plan.runtime.toDouble(SECONDS) - frameTime plusOrMinus frameTime * 2)
+            return times.flatten()
+        }
+
         val fast = arrayOf("-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac")
         val sources = mapOf(
             "23.976 fps" to { file: String -> createSource(::ffmpeg, file, "640x360", "24000/1001", *fast) },
@@ -154,24 +182,64 @@ class VideoEncodingTest :
                 EncoderDetector(FFMPEG_DIR!!.resolve("ffmpeg")).findEncoders().forEach { encoder ->
                     listOf(0, 2, 3).forEach { startAt ->
                         encode(file, plan, encoder, startAt) { segments ->
+                            withClue("$encoder from segment $startAt") { checkTimes(segments, plan, startAt, frameTime) }
+                        }
+                    }
+                }
+            }
+        }
+
+        val film = "-c:v libx264 -preset ultrafast"
+        val hdr = "-c:v libx265 -preset ultrafast -x265-params log-level=none -pix_fmt yuv420p10le " +
+            "-color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc"
+        listOf(
+            BurnedSource("cropped film", "mkv", "640x268", "24000/1001", "-c:v libx264 -preset veryfast -bf 8 -b_strategy 0"),
+            BurnedSource("transport stream", "m2ts", "640x360", "25", film),
+            BurnedSource("interlaced video", "mkv", "640x360", "25", "$film -flags +ildct+ilme -x264-params tff=1"),
+            BurnedSource("large HDR video", "mkv", "2560x1072", "24", hdr, VideoLimit(640, 360, 60)),
+            BurnedSource("video with a high frame rate", "mkv", "1280x720", "60", film, VideoLimit(640, 360, 30)),
+        ).forEach { source ->
+            test("subtitles are drawn into the segments of a ${source.name}") {
+                val file = dir.resolve("${source.name.replace(" ", "-")}.${source.extension}")
+                val pictures = dir.resolve("pictures.sup")
+                val cues = listOf(2.0 to 4.0, 8.0 to 14.5, 19.0 to 20.0)
+                writePgs(pictures, FrameSize(1920, 1080), cues.map { (start, end) -> PictureCue(start, end, 780, 930, 360, 90) })
+                ffmpeg(
+                    *"-copyts -f lavfi -i color=0x203040:s=${source.size}:r=${source.frameRate}:d=22".split(" ").toTypedArray(),
+                    *"-f lavfi -i sine=d=22 -i $pictures -map 0 -map 1 -map 2 -c:a aac -c:s copy".split(" ").toTypedArray(),
+                    *source.options.split(" ").toTypedArray(),
+                    "$file",
+                )
+                val info = probe.probeFile(file).shouldNotBeNull()
+                val subtitle = probe.findImageSubtitle(file, info, info.subtitleTracks.single())
+                val plan = createPlan(file, source.limit).copy(subtitle = subtitle)
+                val frameRate = info.video!!
+                    .frameRate
+                    .shouldNotBeNull()
+                    .coerceAtMost(source.limit?.frameRate?.toDouble() ?: 60.0)
+                val working = EncoderDetector(FFMPEG_DIR!!.resolve("ffmpeg")).findEncoders()
+                // The software takes over from an encoder that is missing.
+                (working + VideoEncoder.entries.first { it !in working }).forEach { encoder ->
+                    val expectedEncoder = encoder.takeIf { it in working } ?: VideoEncoder.SOFTWARE
+                    listOf(0, 2, 3).forEach { startAt ->
+                        encode(file, plan, encoder, startAt, expectedEncoder) { segments ->
                             withClue("$encoder from segment $startAt") {
-                                val times = segments.mapIndexed { i, segment ->
-                                    val packets = probeEntries(segment, "packet=pts_time,flags").map { it.split(",") }
-                                    val start = plan.segmentStarts[startAt + i].toDouble(SECONDS)
-                                    // MPEG-TS starts at 1.4 seconds.
-                                    val sorted = packets.map { it[0].toDouble() - 1.4 }.sorted()
-                                    packets.first()[0].toDouble() - 1.4 shouldBe (sorted.first() plusOrMinus 0.001)
-                                    // Forced keyframes are timed from the first frame, which can be later than the seek position.
-                                    sorted.first() shouldBe (start plusOrMinus frameTime * 2)
-                                    packets.count { it[1].startsWith("K") } shouldBe 1
-                                    nalTypes(segment).let {
-                                        it shouldContain 5
-                                        it shouldContain 7
-                                    }
-                                    sorted
+                                val times = checkTimes(segments, plan, startAt, 1 / frameRate)
+                                val brightness = segments.flatMap { segment ->
+                                    probeEntries(segment, "stream=width,height") shouldBe listOf("640,360")
+                                    // The middle of the picture.
+                                    ffmpeg(
+                                        *arrayOf("-i", "$segment", "-vf", "crop=2:2:320:324", "-fps_mode", "passthrough"),
+                                        *arrayOf("-f", "rawvideo", "-pix_fmt", "gray", "-"),
+                                    ).toList().chunked(4) { it.first().toUByte().toInt() }
                                 }
-                                times.flatten().zipWithNext { a, b -> b - a }.forEach { it shouldBe (frameTime plusOrMinus 0.002) }
-                                times.last().last() shouldBe (plan.runtime.toDouble(SECONDS) - frameTime plusOrMinus frameTime * 2)
+                                brightness.size shouldBe times.size
+                                times.zip(brightness).forEach { (time, value) ->
+                                    // MPEG-TS and the frames themselves are not exact.
+                                    val isNearChange = cues.any { (start, end) -> abs(time - start) < 0.1 || abs(time - end) < 0.1 }
+                                    val isShown = cues.any { (start, end) -> time in start..end }
+                                    if (!isNearChange) withClue("$time: $value") { (value > 200) shouldBe isShown }
+                                }
                             }
                         }
                     }
@@ -284,6 +352,15 @@ private fun createSource(
     vararg options: String,
 ) = ffmpeg(
     arrayOf("-f", "lavfi", "-i", "testsrc2=s=$size:r=$frameRate:d=22", "-f", "lavfi", "-i", "sine=d=22", *options, file),
+)
+
+private class BurnedSource(
+    val name: String,
+    val extension: String,
+    val size: String,
+    val frameRate: String,
+    val options: String,
+    val limit: VideoLimit? = null,
 )
 
 private class Patch(

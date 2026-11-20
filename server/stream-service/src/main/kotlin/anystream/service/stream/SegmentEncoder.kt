@@ -20,9 +20,12 @@ package anystream.service.stream
 import anystream.di.ServerScope
 import anystream.models.VideoLimit
 import anystream.service.stream.encoding.EncoderDetector
+import anystream.service.stream.encoding.SubtitleOverlay
 import anystream.service.stream.encoding.ToneMapper
 import anystream.service.stream.encoding.VideoEncoder
+import anystream.service.stream.encoding.createSubtitleOverlay
 import anystream.service.stream.encoding.defaultBitrate
+import anystream.service.stream.encoding.encodedSize
 import com.github.kokorin.jaffree.LogLevel
 import com.github.kokorin.jaffree.StreamType
 import com.github.kokorin.jaffree.ffmpeg.FFmpeg
@@ -37,7 +40,6 @@ import java.util.Locale
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
-import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
@@ -126,11 +128,13 @@ class FFmpegSegmentEncoder(
             else -> VideoEncoder.SOFTWARE
         }
         val instance = ffmpeg()
+        val overlay = encoder?.let { createOverlay(job, it) }
         val command = instance
             .addInput(createInput(job, encoder))
-            .addOutput(createOutput(job, encoder))
+            .addOutput(createOutput(job, encoder, overlay))
             .setLogLevel(LogLevel.WARNING)
             .setOverwriteOutput(true)
+        if (overlay != null) command.addOverlay(job, overlay)
         val commandString = command.buildCommandString()
         val commandSender = CommandSender()
         val isFinished = AtomicBoolean()
@@ -181,14 +185,54 @@ class FFmpegSegmentEncoder(
             if (job.plan.copyVideo && job.plan.info.video != null) {
                 input.addArgument("-noaccurate_seek")
                 input.addArguments("-ss", (start + job.plan.info.seekOffset()).toSeconds())
-            } else if (!job.plan.info.isSeekAccurate) {
-                input.addArguments("-ss", (start - INACCURATE_SEEK_MARGIN).coerceAtLeast(ZERO).toSeconds())
             } else {
-                input.addArguments("-ss", start.toSeconds())
+                input.addArguments("-ss", job.readFrom().toSeconds())
             }
         }
         return input
     }
+
+    /** Where to start reading tracks that are encoded. */
+    private fun SegmentJob.readFrom(): Duration {
+        val start = plan.segmentStarts[startSegment]
+        return if (plan.info.isSeekAccurate) start else (start - INACCURATE_SEEK_MARGIN).coerceAtLeast(ZERO)
+    }
+
+    private fun createOverlay(
+        job: SegmentJob,
+        encoder: VideoEncoder,
+    ): SubtitleOverlay? {
+        val video = job.plan.info.video ?: return null
+        return createSubtitleOverlay(
+            video = video,
+            audio = job.plan.info.audio,
+            subtitle = job.plan.subtitle ?: return null,
+            videoFilters = createFilters(job, video),
+            encoderFilter = encoder.inputFilter,
+            limit = job.plan.encodeLimit,
+            readFrom = job.readFrom(),
+        )
+    }
+
+    private fun FFmpeg.addOverlay(
+        job: SegmentJob,
+        overlay: SubtitleOverlay,
+    ) {
+        val input = UrlInput.fromPath(job.mediaFile)
+        overlay.inputArguments.forEach { input.addArgument(it) }
+        addInput(input)
+        setComplexFilter(overlay.filterComplex)
+        addOutput(overlay.reader)
+    }
+
+    /** All filters but the one for the encoder. */
+    private fun createFilters(
+        job: SegmentJob,
+        video: MediaInfo.VideoTrack,
+    ): List<String> =
+        listOfNotNull(ToneMapper.createInputFilter(video.dynamicRange)) +
+            createVideoFilters(video, job.plan.encodeLimit) +
+            ToneMapper.createFilters(video.dynamicRange, job.outputDir)
 
     private fun MediaInfo.seekOffset(): Duration {
         val seeksEarly = video?.hasBFrames == true && "mp4" !in formats
@@ -198,6 +242,7 @@ class FFmpegSegmentEncoder(
     private fun createOutput(
         job: SegmentJob,
         encoder: VideoEncoder?,
+        overlay: SubtitleOverlay?,
     ): UrlOutput {
         val plan = job.plan
         val extension = plan.segmentExtension
@@ -211,17 +256,18 @@ class FFmpegSegmentEncoder(
         val output = job.outputDir.fileSystem.getPath(outputDir, "${job.name}-%d.$extension")
         return UrlOutput.toPath(output).apply {
             plan.info.video?.let { video ->
-                addMap(0, video.index.toString())
+                if (overlay == null) addMap(0, video.index.toString()) else addMap(SubtitleOverlay.VIDEO_LABEL)
                 if (encoder == null) {
                     copyCodec(StreamType.VIDEO)
                     if (video.codec == "hevc") addArguments("-tag:v", "hvc1")
                 } else {
-                    encoder.arguments(plan.maxBitrate ?: video.defaultBitrate(plan.encodeLimit)).forEach { addArgument(it) }
-                    val filters = listOfNotNull(ToneMapper.createInputFilter(video.dynamicRange)) +
-                        createVideoFilters(video, plan.encodeLimit) +
-                        ToneMapper.createFilters(video.dynamicRange, job.outputDir) +
-                        encoder.inputFilter
-                    addArguments("-vf", filters.joinToString(","))
+                    val size = overlay?.size ?: video.encodedSize(plan.encodeLimit)
+                    val frameRate = listOfNotNull(video.frameRate, plan.encodeLimit?.frameRate?.toDouble()).minOrNull()
+                    val bitrate = plan.maxBitrate ?: defaultBitrate(size.width, size.height, frameRate)
+                    encoder.arguments(bitrate).forEach { addArgument(it) }
+                    if (overlay == null) {
+                        addArguments("-vf", (createFilters(job, video) + encoder.inputFilter).joinToString(","))
+                    }
                     // Files with a variable frame rate can be encoded at far more than their average.
                     plan.encodeLimit?.let { addArguments("-fpsmax", it.frameRate.toString()) }
                     if (laterStarts.isNotEmpty()) {
@@ -292,37 +338,19 @@ class FFmpegSegmentEncoder(
     }
 }
 
-private fun MediaInfo.VideoTrack.defaultBitrate(limit: VideoLimit?): Int {
-    val scale = limit?.scaleFor(this) ?: 1.0
-    return defaultBitrate(
-        width = ((width ?: 1920) * scale).roundToInt(),
-        height = ((height ?: 1080) * scale).roundToInt(),
-        frameRate = listOfNotNull(frameRate, limit?.frameRate?.toDouble()).minOrNull(),
-    )
-}
-
 internal fun createVideoFilters(
     video: MediaInfo.VideoTrack,
     limit: VideoLimit?,
 ): List<String> {
-    val scale = limit?.scaleFor(video) ?: 1.0
-    val size = listOfNotNull(video.width, video.height)
+    val isScaled = limit != null && limit.scaleFor(video) < 1
+    // ffmpeg rotates the video before it is filtered.
+    val size = video.encodedSize(limit)
     return listOfNotNull(
         "bwdif=mode=send_frame:deint=interlaced".takeIf { video.isInterlaced },
         when {
-            scale < 1 -> {
-                val (width, height) = size.map { ((it * scale).roundToInt() / 2 * 2).coerceAtLeast(2) }
-                // ffmpeg rotates the video before it is filtered.
-                if (video.rotation % 180 == 0) "scale=$width:$height" else "scale=$height:$width"
-            }
-
-            size.any { it % 2 != 0 } -> {
-                "crop=trunc(iw/2)*2:trunc(ih/2)*2"
-            }
-
-            else -> {
-                null
-            }
+            isScaled -> "scale=${size.width}:${size.height}"
+            listOfNotNull(video.width, video.height).any { it % 2 != 0 } -> "crop=trunc(iw/2)*2:trunc(ih/2)*2"
+            else -> null
         },
     )
 }

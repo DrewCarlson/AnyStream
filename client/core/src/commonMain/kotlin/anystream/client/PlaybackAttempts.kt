@@ -44,7 +44,7 @@ private val DIRECT_START_TIMEOUT = 20.seconds
  */
 class PlaybackAttempts private constructor(
     failedMethod: PlaybackMethod?,
-    /** What failed in the original quality. */
+    /** What failed in the original quality, without a subtitle in the video. */
     private var failedOriginal: PlaybackMethod?,
 ) {
     constructor() : this(null, null)
@@ -78,8 +78,11 @@ class PlaybackAttempts private constructor(
     /** For another audio track, what can't be played doesn't depend on it alone. */
     fun forNewAudio() = PlaybackAttempts(failedMethod, failedOriginal)
 
-    /** What failed in a lower quality says nothing about the original, which may never have been tried. */
-    fun forNewQuality() = PlaybackAttempts(failedOriginal, failedOriginal)
+    /**
+     * For another quality or subtitle. What failed in a lower quality or with a subtitle in
+     * the video says nothing about the original, which may never have been tried.
+     */
+    fun forNewVideo() = PlaybackAttempts(failedOriginal, failedOriginal)
 
     /**
      * Has to be called before [source] is opened.
@@ -120,7 +123,7 @@ class PlaybackAttempts private constructor(
         } else {
             fallbacks += 1
             failedMethod = source?.method
-            if (source?.quality == null) failedOriginal = failedMethod
+            if (source?.quality == null && source?.burnedSubtitle == null) failedOriginal = failedMethod
         }
         source = null
         // A player that never worked may still have reported some progress.

@@ -65,7 +65,9 @@ class PlayerTracksTest :
             audioTracks = listOf(AudioTrack(0, "aac"), AudioTrack(1, "aac")),
             subtitleTracks = listOf(track("one"), track("two"), SubtitleTrack("image", "hdmv_pgs_subtitle", isImage = true)),
             subtitleTrack = "one",
+            canBurnSubtitles = true,
         )
+        val burnedSource = source.copy(subtitleTrack = "image", burnedSubtitle = "image")
 
         class Fixture(
             val tracks: PlayerTracks,
@@ -137,7 +139,7 @@ class PlayerTracksTest :
             withTracks {
                 begin(source)
                 loaded.receive()
-                tracks.chooseSubtitles("two")
+                tracks.chooseSubtitles("two") shouldBe false
                 remembered.receive() shouldBe TrackChoice(subtitleTrack = "two")
                 loaded.receive().first shouldBe "two"
                 awaitStatus(SubtitleStatus.READY)
@@ -178,6 +180,110 @@ class PlayerTracksTest :
                 awaitStatus(SubtitleStatus.FAILED)
                 incompleteAnswers = 0
                 tracks.chooseSubtitles("one")
+                awaitStatus(SubtitleStatus.READY)
+                currentCues() shouldBe listOf("one true")
+            }
+        }
+
+        test("image subtitles need a new session, which has no cues") {
+            withTracks {
+                begin(source)
+                loaded.receive()
+                awaitStatus(SubtitleStatus.READY)
+                tracks.chooseSubtitles("image") shouldBe true
+                tracks.choice shouldBe TrackChoice(subtitleTrack = "image")
+                tracks.state.value.run { subtitleTrack to subtitleStatus } shouldBe ("image" to SubtitleStatus.LOADING)
+                currentCues() shouldBe emptyList()
+                tracks.chooseSubtitles("image") shouldBe false
+
+                tracks.end()
+                begin(burnedSource)
+                tracks.state.value.run { subtitleTrack to subtitleStatus } shouldBe ("image" to SubtitleStatus.READY)
+                currentCues() shouldBe emptyList()
+                tracks.chooseAudio(1) shouldBe true
+                tracks.choice shouldBe TrackChoice(1, "image")
+                tracks.end()
+                begin(burnedSource.copy(audioTrack = 1))
+                tracks.state.value.subtitleTrack shouldBe "image"
+
+                tracks.chooseSubtitles("two") shouldBe true
+                tracks.end()
+                loaded.tryReceive().isFailure shouldBe true
+                begin(source.copy(audioTrack = 1, subtitleTrack = "two"))
+                loaded.receive().first shouldBe "two"
+                awaitStatus(SubtitleStatus.READY)
+                currentCues() shouldBe listOf("two true")
+                tracks.chooseSubtitles(null) shouldBe false
+                // The server remembers what new sessions ask for.
+                remembered.receive() shouldBe TrackChoice(1, TrackChoice.NO_SUBTITLES)
+            }
+        }
+
+        test("image subtitles chosen by the server are removed by a new session") {
+            withTracks {
+                begin(burnedSource)
+                tracks.choice shouldBe null
+                tracks.state.value.subtitleTrack shouldBe "image"
+                tracks.chooseSubtitles(null) shouldBe true
+                tracks.choice shouldBe TrackChoice(subtitleTrack = TrackChoice.NO_SUBTITLES)
+                tracks.state.value.run { subtitleTrack to subtitleStatus } shouldBe (null to SubtitleStatus.READY)
+            }
+        }
+
+        test("subtitles chosen before the session has started need another one") {
+            withTracks {
+                begin(source)
+                tracks.chooseAudio(1)
+                tracks.end()
+                // The server could draw an image for the other audio.
+                tracks.chooseSubtitles(null) shouldBe true
+            }
+        }
+
+        test("image subtitles that weren't drawn are not shown as active") {
+            withTracks {
+                begin(source)
+                tracks.chooseAudio(1)
+                tracks.chooseSubtitles("image") shouldBe true
+                tracks.end()
+                begin(source.copy(audioTrack = 1))
+                tracks.state.value.subtitleTrack shouldBe "one"
+                tracks.choice shouldBe TrackChoice(audioTrack = 1)
+                awaitStatus(SubtitleStatus.READY)
+                currentCues() shouldBe listOf("one true")
+
+                tracks.reset()
+                begin(source.copy(subtitleTrack = "image", canBurnSubtitles = false))
+                tracks.state.value.subtitleTrack shouldBe null
+                tracks.chooseSubtitles("image") shouldBe false
+                tracks.choice shouldBe null
+                tracks.state.value.subtitleTrack shouldBe null
+                remembered.tryReceive().isFailure shouldBe true
+            }
+        }
+
+        test("an image replaces chosen subtitles that no longer exist and can be removed") {
+            withTracks {
+                begin(source)
+                tracks.chooseSubtitles("two") shouldBe false
+                tracks.end()
+                begin(burnedSource.copy(subtitleTracks = source.subtitleTracks.filter { it.id != "two" }))
+                tracks.state.value.subtitleTrack shouldBe "image"
+                tracks.choice shouldBe TrackChoice()
+                tracks.chooseSubtitles(null) shouldBe true
+            }
+        }
+
+        test("image subtitles can be chosen again or removed after an error") {
+            withTracks {
+                begin(burnedSource)
+                tracks.fail()
+                tracks.state.value.subtitleStatus shouldBe SubtitleStatus.FAILED
+                tracks.chooseSubtitles("image") shouldBe true
+                tracks.state.value.subtitleStatus shouldBe SubtitleStatus.LOADING
+                tracks.fail()
+                tracks.chooseSubtitles("one") shouldBe true
+                begin(source)
                 awaitStatus(SubtitleStatus.READY)
                 currentCues() shouldBe listOf("one true")
             }

@@ -18,6 +18,7 @@
 package anystream.db
 
 import anystream.models.AudioTrack
+import anystream.models.MediaLinkId
 import anystream.models.SubtitleTrack
 import kotlinx.serialization.Serializable
 
@@ -27,4 +28,6 @@ data class TitleTracks(
     val audio: AudioTrack? = null,
     val subtitle: SubtitleTrack? = null,
     val hidesSubtitles: Boolean = false,
+    /** Where an image [subtitle] was chosen, text is preferred for other files. */
+    val imageSubtitleFile: MediaLinkId? = null,
 )

@@ -70,6 +70,7 @@ internal data class PlaybackChoice(
  * @param failedMethod only methods after this one are chosen.
  * @param quality less than the original, which isn't played directly then.
  * @param allowVideoCopy false when the video can't be cut into segments.
+ * @param burnsSubtitle whether a subtitle is drawn into the video, which has to be encoded then.
  */
 internal fun choosePlayback(
     info: MediaInfo,
@@ -77,15 +78,19 @@ internal fun choosePlayback(
     failedMethod: PlaybackMethod? = null,
     quality: VideoQuality? = null,
     allowVideoCopy: Boolean = true,
+    burnsSubtitle: Boolean = false,
 ): PlaybackChoice {
     val directMismatches = directMismatches(info, capabilities)
-    if (failedMethod == null && quality == null && directMismatches?.isEmpty() == true) {
+    if (failedMethod == null && quality == null && !burnsSubtitle && directMismatches?.isEmpty() == true) {
         return PlaybackChoice(isDirect = true, copyVideo = true, copyAudio = true, encodeLimit = null, reasons = emptySet())
     }
 
     val canCopy = failedMethod == null || failedMethod < PlaybackMethod.HLS_COPY
     val videoMismatches = info.video?.let { hlsMismatches(it, capabilities.hls) }.orEmpty() +
-        setOfNotNull(PlaybackReason.KEYFRAMES.takeUnless { allowVideoCopy })
+        setOfNotNull(
+            PlaybackReason.KEYFRAMES.takeUnless { allowVideoCopy },
+            PlaybackReason.SUBTITLES.takeIf { burnsSubtitle },
+        )
     val copyVideo = info.video == null || (canCopy && videoMismatches.isEmpty() && info.video.fits(quality))
     val audioMismatches = info.audio
         ?.let { hlsMismatches(it, capabilities.hls, info.video.takeIf { copyVideo }) }

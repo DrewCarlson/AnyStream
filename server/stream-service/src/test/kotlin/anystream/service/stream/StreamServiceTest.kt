@@ -19,6 +19,7 @@ package anystream.service.stream
 
 import anystream.db.TitleTracks
 import anystream.models.AudioFormat
+import anystream.models.AudioTrack
 import anystream.models.ClientCapabilities
 import anystream.models.Descriptor
 import anystream.models.MediaLink
@@ -30,11 +31,14 @@ import anystream.models.PlaybackReason
 import anystream.models.PlaybackRequest
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
+import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.TrackPreferences
 import anystream.models.UserId
 import anystream.models.VideoFormat
 import anystream.models.VideoQuality
+import anystream.service.stream.encoding.FrameSize
+import anystream.service.stream.encoding.ImageSubtitle
 import anystream.service.stream.subtitle.SubtitleExtractor
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
@@ -48,6 +52,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -448,6 +453,72 @@ class StreamServiceTest :
             service.start().tracks.subtitle shouldBe track
             service.start(PlaybackRequest(tracks = TrackChoice(subtitleTrack = TrackChoice.NO_SUBTITLES))).tracks.subtitle shouldBe null
             service.start().tracks.subtitle shouldBe null
+            service.stopAll()
+        }
+
+        test("image subtitles are drawn into the video") {
+            val file = tempfile(suffix = ".mkv").apply { writeText("movie") }
+            val storage = FakeQueries(createMediaLink(file.path))
+            val forced = SubtitleTrack("embedded-2", "hdmv_pgs_subtitle", "eng", isForced = true, isImage = true)
+            val full = SubtitleTrack("embedded-3", "hdmv_pgs_subtitle", "eng", isImage = true)
+            val info = MediaInfo(
+                formats = setOf("matroska"),
+                runtime = 100.minutes,
+                video = MediaInfo.VideoTrack(0, "h264", 1920, 1080, hasBFrames = true),
+                audio = MediaInfo.AudioTrack(1, "aac"),
+                container = "mkv",
+                audioTracks = listOf(AudioTrack(0, "aac", language = "eng")),
+                subtitleTracks = listOf(forced, full),
+            )
+            val videoProbe = mockk<MediaFileProbe> {
+                coEvery { probeFile(any(), any()) } returns info
+                coEvery { findImageSubtitle(any(), any(), any()) } answers {
+                    ImageSubtitle(if (thirdArg<SubtitleTrack>() == forced) 2 else 3, FrameSize(1920, 1080))
+                }
+            }
+            val encoder = FakeEncoder()
+            val service = serviceFor(encoder, storage, videoProbe)
+            val formats = listOf(PlayableFormat(setOf("mkv", "ts"), listOf(VideoFormat("h264")), listOf(AudioFormat("aac"))))
+            val request = PlaybackRequest(capabilities = ClientCapabilities(formats, formats), burnsSubtitles = true)
+            val chosen = TrackChoice(subtitleTrack = full.id)
+
+            // Foreign parts are not worth encoding a video for, unless that happens anyway.
+            service.start(request).run {
+                method shouldBe PlaybackMethod.DIRECT
+                tracks.subtitle shouldBe null
+                canBurnSubtitles shouldBe true
+            }
+            coVerify(exactly = 0) { videoProbe.findImageSubtitle(any(), any(), any()) }
+            service.start(request.copy(quality = VideoQuality(720, 3_000_000))).run {
+                tracks.subtitle shouldBe forced
+                reasons shouldBe setOf(PlaybackReason.QUALITY, PlaybackReason.SUBTITLES)
+            }
+
+            service.start(request.copy(tracks = chosen)).run {
+                tracks.subtitle shouldBe full
+                method shouldBe PlaybackMethod.HLS_PARTIAL
+                reasons shouldBe setOf(PlaybackReason.SUBTITLES)
+            }
+            encoder.runs.map {
+                it.job.plan.subtitle
+                    ?.streamIndex
+            } shouldBe listOf(2, 3)
+
+            // It is remembered, but not for players that couldn't turn it off.
+            service.start(request).tracks.subtitle shouldBe full
+            service.start(request.copy(burnsSubtitles = false, tracks = chosen)).run {
+                tracks.subtitle shouldBe null
+                method shouldBe PlaybackMethod.DIRECT
+            }
+            service.start(request.copy(tracks = TrackChoice(subtitleTrack = TrackChoice.NO_SUBTITLES))).method shouldBe
+                PlaybackMethod.DIRECT
+
+            // The position of the pictures is unknown without the size.
+            coEvery { videoProbe.probeFile(any(), any()) } returns info.copy(video = info.video!!.copy(width = null))
+            service.start(request.copy(tracks = chosen)).run {
+                tracks.subtitle shouldBe null
+                canBurnSubtitles shouldBe false
+            }
             service.stopAll()
         }
 

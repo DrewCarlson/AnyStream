@@ -28,6 +28,8 @@ import anystream.models.TranscodeDecision
 import anystream.models.VideoFormat
 import anystream.models.VideoLimit
 import anystream.models.VideoQuality
+import anystream.service.stream.encoding.FrameSize
+import anystream.service.stream.encoding.ImageSubtitle
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
@@ -168,6 +170,24 @@ class StreamPlanTest :
             filters(limit) { copy(width = 1080, height = 1920) } shouldBe listOf("scale=720:1280")
             filters(limit) { copy(frameRate = 120.0, isInterlaced = true) } shouldBe
                 listOf("bwdif=mode=send_frame:deint=interlaced", "scale=1280:720")
+        }
+
+        test("a subtitle that is drawn into the video replaces copied segments") {
+            val subtitle = ImageSubtitle(3, FrameSize(1920, 1080))
+            val cropped = info().let { it.copy(video = it.video!!.copy(height = 800)) }
+
+            suspend fun plan(ceiling: Int? = null) =
+                createStreamPlan(cropped, client.toCapabilities(), 6.seconds, ceiling = ceiling, subtitle = subtitle) {
+                    error("Keyframes don't matter")
+                }
+            plan().run {
+                decision shouldBe TranscodeDecision.VIDEO_ONLY
+                reasons shouldBe setOf(PlaybackReason.SUBTITLES)
+                segmentStarts shouldBe listOf(ZERO, 6.seconds, 12.seconds, 18.seconds)
+                this.subtitle shouldBe subtitle
+                maxBitrate shouldBe 8_000_000
+            }
+            plan(ceiling = 5_000_000).maxBitrate shouldBe 5_000_000
         }
 
         test("files without audio or video can be planned") {

@@ -139,14 +139,14 @@ private fun SubtitleTracks(
             TrackRow(
                 label = track.label,
                 detail = when {
-                    track.isImage -> "Image subtitles are not supported yet"
+                    !tracks.canShow(track) -> "Image subtitles are not supported yet"
                     !isSelected -> null
                     tracks.subtitleStatus == SubtitleStatus.LOADING -> "Loading…"
                     tracks.subtitleStatus == SubtitleStatus.FAILED -> "Could not be loaded, select it to try again"
                     else -> null
                 },
                 isSelected = isSelected,
-                isEnabled = !track.isImage,
+                isEnabled = tracks.canShow(track),
             ) { onSelect(track.id) }
         }
     }

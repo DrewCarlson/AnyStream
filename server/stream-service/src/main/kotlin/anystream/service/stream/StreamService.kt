@@ -134,32 +134,36 @@ class StreamService(
 
         val titleId = mediaLink.rootMetadataId ?: metadataId
         val wishes = TrackWishes(
+            mediaLinkId = mediaLinkId,
             choice = request.tracks ?: TrackChoice(),
             remembered = queries.fetchTitleTracks(userId, titleId),
             preferences = queries.fetchTrackPreferences(userId),
         )
         val info = mediaFileProbe.probeFile(file, wishes::chooseAudio)
             ?: throw StreamStartException("The media file is missing or can't be read")
-        val capabilities = request.toCapabilities()
         val qualities = SessionQualities(info, request.quality)
-        val original = info.container
-            ?.takeIf { choosePlayback(info, capabilities, request.failedMethod, qualities.chosen).isDirect }
-            ?.let { openOriginal(file, it) }
-        val plan = if (original != null) {
-            null
-        } else {
-            createStreamPlan(
-                info = info,
-                capabilities = capabilities,
-                segmentDuration = SEGMENT_DURATION,
-                failedMethod = request.failedMethod,
-                quality = qualities.chosen,
-                ceiling = request.quality?.bitrate,
-            ) {
-                mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
-            }
+        val subtitleFiles = findSubtitleFiles(mediaLinkId, metadataId, file)
+        val subtitles = info.subtitleTracks + subtitleFiles.keys
+
+        fun chooseSubtitle(isVideoEncoded: Boolean) =
+            wishes.chooseSubtitle(
+                tracks = subtitles.filter { !it.isImage || (request.burnsSubtitles && info.canBurnSubtitles) },
+                audio = info.audioTracks.find { it.index == info.audio?.position },
+                isVideoEncoded = isVideoEncoded,
+            )
+        var subtitle = chooseSubtitle(isVideoEncoded = false)
+        var plan = createPlan(file, info, request, qualities.chosen, subtitle)
+        if (plan?.copyVideo == false && subtitle?.isImage != true) {
+            subtitle = chooseSubtitle(isVideoEncoded = true)
+            if (subtitle?.isImage == true) plan = createPlan(file, info, request, qualities.chosen, subtitle)
         }
-        val tracks = findTracks(mediaLinkId, metadataId, file, info, wishes)
+        val original = if (plan == null) openOriginal(file, checkNotNull(info.container)) else null
+        val tracks = SessionTracks(
+            audio = info.audioTracks,
+            subtitles = subtitles,
+            subtitle = subtitle,
+            subtitleFiles = subtitleFiles.mapKeys { (track) -> track.id },
+        )
         val method = plan?.method ?: PlaybackMethod.DIRECT
         val reasons = plan?.reasons.orEmpty()
         logger.debug("Playing {} as {}, reasons: {}", file, method, reasons)
@@ -216,33 +220,48 @@ class StreamService(
         return session
     }
 
-    private suspend fun findTracks(
+    /** Null when the original file can be played. */
+    private suspend fun createPlan(
+        file: Path,
+        info: MediaInfo,
+        request: PlaybackRequest,
+        quality: VideoQuality?,
+        subtitle: SubtitleTrack?,
+    ): StreamPlan? {
+        val capabilities = request.toCapabilities()
+        val burned = subtitle?.takeIf { it.isImage }?.let { mediaFileProbe.findImageSubtitle(file, info, it) }
+        if (choosePlayback(info, capabilities, request.failedMethod, quality, burnsSubtitle = burned != null).isDirect) return null
+        return createStreamPlan(
+            info = info,
+            capabilities = capabilities,
+            segmentDuration = SEGMENT_DURATION,
+            failedMethod = request.failedMethod,
+            quality = quality,
+            ceiling = request.quality?.bitrate,
+            subtitle = burned,
+        ) {
+            mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
+        }
+    }
+
+    /** The subtitles next to the video. */
+    private suspend fun findSubtitleFiles(
         mediaLinkId: MediaLinkId,
         metadataId: MetadataId,
         file: Path,
-        info: MediaInfo,
-        wishes: TrackWishes,
-    ): SessionTracks {
+    ): Map<SubtitleTrack, Path> {
         val links = queries.fetchMediaLinks(metadataId)
         val otherVideos = links
             .filter { it.descriptor == Descriptor.VIDEO && it.id != mediaLinkId }
             .mapNotNull { it.filePath?.run(fs::getPath) }
-        val external = withContext(IO) {
+        return withContext(IO) {
             links
                 .filter { it.descriptor == Descriptor.SUBTITLE }
                 .mapNotNull { link ->
                     val path = link.filePath?.run(fs::getPath)?.takeIf { belongsTo(it, file, otherVideos) }
                     path?.let { describeSubtitleFile("$EXTERNAL_PREFIX${link.id}", it, file.nameWithoutExtension) }?.to(path)
-                }
+                }.toMap()
         }
-        val subtitles = info.subtitleTracks + external.map { it.first }
-        val audio = info.audioTracks.find { it.index == info.audio?.position }
-        return SessionTracks(
-            audio = info.audioTracks,
-            subtitles = subtitles,
-            subtitle = wishes.chooseSubtitle(subtitles, audio),
-            subtitleFiles = external.associate { (track, path) -> track.id to path },
-        )
     }
 
     /** Look for the same tracks when the user plays another file of the title. */
@@ -254,7 +273,7 @@ class StreamService(
         val titleId = session.mediaFile.titleId
         titleTracksLock.withLock {
             val remembered = queries.fetchTitleTracks(userId, titleId)
-            val tracks = session.tracks.remember(choice, remembered)
+            val tracks = session.tracks.remember(choice, remembered, session.state.mediaLinkId)
             if (tracks != remembered) queries.saveTitleTracks(userId, titleId, tracks)
         }
     }

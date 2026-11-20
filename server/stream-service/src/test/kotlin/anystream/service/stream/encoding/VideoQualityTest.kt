@@ -151,5 +151,10 @@ class VideoQualityTest :
             usefulBitrate(video(bitrate = 50_000), limit) shouldBe 500_000
             usefulBitrate(video(null, null), limit) shouldBe 8_000_000
             usefulBitrate(video().copy(frameRate = 240.0), limit) shouldBe defaultBitrate(1920, 1080, 60.0)
+            // The black bars are added again.
+            val subtitle = ImageSubtitle(3, FrameSize(1920, 1080))
+            usefulBitrate(video(1920, 800), limit, subtitle) shouldBe 8_000_000
+            usefulBitrate(video(3840, 1600), limit, subtitle) shouldBe 8_000_000
+            usefulBitrate(video(1920, 800, bitrate = 2_000_000), limit, subtitle) shouldBe 4_000_000
         }
     })

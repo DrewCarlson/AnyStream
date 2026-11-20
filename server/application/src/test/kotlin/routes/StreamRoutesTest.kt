@@ -36,6 +36,7 @@ import anystream.models.PlaybackStateId
 import anystream.models.SubtitleCue
 import anystream.models.SubtitleCues
 import anystream.models.SubtitleTrack
+import anystream.models.TrackChoice
 import anystream.models.TrackPreferences
 import anystream.models.UserId
 import anystream.models.VideoQuality
@@ -47,6 +48,8 @@ import anystream.service.stream.SegmentProcess
 import anystream.service.stream.StreamService
 import anystream.service.stream.StreamServiceQueries
 import anystream.service.stream.TranscodeSessionManager
+import anystream.service.stream.encoding.FrameSize
+import anystream.service.stream.encoding.ImageSubtitle
 import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.util.WebsocketAuthorization
 import com.google.common.jimfs.Configuration
@@ -196,6 +199,7 @@ class StreamRoutesTest :
                     subtitleTracks = SUBTITLES,
                     bitrate = 9_000_000,
                 )
+                coEvery { findImageSubtitle(any(), any(), SUBTITLES[1]) } returns ImageSubtitle(2, FrameSize(1920, 1080))
             }
             val encoder = SegmentEncoder { job ->
                 if (writeSegments) repeat(2) { job.outputDir.resolve("link-$it.ts").writeText("segment $it") }
@@ -364,6 +368,23 @@ class StreamRoutesTest :
                     source.qualities.map { it.height } shouldBe heights
                     source.quality shouldBe chosen
                     source.originalQuality shouldBe VideoQuality(1080, 9_000_000)
+                }
+            }
+        }
+
+        test("a player knows which subtitle is part of the picture") {
+            val video = MediaInfo.VideoTrack(1, "h264", width = 1920, height = 800, hasBFrames = true)
+            val choice = TrackChoice(subtitleTrack = "embedded-2")
+            mapOf(true to "embedded-2", false to null).forEach { (burnsSubtitles, burned) ->
+                val message = json.encodeToString(PlaybackRequest(tracks = choice, burnsSubtitles = burnsSubtitles))
+                withSocket(startMessage = message, video = video) { _, socket ->
+                    val reply = json.parseToJsonElement((socket.incoming.receive() as Frame.Text).readText()).jsonObject
+                    json.decodeFromJsonElement<PlaybackSource>(reply.getValue("source")).run {
+                        canBurnSubtitles shouldBe true
+                        burnedSubtitle shouldBe burned
+                        subtitleTrack shouldBe (burned ?: "embedded-1")
+                        subtitleTracks[1].url shouldBe null
+                    }
                 }
             }
         }

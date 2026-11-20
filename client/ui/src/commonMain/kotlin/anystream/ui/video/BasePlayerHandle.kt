@@ -159,7 +159,10 @@ abstract class BasePlayerHandle(
     }
 
     final override fun selectSubtitleTrack(id: String?) {
-        scope.launch { tracks.chooseSubtitles(id) }
+        scope.launch {
+            val mediaLinkId = currentMediaLinkId ?: return@launch
+            if (tracks.chooseSubtitles(id)) restartSession(mediaLinkId, attempts.forNewVideo())
+        }
     }
 
     final override fun selectQuality(quality: VideoQuality?) {
@@ -168,7 +171,7 @@ abstract class BasePlayerHandle(
             if (quality == _qualitiesFlow.value.selected) return@launch
             client.playbackPreferences.maxQuality = quality
             _qualitiesFlow.update { it.copy(selected = quality) }
-            restartSession(mediaLinkId, attempts.forNewQuality())
+            restartSession(mediaLinkId, attempts.forNewVideo())
         }
     }
 
@@ -293,6 +296,7 @@ abstract class BasePlayerHandle(
             } else {
                 _errorMessageFlow.value = reason ?: PLAYBACK_FAILED
                 _stateFlow.value = PlayerHandle.State.ERROR
+                tracks.fail()
                 endSession()
             }
         }

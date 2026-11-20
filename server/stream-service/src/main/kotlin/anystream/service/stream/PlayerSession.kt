@@ -60,6 +60,9 @@ class PlayerSession internal constructor(
     var state: PlaybackState = initialState
         internal set
 
+    /** Whether image subtitles can be chosen, by starting another session. */
+    val canBurnSubtitles: Boolean get() = mediaFile.info.canBurnSubtitles
+
     internal fun end() = job.cancel()
 }
 

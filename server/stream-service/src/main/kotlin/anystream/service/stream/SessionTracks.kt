@@ -19,6 +19,7 @@ package anystream.service.stream
 
 import anystream.db.TitleTracks
 import anystream.models.AudioTrack
+import anystream.models.MediaLinkId
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.TrackPreferences
@@ -32,28 +33,30 @@ import java.nio.file.Path
 class SessionTracks internal constructor(
     val audio: List<AudioTrack>,
     val subtitles: List<SubtitleTrack>,
-    /** The one to show. */
+    /** The one to show, images are drawn into the video. */
     val subtitle: SubtitleTrack?,
     /** Of the [subtitles] that are not inside of the media file, by [SubtitleTrack.id]. */
     internal val subtitleFiles: Map<String, Path>,
 ) {
-    /** Add what is known of [choice] to the [remembered] tracks. */
+    /** Add what is known of [choice] for the file [mediaLinkId] to the [remembered] tracks. */
     internal fun remember(
         choice: TrackChoice,
         remembered: TitleTracks,
+        mediaLinkId: MediaLinkId,
     ): TitleTracks {
         val chosenSubtitle = subtitles.find { it.id == choice.subtitleTrack }
-        val hidesSubtitles = choice.subtitleTrack == TrackChoice.NO_SUBTITLES
-        return TitleTracks(
-            audio = audio.find { it.index == choice.audioTrack } ?: remembered.audio,
-            subtitle = if (hidesSubtitles) null else chosenSubtitle ?: remembered.subtitle,
-            hidesSubtitles = hidesSubtitles || (remembered.hidesSubtitles && chosenSubtitle == null),
-        )
+        val tracks = when {
+            choice.subtitleTrack == TrackChoice.NO_SUBTITLES -> TitleTracks(hidesSubtitles = true)
+            chosenSubtitle == null -> remembered
+            else -> TitleTracks(subtitle = chosenSubtitle, imageSubtitleFile = mediaLinkId.takeIf { chosenSubtitle.isImage })
+        }
+        return tracks.copy(audio = audio.find { it.index == choice.audioTrack } ?: remembered.audio)
     }
 }
 
-/** What a user wants to hear and see, the [choice] in the player comes first and [preferences] last. */
+/** What a user wants to hear and see in [mediaLinkId], the [choice] in the player comes first and [preferences] last. */
 internal class TrackWishes(
+    private val mediaLinkId: MediaLinkId,
     private val choice: TrackChoice,
     private val remembered: TitleTracks,
     private val preferences: TrackPreferences,
@@ -63,20 +66,34 @@ internal class TrackWishes(
             ?: remembered.audio?.let { findSimilarAudio(tracks, it) }
             ?: selectAudioTrack(tracks, preferences)
 
+    /**
+     * Images are only chosen for the user when there is no text.
+     *
+     * @param tracks that can be shown.
+     * @param isVideoEncoded also without a subtitle, adding an image costs little then.
+     */
     fun chooseSubtitle(
         tracks: List<SubtitleTrack>,
         audio: AudioTrack?,
+        isVideoEncoded: Boolean,
     ): SubtitleTrack? {
-        // Pictures can't be shown yet.
-        val textTracks = tracks.filterNot(SubtitleTrack::isImage)
-        val chosen = textTracks.find { it.id == choice.subtitleTrack }
-        return when {
-            chosen != null -> chosen
+        val chosen = tracks.find { it.id == choice.subtitleTrack }
+        if (chosen != null) return chosen
+        if (choice.subtitleTrack == TrackChoice.NO_SUBTITLES || remembered.hidesSubtitles) return null
 
-            choice.subtitleTrack == TrackChoice.NO_SUBTITLES || remembered.hidesSubtitles -> null
+        findRememberedSubtitle(tracks, isVideoEncoded)?.let { return it }
+        val automatic = selectSubtitleTrack(tracks, audio?.language, preferences, isVideoEncoded)
+        // An image has to be drawn either way, so it can be the one in the remembered language.
+        val image = if (automatic?.isImage == true) findRememberedSubtitle(tracks, isVideoEncoded = true) else null
+        return image ?: automatic
+    }
 
-            else -> remembered.subtitle?.let { findSimilarSubtitle(textTracks, it) }
-                ?: selectSubtitleTrack(textTracks, audio?.language, preferences)
-        }
+    private fun findRememberedSubtitle(
+        tracks: List<SubtitleTrack>,
+        isVideoEncoded: Boolean,
+    ): SubtitleTrack? {
+        val subtitle = remembered.subtitle ?: return null
+        return tracks.find { it == subtitle && mediaLinkId == remembered.imageSubtitleFile }
+            ?: findSimilarSubtitle(tracks.filter { !it.isImage || subtitle.isImage || isVideoEncoded }, subtitle)
     }
 }

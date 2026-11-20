@@ -60,7 +60,7 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
-        UIUserInterfaceStyle: Automatic
+        UIUserInterfaceStyle: Dark
         UIViewControllerBasedStatusBarAppearance: false
         #UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UILaunchStoryboardName: SplashScreen

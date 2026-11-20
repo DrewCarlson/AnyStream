@@ -81,6 +81,9 @@ enum class PlaybackReason {
     /** The user chose less than the original. */
     QUALITY,
 
+    /** Image subtitles are drawn into the video. */
+    SUBTITLES,
+
     /** The player couldn't play a previous method. */
     PLAYER_FAILED,
 }

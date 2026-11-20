@@ -224,4 +224,46 @@ class TrackSelectionTest :
             selectSubtitleTrack(listOf(commentary, image), "jpn", always)?.id shouldBe "image"
             selectSubtitleTrack(listOf(commentary), "jpn", always)?.id shouldBe "commentary"
         }
+
+        context("images") {
+            val image = SubtitleTrack("image", "hdmv_pgs_subtitle", "eng", isImage = true, isDefault = true)
+            val forcedImage = image.copy(id = "forced image", isForced = true)
+            val images = listOf(image, forcedImage)
+            val english = TrackPreferences(listOf("en"), listOf("en", "de"))
+
+            test("text in any wanted language wins") {
+                val german = SubtitleTrack("german", "subrip", "ger", isHearingImpaired = true)
+                val french = SubtitleTrack("french", "subrip", "fre")
+                val always = english.copy(subtitleMode = SubtitleMode.ALWAYS)
+                selectSubtitleTrack(images + german, "eng", always, isVideoEncoded = true)?.id shouldBe "german"
+                selectSubtitleTrack(images + french, "eng", always)?.id shouldBe "image"
+                val forcedGerman = german.copy(id = "forced german", isForced = true)
+                selectSubtitleTrack(images + forcedGerman, null, english, isVideoEncoded = true)?.id shouldBe "forced german"
+            }
+
+            test("are selected when full subtitles are wanted") {
+                selectSubtitleTrack(images, "eng", english.copy(subtitleMode = SubtitleMode.ALWAYS))?.id shouldBe "image"
+                val foreign = english.copy(subtitleMode = SubtitleMode.FOREIGN_AUDIO)
+                selectSubtitleTrack(images, "jpn", foreign)?.id shouldBe "image"
+                selectSubtitleTrack(images, "eng", foreign).shouldBeNull()
+                selectSubtitleTrack(images, "eng", foreign, isVideoEncoded = true)?.id shouldBe "forced image"
+            }
+
+            test("of a commentary are never selected") {
+                val always = english.copy(subtitleMode = SubtitleMode.ALWAYS)
+                val commentary = image.copy(id = "commentary", isCommentary = true)
+                val forced = SubtitleTrack("forced", "subrip", "eng", isForced = true)
+                listOf(false, true).forEach { isVideoEncoded ->
+                    selectSubtitleTrack(listOf(forced, commentary), "eng", always, isVideoEncoded)?.id shouldBe "forced"
+                    selectSubtitleTrack(listOf(commentary), "eng", always, isVideoEncoded).shouldBeNull()
+                }
+            }
+
+            test("for foreign parts need a video that is encoded anyway") {
+                selectSubtitleTrack(images, "eng", english).shouldBeNull()
+                selectSubtitleTrack(images, "eng", english, isVideoEncoded = true)?.id shouldBe "forced image"
+                selectSubtitleTrack(listOf(image), "eng", english, isVideoEncoded = true).shouldBeNull()
+                selectSubtitleTrack(images, "eng", english.copy(subtitleMode = SubtitleMode.OFF), isVideoEncoded = true).shouldBeNull()
+            }
+        }
     })

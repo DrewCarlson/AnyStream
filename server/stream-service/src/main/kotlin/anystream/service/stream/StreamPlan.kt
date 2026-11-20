@@ -23,6 +23,7 @@ import anystream.models.PlaybackReason
 import anystream.models.TranscodeDecision
 import anystream.models.VideoLimit
 import anystream.models.VideoQuality
+import anystream.service.stream.encoding.ImageSubtitle
 import anystream.service.stream.encoding.usefulBitrate
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
@@ -48,6 +49,8 @@ data class StreamPlan(
     val encodeLimit: VideoLimit? = null,
     /** The most bandwidth encoded video may use, in bits per second. */
     val maxBitrate: Int? = null,
+    /** Drawn into the video, which is encoded then. */
+    val subtitle: ImageSubtitle? = null,
 ) {
     val runtime: Duration get() = info.runtime
     val isFmp4: Boolean = copyVideo && info.video?.codec == "hevc"
@@ -81,6 +84,7 @@ data class StreamPlan(
 /**
  * @param quality less than the original.
  * @param ceiling for the bitrate without a [quality], the original can fit and still need more once it is encoded.
+ * @param subtitle to draw into the video.
  * @param findKeyframes only called when the client can play the video as it is.
  */
 internal suspend fun createStreamPlan(
@@ -90,9 +94,10 @@ internal suspend fun createStreamPlan(
     failedMethod: PlaybackMethod? = null,
     quality: VideoQuality? = null,
     ceiling: Int? = null,
+    subtitle: ImageSubtitle? = null,
     findKeyframes: suspend () -> List<Duration>?,
 ): StreamPlan {
-    val preferred = choosePlayback(info, capabilities, failedMethod, quality)
+    val preferred = choosePlayback(info, capabilities, failedMethod, quality, burnsSubtitle = subtitle != null)
     val copiedSegments = when {
         info.video == null || !preferred.copyVideo -> null
         else -> findKeyframes()?.let { planCopiedSegments(it, info.runtime, info.video.start) }
@@ -113,9 +118,10 @@ internal suspend fun createStreamPlan(
                 // More doesn't help when the player only supports smaller video than the quality.
                 val isSmaller = quality != null && limit.scaleFor(video) < quality.scaleFor(video)
                 val most = quality?.bitrate ?: ceiling ?: Int.MAX_VALUE
-                if (quality == null || isSmaller) minOf(usefulBitrate(video, limit), most) else most
+                if (quality == null || isSmaller) minOf(usefulBitrate(video, limit, subtitle), most) else most
             }
         },
+        subtitle = subtitle,
     )
     return if (plan.isHeaderInSegment && !plan.hasAudioInEverySegment()) {
         plan.copy(copyAudio = false, reasons = plan.reasons + PlaybackReason.AUDIO_CODEC)

@@ -202,6 +202,7 @@ class PlaybackSessionTest :
                         replaces = "previous",
                         failedMethod = PlaybackMethod.HLS_COPY,
                         quality = VideoQuality(720, 4_000_000),
+                        burnsSubtitles = true,
                     )
                 handle.initialPlaybackState.await()
                 handle.token shouldBe "token"

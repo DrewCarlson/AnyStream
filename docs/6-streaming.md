@@ -55,10 +55,28 @@ These subtitles can be shown:
 - **Files** next to the video or in a `Subs` or `Subtitles` folder there, such as `Movie.en.srt`, `Movie.en.forced.srt` or
   `Subs/English.srt`. SRT, ASS, SSA and WebVTT files are supported.
 
-ASS subtitles are shown with simplified styles. Image subtitles, such as those of Blu-rays and DVDs, are listed but
-can't be shown yet. Subtitles are not visible in picture-in-picture or with AirPlay.
+ASS subtitles are shown with simplified styles. Text subtitles are not visible in picture-in-picture or with AirPlay.
 
-Embedded subtitles are extracted when they are first needed and kept in the `subtitles` folder of the data path.
+Embedded text subtitles are extracted when they are first needed and kept in the `subtitles` folder of the data path.
+
+### Image Subtitles
+
+The subtitles of Blu-rays (PGS), DVDs (VobSub) and TV recordings (DVB) are pictures. They work when they are inside the
+video file, but not as separate `.sup`, `.idx` or `.sub` files.
+
+The server draws them into the video, which has a cost:
+
+- The video is always transcoded, even if your device could play the original. This needs as much from the server as any
+  other video transcode, and HDR is converted to normal colors. The audio is kept if possible.
+- The file is read twice at the same time, which matters when it is on slow or remote storage.
+- Turning them on or off, or switching to another one, restarts the stream at the same position.
+- Black bars that were cut off are added back, as subtitles can be inside of them.
+- After skipping into the middle of a subtitle that is shown for more than 30 seconds, it can be missing.
+
+Because of this, text subtitles in any of your languages are preferred. Without them, image subtitles are used by
+themselves when your settings ask for full subtitles. Those for foreign parts are only used when the video is
+transcoded anyway. One that you choose yourself is remembered like all others, but other episodes use text if they have
+it in the same language.
 
 ## Supported Codecs
 

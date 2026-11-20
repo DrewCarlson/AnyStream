@@ -35,4 +35,6 @@ data class PlaybackRequest(
     val tracks: TrackChoice? = null,
     /** The most the video may use, null for the original quality. */
     val quality: VideoQuality? = null,
+    /** Whether the player understands [PlaybackSource.burnedSubtitle], servers don't draw image subtitles for others. */
+    val burnsSubtitles: Boolean = false,
 )

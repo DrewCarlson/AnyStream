@@ -67,8 +67,11 @@ class PlayerTracks(
         /** The [SubtitleTrack.id] that is shown. */
         val subtitleTrack: String? = null,
         val subtitleStatus: SubtitleStatus = SubtitleStatus.READY,
+        val canBurnSubtitles: Boolean = false,
     ) {
         val hasChoice: Boolean get() = audio.size > 1 || subtitles.isNotEmpty()
+
+        fun canShow(track: SubtitleTrack): Boolean = !track.isImage || canBurnSubtitles
     }
 
     enum class SubtitleStatus { LOADING, READY, FAILED }
@@ -109,10 +112,17 @@ class PlayerTracks(
     ) {
         session = token?.let { Session(mediaLinkId, it, position) }
         val previousTrack = _state.value.subtitleTrack
+        val images = source.subtitleTracks.filter(SubtitleTrack::isImage).map(SubtitleTrack::id)
+        // Without the picture there is nothing to show, so an image that wasn't drawn isn't active.
+        val missingImages = images - setOfNotNull(source.burnedSubtitle)
+        val showable = source.subtitleTracks.map(SubtitleTrack::id) - missingImages + listOf(null, TrackChoice.NO_SUBTITLES)
+        // The file of chosen subtitles can be gone, and the server has selected others then.
+        if (choice?.subtitleTrack !in showable) choice = choice?.copy(subtitleTrack = null)
+        val sourceTrack = source.subtitleTrack.takeUnless { it in missingImages }
         // The user can have chosen another one after the request was sent.
         val chosenTrack = choice?.subtitleTrack
         val subtitleTrack = when (chosenTrack) {
-            null -> source.subtitleTrack
+            null -> sourceTrack
             TrackChoice.NO_SUBTITLES -> null
             else -> chosenTrack
         }
@@ -122,9 +132,10 @@ class PlayerTracks(
                 audioTrack = source.audioTrack,
                 subtitles = source.subtitleTracks,
                 subtitleTrack = subtitleTrack,
+                canBurnSubtitles = source.canBurnSubtitles,
             )
         }
-        if (subtitleTrack != source.subtitleTrack) remember()
+        if (subtitleTrack != sourceTrack) remember()
         if (subtitleTrack != previousTrack || !hasAllCues) loadCues(keepsCues = subtitleTrack == previousTrack)
     }
 
@@ -132,6 +143,12 @@ class PlayerTracks(
     fun end() {
         session = null
         loadJob?.cancel()
+    }
+
+    /** Playback has ended with an error, which drawing the subtitles can have caused. */
+    fun fail() {
+        end()
+        if (_state.value.run { isImage(subtitleTrack) }) setStatus(SubtitleStatus.FAILED)
     }
 
     /** @return whether a new session has to be started. */
@@ -142,14 +159,28 @@ class PlayerTracks(
         return true
     }
 
-    /** Show the subtitles with this [id], or none. */
-    fun chooseSubtitles(id: String?) {
+    /**
+     * Show the subtitles with this [id], or none.
+     *
+     * @return whether a new session has to be started, because images are part of the picture.
+     */
+    fun chooseSubtitles(id: String?): Boolean {
         val current = _state.value
-        if (id == current.subtitleTrack && current.subtitleStatus != SubtitleStatus.FAILED) return
+        if (id == current.subtitleTrack && current.subtitleStatus != SubtitleStatus.FAILED) return false
+        if (current.subtitles.any { it.id == id && !current.canShow(it) }) return false
         choice = (choice ?: TrackChoice()).copy(subtitleTrack = id ?: TrackChoice.NO_SUBTITLES)
         _state.update { it.copy(subtitleTrack = id) }
+        // A session that is still starting could draw what was wanted before.
+        if (session == null || current.isImage(id) || current.isImage(current.subtitleTrack)) {
+            loadJob?.cancel()
+            hasAllCues = false
+            cues.value = emptyList()
+            setStatus(if (id == null) SubtitleStatus.READY else SubtitleStatus.LOADING)
+            return true
+        }
         remember()
         loadCues(keepsCues = false)
+        return false
     }
 
     /** What to show, also between the reported [positions] while [isAdvancing]. */
@@ -241,6 +272,8 @@ class PlayerTracks(
             if (session.position() - loadedPosition !in -CHECK_INTERVAL..RELOAD_INTERVAL * 2) return
         }
     }
+
+    private fun State.isImage(id: String?): Boolean = subtitles.any { it.id == id && it.isImage }
 
     private fun setStatus(status: SubtitleStatus) = _state.update { it.copy(subtitleStatus = status) }
 }

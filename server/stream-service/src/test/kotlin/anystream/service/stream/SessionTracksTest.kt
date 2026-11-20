@@ -19,6 +19,7 @@ package anystream.service.stream
 
 import anystream.db.TitleTracks
 import anystream.models.AudioTrack
+import anystream.models.MediaLinkId
 import anystream.models.SubtitleMode
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
@@ -42,15 +43,20 @@ class SessionTracksTest :
             SubtitleTrack("german", "subrip", language = "deu"),
         )
 
+        val file = MediaLinkId("file")
+
         fun wishes(
             choice: TrackChoice = TrackChoice(),
             remembered: TitleTracks = TitleTracks(),
             preferences: TrackPreferences = TrackPreferences(),
-        ) = TrackWishes(choice, remembered, preferences)
+        ) = TrackWishes(file, choice, remembered, preferences)
 
-        fun TrackWishes.choose(): Pair<Int?, String?> {
+        fun TrackWishes.choose(
+            tracks: List<SubtitleTrack> = subtitles.filterNot { it.isImage },
+            isVideoEncoded: Boolean = false,
+        ): Pair<Int?, String?> {
             val chosen = chooseAudio(audio)
-            return chosen?.index to chooseSubtitle(subtitles, chosen)?.id
+            return chosen?.index to chooseSubtitle(tracks, chosen, isVideoEncoded)?.id
         }
 
         test("the choice in the player wins over remembered tracks, and those over languages") {
@@ -79,13 +85,49 @@ class SessionTracksTest :
 
         test("only what was chosen is remembered") {
             val tracks = SessionTracks(audio, subtitles, subtitle = null, subtitleFiles = emptyMap())
-            val withAudio = tracks.remember(TrackChoice(audioTrack = 1), TitleTracks())
+            val withAudio = tracks.remember(TrackChoice(audioTrack = 1), TitleTracks(), file)
             withAudio shouldBe TitleTracks(audio = audio[1])
-            val hidden = tracks.remember(TrackChoice(subtitleTrack = TrackChoice.NO_SUBTITLES), withAudio)
+            val hidden = tracks.remember(TrackChoice(subtitleTrack = TrackChoice.NO_SUBTITLES), withAudio, file)
             hidden shouldBe TitleTracks(audio = audio[1], hidesSubtitles = true)
-            tracks.remember(TrackChoice(audioTrack = 0), hidden) shouldBe TitleTracks(audio[0], hidesSubtitles = true)
-            tracks.remember(TrackChoice(subtitleTrack = "full"), hidden) shouldBe TitleTracks(audio[1], subtitles[2])
-            tracks.remember(TrackChoice(9, "unknown"), hidden) shouldBe hidden
+            tracks.remember(TrackChoice(audioTrack = 0), hidden, file) shouldBe TitleTracks(audio[0], hidesSubtitles = true)
+            tracks.remember(TrackChoice(subtitleTrack = "full"), hidden, file) shouldBe TitleTracks(audio[1], subtitles[2])
+            tracks.remember(TrackChoice(9, "unknown"), hidden, file) shouldBe hidden
+        }
+
+        test("a chosen image is remembered for its file, others rather show text") {
+            val pictures = subtitles[0]
+            val tracks = SessionTracks(audio, subtitles, subtitle = null, subtitleFiles = emptyMap())
+            val remembered = tracks.remember(TrackChoice(subtitleTrack = "pictures"), TitleTracks(hidesSubtitles = true), file)
+            remembered shouldBe TitleTracks(subtitle = pictures, imageSubtitleFile = file)
+            tracks.remember(TrackChoice(audioTrack = 1), remembered, MediaLinkId("other")) shouldBe remembered.copy(audio = audio[1])
+            tracks.remember(TrackChoice(subtitleTrack = "full"), remembered, file) shouldBe TitleTracks(subtitle = subtitles[2])
+
+            wishes(TrackChoice(subtitleTrack = "pictures")).choose(subtitles).second shouldBe "pictures"
+            wishes(remembered = remembered).choose(subtitles).second shouldBe "pictures"
+            val otherFile = remembered.copy(imageSubtitleFile = MediaLinkId("other"))
+            wishes(remembered = otherFile).choose(subtitles).second shouldBe "full"
+            wishes(remembered = otherFile).choose(listOf(pictures, subtitles[3])).second shouldBe "pictures"
+            // Text for another purpose is no replacement.
+            wishes(remembered = otherFile).choose(subtitles.take(2)).second shouldBe "pictures"
+        }
+
+        test("remembered text is only replaced by an image when the video is encoded anyway") {
+            val remembered = TitleTracks(subtitle = SubtitleTrack("other", "subrip", language = "en"))
+            val tracks = listOf(subtitles[0], subtitles[3])
+            wishes(remembered = remembered).choose(tracks).second shouldBe null
+            wishes(remembered = remembered).choose(tracks, isVideoEncoded = true).second shouldBe "pictures"
+            wishes(remembered = remembered).choose(subtitles, isVideoEncoded = true).second shouldBe "full"
+        }
+
+        test("the remembered language wins when an image is drawn anyway") {
+            val remembered = TitleTracks(subtitle = SubtitleTrack("other", "subrip", language = "en"))
+            val german = TrackPreferences(subtitleLanguages = listOf("de"), subtitleMode = SubtitleMode.ALWAYS)
+            val germanPictures = subtitles[0].copy(id = "german pictures", language = "deu")
+            val wishes = wishes(remembered = remembered, preferences = german)
+            wishes.choose(listOf(germanPictures, subtitles[0])).second shouldBe "pictures"
+            wishes.choose(listOf(germanPictures)).second shouldBe "german pictures"
+            // Text needs no encoding.
+            wishes.choose(listOf(subtitles[3], subtitles[0])).second shouldBe "german"
         }
 
         test("subtitles belong to the closest video") {

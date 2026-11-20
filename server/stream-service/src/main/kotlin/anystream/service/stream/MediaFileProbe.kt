@@ -20,7 +20,10 @@ package anystream.service.stream
 import anystream.di.ServerScope
 import anystream.models.DynamicRange
 import anystream.models.SubtitleTrack
+import anystream.service.stream.encoding.ImageSubtitle
+import anystream.service.stream.encoding.findImageSubtitle
 import anystream.service.stream.subtitle.findEmbeddedSubtitles
+import anystream.service.stream.subtitle.streamIndex
 import anystream.service.stream.subtitle.toAudioTrack
 import com.github.kokorin.jaffree.LogLevel
 import com.github.kokorin.jaffree.StreamType
@@ -84,6 +87,9 @@ data class MediaInfo(
     /** Without an index, seeking isn't accurate enough to copy video. */
     val hasIndex: Boolean = formats.any(INDEXED_CONTAINERS::contains)
 
+    /** The position of a subtitle depends on the size of the video. */
+    val canBurnSubtitles: Boolean = video?.width != null && video.height != null
+
     val isSeekAccurate: Boolean = hasIndex && start.absoluteValue <= TIME_TOLERANCE
 
     data class VideoTrack(
@@ -105,6 +111,8 @@ data class MediaInfo(
         val isInterlaced: Boolean = false,
         /** In degrees, decoders don't apply it. */
         val rotation: Int = 0,
+        /** The width of a pixel relative to its height, before the [rotation]. */
+        val pixelAspect: Double = 1.0,
         /** Can be too high when the bitrate of an audio track isn't known. */
         val bitrate: Long? = null,
     )
@@ -157,6 +165,13 @@ class MediaFileProbe(
             null
         }
     }
+
+    /** What is needed to draw [track] into the video, only for image subtitles inside of the file. */
+    suspend fun findImageSubtitle(
+        path: Path,
+        info: MediaInfo,
+        track: SubtitleTrack,
+    ): ImageSubtitle = findImageSubtitle(ffprobe, path, info, checkNotNull(track.streamIndex()), track.codec)
 
     /**
      * Find a keyframe near every [interval] by seeking, without reading the whole file.
@@ -286,6 +301,7 @@ class MediaFileProbe(
                     dynamicRange = dynamicRange,
                     isInterlaced = fieldOrder in INTERLACED_FIELD_ORDERS,
                     rotation = sideDataList.orEmpty().firstNotNullOfOrNull { it.rotation } ?: 0,
+                    pixelAspect = sampleAspectRatio?.toDouble()?.takeIf { it.isFinite() && it > 0 } ?: 1.0,
                     bitrate = findBitrate(usesTags)
                         ?: bitrate?.minus(audioStreams.sumOf { it.findBitrate(usesTags) ?: 0 })?.takeIf { it > 0 },
                 )
