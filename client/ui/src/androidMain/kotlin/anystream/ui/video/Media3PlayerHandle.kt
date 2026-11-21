@@ -20,9 +20,12 @@ package anystream.ui.video
 import android.content.Context
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.net.toUri
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -33,6 +36,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.session.MediaSession
 import anystream.client.AnyStreamClient
 import anystream.models.ClientCapabilities
 import anystream.models.PlaybackMethod
@@ -41,7 +45,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -54,6 +60,16 @@ private val trackSelectionParameters = DefaultTrackSelector.Parameters
     .setConstrainAudioChannelCountToDeviceCapabilities(false)
     .build()
 
+/** Pauses other apps, and this one when they need the sound. */
+private val audioAttributes = AudioAttributes
+    .Builder()
+    .setUsage(C.USAGE_MEDIA)
+    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+    .build()
+
+/** Like the buttons of the player. */
+private const val SYSTEM_SKIP_MS = 10_000L
+
 @OptIn(UnstableApi::class)
 class Media3PlayerHandle(
     private val context: Context,
@@ -62,7 +78,22 @@ class Media3PlayerHandle(
     val player = ExoPlayer
         .Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
         .setTrackSelector(DefaultTrackSelector(context, trackSelectionParameters))
+        .setAudioAttributes(audioAttributes, true)
+        .setHandleAudioBecomingNoisy(true)
+        .setSeekBackIncrementMs(SYSTEM_SKIP_MS)
+        .setSeekForwardIncrementMs(SYSTEM_SKIP_MS)
+        // A long call is no error.
+        .setStuckSuppressedDetectionTimeoutMs(Int.MAX_VALUE)
         .build()
+
+    override val isInPictureInPicture = MutableStateFlow(false)
+
+    private val sessionPlayer = SessionPlayer(this)
+
+    // The IDs of all sessions in the process have to differ, and two players can exist for a moment.
+    private val mediaSession = MediaSession.Builder(context, sessionPlayer).setId(UUID.randomUUID().toString()).build()
+
+    private var metadata = MediaMetadata.EMPTY
 
     private var updateStateJob: Job? = null
 
@@ -102,6 +133,10 @@ class Media3PlayerHandle(
             reason: Int,
         ) {
             emitPlayWhenReady(playWhenReady)
+        }
+
+        override fun onPlaybackSuppressionReasonChanged(reason: Int) {
+            emitInterrupted(reason != Player.PLAYBACK_SUPPRESSION_REASON_NONE)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -164,8 +199,9 @@ class Media3PlayerHandle(
     }
 
     override fun play() {
-        emitPlayWhenReady(true)
         player.playWhenReady = true
+        // It stays paused during a call.
+        emitPlayWhenReady(player.playWhenReady)
     }
 
     override fun pause() {
@@ -182,6 +218,26 @@ class Media3PlayerHandle(
     override fun seekTo(position: Duration) {
         player.seekTo(position.inWholeMilliseconds)
         emitProgress(position)
+    }
+
+    /** Pauses once the player can't be seen anymore, and the system can't start it again until then. */
+    internal fun setVisible(isVisible: Boolean) {
+        sessionPlayer.isEnabled = isVisible
+        if (!isVisible) pause()
+    }
+
+    override fun setNowPlaying(nowPlaying: PlayerHandle.NowPlaying?) {
+        sessionPlayer.nowPlaying = nowPlaying
+        metadata = MediaMetadata
+            .Builder()
+            .setTitle(nowPlaying?.title)
+            .setArtist(nowPlaying?.subtitle)
+            .setArtworkUri(nowPlaying?.artworkUrl?.toUri())
+            .build()
+        val mediaItem = player.currentMediaItem ?: return
+        if (mediaItem.mediaMetadata != metadata) {
+            player.replaceMediaItem(0, mediaItem.buildUpon().setMediaMetadata(metadata).build())
+        }
     }
 
     override suspend fun capabilities(): ClientCapabilities =
@@ -207,6 +263,7 @@ class Media3PlayerHandle(
             .Builder()
             .setUri(source.url)
             .setMimeType(mimeType)
+            .setMediaMetadata(metadata)
             .build()
         player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
         player.playWhenReady = playWhenReadyFlow.value
@@ -222,6 +279,7 @@ class Media3PlayerHandle(
 
     override fun dispose() {
         super.dispose()
+        mediaSession.release()
         player.release()
     }
 }

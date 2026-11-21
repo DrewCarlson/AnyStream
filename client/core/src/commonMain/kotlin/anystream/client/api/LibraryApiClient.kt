@@ -337,6 +337,6 @@ class LibraryApiClient(
     }
 
     suspend fun generatePreview(mediaLinkId: MediaLinkId): Boolean {
-        return core.http.get("/api/medialink/${mediaLinkId.value}/generate-preview").status == OK
+        return core.http.post("/api/medialink/${mediaLinkId.value}/generate-preview").status == OK
     }
 }

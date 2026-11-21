@@ -26,7 +26,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 @Composable
-actual fun EnableFullscreen(isUserRequested: Boolean) {
+actual fun EnableFullscreen(
+    isUserRequested: Boolean,
+    areControlsVisible: Boolean,
+) {
     val activity = LocalActivity.current ?: return
     DisposableEffect("enable-fullscreen") {
         val originalOrientation = activity.requestedOrientation

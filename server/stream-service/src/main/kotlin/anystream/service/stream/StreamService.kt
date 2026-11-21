@@ -218,6 +218,7 @@ class StreamService(
                     outputDir = transcodePath.resolve(session.state.id.value),
                     plan = plan,
                     startAt = session.state.position,
+                    maxVideoEncodings = queries.fetchMaxVideoEncodings(),
                 )
             }
             if (!isSessionActive(session)) throw StreamStartException("The stream was stopped")

@@ -37,7 +37,6 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val app = application as anystream.android.App
-        appGraph.activityProvider.set(this)
         installSplashScreen()
         enableEdgeToEdge(
             // The app is always dark, whatever the system uses.
@@ -45,6 +44,9 @@ open class MainActivity : AppCompatActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        // Started again from the recent apps, the intent has been handled before.
+        val isFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !isFromHistory) handleAuthResult(intent)
         onBackPressedDispatcher.addCallback(this) {
             if (!app.appModels.value.appUiModel
                     .goBack()
@@ -61,13 +63,22 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        appGraph.activityProvider.set(this)
+    }
+
     override fun onDestroy() {
-        appGraph.activityProvider.clear()
+        appGraph.activityProvider.clear(this)
         super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        handleAuthResult(intent)
+    }
+
+    private fun handleAuthResult(intent: Intent) {
         intent.data?.let { uri ->
             if (uri.scheme == "anystream") {
                 appGraph.oidcLauncher.onAuthResult(uri.toString())

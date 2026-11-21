@@ -48,6 +48,9 @@ interface StreamServiceQueries {
         tracks: TitleTracks,
     )
 
+    /** How many streams may encode video at the same time, 0 for no limit. */
+    suspend fun fetchMaxVideoEncodings(): Int
+
     suspend fun fetchPlaybackState(
         mediaLinkId: MediaLinkId,
         userId: UserId,

@@ -20,7 +20,6 @@ package anystream
 import anystream.config.AnyStreamConfig
 import anystream.data.UserSession
 import anystream.db.*
-import anystream.jobs.registerJobs
 import anystream.models.MediaKind
 import anystream.models.Permission
 import anystream.modules.installStatusPages
@@ -53,9 +52,11 @@ import io.ktor.server.sessions.*
 import io.ktor.server.websocket.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import net.mamoe.yamlkt.Yaml
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
 import org.slf4j.event.Level
@@ -129,6 +130,7 @@ fun Application.module(serverGraph: ServerGraph) {
 
     check(runMigrations(config.databaseUrl, log))
     logConfiguration(config)
+    runCatching { serverGraph.processRegistry.killOrphans() }
     runBlocking {
         serverGraph.libraryBootstrap.initializeLibraries(
             buildMap {
@@ -146,14 +148,18 @@ fun Application.module(serverGraph: ServerGraph) {
     }
     // The first player would have to wait for the result otherwise.
     applicationScope.launch { serverGraph.encoderDetector.findEncoders() }
+    val previews = applicationScope.launch(Dispatchers.IO) { serverGraph.previewScheduler.run() }
+    // Raised before requests have ended. Ctrl+C also ends the ffmpeg of the current video, so the next one would start.
+    monitor.subscribe(ApplicationStopPreparing) { previews.cancel() }
     monitor.subscribe(ApplicationStopping) {
         runBlocking {
+            // ffmpeg would outlive the server.
+            withTimeoutOrNull(5.seconds) { previews.cancelAndJoin() }
             runCatching { serverGraph.workerSupervisor.stop() }
             runCatching { serverGraph.fileSystemWatcher.stop() }
             runCatching { serverGraph.streamService.stopAll() }
         }
     }
-    registerJobs()
 
     install(TrafficMeter) {
         meter = serverGraph.trafficMeter
@@ -177,7 +183,8 @@ fun Application.module(serverGraph: ServerGraph) {
             priority = 10.0
             minimumSize(1024)
         }
-        excludeContentType(ContentType.Video.Any)
+        // Pictures for seeking have no type of their own.
+        excludeContentType(ContentType.Video.Any, ContentType.Application.OctetStream)
     }
 
     install(CORS) {

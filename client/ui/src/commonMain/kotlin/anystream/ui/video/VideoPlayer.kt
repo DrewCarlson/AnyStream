@@ -17,19 +17,12 @@
  */
 package anystream.ui.video
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDropDown
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,19 +30,27 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import anystream.client.AnyStreamClient
+import anystream.models.MediaItem
 import anystream.models.MediaLinkId
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
@@ -59,20 +60,23 @@ import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.player.findAdjacentEpisodes
 import anystream.ui.LocalAppGraph
-import anystream.ui.generated.resources.*
 import anystream.ui.util.EnableFullscreen
+import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.PLAYER_CONTROLS_VISIBILITY
-import anystream.ui.util.noRippleClickable
-import anystream.util.formatted
+import anystream.ui.util.isScreenReaderOn
+import anystream.ui.util.isTelevision
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import org.jetbrains.compose.resources.painterResource
-import kotlin.time.Duration
 
-/** Subtitles are kept above the controls. */
-private val CONTROLS_HEIGHT = 142.dp
+/** After seeking with a key. */
+private const val POSITION_VISIBILITY = 2 * 1000L
 
-private const val PLAYBACK_OPTIONS = "Playback options"
+/** Between the controls and what is above them. */
+private val CONTROLS_MARGIN = 12.dp
+
+private const val ARTWORK_WIDTH = 600
+
+private enum class Controls { NONE, POSITION, ALL }
 
 @Composable
 internal fun VideoPlayer(
@@ -84,70 +88,272 @@ internal fun VideoPlayer(
     val viewModelStoreOwner = rememberViewModelStoreOwner()
     val playerViewModel = viewModel(viewModelStoreOwner) { PlayerViewModel(playerHandle = appGraph.playerHandle()) }
     val playerHandle = playerViewModel.playerHandle
-    var shouldShowControls by remember { mutableStateOf(true) }
-    var scrubbed by remember { mutableStateOf<Float?>(null) }
-    var isChoosingTracks by remember { mutableStateOf(false) }
-    val tracks by playerHandle.tracksFlow.collectAsState()
-    val qualities by playerHandle.qualitiesFlow.collectAsState()
-    val hasOptions = tracks.hasChoice || qualities.options.isNotEmpty()
-    val cues by playerHandle.cuesFlow.collectAsState()
-    val isPlaying by playerHandle.playWhenReadyFlow.collectAsState()
-    val playerState by playerHandle.stateFlow.collectAsState()
-    val errorMessage by playerHandle.errorMessageFlow.collectAsState()
-    val hasEnded = playerState == PlayerHandle.State.ENDED
     val metadata by produceState<MediaLookupResponse?>(null, model.mediaLinkId) {
         value = null
         value = fetchMetadata(appGraph.client, model.mediaLinkId)
     }
-    val title = remember(metadata) { metadata?.playerTitle() }
+    val item = remember(metadata) { metadata?.toPlayedItem() }
     val episodes by produceState(AdjacentEpisodes(), metadata) {
         value = AdjacentEpisodes()
         value = appGraph.client.library.findAdjacentEpisodes(metadata)
-    }
-
-    EnableFullscreen(isUserRequested = false)
-
-    LaunchedEffect(hasEnded) {
-        if (hasEnded) shouldShowControls = true
-    }
-
-    val isScrubbing = scrubbed != null
-    LaunchedEffect(shouldShowControls, isPlaying, hasEnded, isScrubbing) {
-        if (shouldShowControls && isPlaying && !hasEnded && !isScrubbing) {
-            delay(PLAYER_CONTROLS_VISIBILITY)
-            shouldShowControls = false
-        }
     }
 
     LaunchedEffect(model.mediaLinkId) {
         playerHandle.loadMediaLink(model.mediaLinkId)
     }
 
+    val imageProvider = LocalImageProvider.current
+    val currentOnPlayEpisode by rememberUpdatedState(model.onPlayEpisode)
+    LaunchedEffect(playerHandle, item, episodes) {
+        val nowPlaying = item?.let {
+            PlayerHandle.NowPlaying(
+                title = it.contentTitle,
+                subtitle = it.subtitles.joinToString(" · ").ifEmpty { null },
+                artworkUrl = imageProvider.url("poster", it.rootMetadataId ?: it.mediaId, ARTWORK_WIDTH),
+                onPrevious = episodes.previous?.let { episode -> { currentOnPlayEpisode(episode.mediaLinkId) } },
+                onNext = episodes.next?.let { episode -> { currentOnPlayEpisode(episode.mediaLinkId) } },
+            )
+        }
+        playerHandle.setNowPlaying(nowPlaying)
+    }
+
+    PlayerScreen(
+        playerHandle = playerHandle,
+        mediaLinkId = model.mediaLinkId,
+        title = item?.let { listOf(it.contentTitle) + it.subtitles }?.joinToString(" · "),
+        episodes = episodes,
+        onClose = model.onClose,
+        onPlayEpisode = model.onPlayEpisode,
+        modifier = modifier,
+    ) {
+        PlatformVideoPlayer(playerHandle = playerHandle, modifier = Modifier.fillMaxSize())
+    }
+}
+
+/** @param picture draws what [playerHandle] plays. */
+@Composable
+internal fun PlayerScreen(
+    playerHandle: PlayerHandle,
+    mediaLinkId: MediaLinkId,
+    title: String?,
+    episodes: AdjacentEpisodes,
+    onClose: () -> Unit,
+    onPlayEpisode: (MediaLinkId) -> Unit,
+    modifier: Modifier = Modifier,
+    isTelevision: Boolean = isTelevision(),
+    isScreenReaderOn: Boolean = isScreenReaderOn(),
+    picture: @Composable () -> Unit,
+) {
+    var requestedControls by remember { mutableStateOf(Controls.ALL) }
+    // Changes whenever the user does something, so the controls stay longer.
+    var interactions by remember { mutableIntStateOf(0) }
+    // Then something always needs the focus.
+    var usesKeys by remember { mutableStateOf(isTelevision) }
+    var isFullscreen by remember { mutableStateOf(false) }
+    var isChoosingTracks by remember { mutableStateOf(false) }
+    var dragged by remember { mutableStateOf<Float?>(null) }
+    val keySeek = remember(mediaLinkId) { KeySeek() }
+    val tracks by playerHandle.tracksFlow.collectAsState()
+    val qualities by playerHandle.qualitiesFlow.collectAsState()
+    val hasOptions = tracks.hasChoice || qualities.options.isNotEmpty()
+    val cues by playerHandle.cuesFlow.collectAsState()
+    val isPlaying by playerHandle.playWhenReadyFlow.collectAsState()
+    val playerState by playerHandle.stateFlow.collectAsState()
+    val duration by playerHandle.durationFlow.collectAsState()
+    val errorMessage by playerHandle.errorMessageFlow.collectAsState()
+    val isInPictureInPicture by playerHandle.isInPictureInPicture.collectAsState()
+    val hasEnded = playerState == PlayerHandle.State.ENDED
+    val hasPanel = isChoosingTracks || errorMessage != null
+    val controls = when {
+        hasPanel || isInPictureInPicture -> Controls.NONE
+        isScreenReaderOn -> Controls.ALL
+        else -> requestedControls
+    }
+    // The position moves out of the picture without the buttons.
+    var areButtonsVisible by remember { mutableStateOf(true) }
+    if (controls != Controls.NONE) areButtonsVisible = controls == Controls.ALL
+    val scrubbed = dragged ?: keySeek.target?.takeIf { duration.isPositive() }?.let { (it / duration).toFloat() }
+
+    EnableFullscreen(isUserRequested = isFullscreen, areControlsVisible = controls == Controls.ALL)
+
+    LaunchedEffect(hasEnded) {
+        if (hasEnded) requestedControls = Controls.ALL
+    }
+
+    val isScrubbing = scrubbed != null
+    LaunchedEffect(requestedControls, isPlaying, hasEnded, isScrubbing, hasPanel, interactions) {
+        if (isScrubbing || hasPanel) return@LaunchedEffect
+        if (requestedControls == Controls.POSITION) {
+            delay(POSITION_VISIBILITY)
+            requestedControls = Controls.NONE
+        } else if (requestedControls == Controls.ALL && isPlaying && !hasEnded) {
+            delay(PLAYER_CONTROLS_VISIBILITY)
+            requestedControls = Controls.NONE
+        }
+    }
+
+    LaunchedEffect(keySeek, keySeek.presses) {
+        if (keySeek.target != null) {
+            delay(KEY_SEEK_DELAY)
+            keySeek.take()?.let(playerHandle::seekByUser)
+        }
+    }
+
+    val focusManager = LocalFocusManager.current
+    val focus = remember { PlayerFocusState() }
+    val pictureFocus = remember { FocusRequester() }
+    val playFocus = remember { FocusRequester() }
+    var isPlayFocusRequested by remember { mutableStateOf(false) }
+    // What had the focus was removed. Without any focus no key would arrive.
+    LaunchedEffect(focus.isLost) {
+        if (focus.isLost) pictureFocus.requestFocus()
+    }
+    LaunchedEffect(controls) {
+        // They still have it while they move out of the picture.
+        if (controls != Controls.ALL && focus.isInControls) pictureFocus.requestFocus()
+    }
+    LaunchedEffect(isPlayFocusRequested, controls) {
+        if (isPlayFocusRequested && controls == Controls.ALL) {
+            playFocus.requestFocus()
+            isPlayFocusRequested = false
+        }
+    }
+
+    fun closeOptions() {
+        isChoosingTracks = false
+        isPlayFocusRequested = usesKeys
+    }
+
+    // A swipe on a phone or a click means to leave the player, keys go back step by step.
+    val canHideControls = usesKeys && controls == Controls.ALL && !hasEnded && !isScreenReaderOn
+
+    fun goBack() {
+        when {
+            isChoosingTracks -> closeOptions()
+            isFullscreen -> isFullscreen = false
+            canHideControls -> requestedControls = Controls.NONE
+            else -> onClose()
+        }
+    }
+
+    // Devices don't report every way to go back as a key.
+    @Suppress("DEPRECATION")
+    BackHandler(enabled = isFullscreen || canHideControls, onBack = { goBack() })
+
+    fun moveKeySeek(
+        isForward: Boolean,
+        isRepeat: Boolean = false,
+    ) = keySeek.move(isForward, isRepeat, playerHandle.progressFlow.value, playerHandle.durationFlow.value)
+
+    fun onAction(
+        action: PlayerAction,
+        isRepeat: Boolean,
+    ) {
+        when (action) {
+            PlayerAction.TOGGLE_PLAYING -> {
+                // Confirms a position that was just chosen.
+                keySeek.take()?.let { return playerHandle.seekByUser(it) }
+                playerHandle.togglePlayingOrReplay()
+                if (!playerHandle.playWhenReadyFlow.value) requestedControls = Controls.ALL
+            }
+
+            PlayerAction.PLAY -> {
+                playerHandle.playOrReplay()
+            }
+
+            PlayerAction.PAUSE -> {
+                playerHandle.pause()
+                requestedControls = Controls.ALL
+            }
+
+            PlayerAction.BACKWARD, PlayerAction.FORWARD -> {
+                moveKeySeek(isForward = action == PlayerAction.FORWARD, isRepeat)
+                if (requestedControls == Controls.NONE) requestedControls = Controls.POSITION
+            }
+
+            PlayerAction.PREVIOUS_EPISODE -> {
+                episodes.previous?.let { onPlayEpisode(it.mediaLinkId) }
+            }
+
+            PlayerAction.NEXT_EPISODE -> {
+                episodes.next?.let { onPlayEpisode(it.mediaLinkId) }
+            }
+
+            PlayerAction.SHOW_CONTROLS -> {
+                requestedControls = Controls.ALL
+                isPlayFocusRequested = true
+            }
+
+            PlayerAction.TOGGLE_FULLSCREEN -> {
+                isFullscreen = !isFullscreen
+            }
+
+            PlayerAction.BACK -> {
+                goBack()
+            }
+        }
+    }
+
+    // References to functions in here equal each other, whatever they have captured.
+    val currentOnAction by rememberUpdatedState { action: PlayerAction, isRepeat: Boolean -> onAction(action, isRepeat) }
+    val keys = remember { PlayerKeys { action, isRepeat -> currentOnAction(action, isRepeat) } }
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
+            .focusRequester(pictureFocus)
+            .onFocusChanged(focus::onPlayerFocusChanged)
+            .onPreviewKeyEvent { event ->
+                if (event.key.isNavigation) usesKeys = true
+                interactions++
+                val target = when {
+                    hasPanel -> PlayerFocus.PANEL
+
+                    // The arrows reach everything around an offer, too.
+                    controls == Controls.ALL && focus.isInPrompt -> PlayerFocus.CONTROLS
+
+                    else -> focus.current
+                }
+                keys.handle(event, target)
+            }.onKeyEvent(focusManager::moveFocus)
+            .focusTarget()
             .then(
                 if (isPlaying && playerState.isActive) Modifier.keepScreenOn() else Modifier,
             ).pointerInput(Unit) {
-                detectTapGestures { shouldShowControls = !shouldShowControls }
+                detectTapGestures {
+                    requestedControls = if (requestedControls == Controls.ALL) Controls.NONE else Controls.ALL
+                }
             }.pointerInput(Unit) {
                 var lastPosition: Offset? = null
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
-                        // Touch moves are part of a tap, which toggles the controls.
-                        if (event.changes.first().type != PointerType.Mouse) continue
+                        val change = event.changes.first()
+                        val isMouse = change.type == PointerType.Mouse
                         when (event.type) {
+                            PointerEventType.Press -> {
+                                usesKeys = false
+                                interactions++
+                            }
+
+                            PointerEventType.Release -> {
+                                interactions++
+                                // Otherwise the keys would act on the button that was clicked.
+                                if (isMouse) pictureFocus.requestFocus()
+                            }
+
                             PointerEventType.Exit -> {
-                                shouldShowControls = false
+                                if (isMouse) requestedControls = Controls.NONE
                             }
 
                             PointerEventType.Move -> {
-                                val change = event.changes.first()
-                                if (lastPosition != change.position) {
-                                    shouldShowControls = true
+                                // Touch moves are part of a tap, which toggles the controls.
+                                if (isMouse && lastPosition != change.position) {
+                                    usesKeys = false
+                                    interactions++
+                                    requestedControls = Controls.ALL
                                     lastPosition = change.position
                                 }
                             }
@@ -160,223 +366,107 @@ internal fun VideoPlayer(
                 }
             },
     ) {
-        PlatformVideoPlayer(
-            playerHandle = playerHandle,
-            modifier = Modifier
-                .fillMaxSize(),
-        )
+        picture()
 
-        Subtitles(cues = cues, bottomInset = if (shouldShowControls) CONTROLS_HEIGHT else 0.dp)
+        var controlsHeight by remember { mutableStateOf(0.dp) }
+        Subtitles(cues = cues, bottomInset = if (controls == Controls.NONE) 0.dp else controlsHeight)
 
-        if (playerState == PlayerHandle.State.BUFFERING) {
+        if (playerState == PlayerHandle.State.BUFFERING && !isInPictureInPicture) {
             CircularProgressIndicator(color = Color.White)
         }
 
-        errorMessage?.let { message ->
-            PlayerPanel(message) {
-                Button(onClick = playerHandle::retry) { Text("Retry", color = Color.White) }
+        errorMessage?.takeUnless { isChoosingTracks || isInPictureInPicture }?.let { message ->
+            val retryFocus = remember { FocusRequester() }
+            PlayerPanel(message, Modifier.initialFocus(retryFocus, isWanted = usesKeys)) {
+                Button(
+                    onClick = playerHandle::retry,
+                    modifier = Modifier.focusRequester(retryFocus).focusBorder(ButtonDefaults.shape),
+                ) { Text("Retry", color = Color.White) }
                 // Another audio track or a lower quality can work.
                 if (hasOptions) {
-                    OutlinedButton(onClick = { isChoosingTracks = true }) { Text(PLAYBACK_OPTIONS, color = Color.White) }
+                    OutlinedButton(onClick = { isChoosingTracks = true }, modifier = Modifier.focusBorder(ButtonDefaults.shape)) {
+                        Text(PLAYBACK_OPTIONS, color = Color.White)
+                    }
                 }
-                OutlinedButton(onClick = model.onClose) { Text("Close", color = Color.White) }
-            }
-        }
-
-        key(model.mediaLinkId) {
-            episodes.next?.let { next ->
-                NextEpisodePrompt(
-                    playerHandle = playerHandle,
-                    next = next,
-                    isBlocked = isChoosingTracks || errorMessage != null,
-                    onPlay = { model.onPlayEpisode(next.mediaLinkId) },
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = CONTROLS_HEIGHT),
-                )
-            }
-        }
-
-        // Top bar controls
-        AnimatedVisibility(
-            visible = shouldShowControls && errorMessage == null,
-            modifier = Modifier
-                .align(Alignment.TopCenter),
-            enter = slideInVertically { -it },
-            exit = slideOutVertically { -it },
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF181A20).copy(alpha = 0.6f))
-                    .padding(WindowInsets.statusBars.asPaddingValues())
-                    .padding(26.dp),
-                horizontalArrangement = Arrangement.spacedBy(26.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Image(
-                    Icons.Rounded.ArrowDropDown,
-                    colorFilter = ColorFilter.tint(Color.White),
-                    contentDescription = "Pause and minimize player",
-                    modifier = Modifier
-                        .size(38.dp)
-                        .noRippleClickable(onClick = model.onClose),
-                )
-
-                Text(
-                    text = title.orEmpty(),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-
-                if (hasOptions) {
-                    Image(
-                        Icons.Rounded.Settings,
-                        colorFilter = ColorFilter.tint(Color.White),
-                        contentDescription = PLAYBACK_OPTIONS,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .noRippleClickable { isChoosingTracks = true },
-                    )
-                }
-
-                Image(
-                    Icons.Rounded.Close,
-                    colorFilter = ColorFilter.tint(Color.White),
-                    contentDescription = "Stop playback and close player",
-                    modifier = Modifier
-                        .size(38.dp)
-                        .rotate(180f)
-                        .noRippleClickable(onClick = model.onClose),
-                )
-            }
-        }
-
-        // Bottom bar controls
-        AnimatedVisibility(
-            visible = shouldShowControls && errorMessage == null,
-            modifier = Modifier
-                .padding(WindowInsets.navigationBars.asPaddingValues())
-                .align(Alignment.BottomCenter),
-            enter = slideInVertically { it },
-            exit = slideOutVertically { it },
-        ) {
-            val enabledAlpha = 0.8f
-            val disabledAlpha = 0.5f
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF181A20).copy(alpha = 0.6f))
-                    .padding(bottom = 20.dp),
-            ) {
-                val progressPercent by playerHandle.progressPercentFlow.collectAsState()
-                val bufferProgressPercent by playerHandle.bufferProgressPercentFlow.collectAsState()
-                SeekBar(
-                    progress = progressPercent,
-                    buffered = bufferProgressPercent,
-                    scrubbed = scrubbed,
-                    onScrub = { scrubbed = it },
-                    onSeek = playerHandle::seekToPercent,
-                )
-
-                // Progress labels
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 6.dp),
-                ) {
-                    val currentProgress by playerHandle.progressFlow.collectAsState()
-                    val currentDuration by playerHandle.durationFlow.collectAsState()
-
-                    Text(
-                        text = (scrubbed?.let { currentDuration * it.toDouble() } ?: currentProgress).formatted(),
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-
-                    Spacer(Modifier.weight(1f))
-
-                    Text(
-                        text = currentDuration.formatted(),
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 30.dp),
-                    horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val canSkipForward by playerHandle.canSkipForward.collectAsState()
-                    val canSkipBackward by playerHandle.canSkipBackward.collectAsState()
-
-                    val hasOtherEpisodes = episodes != AdjacentEpisodes()
-                    if (hasOtherEpisodes) EpisodeSkipButton(episodes.previous, isNext = false) { model.onPlayEpisode(it.mediaLinkId) }
-
-                    // Backward button
-                    Image(
-                        painter = painterResource(Res.drawable.ic_backward),
-                        colorFilter = ColorFilter.tint(Color.White),
-                        contentDescription = "Go back 10 seconds",
-                        modifier = Modifier
-                            .alpha(if (canSkipBackward) enabledAlpha else disabledAlpha)
-                            .size(24.dp)
-                            .noRippleClickable { playerHandle.skipBackward() },
-                    )
-
-                    // Play/Pause button
-                    Image(
-                        painter = painterResource(
-                            if (isPlaying && !hasEnded) {
-                                Res.drawable.ic_pause
-                            } else {
-                                Res.drawable.ic_play
-                            },
-                        ),
-                        colorFilter = ColorFilter.tint(Color.White),
-                        contentDescription = if (isPlaying && !hasEnded) "Pause" else "Play",
-                        modifier = Modifier
-                            .alpha(enabledAlpha)
-                            .size(42.dp)
-                            .noRippleClickable {
-                                if (hasEnded) {
-                                    playerHandle.seekTo(Duration.ZERO)
-                                    playerHandle.play()
-                                } else {
-                                    playerHandle.togglePlaying()
-                                }
-                            },
-                    )
-
-                    // Forward button
-                    Image(
-                        painter = painterResource(Res.drawable.ic_forward),
-                        colorFilter = ColorFilter.tint(Color.White),
-                        contentDescription = "Go forward 10 seconds",
-                        modifier = Modifier
-                            .alpha(if (canSkipForward) enabledAlpha else disabledAlpha)
-                            .size(24.dp)
-                            .noRippleClickable { playerHandle.skipForward() },
-                    )
-
-                    if (hasOtherEpisodes) EpisodeSkipButton(episodes.next, isNext = true) { model.onPlayEpisode(it.mediaLinkId) }
+                OutlinedButton(onClick = onClose, modifier = Modifier.focusBorder(ButtonDefaults.shape)) {
+                    Text("Close", color = Color.White)
                 }
             }
         }
 
-        if (isChoosingTracks) {
+        key(mediaLinkId) {
+            PlayerPrompt(
+                playerHandle = playerHandle,
+                mediaLinkId = mediaLinkId,
+                next = episodes.next,
+                // No panel is shown there, and it must not keep the next episode from starting.
+                isBlocked = hasPanel && !isInPictureInPicture,
+                isInPictureInPicture = isInPictureInPicture,
+                areControlsVisible = controls == Controls.ALL,
+                isTelevision = isTelevision,
+                focus = focus,
+                onSkip = {
+                    keySeek.take()
+                    playerHandle.seekByUser(it)
+                },
+                onPlayNext = { episodes.next?.let { onPlayEpisode(it.mediaLinkId) } },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = controlsHeight),
+            )
+        }
+
+        PlayerTopBar(
+            title = title,
+            isVisible = controls == Controls.ALL,
+            isTelevision = isTelevision,
+            onShowOptions = { isChoosingTracks = true }.takeIf { hasOptions },
+            onClose = onClose,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        val density = LocalDensity.current
+        PlayerBottomBar(
+            playerHandle = playerHandle,
+            episodes = episodes,
+            isVisible = controls != Controls.NONE,
+            areButtonsVisible = areButtonsVisible,
+            isTelevision = isTelevision,
+            scrubbed = scrubbed,
+            focus = focus,
+            playFocus = playFocus,
+            onScrub = {
+                keySeek.take()
+                dragged = it
+            },
+            onSeek = {
+                keySeek.take()
+                playerHandle.seekToPercent(it)
+            },
+            onSkip = { isForward ->
+                when {
+                    // The keys have just chosen a position.
+                    keySeek.target != null -> moveKeySeek(isForward)
+
+                    isForward -> playerHandle.skipForward()
+
+                    else -> playerHandle.skipBackward()
+                }
+            },
+            onPlayEpisode = onPlayEpisode,
+            modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged {
+                // Without the buttons it is lower for a moment, nothing has to move for that.
+                if (controls == Controls.ALL && it.height > 0) controlsHeight = with(density) { it.height.toDp() } + CONTROLS_MARGIN
+            },
+        )
+
+        if (isChoosingTracks && !isInPictureInPicture) {
             TracksPanel(
                 tracks = tracks,
                 qualities = qualities,
+                takesFocus = usesKeys,
                 onSelectAudio = playerHandle::selectAudioTrack,
                 onSelectSubtitles = playerHandle::selectSubtitleTrack,
                 onSelectQuality = playerHandle::selectQuality,
-                onClose = { isChoosingTracks = false },
+                onClose = { closeOptions() },
             )
         }
     }
@@ -401,14 +491,14 @@ private suspend fun <T> fetchOrNull(fetch: suspend () -> T): T? {
     }
 }
 
-private fun MediaLookupResponse.playerTitle(): String? {
-    val item = when (this) {
+private fun MediaLookupResponse.toPlayedItem(): MediaItem? =
+    when (this) {
         is MovieResponse -> toMediaItem()
         is EpisodeResponse -> toMediaItem(concise = true)
-        else -> return null
+        else -> null
     }
-    return listOfNotNull(item.contentTitle, item.subtitle1, item.subtitle2).joinToString(" · ")
-}
+
+private val MediaItem.subtitles: List<String> get() = listOfNotNull(subtitle1, subtitle2)
 
 @Composable
 private fun PlayerPanel(

@@ -18,6 +18,31 @@ The web client supports:
 - User and invitation management (admin)
 - Monitoring active playback sessions and server logs (admin)
 
+### Player
+
+The video keeps playing in a small player while you browse. Move along the seek bar to see pictures of the video and
+the names of its chapters, if the server has them. Media keys, headphones and the media controls of your system work too.
+
+| Key | Action |
+|---|---|
+| `Space` or `K` | Play or pause |
+| `←` `→` | Back or forward 10 seconds |
+| `J` `L` | Back or forward 30 seconds |
+| `0` to `9` | Go to 0 % to 90 % of the video |
+| `↑` `↓` | Volume |
+| `M` | Sound on or off |
+| `C` | Subtitles on or off |
+| `F` | Fullscreen |
+| `P` `N` | Previous or next episode |
+| `Esc` | Close the options, then switch to the small player |
+
+`Space` presses a button instead when one has the focus. In the small player the keys only work while it has the focus.
+
+### Installing the web app
+
+Browsers can install AnyStream like an app, with its own window and icon: use **Install** in the address bar of Chrome or
+Edge, or **Add to Home Screen** in the share menu of Safari. Chrome and Edge only offer it with HTTPS or on `localhost`.
+
 ## Android
 
 An Android client is available that provides a native experience for phones, tablets, and Google TV devices.
@@ -35,6 +60,26 @@ AnyStream supports device pairing to simplify signing in on devices where typing
 ## Desktop
 
 An experimental desktop client is available for macOS, Windows, and Linux using a native UI.
+
+## Player Controls
+
+The Android, iOS and desktop apps share one player, which works with a finger, a mouse, a keyboard and a remote control:
+
+| Key                          | What it does                                                                          |
+|------------------------------|---------------------------------------------------------------------------------------|
+| **OK**, **Enter**, **Space** | Play and pause, or press the selected button                                          |
+| **Left**, **Right**          | Seek by 10 seconds, faster while held, or select another button                       |
+| **Up**, **Down**, **Tab**    | Show the controls and select a button or the seek bar                                 |
+| **Back**, **Esc**            | Close the options, then the full screen, then the controls, then the player           |
+| **F**                        | Full screen in the desktop app                                                        |
+| Media keys                   | Play, pause, seek, and switch to the previous or next episode                         |
+
+The video continues at the new position shortly after the last key, press **OK** to go there at once. While you seek,
+the player shows the time and the chapter, with a picture if the server has created them. Lines on the seek bar mark
+the chapters.
+
+When a file has chapters for them, a button skips the intro, the recap or the credits. On a TV it is selected when it
+appears, so **OK** is enough. While a screen reader is on, the controls stay visible.
 
 ## iOS / Apple TV
 

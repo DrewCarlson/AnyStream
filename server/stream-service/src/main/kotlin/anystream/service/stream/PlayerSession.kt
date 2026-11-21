@@ -17,12 +17,14 @@
  */
 package anystream.service.stream
 
+import anystream.models.MediaMarker
 import anystream.models.MetadataId
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.PlaybackSessionId
 import anystream.models.PlaybackState
 import anystream.service.stream.encoding.SessionQualities
+import anystream.service.stream.markers.createMarkers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import java.nio.file.Path
@@ -61,6 +63,11 @@ class PlayerSession internal constructor(
     var state: PlaybackState = initialState
         internal set
 
+    /** Chapters and what can be skipped. */
+    val markers: List<MediaMarker> get() = mediaFile.info.run { createMarkers(chapters, runtime) }
+
+    val mediaPath: Path get() = mediaFile.path
+
     /** Whether image subtitles can be chosen, by starting another session. */
     val canBurnSubtitles: Boolean get() = mediaFile.info.canBurnSubtitles
 
@@ -93,9 +100,10 @@ class OriginalFile internal constructor(
     val container: String,
 ) {
     /** Another one means that the file was replaced. */
-    val version: String = readVersion()
+    val version: String = path.fileVersion()
 
-    internal fun isUnchanged(): Boolean = runCatching { readVersion() }.getOrNull() == version
-
-    private fun readVersion() = "${path.fileSize()}-${path.getLastModifiedTime().toMillis()}"
+    internal fun isUnchanged(): Boolean = runCatching { path.fileVersion() }.getOrNull() == version
 }
+
+/** Changes when the file is replaced, throws an exception when it is missing. */
+fun Path.fileVersion(): String = "${fileSize()}-${getLastModifiedTime().toMillis()}"

@@ -21,7 +21,7 @@ import anystream.data.MetadataDbQueries
 import anystream.data.UserSession
 import anystream.db.MediaLinkDao
 import anystream.di.ServerScope
-import anystream.jobs.GenerateVideoPreviewJob
+import anystream.jobs.PreviewScheduler
 import anystream.library.LibraryCoordinator
 import anystream.library.LibraryReader
 import anystream.media.scanner.MediaFileScanner
@@ -44,8 +44,6 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.sessions.*
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -63,8 +61,7 @@ class MediaLinkRoutes(
     private val mediaLinkDao: MediaLinkDao,
     private val scanner: MediaFileScanner,
     private val queries: MetadataDbQueries,
-    private val generateVideoPreviewJob: GenerateVideoPreviewJob,
-    private val scope: CoroutineScope,
+    private val previewScheduler: PreviewScheduler,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/medialink") {
@@ -86,7 +83,9 @@ class MediaLinkRoutes(
                     }
 
                     route("/{mediaLinkId}") {
-                        get("/generate-preview") { getGeneratePreview() }
+                        post("/generate-preview") { generatePreview() }
+                        // For older clients.
+                        get("/generate-preview") { generatePreview() }
 
                         route("/matches") {
                             put { putMediaLinkMatch() }
@@ -127,9 +126,9 @@ class MediaLinkRoutes(
         call.respond(libraryReader.listFiles(root, showFiles))
     }
 
-    suspend fun RoutingContext.getGeneratePreview() {
+    suspend fun RoutingContext.generatePreview() {
         val mediaLink = mediaLink() ?: return call.respond(NotFound)
-        scope.launch { generateVideoPreviewJob.execute(mediaLink.id) }
+        previewScheduler.request(mediaLink.id)
         call.respond(OK)
     }
 

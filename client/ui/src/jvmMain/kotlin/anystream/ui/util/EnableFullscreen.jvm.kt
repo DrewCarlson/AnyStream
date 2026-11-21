@@ -18,7 +18,20 @@
 package anystream.ui.util
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.window.WindowPlacement
+import anystream.ui.video.LocalAppWindow
 
 @Composable
-actual fun EnableFullscreen(isUserRequested: Boolean) {
+actual fun EnableFullscreen(
+    isUserRequested: Boolean,
+    areControlsVisible: Boolean,
+) {
+    if (!isUserRequested) return
+    val window = LocalAppWindow.current
+    DisposableEffect(window) {
+        val originalPlacement = window.placement
+        window.placement = WindowPlacement.Fullscreen
+        onDispose { window.placement = originalPlacement }
+    }
 }

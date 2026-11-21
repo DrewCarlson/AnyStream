@@ -1,6 +1,6 @@
 /*
  * AnyStream
- * Copyright (C) 2023 AnyStream Maintainers
+ * Copyright (C) 2026 AnyStream Maintainers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -15,13 +15,15 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-package anystream.jobs
+package anystream.util
 
-import io.ktor.server.application.*
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
-fun Application.registerJobs() {
-    // val config = get<AnyStreamConfig>()
-    // val kjob = get<KJob>()
-    // val ffmpeg = { get<FFmpeg>() }
-    // GenerateVideoPreviewJob.register(kjob, ffmpeg, config.dataPath, get())
+class PictureUrlTest {
+    @Test
+    fun knowsTheTypeOfThePicture() {
+        assertEquals("data:image/jpeg;base64,/9gB", byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1).toImageUrl())
+        assertEquals("data:image/webp;base64,UklGRg==", "RIFF".encodeToByteArray().toImageUrl())
+    }
 }

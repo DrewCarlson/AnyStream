@@ -26,12 +26,16 @@ import com.github.kokorin.jaffree.ffprobe.Stream
 import io.kotest.core.annotation.EnabledIf
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
+import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.longs.shouldBeBetween
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import java.nio.file.Path
+import kotlin.io.path.writeText
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /** Checks what is known about real files. */
 @EnabledIf(FFmpegInstalled::class)
@@ -165,6 +169,41 @@ class MediaFileProbeTest :
                 ?.run { index to position } shouldBe (1 to 0)
         }
 
+        test("chapters start with the file") {
+            val source = dir.resolve("no-chapters.mkv")
+            probe("no-chapters.mkv", *h264, "-c:a", "aac").chapters shouldBe emptyList()
+
+            fun addChapters(
+                name: String,
+                offset: Int,
+            ): Path {
+                val entries = listOf(Triple(0, 300, " Intro "), Triple(300, 700, ""), Triple(700, 5000, "Credits"))
+                val metadata = dir.resolve("chapters.txt")
+                metadata.writeText(
+                    entries.joinToString("", prefix = ";FFMETADATA1\n") { (start, end, title) ->
+                        "[CHAPTER]\nTIMEBASE=1/1000\nSTART=${offset * 1000 + start}\nEND=${offset * 1000 + end}\ntitle=$title\n"
+                    },
+                )
+                val file = dir.resolve(name)
+                val options = arrayOf("-map_chapters", "1", "-c", "copy", "-output_ts_offset", "$offset")
+                ffmpeg("-i", "$source", "-i", "$metadata", *options, "$file")
+                return file
+            }
+            listOf("mkv", "mp4").forEach { type ->
+                val info = probe(addChapters("chapters.$type", offset = 0))
+                info.chapters shouldBe listOf(
+                    MediaInfo.Chapter(0.milliseconds, 300.milliseconds, "Intro"),
+                    MediaInfo.Chapter(300.milliseconds, 700.milliseconds),
+                    MediaInfo.Chapter(700.milliseconds, info.runtime, "Credits"),
+                )
+            }
+            probe(addChapters("shifted.mkv", offset = 100)).run {
+                (start > 99.seconds) shouldBe true
+                chapters.map { it.title } shouldBe listOf("Intro", null, "Credits")
+                (chapters[1].start - 300.milliseconds).absoluteValue shouldBeLessThan 50.milliseconds
+            }
+        }
+
         test("all kinds of pcm have one name") {
             listOf("pcm_s16le", "pcm_s24le").forEach { probe("$it.mov", *h264, "-c:a", it).audio?.codec shouldBe "pcm" }
         }
@@ -186,6 +225,7 @@ class MediaFileProbeTest :
                 val result = mockk<FFprobeResult> {
                     every { streams } returns streamList
                     every { packets } returns emptyList()
+                    every { chapters } returns null
                     every { format } returns mockk {
                         every { startTime } returns 0f
                         every { duration } returns 60f
@@ -198,6 +238,7 @@ class MediaFileProbeTest :
                     every { setInput(any<Path>()) } returns this@mockk
                     every { setShowFormat(any()) } returns this@mockk
                     every { setShowStreams(any()) } returns this@mockk
+                    every { setShowChapters(any()) } returns this@mockk
                     every { setSelectStreams(any<String>()) } returns this@mockk
                     every { setReadIntervals(any()) } returns this@mockk
                     every { setShowEntries(any()) } returns this@mockk

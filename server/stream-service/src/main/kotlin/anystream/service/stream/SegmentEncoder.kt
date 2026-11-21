@@ -35,6 +35,8 @@ import com.github.kokorin.jaffree.process.CommandSender
 import com.github.kokorin.jaffree.process.Stopper
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
+import java.io.IOException
+import java.lang.ProcessBuilder.Redirect.DISCARD
 import java.nio.file.Path
 import java.util.Locale
 import java.util.concurrent.ExecutionException
@@ -56,6 +58,8 @@ private val INACCURATE_SEEK_MARGIN = 15.seconds
 /** Forced keyframes land up to one frame after the requested time. */
 private val FORCED_KEYFRAME_MARGIN = 100.milliseconds
 
+private val IS_WINDOWS = System.getProperty("os.name").startsWith("Windows")
+
 data class SegmentJob(
     val mediaFile: Path,
     val plan: StreamPlan,
@@ -75,7 +79,7 @@ interface SegmentProcess {
     /** Throws when the process failed, only valid when [isDone]. */
     fun checkResult()
 
-    /** Only supported by jellyfin-ffmpeg, other builds ignore it. */
+    /** On Windows only supported by jellyfin-ffmpeg, other builds ignore it. */
     fun setPaused(paused: Boolean)
 
     /** Stop without finishing the current segment, also when the process has yet to start. */
@@ -85,10 +89,12 @@ interface SegmentProcess {
 /** Unlike the default, stopping doesn't depend on ffmpeg reading its input. */
 class KillableFFmpeg(
     executable: Path,
+    private val onStart: (ProcessHandle) -> Unit = {},
 ) : FFmpeg(executable) {
     private val stopper = object : Stopper {
         private var process: Process? = null
         private var isStopped = false
+        private var isPaused = false
 
         override fun graceStop() = forceStop()
 
@@ -101,13 +107,39 @@ class KillableFFmpeg(
         @Synchronized
         override fun setProcess(process: Process) {
             this.process = process
-            if (isStopped) process.destroyForcibly()
+            onStart(process.toHandle())
+            if (isStopped) {
+                process.destroyForcibly()
+            } else if (isPaused) {
+                signal("STOP")
+            }
+        }
+
+        /** Also applies to a process that has yet to start. */
+        @Synchronized
+        fun setPaused(paused: Boolean): Boolean {
+            isPaused = paused
+            return signal(if (paused) "STOP" else "CONT")
+        }
+
+        private fun signal(name: String): Boolean {
+            val process = process?.takeIf { it.isAlive } ?: return true
+            // Part of every shell, unlike the program with the same name.
+            val command = ProcessBuilder("sh", "-c", "kill -$name ${process.pid()}").redirectOutput(DISCARD).redirectError(DISCARD)
+            return runCatching { command.start().waitFor() == 0 }.getOrDefault(false) || !process.isAlive
         }
     }
 
     override fun createStopper(): Stopper = stopper
 
     fun kill() = stopper.forceStop()
+
+    /** Hold the whole process, not available on Windows. */
+    fun setPaused(paused: Boolean) {
+        val isSent = stopper.setPaused(paused)
+        // One that can't be paused is noticed by its output.
+        if (!isSent && !paused) throw IOException("ffmpeg could not be continued")
+    }
 }
 
 fun interface SegmentEncoder {
@@ -164,7 +196,7 @@ class FFmpegSegmentEncoder(
             }
 
             override fun setPaused(paused: Boolean) {
-                commandSender.sendCommand(if (paused) "p" else "u")
+                if (IS_WINDOWS) commandSender.sendCommand(if (paused) "p" else "u") else instance.setPaused(paused)
             }
 
             override fun kill() = instance.kill()

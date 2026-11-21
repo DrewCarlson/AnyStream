@@ -35,9 +35,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
-import java.lang.reflect.Proxy
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -63,27 +61,6 @@ private val next = UpNext(
 /** Scenes must be used by one thread at a time. */
 private val dispatcher = Dispatchers.Default.limitedParallelism(1)
 
-private fun playerHandle(
-    position: Duration,
-    state: PlayerHandle.State,
-    playWhenReady: Boolean,
-): PlayerHandle {
-    val flows = mapOf(
-        "getProgressFlow" to MutableStateFlow(position),
-        "getDurationFlow" to MutableStateFlow(40.minutes),
-        "getStateFlow" to MutableStateFlow(state),
-        "getPlayWhenReadyFlow" to MutableStateFlow(playWhenReady),
-    )
-    val type = PlayerHandle::class.java
-    return Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { proxy, method, args ->
-        when (method.name) {
-            "equals" -> proxy === args[0]
-            "hashCode" -> System.identityHashCode(proxy)
-            else -> flows.getValue(method.name)
-        }
-    } as PlayerHandle
-}
-
 /** Counts how often the next episode was started. */
 private class Prompt(
     position: Duration = 40.minutes,
@@ -91,37 +68,58 @@ private class Prompt(
     playWhenReady: Boolean = true,
     lifecycleState: Lifecycle.State = Lifecycle.State.RESUMED,
     isBlocked: Boolean = false,
+    isInPictureInPicture: Boolean = false,
+    mediaLinkId: MediaLinkId = PLAYED_LINK,
 ) {
     var starts = 0
-    private val playerHandle = playerHandle(position, state, playWhenReady)
+    private val playerHandle = StubPlayerHandle(position).apply {
+        stateFlow.value = state
+        playWhenReadyFlow.value = playWhenReady
+    }
     private val lifecycleOwner = object : LifecycleOwner {
         override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = lifecycleState }
     }
     val scene = ImageComposeScene(width = 360, height = 640, coroutineContext = dispatcher) {
         CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner) {
             Box(Modifier.fillMaxSize()) {
-                NextEpisodePrompt(playerHandle, next, isBlocked, { starts += 1 }, Modifier.align(Alignment.BottomEnd))
+                PlayerPrompt(
+                    playerHandle = playerHandle,
+                    mediaLinkId = mediaLinkId,
+                    next = next,
+                    isBlocked = isBlocked,
+                    isInPictureInPicture = isInPictureInPicture,
+                    areControlsVisible = true,
+                    isTelevision = false,
+                    focus = PlayerFocusState(),
+                    onSkip = playerHandle::seekByUser,
+                    onPlayNext = { starts += 1 },
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
             }
         }
     }
 }
 
-class NextEpisodePromptTest :
+class PlayerPromptTest :
     FunSpec({
         test("the next episode only starts by itself when someone watched the end") {
             withContext(dispatcher) {
                 val watched = Prompt()
+                val inSmallWindow = Prompt(lifecycleState = Lifecycle.State.STARTED, isInPictureInPicture = true)
                 val others = listOf(
                     Prompt(position = 39.minutes + 45.seconds, state = PlayerHandle.State.READY),
                     Prompt(playWhenReady = false),
                     Prompt(lifecycleState = Lifecycle.State.CREATED),
                     Prompt(isBlocked = true),
+                    // It still reports the end of the previous episode.
+                    Prompt(mediaLinkId = MediaLinkId("3")),
                 )
+                val all = others + watched + inSmallWindow
                 val start = TimeSource.Monotonic.markNow()
 
                 suspend fun renderUntil(time: Duration) {
                     while (start.elapsedNow() < time) {
-                        (others + watched).forEach { it.scene.render(start.elapsedNow().inWholeNanoseconds) }
+                        all.forEach { it.scene.render(start.elapsedNow().inWholeNanoseconds) }
                         delay(50.milliseconds)
                     }
                 }
@@ -130,9 +128,10 @@ class NextEpisodePromptTest :
                     watched.starts shouldBe 0
                     renderUntil(13.seconds)
                     watched.starts shouldBe 1
-                    others.map { it.starts } shouldBe listOf(0, 0, 0, 0)
+                    inSmallWindow.starts shouldBe 1
+                    others.map { it.starts } shouldBe listOf(0, 0, 0, 0, 0)
                 } finally {
-                    (others + watched).forEach { it.scene.close() }
+                    all.forEach { it.scene.close() }
                 }
             }
         }

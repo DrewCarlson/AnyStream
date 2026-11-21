@@ -1,0 +1,114 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.ui.video
+
+import anystream.client.PlayerTracks
+import anystream.client.SeekPreviews
+import anystream.models.MediaLinkId
+import anystream.models.MediaMarker
+import anystream.models.SubtitleCue
+import anystream.models.VideoQuality
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+internal val PLAYED_LINK = MediaLinkId("2")
+
+/** Plays nothing, but shows what the player screen asked for. */
+internal class StubPlayerHandle(
+    position: Duration = 10.minutes,
+    duration: Duration = 40.minutes,
+) : PlayerHandle {
+    val calls = mutableListOf<String>()
+    val seeks = mutableListOf<Duration>()
+
+    override val mediaLinkIdFlow = MutableStateFlow<MediaLinkId?>(PLAYED_LINK)
+    override val progressFlow = MutableStateFlow(position)
+    override val durationFlow = MutableStateFlow(duration)
+    override val bufferProgressFlow = MutableStateFlow(position)
+    override val progressPercentFlow = MutableStateFlow((position / duration).toFloat())
+    override val bufferProgressPercentFlow = MutableStateFlow((position / duration).toFloat())
+    override val playWhenReadyFlow = MutableStateFlow(true)
+    override val stateFlow = MutableStateFlow(PlayerHandle.State.READY)
+    override val errorMessageFlow = MutableStateFlow<String?>(null)
+    override val canSkipForward = MutableStateFlow(true)
+    override val canSkipBackward = MutableStateFlow(true)
+    override val tracksFlow = MutableStateFlow(PlayerTracks.State())
+    override val cuesFlow = MutableStateFlow(emptyList<SubtitleCue>())
+    override val qualitiesFlow = MutableStateFlow(PlayerHandle.Qualities())
+    override val markersFlow = MutableStateFlow(emptyList<MediaMarker>())
+    override val previewsFlow = MutableStateFlow<SeekPreviews?>(null)
+    override val isInPictureInPicture = MutableStateFlow(false)
+
+    override fun selectAudioTrack(index: Int) {
+        calls += "audio $index"
+    }
+
+    override fun selectSubtitleTrack(id: String?) {
+        calls += "subtitles $id"
+    }
+
+    override fun selectQuality(quality: VideoQuality?) {
+        calls += "quality $quality"
+    }
+
+    override fun setNowPlaying(nowPlaying: PlayerHandle.NowPlaying?) = Unit
+
+    override fun loadMediaLink(mediaLinkId: MediaLinkId) = Unit
+
+    override fun retry() {
+        calls += "retry"
+        errorMessageFlow.value = null
+    }
+
+    override fun play() {
+        playWhenReadyFlow.value = true
+    }
+
+    override fun pause() {
+        playWhenReadyFlow.value = false
+    }
+
+    override fun seekTo(position: Duration) {
+        progressFlow.value = position
+        progressPercentFlow.value = (position / durationFlow.value).toFloat()
+    }
+
+    override fun seekByUser(position: Duration) {
+        seeks += position
+        seekTo(position)
+    }
+
+    override fun seekToPercent(percent: Float) = seekByUser(durationFlow.value * percent.toDouble())
+
+    override fun skipTime(time: Duration) = seekTo((progressFlow.value + time).coerceAtLeast(ZERO))
+
+    override fun skipForward() {
+        calls += "forward"
+        skipTime(10.seconds)
+    }
+
+    override fun skipBackward() {
+        calls += "backward"
+        skipTime(-10.seconds)
+    }
+
+    override fun dispose() = Unit
+}

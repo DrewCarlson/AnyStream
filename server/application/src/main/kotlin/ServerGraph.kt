@@ -23,6 +23,7 @@ import anystream.db.createDataSource
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
 import anystream.di.TRANSCODE_PATH
+import anystream.jobs.PreviewScheduler
 import anystream.library.LibraryBootstrap
 import anystream.library.LibraryCoordinator
 import anystream.library.watcher.FileSystemWatcher
@@ -32,12 +33,14 @@ import anystream.metadata.core.RefreshScheduler
 import anystream.routes.RoutingControllers
 import anystream.service.stats.ServerTrafficMeter
 import anystream.service.stream.KillableFFmpeg
+import anystream.service.stream.MediaFileProbe
+import anystream.service.stream.ProcessRegistry
 import anystream.service.stream.StreamService
 import anystream.service.stream.encoding.EncoderDetector
+import anystream.service.stream.preview.PreviewGenerator
 import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.service.user.OidcProviderService
 import anystream.util.SqlSessionStorage
-import com.github.kokorin.jaffree.ffmpeg.FFmpeg
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Named
@@ -70,12 +73,14 @@ interface ServerGraph {
     val workerSupervisor: WorkerSupervisor
     val fileSystemWatcher: FileSystemWatcher
     val refreshScheduler: RefreshScheduler
+    val previewScheduler: PreviewScheduler
     val sessionStorage: SqlSessionStorage
     val routingControllers: RoutingControllers
     val oidcProviderService: OidcProviderService
     val trafficMeter: ServerTrafficMeter
     val streamService: StreamService
     val encoderDetector: EncoderDetector
+    val processRegistry: ProcessRegistry
 
     @SingleIn(ServerScope::class)
     @Provides
@@ -98,19 +103,28 @@ interface ServerGraph {
     }
 
     @Provides
-    fun provideFfmpeg(config: AnyStreamConfig): FFmpeg {
-        return FFmpeg.atPath(config.paths.ffmpeg)
+    fun provideKillableFfmpeg(
+        config: AnyStreamConfig,
+        processRegistry: ProcessRegistry,
+    ): KillableFFmpeg {
+        return KillableFFmpeg(config.paths.ffmpeg.resolve("ffmpeg"), processRegistry::add)
     }
 
+    @SingleIn(ServerScope::class)
     @Provides
-    fun provideKillableFfmpeg(config: AnyStreamConfig): KillableFFmpeg {
-        return KillableFFmpeg(config.paths.ffmpeg.resolve("ffmpeg"))
-    }
+    fun provideProcessRegistry(config: AnyStreamConfig): ProcessRegistry = ProcessRegistry(config.paths.data.resolve("processes"))
 
     @SingleIn(ServerScope::class)
     @Provides
     fun provideEncoderDetector(config: AnyStreamConfig): EncoderDetector =
         EncoderDetector(config.paths.ffmpeg.resolve("ffmpeg"), config.transcoding.hardwareEncoding)
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun providePreviewGenerator(
+        config: AnyStreamConfig,
+        probe: MediaFileProbe,
+    ): PreviewGenerator = PreviewGenerator(config.paths.ffmpeg.resolve("ffmpeg"), probe)
 
     @Named(DATA_PATH)
     @Provides

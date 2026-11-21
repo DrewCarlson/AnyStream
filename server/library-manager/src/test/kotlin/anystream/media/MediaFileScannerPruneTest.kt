@@ -39,6 +39,11 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toSet
 import org.jooq.DSLContext
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createDirectories
@@ -113,8 +118,13 @@ class MediaFileScannerPruneTest :
         test("removing a library root keeps its files and other roots") {
             val root = scannedRoot("/media/Movies")
             val other = scannedRoot("/media/Movies 4K")
+            val links = mediaLinkDao.findByBasePath(root.filePath).map { it.id }
 
-            scanner.remove(root)
+            coroutineScope {
+                val removed = async(start = CoroutineStart.UNDISPATCHED) { scanner.removedLinks.take(2).toSet() }
+                scanner.remove(root)
+                removed.await() shouldBe links.toSet()
+            }
 
             libraryDao.fetchDirectory(root.id).shouldBeNull()
             mediaLinkDao.findByBasePath(root.filePath).shouldHaveSize(0)

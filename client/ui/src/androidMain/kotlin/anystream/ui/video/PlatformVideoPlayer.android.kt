@@ -17,12 +17,23 @@
  */
 package anystream.ui.video
 
+import android.graphics.Rect
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.toAndroidRectF
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.modifiers.resizeWithContentScale
@@ -35,14 +46,30 @@ internal actual fun PlatformVideoPlayer(
     modifier: Modifier,
 ) {
     val media3Handle = remember(playerHandle) { playerHandle as Media3PlayerHandle }
+    val activity = LocalActivity.current
+
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { media3Handle.setVisible(true) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        // The next activity continues at once.
+        if (activity?.isChangingConfigurations != true) media3Handle.setVisible(false)
+    }
 
     val presentationState = rememberPresentationState(media3Handle.player)
-    val scaledModifier = Modifier.resizeWithContentScale(ContentScale.Fit, presentationState.videoSizeDp)
+    val videoSize = presentationState.videoSizeDp
+    val scaledModifier = Modifier.resizeWithContentScale(ContentScale.Fit, videoSize)
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+
+    PictureInPicture(
+        playerHandle = media3Handle,
+        aspectRatio = videoSize?.takeIf { it.isSpecified && it.height > 0f }?.let { it.width / it.height },
+        bounds = bounds,
+    )
 
     PlayerSurface(
         player = media3Handle.player,
         modifier = modifier
             .then(scaledModifier)
-            .fillMaxSize(),
+            .fillMaxSize()
+            .onGloballyPositioned { bounds = Rect().apply(it.boundsInWindow().toAndroidRectF()::roundOut) },
     )
 }

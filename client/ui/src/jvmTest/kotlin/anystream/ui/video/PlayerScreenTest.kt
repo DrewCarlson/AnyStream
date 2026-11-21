@@ -1,0 +1,602 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.ui.video
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import anystream.client.PlayerTracks
+import anystream.models.AudioTrack
+import anystream.models.Episode
+import anystream.models.MediaLinkId
+import anystream.models.MediaMarker
+import anystream.models.MediaMarkerType
+import anystream.models.MetadataId
+import anystream.models.VideoQuality
+import anystream.models.api.UpNext
+import anystream.presentation.player.AdjacentEpisodes
+import anystream.ui.theme.AppTheme
+import io.kotest.assertions.withClue
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainAll
+import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+private fun episode(number: Int) =
+    UpNext(
+        episode = Episode(
+            id = MetadataId("$number"),
+            showId = MetadataId("show"),
+            seasonId = MetadataId("season"),
+            name = "Episode $number",
+            tmdbId = number,
+            overview = "",
+            airDate = null,
+            number = number,
+            seasonNumber = 1,
+            tmdbRating = null,
+        ),
+        mediaLinkId = MediaLinkId("$number"),
+    )
+
+private const val PLAY_NEXT = "Play now"
+private const val SKIP_INTRO = "Skip intro"
+
+private val MARKERS = listOf(
+    MediaMarker(MediaMarkerType.INTRO, 9.minutes, 11.minutes),
+    MediaMarker(MediaMarkerType.CREDITS, 38.minutes, 40.minutes),
+)
+
+/** Runs in virtual time. */
+internal class PlayerScreenFixture(
+    width: Int = 640,
+    height: Int = 360,
+    density: Density = Density(1f),
+    isTelevision: Boolean = false,
+    isScreenReaderOn: Boolean = false,
+    episodes: AdjacentEpisodes = AdjacentEpisodes(episode(1), episode(3)),
+    val player: StubPlayerHandle = StubPlayerHandle(),
+) : AutoCloseable {
+    var closes = 0
+    val playedEpisodes = mutableListOf<MediaLinkId>()
+    private val scheduler = TestCoroutineScheduler()
+    private val lifecycleOwner = object : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+    }
+    val scene = ImageComposeScene(width, height, density, coroutineContext = StandardTestDispatcher(scheduler)) {
+        CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner) {
+            AppTheme {
+                PlayerScreen(
+                    playerHandle = player,
+                    mediaLinkId = PLAYED_LINK,
+                    title = "The Show · S1 · E2",
+                    episodes = episodes,
+                    onClose = { closes++ },
+                    onPlayEpisode = { playedEpisodes += it },
+                    isTelevision = isTelevision,
+                    isScreenReaderOn = isScreenReaderOn,
+                ) { Box(Modifier.fillMaxSize()) }
+            }
+        }
+    }
+
+    init {
+        advance(500.milliseconds)
+    }
+
+    fun advance(time: Duration) {
+        val end = scheduler.currentTime + time.inWholeMilliseconds
+        while (scheduler.currentTime < end) {
+            scheduler.advanceTimeBy(20)
+            scheduler.runCurrent()
+            scene.render(scheduler.currentTime * 1_000_000)
+        }
+    }
+
+    fun press(
+        first: Key,
+        second: Key? = null,
+        third: Key? = null,
+    ) = listOfNotNull(first, second, third).forEach { key ->
+        scene.sendKeyEvent(keyEvent(key, KeyEventType.KeyDown))
+        advance(40.milliseconds)
+        scene.sendKeyEvent(keyEvent(key, KeyEventType.KeyUp))
+        advance(40.milliseconds)
+    }
+
+    fun send(
+        type: PointerEventType,
+        position: Offset,
+        pointer: PointerType = PointerType.Mouse,
+    ) {
+        scene.sendPointerEvent(type, position, timeMillis = scheduler.currentTime, type = pointer)
+        advance(40.milliseconds)
+    }
+
+    fun click(
+        position: Offset,
+        pointer: PointerType = PointerType.Mouse,
+    ) {
+        send(PointerEventType.Press, position, pointer)
+        send(PointerEventType.Release, position, pointer)
+    }
+
+    val nodes: List<SemanticsNode>
+        get() {
+            fun SemanticsNode.all(): List<SemanticsNode> = listOf(this) + children.flatMap { it.all() }
+            return scene.semanticsOwners.flatMap { it.rootSemanticsNode.all() }
+        }
+
+    val SemanticsNode.name: String?
+        get() = config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
+            ?: config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
+
+    val names: List<String> get() = nodes.mapNotNull { it.name }
+
+    val focused: String?
+        get() = nodes.find { it.config.getOrNull(SemanticsProperties.Focused) == true }?.name
+
+    val areControlsVisible: Boolean get() = "Go back 10 seconds" in names
+
+    fun boundsOf(name: String): Rect = nodes.first { it.name == name }.boundsInRoot
+
+    override fun close() = scene.close()
+}
+
+class PlayerScreenTest :
+    FunSpec({
+        test("a remote control shows the controls with the focus on play, and every key keeps them") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.advance(6.seconds)
+                screen.areControlsVisible shouldBe false
+
+                screen.press(Key.DirectionDown)
+                screen.advance(500.milliseconds)
+                screen.focused shouldBe "Pause"
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Go forward 10 seconds"
+                screen.press(Key.DirectionCenter)
+                screen.player.calls shouldBe listOf("forward")
+                repeat(4) {
+                    screen.advance(3.seconds)
+                    screen.press(Key.DirectionLeft, Key.DirectionRight)
+                }
+                screen.areControlsVisible shouldBe true
+                screen.focused shouldBe "Go forward 10 seconds"
+
+                screen.advance(7.seconds)
+                screen.areControlsVisible shouldBe false
+                // The focus is back on the picture.
+                screen.press(Key.DirectionCenter)
+                screen.player.playWhenReadyFlow.value shouldBe false
+                screen.player.calls shouldBe listOf("forward")
+            }
+        }
+
+        test("everything can be reached with the arrows") {
+            PlayerScreenFixture(isTelevision = true, width = 960, height = 540).use { screen ->
+                screen.player.pause()
+                screen.player.seekTo(39.minutes + 50.seconds)
+                screen.player.tracksFlow.value = PlayerTracks.State(audio = listOf(AudioTrack(0, "aac"), AudioTrack(1, "ac3")))
+                screen.press(Key.DirectionUp)
+                screen.focused shouldBe "Play"
+                screen.press(Key.DirectionUp)
+                screen.focused shouldBe "Position"
+                screen.press(Key.DirectionUp)
+                screen.focused shouldBe PLAY_NEXT
+                val reached = mutableSetOf<String?>()
+                screen.press(Key.DirectionUp)
+                reached += screen.focused
+                repeat(3) {
+                    screen.press(Key.DirectionRight)
+                    reached += screen.focused
+                }
+                repeat(3) {
+                    screen.press(Key.DirectionLeft)
+                    reached += screen.focused
+                }
+                reached.shouldContainAll("Pause and minimize player", PLAYBACK_OPTIONS, "Stop playback and close player")
+            }
+        }
+
+        test("left and right show only the position and seek once") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.advance(6.seconds)
+                screen.press(Key.DirectionRight, Key.DirectionRight, Key.DirectionRight)
+                screen.advance(300.milliseconds)
+                screen.names shouldContain "Position"
+                screen.areControlsVisible shouldBe false
+                screen.names shouldContain "10:30"
+                screen.player.seeks.shouldBeEmpty()
+                screen.advance(700.milliseconds)
+                screen.player.seeks shouldBe listOf(10.minutes + 30.seconds)
+                screen.advance(3.seconds)
+                screen.names shouldNotContain "Position"
+
+                // OK doesn't wait.
+                screen.press(Key.DirectionLeft, Key.DirectionCenter)
+                screen.player.seeks.last() shouldBe 10.minutes + 20.seconds
+                screen.player.playWhenReadyFlow.value shouldBe true
+            }
+        }
+
+        test("the buttons stay hidden while the position moves out of the picture") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.advance(6.seconds)
+                screen.press(Key.DirectionRight)
+                screen.names shouldContain "Position"
+                repeat(200) {
+                    screen.advance(20.milliseconds)
+                    screen.areControlsVisible shouldBe false
+                }
+                screen.names shouldNotContain "Position"
+            }
+        }
+
+        test("the seek bar moves with the arrows while it has the focus") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.press(Key.DirectionUp, Key.DirectionUp)
+                screen.focused shouldBe "Position"
+                screen.press(Key.DirectionLeft, Key.DirectionLeft)
+                screen.focused shouldBe "Position"
+                screen.advance(1.seconds)
+                screen.player.seeks shouldBe listOf(9.minutes + 40.seconds)
+            }
+        }
+
+        test("back closes the options, then the controls, then the player") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.player.tracksFlow.value =
+                    PlayerTracks.State(audio = listOf(AudioTrack(0, "aac"), AudioTrack(1, "ac3")), audioTrack = 1)
+                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
+                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.press(Key.DirectionCenter)
+                screen.advance(1.seconds)
+                screen.names shouldContain "Audio"
+                screen.areControlsVisible shouldBe false
+                // The selected track.
+                screen.press(Key.DirectionCenter)
+                screen.player.calls shouldBe listOf("audio 1")
+                screen.press(Key.DirectionUp, Key.DirectionCenter)
+                screen.player.calls shouldBe listOf("audio 1", "audio 0")
+
+                screen.press(Key.Back)
+                screen.advance(500.milliseconds)
+                screen.names shouldNotContain "Audio"
+                screen.focused shouldBe "Pause"
+                screen.press(Key.Escape)
+                screen.advance(1.seconds)
+                screen.areControlsVisible shouldBe false
+                screen.closes shouldBe 0
+                screen.press(Key.Back)
+                screen.closes shouldBe 1
+            }
+        }
+
+        test("back leaves the player at once on a phone, also after changing the volume") {
+            PlayerScreenFixture().use { screen ->
+                screen.press(Key.VolumeUp, Key.Back)
+                screen.closes shouldBe 1
+            }
+        }
+
+        test("the next episode gets the focus on a TV and leaves it again") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.advance(6.seconds)
+                screen.player.seekTo(39.minutes + 50.seconds)
+                screen.advance(500.milliseconds)
+                screen.names shouldContain PLAY_NEXT
+                screen.press(Key.DirectionRight, Key.DirectionCenter)
+                screen.advance(200.milliseconds)
+                screen.names shouldNotContain PLAY_NEXT
+                screen.playedEpisodes.shouldBeEmpty()
+                screen.press(Key.DirectionCenter)
+                screen.player.playWhenReadyFlow.value shouldBe false
+
+                screen.player.play()
+                screen.advance(6.seconds)
+                screen.player.seekTo(10.minutes)
+                screen.advance(100.milliseconds)
+                screen.player.seekTo(39.minutes + 50.seconds)
+                screen.advance(500.milliseconds)
+                screen.press(Key.DirectionCenter)
+                screen.playedEpisodes shouldBe listOf(MediaLinkId("3"))
+            }
+        }
+
+        test("the next episode doesn't take the focus from the controls or a keyboard") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.press(Key.DirectionUp)
+                screen.player.seekTo(39.minutes + 50.seconds)
+                screen.advance(500.milliseconds)
+                screen.names shouldContain PLAY_NEXT
+                screen.focused shouldBe "Pause"
+            }
+            PlayerScreenFixture().use { screen ->
+                screen.player.seekTo(39.minutes + 50.seconds)
+                screen.advance(6.seconds)
+                screen.press(Key.Spacebar)
+                screen.playedEpisodes.shouldBeEmpty()
+                screen.player.playWhenReadyFlow.value shouldBe false
+            }
+        }
+
+        fun PlayerScreenFixture.startIntro() {
+            player.markersFlow.value = MARKERS
+            player.seekTo(8.minutes)
+            advance(6.seconds)
+            names shouldNotContain SKIP_INTRO
+            player.seekTo(9.minutes + 1.seconds)
+            advance(500.milliseconds)
+            names shouldContain SKIP_INTRO
+        }
+
+        test("an intro can be skipped by pressing OK, and the picture has the focus again") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.startIntro()
+                screen.press(Key.DirectionCenter)
+                screen.player.seeks shouldBe listOf(11.minutes)
+                screen.advance(500.milliseconds)
+                screen.names shouldNotContain SKIP_INTRO
+                screen.press(Key.DirectionCenter)
+                screen.player.playWhenReadyFlow.value shouldBe false
+            }
+        }
+
+        test("other keys still work while an intro can be skipped") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.startIntro()
+                screen.press(Key.DirectionRight)
+                screen.advance(1.seconds)
+                screen.player.seeks shouldBe listOf(9.minutes + 11.seconds)
+                screen.press(Key.DirectionDown)
+                screen.advance(500.milliseconds)
+                screen.names shouldContain SKIP_INTRO
+                screen.focused shouldBe "Pause"
+            }
+        }
+
+        test("skipping an intro replaces a position that keys have just chosen") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.startIntro()
+                screen.press(Key.DirectionRight, Key.DirectionCenter)
+                screen.advance(1.seconds)
+                screen.player.seeks shouldBe listOf(11.minutes)
+            }
+        }
+
+        test("the buttons for 10 seconds continue from a position that keys have just chosen") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.press(Key.DirectionDown, Key.DirectionRight)
+                screen.focused shouldBe "Go forward 10 seconds"
+                screen.press(Key.MediaFastForward, Key.DirectionCenter)
+                screen.advance(1.seconds)
+                screen.player.calls.shouldBeEmpty()
+                screen.player.seeks shouldBe listOf(10.minutes + 20.seconds)
+            }
+        }
+
+        test("a screen reader replaces a position that keys have just chosen") {
+            PlayerScreenFixture(isScreenReaderOn = true).use { screen ->
+                screen.press(Key.DirectionRight)
+                val bar = screen.nodes.first { with(screen) { it.name } == "Position" }
+                bar.config[SemanticsActions.SetProgress].action!!(0.5f)
+                screen.advance(1.seconds)
+                screen.player.seeks shouldBe listOf(20.minutes)
+            }
+        }
+
+        test("the credits are left to the next episode") {
+            PlayerScreenFixture().use { screen ->
+                screen.player.markersFlow.value = MARKERS
+                screen.player.seekTo(38.minutes + 5.seconds)
+                screen.advance(500.milliseconds)
+                screen.names shouldContain PLAY_NEXT
+                screen.names shouldNotContain "Skip credits"
+            }
+            PlayerScreenFixture(episodes = AdjacentEpisodes()).use { screen ->
+                screen.player.markersFlow.value = MARKERS
+                screen.player.seekTo(38.minutes + 5.seconds)
+                screen.advance(500.milliseconds)
+                screen.names shouldContain "Skip credits"
+            }
+        }
+
+        test("an error offers a retry to keys") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.player.errorMessageFlow.value = "It broke"
+                screen.advance(500.milliseconds)
+                screen.areControlsVisible shouldBe false
+                screen.press(Key.DirectionCenter)
+                screen.player.calls shouldBe listOf("retry")
+                screen.advance(500.milliseconds)
+                screen.press(Key.DirectionCenter)
+                screen.player.playWhenReadyFlow.value shouldBe false
+            }
+        }
+
+        fun PlayerScreenFixture.moveMouse() {
+            // The first event only enters the window.
+            send(PointerEventType.Move, Offset(20f, 20f))
+            send(PointerEventType.Move, Offset(40f, 20f))
+        }
+
+        test("moving the mouse doesn't move the focus in an error") {
+            PlayerScreenFixture(isTelevision = true, width = 960, height = 540).use { screen ->
+                screen.player.errorMessageFlow.value = "It broke"
+                screen.advance(500.milliseconds)
+                screen.focused shouldBe "Retry"
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Close"
+                screen.moveMouse()
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Close"
+            }
+        }
+
+        test("moving the mouse doesn't move the focus in the options") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.player.qualitiesFlow.value = PlayerHandle.Qualities(listOf(VideoQuality(720, 4_000_000)))
+                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
+                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.press(Key.DirectionCenter)
+                screen.advance(500.milliseconds)
+                screen.press(Key.DirectionDown, Key.DirectionDown)
+                screen.focused shouldBe "Original"
+                screen.moveMouse()
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "Original"
+                screen.player.calls shouldBe listOf("quality null")
+            }
+        }
+
+        test("keys still control the video after a click") {
+            PlayerScreenFixture().use { screen ->
+                screen.click(screen.boundsOf("Go forward 10 seconds").center)
+                screen.player.calls shouldBe listOf("forward")
+                screen.press(Key.Spacebar)
+                screen.player.calls shouldBe listOf("forward")
+                screen.player.playWhenReadyFlow.value shouldBe false
+                screen.press(Key.DirectionRight)
+                screen.advance(1.seconds)
+                screen.player.seeks.size shouldBe 1
+            }
+        }
+
+        test("a finger shows and hides the controls, and using them keeps them") {
+            PlayerScreenFixture().use { screen ->
+                val empty = Offset(320f, 150f)
+                screen.click(empty, PointerType.Touch)
+                screen.advance(1.seconds)
+                screen.areControlsVisible shouldBe false
+                screen.click(empty, PointerType.Touch)
+                screen.advance(1.seconds)
+                repeat(4) {
+                    screen.click(screen.boundsOf("Go back 10 seconds").center, PointerType.Touch)
+                    screen.advance(3.seconds)
+                }
+                screen.player.calls shouldBe List(4) { "backward" }
+                screen.areControlsVisible shouldBe true
+                screen.advance(3.seconds)
+                screen.areControlsVisible shouldBe false
+            }
+        }
+
+        test("the end can be replayed") {
+            PlayerScreenFixture(isTelevision = true, episodes = AdjacentEpisodes()).use { screen ->
+                screen.advance(6.seconds)
+                screen.player.seekTo(40.minutes)
+                screen.player.stateFlow.value = PlayerHandle.State.ENDED
+                screen.advance(10.seconds)
+                screen.areControlsVisible shouldBe true
+                screen.names shouldContain "Play"
+                screen.press(Key.DirectionCenter)
+                screen.player.seeks shouldBe listOf(ZERO)
+                screen.player.playWhenReadyFlow.value shouldBe true
+            }
+        }
+
+        test("only the picture is shown in picture-in-picture") {
+            PlayerScreenFixture().use { screen ->
+                screen.player.isInPictureInPicture.value = true
+                screen.player.seekTo(39.minutes + 50.seconds)
+                screen.player.errorMessageFlow.value = "It broke"
+                screen.advance(1.seconds)
+                screen.names.shouldBeEmpty()
+            }
+        }
+
+        test("the next episode starts by itself in picture-in-picture, also when the options were open") {
+            PlayerScreenFixture().use { screen ->
+                screen.player.qualitiesFlow.value = PlayerHandle.Qualities(listOf(VideoQuality(720, 4_000_000)))
+                screen.advance(100.milliseconds)
+                screen.click(screen.boundsOf(PLAYBACK_OPTIONS).center)
+                screen.player.isInPictureInPicture.value = true
+                screen.player.seekTo(40.minutes)
+                screen.player.stateFlow.value = PlayerHandle.State.ENDED
+                screen.advance(9.seconds)
+                screen.names.shouldBeEmpty()
+                screen.playedEpisodes.shouldBeEmpty()
+                screen.advance(2.seconds)
+                screen.playedEpisodes shouldBe listOf(MediaLinkId("3"))
+            }
+        }
+
+        test("the controls stay while a screen reader is on") {
+            PlayerScreenFixture(isScreenReaderOn = true).use { screen ->
+                screen.advance(20.seconds)
+                screen.areControlsVisible shouldBe true
+                screen.press(Key.Escape)
+                screen.closes shouldBe 1
+            }
+        }
+
+        test("everything that can be pressed has a name, a role and room for a finger") {
+            PlayerScreenFixture(isScreenReaderOn = true, width = 320, height = 640).use { screen ->
+                screen.player.canSkipBackward.value = false
+                screen.player.qualitiesFlow.value = PlayerHandle.Qualities(listOf(VideoQuality(720, 4_000_000)))
+                screen.advance(100.milliseconds)
+                val buttons = screen.nodes.filter { SemanticsActions.OnClick in it.config }
+                buttons.size shouldBe 8
+                buttons.forEach { button ->
+                    withClue(with(screen) { button.name }) {
+                        with(screen) { button.name.isNullOrBlank() } shouldBe false
+                        (SemanticsProperties.Role in button.config) shouldBe true
+                        val bounds = button.boundsInRoot
+                        (bounds.width >= 48f && bounds.height >= 48f) shouldBe true
+                        (bounds.left >= 0f && bounds.right <= 320f) shouldBe true
+                    }
+                }
+                buttons.zipWithNext().none { (a, b) -> a.boundsInRoot.overlaps(b.boundsInRoot) } shouldBe true
+                val disabled = buttons.filter { SemanticsProperties.Disabled in it.config }
+                disabled.map { with(screen) { it.name } } shouldBe listOf("Go back 10 seconds")
+
+                val bar = screen.nodes.first { with(screen) { it.name } == "Position" }
+                bar.config[SemanticsProperties.ProgressBarRangeInfo].current shouldBe 0.25f
+                bar.config[SemanticsProperties.StateDescription] shouldBe "10 of 40 minutes"
+                bar.config[SemanticsActions.SetProgress].action!!(0.5f) shouldBe true
+                screen.player.seeks shouldBe listOf(20.minutes)
+            }
+        }
+    })

@@ -43,30 +43,41 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import anystream.client.PlayerTracks
 import anystream.client.PlayerTracks.SubtitleStatus
 import anystream.models.VideoQuality
-import anystream.ui.util.noRippleClickable
 
 private val TWO_COLUMNS_WIDTH = 560.dp
 private val THREE_COLUMNS_WIDTH = 800.dp
 
-/** Lets the user choose the audio, the subtitles and the quality. */
+/**
+ * Lets the user choose the audio, the subtitles and the quality.
+ *
+ * @param takesFocus for a keyboard or remote control, which continue in the panel then.
+ */
 @Composable
 internal fun TracksPanel(
     tracks: PlayerTracks.State,
     qualities: PlayerHandle.Qualities,
+    takesFocus: Boolean,
     onSelectAudio: (index: Int) -> Unit,
     onSelectSubtitles: (id: String?) -> Unit,
     onSelectQuality: (VideoQuality?) -> Unit,
@@ -74,14 +85,29 @@ internal fun TracksPanel(
 ) {
     @Suppress("DEPRECATION")
     BackHandler(onBack = onClose)
+    val currentOnClose by rememberUpdatedState(onClose)
+    val firstFocus = remember { FocusRequester() }
     BoxWithConstraints(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
+            .initialFocus(firstFocus, isWanted = takesFocus)
             .background(Color.Black.copy(alpha = 0.6f)),
     ) {
         // Behind the panel, because screen readers would see a button around it as one element.
-        Box(Modifier.matchParentSize().noRippleClickable(onClick = onClose).semantics { contentDescription = "Close" })
+        Box(
+            Modifier
+                .matchParentSize()
+                .pointerInput(Unit) { detectTapGestures { currentOnClose() } }
+                .semantics {
+                    contentDescription = "Close"
+                    role = Role.Button
+                    onClick {
+                        onClose()
+                        true
+                    }
+                },
+        )
         val hasQualities = qualities.options.isNotEmpty()
         val panel = Modifier
             .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -94,7 +120,7 @@ internal fun TracksPanel(
             .padding(12.dp)
         if (maxWidth >= if (hasQualities) THREE_COLUMNS_WIDTH else TWO_COLUMNS_WIDTH) {
             Row(panel, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AudioTracks(tracks, onSelectAudio, Modifier.weight(1f).verticalScroll(rememberScrollState()))
+                AudioTracks(tracks, firstFocus, onSelectAudio, Modifier.weight(1f).verticalScroll(rememberScrollState()))
                 SubtitleTracks(tracks, onSelectSubtitles, Modifier.weight(1f).verticalScroll(rememberScrollState()))
                 if (hasQualities) {
                     Qualities(qualities, onSelectQuality, Modifier.weight(1f).verticalScroll(rememberScrollState()))
@@ -102,7 +128,7 @@ internal fun TracksPanel(
             }
         } else {
             Column(panel.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                AudioTracks(tracks, onSelectAudio)
+                AudioTracks(tracks, firstFocus, onSelectAudio)
                 SubtitleTracks(tracks, onSelectSubtitles)
                 if (hasQualities) Qualities(qualities, onSelectQuality)
             }
@@ -113,14 +139,28 @@ internal fun TracksPanel(
 @Composable
 private fun AudioTracks(
     tracks: PlayerTracks.State,
+    focusRequester: FocusRequester,
     onSelect: (index: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth().selectableGroup()) {
         TracksTitle("Audio")
-        if (tracks.audio.isEmpty()) TrackRow("No audio", isSelected = true) {}
+        if (tracks.audio.isEmpty()) {
+            TrackRow(
+                "No audio",
+                isSelected = true,
+                onClick = {},
+                modifier = Modifier.focusRequester(focusRequester),
+            )
+        }
+        val focused = tracks.audio.find { it.index == tracks.audioTrack } ?: tracks.audio.firstOrNull()
         tracks.audio.forEach { track ->
-            TrackRow(track.label, isSelected = track.index == tracks.audioTrack) { onSelect(track.index) }
+            TrackRow(
+                label = track.label,
+                isSelected = track.index == tracks.audioTrack,
+                onClick = { onSelect(track.index) },
+                modifier = if (track == focused) Modifier.focusRequester(focusRequester) else Modifier,
+            )
         }
     }
 }
@@ -133,7 +173,7 @@ private fun SubtitleTracks(
 ) {
     Column(modifier.fillMaxWidth().selectableGroup()) {
         TracksTitle("Subtitles")
-        TrackRow("Off", isSelected = tracks.subtitleTrack == null) { onSelect(null) }
+        TrackRow("Off", isSelected = tracks.subtitleTrack == null, onClick = { onSelect(null) })
         tracks.subtitles.forEach { track ->
             val isSelected = track.id == tracks.subtitleTrack
             TrackRow(
@@ -147,7 +187,8 @@ private fun SubtitleTracks(
                 },
                 isSelected = isSelected,
                 isEnabled = tracks.canShow(track),
-            ) { onSelect(track.id) }
+                onClick = { onSelect(track.id) },
+            )
         }
     }
 }
@@ -160,9 +201,9 @@ private fun Qualities(
 ) {
     Column(modifier.fillMaxWidth().selectableGroup()) {
         TracksTitle("Quality")
-        TrackRow("Original", isSelected = qualities.selected == null, detail = qualities.original?.label) { onSelect(null) }
+        TrackRow("Original", isSelected = qualities.selected == null, detail = qualities.original?.label, onClick = { onSelect(null) })
         qualities.options.forEach { quality ->
-            TrackRow(quality.label, isSelected = quality == qualities.selected) { onSelect(quality) }
+            TrackRow(quality.label, isSelected = quality == qualities.selected, onClick = { onSelect(quality) })
         }
     }
 }
@@ -181,13 +222,15 @@ private fun TracksTitle(text: String) {
 private fun TrackRow(
     label: String,
     isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     detail: String? = null,
     isEnabled: Boolean = true,
-    onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .focusBorder(RoundedCornerShape(8.dp))
             .clip(RoundedCornerShape(8.dp))
             .selectable(selected = isSelected, enabled = isEnabled, role = Role.RadioButton, onClick = onClick)
             .alpha(if (isEnabled) 1f else 0.5f)

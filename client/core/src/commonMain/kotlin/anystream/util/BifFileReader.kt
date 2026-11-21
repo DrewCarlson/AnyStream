@@ -127,6 +127,12 @@ class BifFileReader private constructor(
         }
     }
 
+    /** All images in their order, which leaves nothing to read. */
+    fun readFrames(): List<ByteArray> {
+        source.skip(indices.first().offset.toLong())
+        return indices.zipWithNext { frame, next -> source.readByteArray(next.offset - frame.offset) }
+    }
+
     override fun close() {
         source.close()
     }

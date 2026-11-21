@@ -48,4 +48,9 @@ data class PlaybackSource(
     val quality: VideoQuality? = null,
     /** Null when the size or bandwidth of the file isn't known. */
     val originalQuality: VideoQuality? = null,
+    /** Pictures for seeking in the BIF format, null when there are none. */
+    val previewsUrl: String? = null,
+    /** In the order of their start, empty for older servers. */
+    @Serializable(with = MediaMarkersSerializer::class)
+    val markers: List<MediaMarker> = emptyList(),
 )

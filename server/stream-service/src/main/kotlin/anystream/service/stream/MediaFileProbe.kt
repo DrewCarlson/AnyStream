@@ -83,6 +83,8 @@ data class MediaInfo(
     val subtitleTracks: List<SubtitleTrack> = emptyList(),
     /** Of all streams together, in bits per second like all bitrates here. */
     val bitrate: Long? = null,
+    /** In the order of their start. */
+    val chapters: List<Chapter> = emptyList(),
 ) {
     /** Without an index, seeking isn't accurate enough to copy video. */
     val hasIndex: Boolean = formats.any(INDEXED_CONTAINERS::contains)
@@ -91,6 +93,12 @@ data class MediaInfo(
     val canBurnSubtitles: Boolean = video?.width != null && video.height != null
 
     val isSeekAccurate: Boolean = hasIndex && start.absoluteValue <= TIME_TOLERANCE
+
+    data class Chapter(
+        val start: Duration,
+        val end: Duration,
+        val title: String? = null,
+    )
 
     data class VideoTrack(
         val index: Int,
@@ -154,6 +162,7 @@ class MediaFileProbe(
                     .setInput(path)
                     .setShowFormat(true)
                     .setShowStreams(true)
+                    .setShowChapters(true)
                     .execute()
             }.toMediaInfo(path, chooseAudio)
         } catch (e: CancellationException) {
@@ -323,8 +332,22 @@ class MediaFileProbe(
             audioTracks = audioTracks,
             subtitleTracks = findEmbeddedSubtitles(streams),
             bitrate = bitrate,
+            chapters = findChapters(fileStart, runtime),
         )
     }
+
+    private fun FFprobeResult.findChapters(
+        fileStart: Double,
+        runtime: Double,
+    ): List<MediaInfo.Chapter> =
+        chapters
+            .orEmpty()
+            .mapNotNull { chapter ->
+                val start = ((chapter.startTime ?: return@mapNotNull null) - fileStart).coerceAtLeast(0.0)
+                val end = ((chapter.endTime ?: return@mapNotNull null) - fileStart).coerceAtMost(runtime)
+                if (start >= end) return@mapNotNull null
+                MediaInfo.Chapter(start.seconds, end.seconds, chapter.getTag("title")?.trim()?.ifEmpty { null })
+            }.sortedBy { it.start }
 
     /** The times of the first packet and of the last one, or the first twice when there is none near the end. */
     private suspend fun findRange(

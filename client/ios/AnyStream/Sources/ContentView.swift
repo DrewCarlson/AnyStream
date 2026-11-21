@@ -2,8 +2,10 @@ import AnyStreamCore
 import SwiftUI
 
 struct ComposeView: UIViewControllerRepresentable {
+    @Binding var isStatusBarHidden: Bool
+
     func makeUIViewController(context: Context) -> UIViewController {
-        return WrappedUIViewController()
+        return WrappedUIViewController { isStatusBarHidden = $0 }
     }
     
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
@@ -11,21 +13,17 @@ struct ComposeView: UIViewControllerRepresentable {
 
 class WrappedUIViewController : UIViewController, SystemBarController {
     private var _prefersHomeIndicatorAutoHidden: Bool = false
-    private var _prefersStatusBarHidden: Bool = false
+    // Only SwiftUI can hide the status bar.
+    private let onStatusBarChange: (Bool) -> Void
     
     func setSystemBars(hidden: Bool) {
         _prefersHomeIndicatorAutoHidden = hidden
-        _prefersStatusBarHidden = hidden
         setNeedsUpdateOfHomeIndicatorAutoHidden()
-        setNeedsStatusBarAppearanceUpdate()
+        onStatusBarChange(hidden)
     }
     
     override var prefersHomeIndicatorAutoHidden: Bool {
         get { _prefersHomeIndicatorAutoHidden }
-    }
-    
-    override var prefersStatusBarHidden: Bool {
-        get { _prefersStatusBarHidden }
     }
     
     override var overrideUserInterfaceStyle: UIUserInterfaceStyle {
@@ -33,7 +31,8 @@ class WrappedUIViewController : UIViewController, SystemBarController {
         set { }
     }
 
-    init() {
+    init(onStatusBarChange: @escaping (Bool) -> Void) {
+        self.onStatusBarChange = onStatusBarChange
         super.init(nibName: nil, bundle: nil)
         let controller = Main_iosKt.MainViewController(statusBarController: self)
         controller.view.backgroundColor = UIColor(named: "dark1")

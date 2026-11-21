@@ -25,9 +25,13 @@ import anystream.client.toSpans
 import anystream.models.PlaybackSource
 import anystream.models.SubtitleCue
 import anystream.models.VideoQuality
+import kotlinx.browser.document
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
+import org.w3c.dom.Element
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.asList
 
 private const val OUTLINE = "0 0 4px #000, 1px 1px 2px #000, -1px -1px 2px #000, 1px -1px 2px #000, -1px 1px 2px #000"
 
@@ -43,7 +47,7 @@ fun SubtitleOverlay(
     val (topCues, bottomCues) = cues.partition(SubtitleCue::isAtTop)
     val margin = "calc($BAR_HEIGHT + 4vh)"
     CueList(topCues, "top", margin)
-    CueList(bottomCues, "bottom", if (isRaised) "max($margin, 112px)" else margin)
+    CueList(bottomCues, "bottom", if (isRaised) "max($margin, calc(var(--as-player-controls) + 12px))" else margin)
 }
 
 @Composable
@@ -103,11 +107,16 @@ fun TracksMenu(
 ) {
     Div({
         classes("position-absolute", "end-0", "d-flex", "flex-wrap", "rounded", "text-white", "overflow-auto", "m-3", "p-2")
+        ref { element ->
+            // Also lets the arrow keys work at once.
+            (element.querySelector("[aria-checked=true]") as? HTMLElement)?.focus()
+            onDispose { }
+        }
         style {
-            bottom(100.px)
+            property("bottom", "var(--as-player-controls)")
             property("z-index", 2)
             property("max-width", "min(800px, calc(100vw - 32px))")
-            property("max-height", "calc(100% - 192px)")
+            property("max-height", "calc(100% - var(--as-player-controls) - 92px)")
             backgroundColor(rgba(24, 26, 32, .95))
             fontSize(14.px)
         }
@@ -158,6 +167,17 @@ private fun TrackList(
         classes("d-flex", "flex-column", "flex-grow-1")
         attr("role", "radiogroup")
         attr("aria-label", title)
+        onKeyDown { event ->
+            val step = when (event.key) {
+                "ArrowDown", "ArrowRight" -> 1
+                "ArrowUp", "ArrowLeft" -> -1
+                else -> return@onKeyDown
+            }
+            event.preventDefault()
+            val buttons = (event.currentTarget as Element).querySelectorAll("button:not(:disabled)").asList()
+            val index = buttons.indexOfFirst { it == document.activeElement }
+            (buttons.getOrNull(index + step) as? HTMLElement)?.focus()
+        }
         style { flexBasis(240.px) }
     }) {
         Div({ classes("fw-bold", "p-2") }) { Text(title) }

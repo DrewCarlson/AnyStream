@@ -55,7 +55,7 @@ These subtitles can be shown:
 - **Files** next to the video or in a `Subs` or `Subtitles` folder there, such as `Movie.en.srt`, `Movie.en.forced.srt` or
   `Subs/English.srt`. SRT, ASS, SSA and WebVTT files are supported.
 
-ASS subtitles are shown with simplified styles. Text subtitles are not visible in picture-in-picture or with AirPlay.
+ASS subtitles are shown with simplified styles. Text subtitles are not visible with AirPlay or in the picture-in-picture of browsers.
 
 Embedded text subtitles are extracted when they are first needed and kept in the `subtitles` folder of the data path.
 
@@ -120,6 +120,12 @@ See [Docker](installation/docker.md#hardware-encoding) for how to give a contain
 `HARDWARE_ENCODING` to `false` to only use the processor, or `hardware_encoding` below `transcoding` in the
 configuration file, which wins when both are set.
 
+## Limit Transcodes
+
+Set **Videos converted at once** in the advanced system settings to the number of videos your server can transcode at the
+same time. The default of 0 means no limit. Streams that keep the original video don't count. When the limit is reached,
+the player tells that the server is busy and doesn't start; streams that are already playing continue.
+
 ## Transcode Path
 
 Temporary transcode output files are written to the directory specified by `TRANSCODE_PATH` (default: `/tmp`).
@@ -136,6 +142,15 @@ services:
       - /path/to/fast-storage:/app/transcode
 ```
 
+The server prepares about two minutes ahead of the player and then pauses FFmpeg. When nothing was requested for a minute,
+because playback is paused for example, FFmpeg is stopped and starts again when the player continues.
+
+A stream keeps up to about 1 GB of files, more only when the parts around the current position are larger than that. Seeking
+to a part that was removed converts it again. With less than 500 MB of free space, only what is needed next is prepared.
+Everything is deleted when the player is closed.
+
+On Windows, only the FFmpeg builds of Jellyfin can be paused. Others are stopped when they are too far ahead.
+
 ## Playback State
 
 AnyStream tracks your playback position so you can resume where you left off. Playback state is saved after
@@ -145,6 +160,44 @@ and the media is marked as watched. TV shows then continue with the next episode
 Near the end of an episode the player offers the next one that has a file, and starts it 10 seconds after the end
 unless you dismiss it. Nothing starts by itself while the player is paused or in the background. The buttons next to
 the playback controls skip to the previous and next episode.
+
+## Pictures While Seeking
+
+AnyStream creates a small picture for every 10 seconds of a video, which players show while you seek. This happens by
+itself in the background, one video after the other and the newest first, as soon as a file was added and analyzed.
+A library that existed before can take days.
+
+- Every video is read once completely, which matters when it is on slow or remote storage.
+- The pictures of a film need about 5 to 10 MB in the `previews` folder of the data path. They are deleted when the
+  film is removed from the library.
+- No new video is started while the server transcodes video for a player.
+- Replaced files get new pictures. Files that failed are not tried again until they change or you generate the preview
+  of the movie or episode in the web app.
+
+Turn off **Pictures for seeking** in the server settings to stop creating them, existing ones are still used.
+
+## Skipping Intros and Credits
+
+Players offer to skip intros, recaps and credits when a file has chapters that are named like that, for example `Intro`,
+`Opening`, `Recap`, `Previously on`, `Credits`, `Ending` or `Outro`. The button appears for the first 10 seconds of such
+a part, and whenever the controls are visible. Nothing is skipped by itself.
+
+Chapters at unusual positions are ignored, like an intro in the second half. When nothing follows the credits of an
+episode, the next episode is offered instead.
+
+## Playing on Phones and Tablets
+
+The Android and iOS apps share the sound with your other apps:
+
+- Starting a video pauses music, and starting music in another app pauses the video.
+- Calls and alarms pause the video. It continues afterwards if the app is still open.
+- Disconnecting headphones pauses the video.
+- The buttons of headphones control the player, and so do the lock screen and the Control Center on iOS. Skipping to
+  the next or previous episode works there too.
+
+Leaving the app or turning off the screen pauses the video, and it stays paused until you start it again. On Android 8
+and newer, except on TVs, the video continues in a small window instead when you leave the app while it plays. Closing
+the window pauses it, and the next episode starts there too. If you don't want the window, turn off picture-in-picture for AnyStream in the settings of Android.
 
 ## Active Sessions
 

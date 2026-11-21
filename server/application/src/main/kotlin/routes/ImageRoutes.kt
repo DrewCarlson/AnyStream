@@ -18,18 +18,17 @@
 package anystream.routes
 
 import anystream.db.MetadataDao
-import anystream.di.DATA_PATH
 import anystream.di.ServerScope
+import anystream.jobs.PreviewStore
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.PersonImageStore
-import anystream.metadata.core.pathBucketFor
 import anystream.models.ImageType
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.TagId
 import anystream.util.isRemoteId
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
-import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.ktor.http.ContentType
@@ -39,7 +38,6 @@ import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.utils.io.ClosedByteChannelException
-import java.nio.file.Path
 import kotlin.io.path.exists
 
 @SingleIn(ServerScope::class)
@@ -49,8 +47,7 @@ import kotlin.io.path.exists
 )
 @Inject
 class ImageRoutes(
-    @param:Named(DATA_PATH)
-    val dataPath: Path,
+    val previewStore: PreviewStore,
     val imageStore: MetadataImageStore,
     val metadataDao: MetadataDao,
     val personImages: PersonImageStore,
@@ -68,13 +65,9 @@ class ImageRoutes(
 
     suspend fun RoutingContext.getPreviewBif() {
         val mediaLinkId = call.parameters["mediaLinkId"] ?: return call.respond(NotFound)
-        val imagePath = dataPath
-            .resolve("previews")
-            .resolve(pathBucketFor(mediaLinkId))
-            .resolve(mediaLinkId)
-            .resolve("index-sd.bif")
+        val imagePath = previewStore.file(MediaLinkId(mediaLinkId))
         if (imagePath.exists()) {
-            call.respondFile(imagePath.toFile())
+            call.respondPath(imagePath)
         } else {
             call.respond(NotFound)
         }

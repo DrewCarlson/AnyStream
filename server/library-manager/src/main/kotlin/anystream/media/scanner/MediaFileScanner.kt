@@ -32,6 +32,7 @@ import anystream.models.Directory
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MediaLink
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.api.ContentIdContainer
 import anystream.models.api.MediaScanResult
@@ -75,6 +76,11 @@ class MediaFileScanner(
 
     val state: StateFlow<MediaScannerState> = mediaScannerState.asStateFlow()
     val messages: Flow<MediaScannerMessage> = messageQueue.asSharedFlow()
+
+    private val _removedLinks = MutableSharedFlow<MediaLinkId>(extraBufferCapacity = Int.MAX_VALUE)
+
+    /** The records that were removed, their files can still exist. */
+    val removedLinks: SharedFlow<MediaLinkId> = _removedLinks.asSharedFlow()
 
     /**
      * Scan the file or directory at the [path] to add [Directory] and
@@ -209,7 +215,7 @@ class MediaFileScanner(
 
     /** Remove the record of one file, leaving it on disk. */
     suspend fun remove(mediaLink: MediaLink) {
-        mediaLinkDao.deleteById(mediaLink.id)
+        if (mediaLinkDao.deleteById(mediaLink.id)) _removedLinks.emit(mediaLink.id)
         mediaLink.metadataId?.let { metadataId ->
             // Subtitles and images alone would keep the title in the library.
             val others = mediaLinkDao.findByMetadataId(metadataId)
@@ -266,6 +272,7 @@ class MediaFileScanner(
                 rootId to libraryId
             }.toMap()
         val deletedMediaLinks = mediaLinkDao.deleteByBasePath(pathString, nestedRoots)
+        deletedMediaLinks.forEach { _removedLinks.emit(it) }
         rootInfo.forEach { (rootId, libraryId) ->
             if (libraryId != null) notifyIfRemoved(rootId, libraryId)
         }

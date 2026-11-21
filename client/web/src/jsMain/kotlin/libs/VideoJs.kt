@@ -94,6 +94,11 @@ external class VjsPlayer {
         event: String,
         callback: () -> Unit,
     )
+
+    fun off(
+        event: String,
+        callback: () -> Unit,
+    )
 }
 
 external interface VjsSource {

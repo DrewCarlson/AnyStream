@@ -18,11 +18,6 @@
 package anystream.client.api
 
 import anystream.models.IdBase
-import anystream.models.MediaLinkId
-import io.ktor.client.request.get
-import io.ktor.client.statement.bodyAsBytes
-import io.ktor.http.isSuccess
-import kotlinx.io.Buffer
 
 class ImagesApiClient(
     private val core: AnyStreamApiCore,
@@ -33,13 +28,5 @@ class ImagesApiClient(
         width: Int = 0,
     ): String {
         return "${core.serverUrl}/api/image/${id.value}/$imageType.jpg?width=$width"
-    }
-
-    suspend fun getPreviewBif(mediaLinkId: MediaLinkId): Buffer? {
-        val response = core.http.get("/api/image/previews/${mediaLinkId.value}")
-        if (!response.status.isSuccess()) {
-            return null
-        }
-        return Buffer().apply { write(response.bodyAsBytes()) }
     }
 }

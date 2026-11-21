@@ -17,6 +17,7 @@
  */
 package anystream.client.api
 
+import anystream.client.SeekPreviews
 import anystream.client.json
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
@@ -40,6 +41,7 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode.Companion.OK
@@ -56,9 +58,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,6 +77,7 @@ import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -205,8 +211,29 @@ class StreamApiClient(
         return copy(
             url = resolve(url),
             subtitleTracks = subtitleTracks.map { track -> track.copy(url = track.url?.let(::resolve)) },
+            previewsUrl = previewsUrl?.let(::resolve),
         )
     }
+
+    /**
+     * The pictures for seeking, null when they can't be loaded, as playback works without them.
+     *
+     * @param url of a [PlaybackSource.previewsUrl].
+     */
+    suspend fun getPreviews(url: String): SeekPreviews? =
+        try {
+            val response = core.http.get(url)
+            if (response.status.isSuccess()) {
+                val bytes = response.bodyAsBytes()
+                withContext(Dispatchers.Default) { SeekPreviews.parse(bytes) }
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            // Browsers don't report failed requests as an Exception.
+            currentCoroutineContext().ensureActive()
+            null
+        }
 
     /** @param track of a [PlaybackSource], with a url. */
     suspend fun getSubtitles(

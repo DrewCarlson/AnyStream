@@ -35,7 +35,8 @@ class ActivityProvider {
         activityRef = WeakReference(activity)
     }
 
-    fun clear() {
-        activityRef = null
+    /** Another activity can have replaced [activity] before it was destroyed. */
+    fun clear(activity: Activity) {
+        if (this.activity === activity) activityRef = null
     }
 }

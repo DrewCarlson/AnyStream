@@ -77,6 +77,9 @@ private class FakeQueries(
     val rows = CopyOnWriteArrayList<PlaybackState>()
     val subtitleLinks = mutableListOf<MediaLink>()
     var titleTracks = TitleTracks()
+    var maxVideoEncodings = 0
+
+    override suspend fun fetchMaxVideoEncodings() = maxVideoEncodings
 
     override suspend fun fetchMediaLinks(metadataId: MetadataId) = subtitleLinks
 
@@ -512,6 +515,21 @@ class StreamServiceTest :
             val new = startWith(PlaybackRequest(replaces = old.token))
             service.isSessionActive(old) shouldBe false
             service.firstSegment(new).shouldNotBeNull()
+            service.stopAll()
+        }
+
+        test("a stream that is replaced doesn't count for the limit") {
+            val videoProbe = mockk<MediaFileProbe> {
+                val video = MediaInfo.VideoTrack(0, "h264", 1920, 1080, hasBFrames = true)
+                coEvery { probeFile(any(), any()) } returns
+                    MediaInfo(setOf("matroska"), 100.minutes, video, audio = null, container = "mkv")
+            }
+            val limited = FakeQueries(createMediaLink("/movie.mkv")).apply { maxVideoEncodings = 1 }
+            val service = serviceFor(storage = limited, fileProbe = videoProbe)
+            var session = service.start()
+            repeat(3) { session = service.start(PlaybackRequest(replaces = session.token)) }
+            shouldThrow<StreamStartException> { service.start() }
+            service.getPlaybackSessions().sessions.map { it.id } shouldBe listOf(session.id)
             service.stopAll()
         }
 

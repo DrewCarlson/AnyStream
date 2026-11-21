@@ -19,12 +19,14 @@ package anystream.routes
 
 import anystream.data.UserSession
 import anystream.di.ServerScope
+import anystream.jobs.PreviewStore
 import anystream.json
 import anystream.models.*
 import anystream.service.stream.OriginalFile
 import anystream.service.stream.PlayerSession
 import anystream.service.stream.StreamService
 import anystream.service.stream.StreamStartException
+import anystream.service.stream.fileVersion
 import anystream.util.extractUserSession
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -102,6 +104,7 @@ private class OriginalFileContent(
 @Inject
 class StreamRoutes(
     private val streamService: StreamService,
+    private val previewStore: PreviewStore,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.apply {
@@ -252,7 +255,7 @@ class StreamRoutes(
         call.respond(if (stopped) OK else NotFound)
     }
 
-    private fun PlayerSession.toSource(): PlaybackSource {
+    private suspend fun PlayerSession.toSource(): PlaybackSource {
         val path = original?.run { "direct/video.$container" } ?: "hls/playlist.m3u8"
         return PlaybackSource(
             url = "/api/stream/${state.mediaLinkId}/$path?token=$token",
@@ -272,8 +275,15 @@ class StreamRoutes(
             qualities = qualities.available,
             quality = qualities.chosen,
             originalQuality = qualities.original,
+            previewsUrl = "/api/image/previews/${state.mediaLinkId}".takeIf { hasPreviews() },
+            markers = markers,
         )
     }
+
+    private suspend fun PlayerSession.hasPreviews(): Boolean =
+        withContext(Dispatchers.IO) {
+            runCatching { previewStore.hasPreviews(state.mediaLinkId, mediaPath.fileVersion()) }.getOrDefault(false)
+        }
 
     suspend fun DefaultWebSocketServerSession.wsPlaybackState() {
         val userSession = checkNotNull(extractUserSession())

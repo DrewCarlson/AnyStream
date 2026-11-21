@@ -26,6 +26,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -126,6 +127,7 @@ class TranscodeSessionManagerTest :
         val output = tempdir().toPath().resolve("state/link")
         val info = MediaInfo(setOf("matroska"), 600.seconds, video = null, audio = MediaInfo.AudioTrack(0, "aac"))
         val plan = StreamPlan(info, copyVideo = false, copyAudio = false, planSegments(info, 6.seconds))
+        val videoPlan = plan.copy(info = info.copy(video = MediaInfo.VideoTrack(0, "h264", 1920, 1080, hasBFrames = true)))
 
         fun withManager(
             encoder: FakeEncoder = FakeEncoder(autoFinish = false),
@@ -143,7 +145,9 @@ class TranscodeSessionManagerTest :
         suspend fun TranscodeSessionManager.start(
             position: Duration = ZERO,
             id: PlaybackSessionId = sessionId,
-        ) = startSession(id, MediaLinkId("link"), output.resolve("movie.mkv"), output, plan, position)
+            streamPlan: StreamPlan = plan,
+            limit: Int = 0,
+        ) = startSession(id, MediaLinkId("link"), output.resolve("movie.mkv"), output, streamPlan, position, limit)
 
         suspend fun TranscodeSessionManager.segment(
             index: Int,
@@ -154,9 +158,11 @@ class TranscodeSessionManagerTest :
         suspend fun TranscodeSessionManager.startUntil(
             encoder: FakeEncoder,
             last: Int,
+            streamPlan: StreamPlan = plan,
         ) = coroutineScope {
-            launch { start() }
+            launch { start(streamPlan = streamPlan) }
             eventually(5.seconds) { encoder.runs.single().writeUntil(last) }
+            eventually(5.seconds) { getSession(sessionId)?.lastTranscodedSegment shouldBe last }
         }
 
         fun TranscodeSessionManager.state() = getSession(sessionId).shouldNotBeNull()
@@ -380,6 +386,179 @@ class TranscodeSessionManagerTest :
                     delay(50.milliseconds)
                     encoder.runs.size shouldBe count
                     encoder.runs.count { run -> !run.isKilled } shouldBe 0
+                }()
+            }
+        }
+
+        test("seeking back to removed segments converts them again") {
+            withManager { encoder ->
+                maxSessionSize = 1
+                startUntil(encoder, 20)
+                encoder.runs[0].writeUntil(35)
+                segment(15) shouldBe "0:15"
+                val dir = sessionDir()
+                eventually(5.seconds) { dir.resolve("link-4.ts").exists() shouldBe false }
+                state().transcodedSegments.first { it > 0 } shouldBe 5
+                // Requested just now, it may still be read.
+                dir.resolve("link-0.ts").exists() shouldBe true
+
+                coroutineScope {
+                    val waiting = async { segment(2) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[0].isKilled shouldBe true
+                    encoder.runs[1].job.startSegment shouldBe 2
+                    encoder.runs[1].writeUntil(10)
+                    waiting.await() shouldBe "2:2"
+                }
+                segment(4) shouldBe "2:4"
+                segment(10) shouldBe "0:10"
+                getFailure(sessionId).shouldBeNull()
+            }()
+        }
+
+        test("software continues after the last segment when earlier ones were removed") {
+            withManager { encoder ->
+                maxSessionSize = 1
+                encoder.hardware = VideoEncoder.NVENC
+                startUntil(encoder, 20)
+                segment(18).shouldNotBeNull()
+                eventually(5.seconds) { state().transcodedSegments.contains(5) shouldBe false }
+                encoder.runs[0].fail()
+                eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                encoder.runs[1].job.startSegment shouldBe 21
+            }()
+        }
+
+        test("a conversion is stopped when nobody watches, and continues where it was") {
+            withManager { encoder ->
+                pauseTimeout = 1.seconds
+                startUntil(encoder, 20, videoPlan)
+                val run = encoder.runs.single()
+                eventually(5.seconds) { run.isPaused shouldBe true }
+                repeat(4) {
+                    delay(500.milliseconds)
+                    isEncodingVideo shouldBe true
+                    segment(it).shouldNotBeNull()
+                }
+                run.isKilled shouldBe false
+
+                eventually(5.seconds) { run.isKilled shouldBe true }
+                state().state shouldBe State.IDLE
+                isEncodingVideo shouldBe false
+                segment(5) shouldBe "0:5"
+                encoder.runs.size shouldBe 1
+                coroutineScope {
+                    val waiting = async { segment(21) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[1].job.startSegment shouldBe 21
+                    encoder.runs[1].writeUntil(21)
+                    waiting.await() shouldBe "21:21"
+                }
+            }()
+        }
+
+        test("requests are served while a conversion is being stopped") {
+            repeat(20) {
+                withManager { encoder ->
+                    pauseTimeout = 100.milliseconds
+                    startUntil(encoder, 20)
+                    eventually(5.seconds) { encoder.runs[0].isPaused shouldBe true }
+                    delay((it * 15).milliseconds)
+                    coroutineScope {
+                        val waiting = async { segment(21) }
+                        eventually(5.seconds) {
+                            encoder.runs.last().writeUntil(21)
+                            waiting.isCompleted shouldBe true
+                        }
+                        waiting.await().shouldNotBeNull()
+                    }
+                }()
+            }
+        }
+
+        test("a conversion that ignores being paused is stopped") {
+            withManager { encoder ->
+                startUntil(encoder, 20)
+                val run = encoder.runs.single()
+                eventually(5.seconds) { run.isPaused shouldBe true }
+                run.writeUntil(41)
+                eventually(5.seconds) { run.isKilled shouldBe true }
+                state().state shouldBe State.IDLE
+            }()
+        }
+
+        test("only what the player waits for is converted when there is little space") {
+            withManager { encoder ->
+                getFreeSpace = { 1 }
+                startUntil(encoder, 5)
+                val run = encoder.runs.single()
+                eventually(5.seconds) { run.isPaused shouldBe true }
+                (6..30).forEach { index ->
+                    coroutineScope {
+                        val waiting = async { segment(index) }
+                        eventually(5.seconds) {
+                            run.isPaused shouldBe false
+                            run.writeUntil(index + 5)
+                        }
+                        waiting.await().shouldNotBeNull()
+                    }
+                    eventually(5.seconds) { run.isPaused shouldBe true }
+                }
+                encoder.runs.size shouldBe 1
+            }()
+        }
+
+        test("an earlier request does not hold up a later one when there is little space") {
+            withManager { encoder ->
+                getFreeSpace = { 1 }
+                startUntil(encoder, 5)
+                val run = encoder.runs.single()
+                eventually(5.seconds) { run.isPaused shouldBe true }
+                coroutineScope {
+                    val waiting = async { segment(8) }
+                    eventually(5.seconds) { run.isPaused shouldBe false }
+                    segment(0).shouldNotBeNull()
+                    delay(300.milliseconds)
+                    run.isPaused shouldBe false
+                    run.writeUntil(8)
+                    waiting.await() shouldBe "0:8"
+                }
+                eventually(5.seconds) { run.isPaused shouldBe true }
+            }()
+        }
+
+        test("the limit is for sessions that encode video") {
+            withManager(FakeEncoder()) {
+                val (second, third) = listOf("second", "third").map(::PlaybackSessionId)
+                start(streamPlan = videoPlan, limit = 1)
+                shouldThrow<StreamStartException> { start(id = second, streamPlan = videoPlan, limit = 1) }
+                    .message!!
+                    .encodeToByteArray()
+                    .size shouldBeLessThan 124 // The most that fits when a WebSocket is closed.
+                allSessionIds() shouldBe listOf(sessionId)
+                start(id = second, streamPlan = videoPlan.copy(copyVideo = true), limit = 1)
+                start(id = third, limit = 1)
+
+                stopSession(sessionId, deleteOutput = true)
+                start(streamPlan = videoPlan, limit = 1)
+                stopSession(second, deleteOutput = true)
+                start(id = second, streamPlan = videoPlan, limit = 2)
+            }()
+        }
+
+        test("sessions that start together do not exceed the limit") {
+            repeat(20) {
+                withManager(FakeEncoder()) {
+                    val results = coroutineScope {
+                        (0..<8)
+                            .map {
+                                async(
+                                    Dispatchers.IO,
+                                ) { runCatching { start(id = PlaybackSessionId("$it"), streamPlan = videoPlan, limit = 2) } }
+                            }.awaitAll()
+                    }
+                    results.count { it.isSuccess } shouldBe 2
+                    allSessionIds().size shouldBe 2
                 }()
             }
         }

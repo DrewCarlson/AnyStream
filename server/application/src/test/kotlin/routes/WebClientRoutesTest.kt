@@ -1,0 +1,70 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.routes
+
+import anystream.config.AnyStreamConfig
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.engine.spec.tempdir
+import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.shouldBe
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
+
+class WebClientRoutesTest :
+    FunSpec({
+        val publicFiles = File("../../client/web/src/jsMain/resources/public")
+
+        test("the manifest and its icons aren't the app page") {
+            val webFiles = tempdir()
+            publicFiles.copyRecursively(webFiles, overwrite = true)
+            webFiles.resolve("index.html").writeText("<title>app</title>")
+            testApplication {
+                application {
+                    installWebClientRoutes(AnyStreamConfig(web = AnyStreamConfig.WebConfig(path = webFiles.toPath())))
+                }
+                val response = client.get("/manifest.json")
+                response.status shouldBe HttpStatusCode.OK
+                response.contentType()?.withoutParameters() shouldBe ContentType.Application.Json
+                val icons = Json
+                    .parseToJsonElement(response.bodyAsText())
+                    .jsonObject
+                    .getValue("icons")
+                    .jsonArray
+                    .map {
+                        it.jsonObject
+                            .getValue("src")
+                            .jsonPrimitive.content
+                    }
+                icons.shouldNotBeEmpty()
+                icons.forEach { icon ->
+                    client.get(icon).bodyAsBytes() shouldBe publicFiles.resolve(icon.removePrefix("/")).readBytes()
+                }
+                client.get("/media/some-id").bodyAsText() shouldBe "<title>app</title>"
+            }
+        }
+    })

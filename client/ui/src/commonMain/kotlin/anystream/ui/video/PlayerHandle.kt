@@ -18,8 +18,10 @@
 package anystream.ui.video
 
 import anystream.client.PlayerTracks
+import anystream.client.SeekPreviews
 import anystream.models.AudioTrack
 import anystream.models.MediaLinkId
+import anystream.models.MediaMarker
 import anystream.models.SubtitleCue
 import anystream.models.SubtitleTrack
 import anystream.models.VideoQuality
@@ -44,6 +46,17 @@ interface PlayerHandle {
         val original: VideoQuality? = null,
     )
 
+    /** What the system shows about the current media, for example on the lock screen. */
+    data class NowPlaying(
+        val title: String,
+        val subtitle: String? = null,
+        val artworkUrl: String? = null,
+        val onPrevious: (() -> Unit)? = null,
+        val onNext: (() -> Unit)? = null,
+    )
+
+    /** What the other values belong to. It changes a moment after [loadMediaLink]. */
+    val mediaLinkIdFlow: StateFlow<MediaLinkId?>
     val progressFlow: StateFlow<Duration>
     val durationFlow: StateFlow<Duration>
     val bufferProgressFlow: StateFlow<Duration>
@@ -74,6 +87,17 @@ interface PlayerHandle {
     /** Continue with at most this quality, or the original. It is used for everything played on this device. */
     fun selectQuality(quality: VideoQuality?)
 
+    /** Parts of the current media, in the order of their start. */
+    val markersFlow: StateFlow<List<MediaMarker>>
+
+    /** Null while there are no pictures for seeking. */
+    val previewsFlow: StateFlow<SeekPreviews?>
+
+    /** Only the picture and subtitles are drawn while it is true. */
+    val isInPictureInPicture: StateFlow<Boolean>
+
+    fun setNowPlaying(nowPlaying: NowPlaying?)
+
     fun loadMediaLink(mediaLinkId: MediaLinkId)
 
     /** Load the current media again, continuing from the last position. */
@@ -84,6 +108,9 @@ interface PlayerHandle {
     fun pause()
 
     fun seekTo(position: Duration)
+
+    /** Unlike [seekTo], another attempt to play continues at [position] too. */
+    fun seekByUser(position: Duration)
 
     fun seekToPercent(percent: Float)
 

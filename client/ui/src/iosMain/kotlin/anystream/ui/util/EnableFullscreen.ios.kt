@@ -19,16 +19,20 @@ package anystream.ui.util
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 
 @Composable
-actual fun EnableFullscreen(isUserRequested: Boolean) {
+actual fun EnableFullscreen(
+    isUserRequested: Boolean,
+    areControlsVisible: Boolean,
+) {
     val systemBarController = LocalSystemBarController.current
-    DisposableEffect("enable-fullscreen") {
-        systemBarController.setSystemBars(hidden = true)
-        onDispose {
-            systemBarController.setSystemBars(hidden = false)
-        }
+    LaunchedEffect(areControlsVisible) {
+        systemBarController.setSystemBars(hidden = !areControlsVisible)
+    }
+    DisposableEffect(Unit) {
+        onDispose { systemBarController.setSystemBars(hidden = false) }
     }
 }
 

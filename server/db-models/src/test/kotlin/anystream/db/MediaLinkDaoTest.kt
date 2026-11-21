@@ -97,6 +97,26 @@ class MediaLinkDaoTest :
             found.descriptor shouldBe Descriptor.VIDEO
         }
 
+        test("findAnalyzedVideos returns the newest first") {
+            val dirId = setupLibraryAndDirectory()
+
+            suspend fun insert(
+                name: String,
+                state: LifecycleState,
+                descriptor: Descriptor = Descriptor.VIDEO,
+            ): MediaLinkId {
+                val link = createMediaLink(dirId, filePath = "/movies/$name", descriptor = descriptor)
+                mediaLinkDao.insertLink(link)
+                mediaLinkDao.setLifecycleState(link.id, state)
+                return link.id
+            }
+            val first = insert("1.mkv", LifecycleState.READY)
+            insert("2.mkv", LifecycleState.MATCHED)
+            insert("3.srt", LifecycleState.READY, Descriptor.SUBTITLE)
+            val last = insert("4.mkv", LifecycleState.ENRICHED)
+            mediaLinkDao.findAnalyzedVideos().map { it.id } shouldBe listOf(last, first)
+        }
+
         test("findById returns null for nonexistent") {
             mediaLinkDao.findById(MediaLinkId("nonexistent")).shouldBeNull()
         }

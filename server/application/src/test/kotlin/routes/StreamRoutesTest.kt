@@ -19,11 +19,14 @@ package anystream.routes
 
 import anystream.data.UserSession
 import anystream.db.TitleTracks
+import anystream.jobs.PreviewStore
 import anystream.json
 import anystream.models.AudioFormat
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
+import anystream.models.MediaMarker
+import anystream.models.MediaMarkerType
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.PlayableFormat
@@ -50,6 +53,7 @@ import anystream.service.stream.StreamServiceQueries
 import anystream.service.stream.TranscodeSessionManager
 import anystream.service.stream.encoding.FrameSize
 import anystream.service.stream.encoding.ImageSubtitle
+import anystream.service.stream.fileVersion
 import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.util.WebsocketAuthorization
 import com.google.common.jimfs.Configuration
@@ -107,6 +111,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
 import java.net.Socket
+import java.nio.file.FileSystem
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -166,9 +171,9 @@ class StreamRoutesTest :
         fun createService(
             writeSegments: Boolean = true,
             video: MediaInfo.VideoTrack? = null,
+            fs: FileSystem = Jimfs.newFileSystem(Configuration.unix()),
             encode: () -> SegmentProcess = ::finishedProcess,
         ): StreamService {
-            val fs = Jimfs.newFileSystem(Configuration.unix())
             fs
                 .getPath("/app/storage")
                 .createDirectories()
@@ -198,6 +203,7 @@ class StreamRoutesTest :
                     audio = MediaInfo.AudioTrack(0, "aac", position = 1),
                     subtitleTracks = SUBTITLES,
                     bitrate = 9_000_000,
+                    chapters = listOf(MediaInfo.Chapter(8.seconds, 12.seconds, "Credits")),
                 )
                 coEvery { findImageSubtitle(any(), any(), SUBTITLES[1]) } returns ImageSubtitle(2, FrameSize(1920, 1080))
             }
@@ -220,6 +226,7 @@ class StreamRoutesTest :
         fun Application.streamModule(
             service: StreamService,
             pingPeriod: Duration? = null,
+            previewStore: PreviewStore = PreviewStore(Jimfs.newFileSystem(Configuration.unix()).getPath("/data")),
         ) {
             install(ServerWebSockets) {
                 contentConverter = KotlinxWebsocketSerializationConverter(json)
@@ -233,7 +240,7 @@ class StreamRoutesTest :
                 global(Permission.Global)
                 extract { (it as UserSession).permissions }
             }
-            routing { StreamRoutes(service).init(this) }
+            routing { StreamRoutes(service, previewStore).init(this) }
         }
 
         /** Runs [block] with a connected socket. */
@@ -242,11 +249,12 @@ class StreamRoutesTest :
             startMessage: String = request,
             writeSegments: Boolean = true,
             video: MediaInfo.VideoTrack? = null,
+            fs: FileSystem = Jimfs.newFileSystem(Configuration.unix()),
             block: suspend ApplicationTestBuilder.(HttpClient, DefaultClientWebSocketSession) -> Unit,
         ) {
-            val service = createService(writeSegments, video, encode)
+            val service = createService(writeSegments, video, fs, encode)
             testApplication {
-                application { streamModule(service) }
+                application { streamModule(service, previewStore = PreviewStore(fs.getPath("/data"))) }
                 val client = createClient { install(ClientWebSockets) }
 
                 withTimeout(20.seconds) {
@@ -346,10 +354,36 @@ class StreamRoutesTest :
                             SUBTITLES[1],
                         ),
                         subtitleTrack = "embedded-1",
+                        markers = listOf(MediaMarker(MediaMarkerType.CREDITS, 8.seconds, 12.seconds, "Credits")),
                     )
                 source.url shouldBe "/api/stream/link/hls/playlist.m3u8?token=${reply.getValue("id").jsonPrimitive.content}"
                 client.get(source.url.removePrefix("/api")).status shouldBe HttpStatusCode.OK
             }
+        }
+
+        test("a player only gets previews of the current file") {
+            val fs = Jimfs.newFileSystem(Configuration.unix())
+            val movie = fs.getPath("/movie.mkv").apply { writeText("movie") }
+            val store = PreviewStore(fs.getPath("/data"))
+
+            fun previewsUrl(): String? {
+                var url: String? = null
+                withSocket(fs = fs) { _, socket ->
+                    val reply = json.parseToJsonElement((socket.incoming.receive() as Frame.Text).readText()).jsonObject
+                    url = json.decodeFromJsonElement<PlaybackSource>(reply.getValue("source")).previewsUrl
+                }
+                return url
+            }
+            previewsUrl().shouldBeNull()
+            store.prepare(link).writeText("pictures")
+            // Created by an older version.
+            previewsUrl().shouldBeNull()
+            store.finish(link, movie.fileVersion(), isSuccessful = true)
+            previewsUrl() shouldBe "/api/image/previews/link"
+            movie.writeText("another movie")
+            previewsUrl().shouldBeNull()
+            store.finish(link, movie.fileVersion(), isSuccessful = false)
+            previewsUrl().shouldBeNull()
         }
 
         test("a player gets the qualities of a video") {

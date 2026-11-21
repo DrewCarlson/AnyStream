@@ -32,7 +32,6 @@ import platform.AVFoundation.AVMediaCharacteristicLegible
 import platform.AVFoundation.loadMediaSelectionGroupForMediaCharacteristic
 import platform.AVFoundation.selectMediaOption
 import platform.CoreMedia.CMTimeGetSeconds
-import platform.CoreMedia.CMTimeMakeWithSeconds
 import platform.CoreMedia.kCMTimeZero
 import platform.Foundation.*
 import kotlin.coroutines.resume
@@ -40,7 +39,6 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.DurationUnit.SECONDS
 
 /** How long the position may advance without picture or sound. */
 private val CONFIRMATION_TIMEOUT = 5.seconds
@@ -53,14 +51,26 @@ class AvPlayerHandle(
         appliesMediaSelectionCriteriaAutomatically = false
     }
 
+    private val system = AvPlayerSystem(this, scope)
+
     private var updateStateJob: Job? = null
+
+    /** The media is at its start position. */
+    private var canStart = false
+
+    private var pendingSeek: Any? = null
+
+    private val end = EndDetector()
 
     override fun play() {
         emitPlayWhenReady(true)
-        player.play()
+        if (canStart) startPlayer()
     }
 
-    private var pendingSeek: Any? = null
+    private fun startPlayer() {
+        system.activateAudio()
+        player.play()
+    }
 
     override fun pause() {
         emitPlayWhenReady(false)
@@ -68,17 +78,23 @@ class AvPlayerHandle(
     }
 
     override fun seekTo(position: Duration) {
+        // The player wouldn't report the end a second time.
+        if (end.staysAtEnd(position, durationFlow.value)) return
         val seek = Any()
         pendingSeek = seek
-        player.seekToTime(CMTimeMakeWithSeconds(position.toDouble(SECONDS), 1)) {
+        end.reset()
+        player.seekToTime(position.toCMTime()) {
             scope.launch { if (pendingSeek === seek) pendingSeek = null }
         }
         emitProgress(position)
+        system.updatePosition()
     }
 
     override fun skipTime(time: Duration) {
         seekTo((progressFlow.value + time).coerceAtLeast(ZERO))
     }
+
+    override fun setNowPlaying(nowPlaying: PlayerHandle.NowPlaying?) = system.setNowPlaying(nowPlaying)
 
     override suspend fun capabilities() = findAvPlayerCapabilities()
 
@@ -88,6 +104,7 @@ class AvPlayerHandle(
     ) {
         val item = AVPlayerItem.playerItemWithURL(checkNotNull(NSURL.URLWithString(source.url)))
         pendingSeek = null
+        end.reset()
         player.replaceCurrentItemWithPlayerItem(item)
         while (item.status == AVPlayerItemStatusUnknown) {
             delay(PLAYER_STATE_UPDATE_INTERVAL)
@@ -103,25 +120,32 @@ class AvPlayerHandle(
             if (source.method == PlaybackMethod.DIRECT) item.hideEmbeddedSubtitles()
             if (startPosition > ZERO) item.seekToStart(startPosition)
         }
-        if (playWhenReadyFlow.value) {
-            player.play()
-        }
+        canStart = true
+        if (playWhenReadyFlow.value) startPlayer()
         updateStateJob = scope.launch {
             val center = NSNotificationCenter.defaultCenter
-            val observer = center.addObserverForName(
+            val endObserver = center.addObserverForName(
+                name = AVPlayerItemDidPlayToEndTimeNotification,
+                `object` = item,
+                queue = NSOperationQueue.mainQueue,
+            ) { end.onEnd(isSeeking = pendingSeek != null) }
+            val failureObserver = center.addObserverForName(
                 name = AVPlayerItemFailedToPlayToEndTimeNotification,
                 `object` = item,
                 queue = NSOperationQueue.mainQueue,
             ) { notification ->
                 val error = notification?.userInfo?.get(AVPlayerItemFailedToPlayToEndTimeErrorKey)
                 println("[player] playback stopped early: $error")
+                // The next attempt would stay paused if this looked like a pause of the system.
+                updateStateJob?.cancel()
                 fail(isUnplayable = error is NSError && error.isUnplayable())
             }
             try {
                 launch { confirmWhenPlaying(source, item) }
                 updateState(item)
             } finally {
-                center.removeObserver(observer)
+                center.removeObserver(endObserver)
+                center.removeObserver(failureObserver)
             }
         }
     }
@@ -134,7 +158,7 @@ class AvPlayerHandle(
     }
 
     private suspend fun AVPlayerItem.seekToStart(position: Duration) {
-        val time = CMTimeMakeWithSeconds(position.toDouble(SECONDS), 1)
+        val time = position.toCMTime()
         val zero = kCMTimeZero.readValue()
         suspendCancellableCoroutine { continuation ->
             seekToTime(time, zero, zero) { continuation.resume(Unit) }
@@ -180,6 +204,7 @@ class AvPlayerHandle(
         }
 
     private suspend fun updateState(item: AVPlayerItem) {
+        val systemPause = SystemPauseDetector()
         while (true) {
             if (item.status == AVPlayerItemStatusFailed) {
                 println("[player] playback failed: ${item.error}")
@@ -194,14 +219,15 @@ class AvPlayerHandle(
             duration?.let(::emitDuration)
             emitBufferProgress(item.currentBufferedProgress() ?: ZERO)
             val isStopped = player.timeControlStatus == AVPlayerTimeControlStatusPaused
-            val isAtEnd = progress != null && duration != null && progress >= duration - 1.seconds
+            // The user can start it again, it doesn't continue by itself.
+            if (systemPause.update(isStopped, playWhenReadyFlow.value && !end.hasEnded && pendingSeek == null)) emitPlayWhenReady(false)
             emitState(
                 when {
                     player.timeControlStatus == AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate -> {
                         PlayerHandle.State.BUFFERING
                     }
 
-                    isStopped && playWhenReadyFlow.value && isAtEnd -> {
+                    isStopped && end.hasEnded -> {
                         PlayerHandle.State.ENDED
                     }
 
@@ -216,6 +242,7 @@ class AvPlayerHandle(
 
     override fun stopMedia() {
         updateStateJob?.cancel()
+        canStart = false
         player.pause()
         player.replaceCurrentItemWithPlayerItem(null)
     }
@@ -223,6 +250,7 @@ class AvPlayerHandle(
     override fun dispose() {
         super.dispose()
         stopMedia()
+        system.release()
     }
 
     /**

@@ -20,6 +20,7 @@ package anystream.service.stream
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
+import anystream.db.SettingsDao
 import anystream.db.TitleTracks
 import anystream.db.TrackPreferencesDao
 import anystream.db.UserDao
@@ -56,6 +57,7 @@ class StreamServiceQueriesJooq(
     private val metadataDao: MetadataDao,
     private val mediaLinkDao: MediaLinkDao,
     private val trackPreferencesDao: TrackPreferencesDao,
+    private val settingsDao: SettingsDao,
 ) : StreamServiceQueries {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -128,6 +130,8 @@ class StreamServiceQueriesJooq(
             logger.error("Failed to remember the tracks of title '$titleId'", e)
         }
     }
+
+    override suspend fun fetchMaxVideoEncodings(): Int = settingsDao.getInt("streaming.max_video_encodings", 0)
 
     override suspend fun fetchPlaybackState(
         mediaLinkId: MediaLinkId,

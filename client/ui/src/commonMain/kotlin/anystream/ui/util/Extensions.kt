@@ -17,26 +17,4 @@
  */
 package anystream.ui.util
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-
-@Composable
-internal fun Modifier.noRippleClickable(
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-): Modifier {
-    val interactionSource = remember { MutableInteractionSource() }
-    return clickable(
-        indication = null,
-        enabled = enabled,
-        interactionSource = interactionSource,
-    ) {
-        onClick()
-    }
-}
-
 internal const val PLAYER_CONTROLS_VISIBILITY = 5 * 1000L // 5 seconds

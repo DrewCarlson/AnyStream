@@ -66,6 +66,28 @@ class NextEpisodeOfferTest :
             offer.isVisible shouldBe true
         }
 
+        test("the next episode is offered during the credits") {
+            val offer = NextEpisodeOffer()
+
+            fun update(position: Duration) = offer.update(position, 40.minutes, hasEnded = false, creditsStart = 38.minutes)
+            update(38.minutes - 1.seconds)
+            offer.isVisible shouldBe false
+            update(38.minutes)
+            offer.isVisible shouldBe true
+            offer.dismiss()
+            // Also not a second time in the last seconds.
+            update(40.minutes - 1.seconds)
+            offer.isVisible shouldBe false
+            update(37.minutes)
+            update(38.minutes)
+            offer.isVisible shouldBe true
+
+            // The position isn't real while something is loading.
+            val loading = NextEpisodeOffer()
+            loading.update(39.minutes, ZERO, hasEnded = false, creditsStart = 38.minutes)
+            loading.isVisible shouldBe false
+        }
+
         test("it counts down 10 seconds, and starts over when it was interrupted") {
             runTest {
                 val offer = NextEpisodeOffer()

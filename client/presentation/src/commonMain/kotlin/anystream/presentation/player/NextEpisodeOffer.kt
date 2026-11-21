@@ -48,14 +48,18 @@ class NextEpisodeOffer {
      * Has to be called with every progress of the player.
      *
      * @param duration zero while it is unknown.
+     * @param creditsStart see [findFinalCredits].
      */
     fun update(
         position: Duration,
         duration: Duration,
         hasEnded: Boolean,
+        creditsStart: Duration? = null,
     ) {
         val isKnown = duration.isPositive()
-        isNearEnd = hasEnded || (isKnown && duration - position <= minOf(OFFER_TIME, duration * OFFER_SHARE))
+        val offerTime = minOf(OFFER_TIME, duration * OFFER_SHARE)
+        val isInCredits = creditsStart != null && position >= creditsStart
+        isNearEnd = hasEnded || (isKnown && (isInCredits || duration - position <= offerTime))
         // The user went back to watch the end again.
         if (isKnown && !isNearEnd) isDismissed = false
     }

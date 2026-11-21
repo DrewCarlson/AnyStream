@@ -53,7 +53,7 @@ fun NextEpisodePrompt(
         attr("aria-label", "Next episode")
         style {
             // Above the controls, also while they are hidden, so it doesn't move away from the mouse.
-            bottom(if (isInMiniMode) 132.px else 116.px)
+            property("bottom", if (isInMiniMode) "132px" else "calc(var(--as-player-controls) + 16px)")
             property("z-index", 2)
             property("width", "min(320px, calc(100vw - 32px))")
             backgroundColor(rgba(24, 26, 32, .95))
@@ -101,17 +101,17 @@ fun EpisodeSkipButton(
     onPlay: (UpNext) -> Unit,
 ) {
     Button({
-        classes("btn", "p-0", "border-0", "text-white", "fs-3")
-        // Aligned with the icons next to it.
-        style { property("line-height", "inherit") }
+        classes("as-player-button", "is-episode")
+        // Like the other buttons of the player.
+        onMouseDown { it.preventDefault() }
         if (episode == null) {
             classes("invisible")
             disabled()
         } else {
             val label = "${if (isNext) "Next" else "Previous"} episode: ${episode.title}"
-            title(label)
+            title("$label (${if (isNext) "N" else "P"})")
             attr("aria-label", label)
             onClick { onPlay(episode) }
         }
-    }) { I({ classes("bi", if (isNext) "bi-skip-end-fill" else "bi-skip-start-fill", "user-select-none") }) }
+    }) { I({ classes("bi", if (isNext) "bi-skip-end-fill" else "bi-skip-start-fill") }) }
 }

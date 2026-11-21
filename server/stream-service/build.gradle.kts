@@ -18,4 +18,7 @@ dependencies {
 
 
     implementation(libsServer.jaffree)
+
+    // Reads the files that the server writes.
+    testImplementation(projects.client.core)
 }

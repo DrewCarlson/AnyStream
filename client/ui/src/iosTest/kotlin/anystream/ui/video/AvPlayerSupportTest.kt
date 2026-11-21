@@ -19,11 +19,15 @@ package anystream.ui.video
 
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
+import platform.AVFAudio.AVAudioSessionInterruptionOptionShouldResume
+import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
+import platform.AVFAudio.AVAudioSessionInterruptionTypeEnded
 import platform.AVFoundation.AVErrorFileFailedToParse
 import platform.AVFoundation.AVErrorUnknown
 import platform.AVFoundation.AVFoundationErrorDomain
 import platform.AVFoundation.AVMediaTypeAudio
 import platform.AVFoundation.AVMediaTypeVideo
+import platform.CoreMedia.CMTimeGetSeconds
 import platform.Foundation.NSError
 import platform.Foundation.NSOSStatusErrorDomain
 import platform.Foundation.NSURLErrorDomain
@@ -34,6 +38,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class AvPlayerSupportTest {
     private val video = PlayerTrack(AVMediaTypeVideo, isPlaying = true)
@@ -82,6 +89,94 @@ class AvPlayerSupportTest {
         assertFalse(playerError(AVErrorFileFailedToParse, connectionLost).isUnplayable())
         assertFalse(connectionLost.isUnplayable())
     }
+
+    @Test
+    fun reportsAPauseOfTheSystem() {
+        val pause = SystemPauseDetector()
+
+        assertFalse(pause.update(isPaused = true, shouldPlay = true))
+        assertTrue(pause.update(isPaused = true, shouldPlay = true))
+        // Reported, so it isn't expected to play anymore.
+        assertFalse(pause.update(isPaused = true, shouldPlay = false))
+        assertFalse(pause.update(isPaused = true, shouldPlay = true))
+    }
+
+    @Test
+    fun ignoresPausesWithAnotherReason() {
+        val pause = SystemPauseDetector()
+
+        // Starts to play after a moment
+        assertFalse(pause.update(isPaused = true, shouldPlay = true))
+        assertFalse(pause.update(isPaused = false, shouldPlay = true))
+        assertFalse(pause.update(isPaused = true, shouldPlay = true))
+        // Seeking, at the end or paused by the user
+        repeat(3) { assertFalse(pause.update(isPaused = true, shouldPlay = false)) }
+        assertFalse(pause.update(isPaused = true, shouldPlay = true))
+    }
+
+    @Test
+    fun remembersTheEndUntilThePositionChanges() {
+        val end = EndDetector()
+
+        assertFalse(end.hasEnded)
+        assertFalse(end.staysAtEnd(60.seconds, duration = 60.seconds))
+        end.onEnd(isSeeking = false)
+        assertTrue(end.hasEnded)
+        assertTrue(end.staysAtEnd(61.seconds, duration = 60.seconds))
+        assertFalse(end.staysAtEnd(50.seconds, duration = 60.seconds))
+        end.reset()
+        assertFalse(end.hasEnded)
+        // Reported late, while it already goes back
+        end.onEnd(isSeeking = true)
+        assertFalse(end.hasEnded)
+    }
+
+    @Test
+    fun continuesAfterAnInterruption() {
+        val handler = InterruptionHandler()
+
+        assertEquals(false, handler.begin(isPlaying = true))
+        assertEquals(null, handler.begin(isPlaying = false))
+        assertEquals(true, handler.end())
+        assertEquals(null, handler.end())
+    }
+
+    @Test
+    fun staysPausedAfterAnInterruption() {
+        val handler = InterruptionHandler()
+
+        // Paused before
+        assertEquals(null, handler.begin(isPlaying = false))
+        assertEquals(null, handler.end())
+
+        // The other app keeps the sound
+        handler.begin(isPlaying = true)
+        assertEquals(null, handler.end(options = 0uL))
+        assertEquals(null, handler.end())
+
+        // The user started it already
+        handler.begin(isPlaying = true)
+        assertEquals(null, handler.end(isPlaying = true))
+
+        // The user left the app
+        handler.begin(isPlaying = true)
+        handler.cancel()
+        assertEquals(null, handler.end())
+    }
+
+    @Test
+    fun seeksToPartsOfASecond() {
+        assertEquals(12.35, CMTimeGetSeconds(12_350.milliseconds.toCMTime()), absoluteTolerance = 0.001)
+        assertEquals(0.0, CMTimeGetSeconds(ZERO.toCMTime()))
+    }
+
+    private fun InterruptionHandler.begin(isPlaying: Boolean) =
+        onInterruption(AVAudioSessionInterruptionTypeBegan, options = 0uL, isPlaying)
+
+    private fun InterruptionHandler.end(
+        options: ULong = AVAudioSessionInterruptionOptionShouldResume,
+        isPlaying: Boolean = false,
+    ) = onInterruption(AVAudioSessionInterruptionTypeEnded, options, isPlaying)
 
     private fun playerError(
         code: Long,

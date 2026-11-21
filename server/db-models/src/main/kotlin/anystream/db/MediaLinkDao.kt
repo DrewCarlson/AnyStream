@@ -32,6 +32,7 @@ import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
+import anystream.models.MediaLinkType
 import anystream.models.MetadataId
 import anystream.models.ProblemCode
 import anystream.models.StreamEncoding
@@ -440,6 +441,19 @@ class MediaLinkDao(
             .where(MEDIA_LINK.ID.eq(mediaLinkId))
             .awaitFirstOrNullInto()
         return raw?.let { runCatching { LifecycleState.valueOf(it) }.getOrNull() }
+    }
+
+    /** Local videos whose streams are known, newest first. */
+    suspend fun findAnalyzedVideos(): List<MediaLink> {
+        // The state changes to ready only after others are told that a file is enriched.
+        val states = listOf(LifecycleState.ENRICHED.name, LifecycleState.READY.name)
+        return db
+            .selectFrom(MEDIA_LINK)
+            .where(MEDIA_LINK.TYPE.eq(MediaLinkType.LOCAL))
+            .and(MEDIA_LINK.DESCRIPTOR.eq(Descriptor.VIDEO))
+            .and(MEDIA_LINK.LIFECYCLE_STATE.`in`(states))
+            .orderBy(MEDIA_LINK.CREATED_AT.desc())
+            .awaitInto()
     }
 
     suspend fun findLinksToAnalyze(limit: Int = -1): List<MediaLinkId> {

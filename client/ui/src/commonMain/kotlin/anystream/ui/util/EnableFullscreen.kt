@@ -19,5 +19,9 @@ package anystream.ui.util
 
 import androidx.compose.runtime.Composable
 
+/** @param areControlsVisible iOS shows its status bar together with them. */
 @Composable
-expect fun EnableFullscreen(isUserRequested: Boolean)
+expect fun EnableFullscreen(
+    isUserRequested: Boolean,
+    areControlsVisible: Boolean,
+)

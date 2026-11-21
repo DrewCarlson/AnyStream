@@ -20,10 +20,12 @@ package anystream.ui.video
 import anystream.client.AnyStreamClient
 import anystream.client.PlaybackAttempts
 import anystream.client.PlayerTracks
+import anystream.client.SeekPreviews
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
+import anystream.models.MediaMarker
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.models.SubtitleCue
@@ -46,9 +48,9 @@ abstract class BasePlayerHandle(
 
     protected val scope = CoroutineScope(dispatcher + SupervisorJob() + CoroutineName("PlayerHandle"))
 
-    private var currentMediaLinkId: MediaLinkId? = null
     private var session: PlaybackSessionHandle? = null
     private var sessionJob: Job? = null
+    private var previewsJob: Job? = null
 
     /** Of the last session for the current media that was started. */
     private var lastToken: String? = null
@@ -58,14 +60,19 @@ abstract class BasePlayerHandle(
 
     private val tracks = PlayerTracks(client.stream, scope)
 
+    private val _mediaLinkIdFlow = MutableStateFlow<MediaLinkId?>(null)
     private val _progressFlow = MutableStateFlow(0.seconds)
     private val _durationFlow = MutableStateFlow(0.seconds)
     private val _bufferProgressFlow = MutableStateFlow(0.seconds)
     private val _playWhenReadyFlow = MutableStateFlow(true)
+    private val isInterruptedFlow = MutableStateFlow(false)
     private val _stateFlow = MutableStateFlow(PlayerHandle.State.IDLE)
     private val _errorMessageFlow = MutableStateFlow<String?>(null)
     private val _qualitiesFlow = MutableStateFlow(PlayerHandle.Qualities())
+    private val _markersFlow = MutableStateFlow(emptyList<MediaMarker>())
+    private val _previewsFlow = MutableStateFlow<SeekPreviews?>(null)
 
+    final override val mediaLinkIdFlow: StateFlow<MediaLinkId?> = _mediaLinkIdFlow.asStateFlow()
     final override val progressFlow: StateFlow<Duration> = _progressFlow.asStateFlow()
     final override val durationFlow: StateFlow<Duration> = _durationFlow.asStateFlow()
     final override val bufferProgressFlow: StateFlow<Duration> = _bufferProgressFlow.asStateFlow()
@@ -92,14 +99,19 @@ abstract class BasePlayerHandle(
         }.stateIn(scope, SharingStarted.Eagerly, 0f)
 
     final override val qualitiesFlow: StateFlow<PlayerHandle.Qualities> = _qualitiesFlow.asStateFlow()
+    final override val markersFlow: StateFlow<List<MediaMarker>> = _markersFlow.asStateFlow()
+    final override val previewsFlow: StateFlow<SeekPreviews?> = _previewsFlow.asStateFlow()
 
     final override val tracksFlow: StateFlow<PlayerTracks.State> = tracks.state
+
+    private val canAdvanceFlow: Flow<Boolean> =
+        combine(playWhenReadyFlow, isInterruptedFlow) { playWhenReady, isInterrupted -> playWhenReady && !isInterrupted }
 
     final override val cuesFlow: StateFlow<List<SubtitleCue>> =
         tracks
             .visibleCues(
                 positions = progressFlow,
-                isAdvancing = combine(playWhenReadyFlow, stateFlow) { play, state -> play && state == PlayerHandle.State.READY },
+                isAdvancing = combine(canAdvanceFlow, stateFlow) { canAdvance, state -> canAdvance && state == PlayerHandle.State.READY },
             ).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     override val canSkipBackward: StateFlow<Boolean> =
@@ -129,22 +141,25 @@ abstract class BasePlayerHandle(
 
     final override fun loadMediaLink(mediaLinkId: MediaLinkId) {
         scope.launch {
-            if (mediaLinkId == currentMediaLinkId) return@launch
+            if (mediaLinkId == _mediaLinkIdFlow.value) return@launch
             endSession()
-            currentMediaLinkId = mediaLinkId
             lastToken = null
             attempts = PlaybackAttempts()
             tracks.reset()
             _qualitiesFlow.value = PlayerHandle.Qualities()
+            _markersFlow.value = emptyList()
+            previewsJob?.cancel()
+            _previewsFlow.value = null
             emitDuration(ZERO)
             emitPlayWhenReady(true)
             startSession(mediaLinkId, resumeAt = null)
+            _mediaLinkIdFlow.value = mediaLinkId
         }
     }
 
     final override fun retry() {
         scope.launch {
-            val mediaLinkId = currentMediaLinkId ?: return@launch
+            val mediaLinkId = _mediaLinkIdFlow.value ?: return@launch
             emitPlayWhenReady(true)
             restartSession(mediaLinkId, PlaybackAttempts())
         }
@@ -152,7 +167,7 @@ abstract class BasePlayerHandle(
 
     final override fun selectAudioTrack(index: Int) {
         scope.launch {
-            val mediaLinkId = currentMediaLinkId ?: return@launch
+            val mediaLinkId = _mediaLinkIdFlow.value ?: return@launch
             if (!tracks.chooseAudio(index)) return@launch
             restartSession(mediaLinkId, attempts.forNewAudio())
         }
@@ -160,14 +175,18 @@ abstract class BasePlayerHandle(
 
     final override fun selectSubtitleTrack(id: String?) {
         scope.launch {
-            val mediaLinkId = currentMediaLinkId ?: return@launch
+            val mediaLinkId = _mediaLinkIdFlow.value ?: return@launch
             if (tracks.chooseSubtitles(id)) restartSession(mediaLinkId, attempts.forNewVideo())
         }
     }
 
+    override val isInPictureInPicture: StateFlow<Boolean> = MutableStateFlow(false)
+
+    override fun setNowPlaying(nowPlaying: PlayerHandle.NowPlaying?) = Unit
+
     final override fun selectQuality(quality: VideoQuality?) {
         scope.launch {
-            val mediaLinkId = currentMediaLinkId ?: return@launch
+            val mediaLinkId = _mediaLinkIdFlow.value ?: return@launch
             if (quality == _qualitiesFlow.value.selected) return@launch
             client.playbackPreferences.maxQuality = quality
             _qualitiesFlow.update { it.copy(selected = quality) }
@@ -222,10 +241,12 @@ abstract class BasePlayerHandle(
                 emitProgress(startPosition)
                 val source = newSession.source.await()
                 _qualitiesFlow.value = PlayerHandle.Qualities(source.qualities, source.quality, source.originalQuality)
+                _markersFlow.value = source.markers
+                source.previewsUrl?.let(::showPreviews)
                 if (!attempts.begin(source, startPosition)) return@launch fail(PLAYBACK_FAILED)
                 tracks.begin(mediaLinkId, newSession.token, source) { progressFlow.value }
                 launch {
-                    attempts.awaitStartTimeout(playWhenReadyFlow)
+                    attempts.awaitStartTimeout(canAdvanceFlow)
                     endAttempt(isUnplayable = true, isTimeout = true)
                 }
                 openMedia(source, startPosition)
@@ -241,6 +262,13 @@ abstract class BasePlayerHandle(
             }
             progressFlow.collect(newSession::updatePosition)
         }
+    }
+
+    /** They are the same in every session of the current media, which plays without them, too. */
+    private fun showPreviews(url: String) {
+        if (_previewsFlow.value != null) return
+        previewsJob?.cancel()
+        previewsJob = scope.launch { _previewsFlow.value = client.stream.getPreviews(url) }
     }
 
     private fun endSession() {
@@ -289,7 +317,7 @@ abstract class BasePlayerHandle(
             // It started after all while the server was asked.
             if (isTimeout && attempts.isConfirmed) return@launch
             val resumeAt = if (canContinue) attempts.next(progressFlow.value) else null
-            val mediaLinkId = currentMediaLinkId
+            val mediaLinkId = _mediaLinkIdFlow.value
             if (resumeAt != null && mediaLinkId != null) {
                 endSession()
                 startSession(mediaLinkId, resumeAt)
@@ -307,7 +335,10 @@ abstract class BasePlayerHandle(
         if (duration <= ZERO) return
         val durationMs = duration.inWholeMilliseconds
         val target = (durationMs * percent).toDouble().milliseconds
-        val position = target.coerceIn(ZERO, duration)
+        seekByUser(target.coerceIn(ZERO, duration))
+    }
+
+    override fun seekByUser(position: Duration) {
         attempts.seekTo(position)
         seekTo(position)
     }
@@ -348,6 +379,11 @@ abstract class BasePlayerHandle(
 
     protected fun emitPlayWhenReady(playWhenReady: Boolean) {
         _playWhenReadyFlow.update { playWhenReady }
+    }
+
+    /** While it is true, nothing plays although [playWhenReadyFlow] stays true, for example during a call. */
+    protected fun emitInterrupted(isInterrupted: Boolean) {
+        isInterruptedFlow.update { isInterrupted }
     }
 
     override fun dispose() {

@@ -26,6 +26,8 @@ import anystream.client.json
 import anystream.models.AudioTrack
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
+import anystream.models.MediaMarker
+import anystream.models.MediaMarkerType
 import anystream.models.MetadataId
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackRequest
@@ -45,6 +47,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.install
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
@@ -58,8 +61,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
+import kotlinx.io.Buffer
+import kotlinx.io.readByteArray
+import kotlinx.io.writeIntLe
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -68,6 +75,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import io.ktor.client.plugins.websocket.WebSockets as ClientWebSockets
@@ -84,6 +92,19 @@ private val SUBTITLES = listOf(
 private val ORIGINAL_QUALITY = VideoQuality(1080, 10_000_000)
 
 private val QUALITIES = listOf(VideoQuality(1080, 8_000_000), VideoQuality(720, 4_000_000))
+
+private val MARKERS = listOf(MediaMarker(MediaMarkerType.INTRO, 1.minutes, 2.minutes))
+
+/** With a single picture, which is only [text]. */
+private fun createBif(text: String): ByteArray =
+    Buffer()
+        .apply {
+            write(byteArrayOf(0x89.toByte(), 0x42, 0x49, 0x46, 0x0D, 0x0A, 0x1A, 0x0A))
+            listOf(0, 1, 10_000).forEach(::writeIntLe)
+            write(ByteArray(44))
+            listOf(0, 80, -1, 80 + text.length).forEach(::writeIntLe)
+            write(text.encodeToByteArray())
+        }.readByteArray()
 
 private class FakePlayerHandle(
     client: AnyStreamClient,
@@ -116,6 +137,10 @@ private class FakePlayerHandle(
 
     fun failWith(isUnplayable: Boolean) = fail(isUnplayable = isUnplayable)
 
+    fun interrupt() = emitInterrupted(true)
+
+    fun end() = emitState(PlayerHandle.State.ENDED)
+
     suspend fun awaitError() = stateFlow.first { it == PlayerHandle.State.ERROR }
 }
 
@@ -135,6 +160,8 @@ class BasePlayerHandleTest :
         fun withPlayer(
             qualities: List<VideoQuality> = QUALITIES,
             maxQuality: VideoQuality? = null,
+            previewRequests: Channel<String> = Channel(Channel.UNLIMITED),
+            previews: suspend (id: String) -> ByteArray? = { null },
             block: suspend TestPlayer.() -> Unit,
         ) = testApplication {
             val requests = Channel<PlaybackRequest>(Channel.UNLIMITED)
@@ -144,6 +171,14 @@ class BasePlayerHandleTest :
                 install(WebSockets)
                 routing {
                     get("/media") { call.respond(if (isReachable()) HttpStatusCode.OK else HttpStatusCode.NotFound) }
+                    get("/previews/{id}") {
+                        val id = checkNotNull(call.parameters["id"])
+                        previewRequests.send(id)
+                        when (val bytes = previews(id)) {
+                            null -> call.respond(HttpStatusCode.NotFound)
+                            else -> call.respondBytes(bytes)
+                        }
+                    }
                     get("/subtitles") {
                         val cues = SubtitleCues(listOf(SubtitleCue(ZERO, 1.hours, "text")))
                         call.respondText(json.encodeToString(cues), ContentType.Application.Json)
@@ -187,6 +222,8 @@ class BasePlayerHandleTest :
                                 qualities = qualities,
                                 quality = quality,
                                 originalQuality = ORIGINAL_QUALITY.takeIf { qualities.isNotEmpty() },
+                                previewsUrl = "/previews/$id",
+                                markers = MARKERS.takeIf { id == "link" }.orEmpty(),
                             ),
                         )
                         send(JsonObject(json.encodeToJsonElement(state).jsonObject + ("source" to source)).toString())
@@ -281,6 +318,31 @@ class BasePlayerHandleTest :
             }
         }
 
+        test("a fallback continues where the system controls moved to") {
+            withPlayer {
+                player.seekByUser(40.minutes)
+                player.progressFlow.value shouldBe 40.minutes
+                player.failWith(isUnplayable = true)
+                player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to 40.minutes)
+            }
+        }
+
+        test("a file that can't start during a call isn't given up") {
+            withPlayer {
+                player.interrupt()
+                var isChecked = false
+                onReachableCheck {
+                    isChecked = true
+                    true
+                }
+                // Longer than the timeout
+                delay(22.seconds)
+                isChecked shouldBe false
+                player.opened.tryReceive().isFailure shouldBe true
+                player.playWhenReadyFlow.value shouldBe true
+            }
+        }
+
         test("a file that starts just after the timeout keeps playing") {
             withPlayer {
                 val isChecked = CompletableDeferred<Unit>()
@@ -333,6 +395,68 @@ class BasePlayerHandleTest :
                 requests.receive().replaces shouldBe null
                 player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
                 player.playWhenReadyFlow.value shouldBe true
+            }
+        }
+
+        test("the markers belong to what is played") {
+            withPlayer {
+                player.markersFlow.value shouldBe MARKERS
+                player.selectAudioTrack(1)
+                player.opened.receive()
+                player.markersFlow.value shouldBe MARKERS
+                player.loadMediaLink(MediaLinkId("next"))
+                player.opened.receive()
+                player.markersFlow.value shouldBe emptyList()
+            }
+        }
+
+        test("the end of a video isn't reported for the next one") {
+            withPlayer {
+                player.mediaLinkIdFlow.value shouldBe MediaLinkId("link")
+                player.end()
+                player.loadMediaLink(MediaLinkId("next"))
+                player.mediaLinkIdFlow.first { it == MediaLinkId("next") }
+                player.stateFlow.value shouldBe PlayerHandle.State.BUFFERING
+                player.progressFlow.value shouldBe ZERO
+            }
+        }
+
+        test("the pictures for seeking are loaded once for everything that is played") {
+            val previewRequests = Channel<String>(Channel.UNLIMITED)
+            withPlayer(previewRequests = previewRequests, previews = { createBif(it) }) {
+                val previews = player.previewsFlow.filterNotNull().first()
+                previews.frameAt(ZERO)?.decodeToString() shouldBe "link"
+                player.selectAudioTrack(1)
+                player.opened.receive()
+                player.previewsFlow.value shouldBe previews
+                player.loadMediaLink(MediaLinkId("next"))
+                player.previewsFlow.first { it?.frameAt(ZERO)?.decodeToString() == "next" }
+                previewRequests.receive() shouldBe "link"
+                previewRequests.receive() shouldBe "next"
+                previewRequests.tryReceive().isFailure shouldBe true
+            }
+        }
+
+        test("late pictures of another video are not shown, and playback works without any") {
+            val requests = Channel<String>(Channel.UNLIMITED)
+            val canContinue = CompletableDeferred<Unit>()
+            val previews: suspend (String) -> ByteArray? = { id ->
+                if (id == "link") {
+                    canContinue.await()
+                    createBif(id)
+                } else {
+                    null
+                }
+            }
+            withPlayer(previewRequests = requests, previews = previews) {
+                requests.receive() shouldBe "link"
+                player.loadMediaLink(MediaLinkId("next"))
+                player.opened.receive()
+                requests.receive() shouldBe "next"
+                canContinue.complete(Unit)
+                delay(500.milliseconds)
+                player.previewsFlow.value shouldBe null
+                player.errorMessageFlow.value shouldBe null
             }
         }
 

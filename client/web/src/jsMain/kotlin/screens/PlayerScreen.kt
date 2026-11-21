@@ -21,12 +21,14 @@ import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.client.PlaybackAttempts
 import anystream.client.PlayerTracks
+import anystream.client.SeekPreviews
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
-import anystream.components.LinkedText
 import anystream.libs.*
 import anystream.models.MediaItem
 import anystream.models.MediaLinkId
+import anystream.models.MediaMarker
+import anystream.models.MediaMarkerType
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
@@ -38,18 +40,20 @@ import anystream.playerMediaLinkId
 import anystream.playerStartOver
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.NextEpisodeOffer
+import anystream.presentation.player.SkipOffer
 import anystream.presentation.player.findAdjacentEpisodes
-import anystream.util.BifFileReader
+import anystream.presentation.player.findFinalCredits
+import anystream.util.BrowserMediaSession
 import anystream.util.PlaybackCheck
-import anystream.util.formatProgressAndRuntime
-import anystream.util.formatted
+import anystream.util.PlayerSeeker
+import anystream.util.PlayerShortcut
+import anystream.util.SEEK_STEP
+import anystream.util.playerShortcut
+import anystream.util.toKeyTarget
 import anystream.util.videoJsCapabilities
-import io.ktor.client.fetch.*
 import js.objects.unsafeJso
 import kotlinx.browser.document
-import kotlinx.browser.localStorage
 import kotlinx.browser.window
-import kotlinx.coroutines.await
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -61,24 +65,28 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.Element
-import org.w3c.dom.HTMLDivElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLVideoElement
+import org.w3c.dom.Node
 import org.w3c.dom.events.Event
+import org.w3c.dom.events.KeyboardEvent
 import org.w3c.dom.get
-import kotlin.io.encoding.Base64
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
 
-private val playerControlsColor = rgba(35, 36, 38, .45)
-
 private const val CONTROL_HIDE_DELAY = 2_750L
 
 private const val PLAYBACK_FAILED = "This video could not be played"
 
-private const val PLAYER_MENU = "Playback options"
+private const val APP_TITLE = "AnyStream"
+
+private const val LARGE_PLAYER = "Large player"
+
+private val HINT_TIME = 1.5.seconds
+
+private val POINTER_EVENTS = listOf("pointerdown", "pointermove", "pointerup")
 
 private const val ERROR_DECODE = 3
 
@@ -119,7 +127,7 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
         onDispose { playerStartOver.update { it?.takeIf { request -> request.mediaLinkId != mediaLinkId } } }
     }
     // Kept for all episodes and attempts, because the browser leaves fullscreen when the element is removed.
-    PlayerContainer(isInMiniMode) { isFullscreen, setFullscreen ->
+    PlayerContainer(isInMiniMode) { container, isFullscreen, setFullscreen ->
         key(mediaLinkId, startOver) {
             var attempt by remember { mutableStateOf(0) }
             var resumePosition by remember { mutableStateOf(startOver?.let { ZERO }) }
@@ -136,6 +144,8 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                 attempt += 1
             }
             val nextEpisodeOffer = remember { NextEpisodeOffer() }
+            val skipOffer = remember { SkipOffer() }
+            val lastSubtitles = remember { mutableStateOf<String?>(null) }
             // Every attempt gets a new session and video element.
             key(attempt) {
                 Player(
@@ -143,7 +153,11 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                     resumePosition = resumePosition,
                     replaces = lastToken,
                     isInMiniMode = isInMiniMode,
-                    onMiniModeChange = { miniMediaLinkId = mediaLinkId.takeIf { _ -> it } },
+                    onMiniModeChange = {
+                        if (it && isFullscreen) setFullscreen?.invoke(false)
+                        miniMediaLinkId = mediaLinkId.takeIf { _ -> it }
+                    },
+                    container = container,
                     isFullscreen = isFullscreen,
                     setFullscreen = setFullscreen,
                     attempts = attempts,
@@ -152,6 +166,8 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                     onQualityChange = { quality = it },
                     playWhenReady = playWhenReady,
                     nextEpisodeOffer = nextEpisodeOffer,
+                    skipOffer = skipOffer,
+                    lastSubtitles = lastSubtitles,
                     onPlayEpisode = { episode ->
                         if (isInMiniMode) miniMediaLinkId = episode.mediaLinkId
                         playerMediaLinkId.value = episode.mediaLinkId
@@ -180,26 +196,32 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
 @Composable
 private fun PlayerContainer(
     isInMiniMode: Boolean,
-    content: @Composable (isFullscreen: Boolean, setFullscreen: ((Boolean) -> Unit)?) -> Unit,
+    content: @Composable (container: HTMLElement?, isFullscreen: Boolean, setFullscreen: ((Boolean) -> Unit)?) -> Unit,
 ) {
-    var container by remember { mutableStateOf<Element?>(null) }
+    var container by remember { mutableStateOf<HTMLElement?>(null) }
     var isFullscreen by remember { mutableStateOf(document.fullscreenElement != null) }
     DisposableEffect(Unit) {
         val listener: (Event) -> Unit = { isFullscreen = document.fullscreenElement != null }
         document.addEventListener("fullscreenchange", listener)
-        onDispose { document.removeEventListener("fullscreenchange", listener) }
+        // Usually the button that started playback.
+        val previousFocus = document.activeElement as? HTMLElement
+        onDispose {
+            document.removeEventListener("fullscreenchange", listener)
+            // Somewhere else the user has gone on in the meantime.
+            val hasFocus = document.activeElement.let { it == null || it == document.body || container?.contains(it) == true }
+            if (hasFocus) window.requestAnimationFrame { previousFocus?.focusWithoutScrolling() }
+        }
+    }
+    LaunchedEffect(container, isInMiniMode) {
+        // The page behind the large player can't be used, and the button that changed the size is gone.
+        container?.focusWithoutScrolling()
     }
     Div({
-        classes("w-100")
-        if (isInMiniMode) {
-            classes("d-flex")
-        } else {
-            classes("position-absolute", "h-100", "overflow-hidden")
-        }
-        style {
-            property("z-index", 100)
-            backgroundColor(playerControlsColor)
-        }
+        classes("as-player", "text-white")
+        if (isInMiniMode) classes("as-player-mini")
+        tabIndex(-1)
+        attr("role", "region")
+        attr("aria-label", "Video player")
         ref { element ->
             container = element
             onDispose { container = null }
@@ -211,8 +233,12 @@ private fun PlayerContainer(
                 Unit
             }
         }
-        content(isFullscreen, setFullscreen)
+        content(container, isFullscreen, setFullscreen)
     }
+}
+
+private fun HTMLElement.focusWithoutScrolling() {
+    asDynamic().focus(unsafeJso<dynamic> { preventScroll = true })
 }
 
 @Composable
@@ -222,6 +248,7 @@ private fun Player(
     replaces: String?,
     isInMiniMode: Boolean,
     onMiniModeChange: (Boolean) -> Unit,
+    container: HTMLElement?,
     isFullscreen: Boolean,
     setFullscreen: ((Boolean) -> Unit)?,
     attempts: PlaybackAttempts,
@@ -230,6 +257,8 @@ private fun Player(
     onQualityChange: (QualityState) -> Unit,
     playWhenReady: Boolean,
     nextEpisodeOffer: NextEpisodeOffer,
+    skipOffer: SkipOffer,
+    lastSubtitles: MutableState<String?>,
     onPlayEpisode: (UpNext) -> Unit,
     onRetry: (position: Duration?, token: String?) -> Unit,
     onFallback: (position: Duration, token: String?, isPlaying: Boolean) -> Unit,
@@ -240,18 +269,18 @@ private fun Player(
     val client = LocalAnyStreamClient.current
     var player: VjsPlayer? by remember { mutableStateOf(null) }
     var playerIsPlaying by remember { mutableStateOf(false) }
-    var duration by remember { mutableStateOf(1.0) }
+    // Zero until it is known.
+    var duration by remember { mutableStateOf(ZERO) }
     var bufferedProgress by remember { mutableStateOf(0.0) }
-    var progress by remember { mutableStateOf(0.0) }
-    val progressScale by remember { derivedStateOf { progress / duration } }
-    val mouseMoveFlow = remember {
+    // Of the mouse, a finger or the keyboard.
+    val activityFlow = remember {
         MutableSharedFlow<Unit>(
             replay = 1,
             onBufferOverflow = BufferOverflow.DROP_OLDEST,
         )
     }
-    val isMouseOnPlayer by remember {
-        mouseMoveFlow
+    val isActive by remember {
+        activityFlow
             .transformLatest {
                 emit(true)
                 delay(CONTROL_HIDE_DELAY)
@@ -262,11 +291,6 @@ private fun Player(
     LaunchedEffect(isInMiniMode) {
         // The small player has no menu, but shows other things only while none is open.
         if (isInMiniMode) isChoosingTracks = false
-    }
-    val areControlsVisible by remember {
-        derivedStateOf {
-            isMouseOnPlayer || !playerIsPlaying || isChoosingTracks
-        }
     }
     var sessionHandle by remember { mutableStateOf<PlaybackSessionHandle?>(null) }
     var episodes by remember { mutableStateOf(AdjacentEpisodes()) }
@@ -294,16 +318,44 @@ private fun Player(
     var source by remember { mutableStateOf<PlaybackSource?>(null) }
     var lastPosition by remember { mutableStateOf<Duration?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    val seeker = remember {
+        PlayerSeeker(
+            scope = scope,
+            position = { lastPosition ?: ZERO },
+            duration = { if (lastPosition == null || errorMessage != null) ZERO else duration },
+        ) { position ->
+            player?.currentTime(position.toDouble(SECONDS))
+            // The element tells a moment later, until then the old position would be shown.
+            lastPosition = position
+        }
+    }
+    val areControlsVisible by remember {
+        derivedStateOf {
+            isActive || !playerIsPlaying || isChoosingTracks || seeker.isMoving
+        }
+    }
     val trackState by tracks.state.collectAsState()
     val cues by remember {
         tracks.visibleCues(snapshotFlow { lastPosition ?: ZERO }, snapshotFlow { playerIsPlaying })
     }.collectAsState(emptyList())
     DisposableEffect(Unit) { onDispose { tracks.end() } }
     LaunchedEffect(Unit) {
-        snapshotFlow { Triple(lastPosition ?: ZERO, duration.takeIf { lastPosition != null && it.isFinite() }, hasEnded) }
-            .collect { (position, duration, hasEnded) ->
-                nextEpisodeOffer.update(position, duration?.seconds ?: ZERO, hasEnded)
-            }
+        snapshotFlow {
+            listOf(lastPosition, duration, hasEnded, source, episodes, areControlsVisible, currentIsInMiniMode)
+        }.collect {
+            val position = lastPosition ?: ZERO
+            val knownDuration = if (lastPosition == null) ZERO else duration
+            val markers = source?.markers.orEmpty()
+            nextEpisodeOffer.update(position, knownDuration, hasEnded, markers.findFinalCredits(knownDuration))
+            skipOffer.update(
+                markers = markers,
+                position = position,
+                duration = knownDuration,
+                // The small player always shows them.
+                areControlsVisible = areControlsVisible && !currentIsInMiniMode,
+                hasNextEpisode = episodes.next != null,
+            )
+        }
     }
     val onError = { message: String ->
         if (errorMessage == null) {
@@ -369,44 +421,38 @@ private fun Player(
             // Reported by the failure flow
         }
     }
-    if (isInMiniMode) {
-        Div({
-            classes("position-absolute", "w-100")
-            style {
-                left(0.px)
-            }
-        }) {
-            player?.also { player ->
-                SeekBar(player, mediaLinkId, progressScale, bufferedProgress)
-            }
+    val togglePlayback = {
+        if (errorMessage == null) {
+            if (player?.paused() == true) player?.play() else player?.pause()
         }
     }
+    val previews by produceState<SeekPreviews?>(null, source?.previewsUrl) {
+        value = source?.previewsUrl?.let { client.stream.getPreviews(it) }
+    }
+    val seekBar = @Composable {
+        SeekBar(
+            position = lastPosition ?: resumePosition ?: ZERO,
+            duration = duration,
+            buffered = bufferedProgress,
+            chapters = source?.markers.orEmpty().filter { it.type == MediaMarkerType.CHAPTER },
+            previews = previews,
+            seeker = seeker,
+        )
+    }
+    if (isInMiniMode) seekBar()
 
-    val miniPlayerHeight by remember { mutableStateOf(100.px) }
-    val miniPlayerWidth by remember { derivedStateOf { (miniPlayerHeight * 1.7777f) } }
-    Div({
+    val onPictureClick = { if (isChoosingTracks) isChoosingTracks = false else togglePlayback() }
+    // Otherwise the finger only shows the controls.
+    var isTap by remember { mutableStateOf(false) }
+    Div({ classes("as-player-video") }) {
         if (isInMiniMode) {
-            classes("flex-shrink-0", "m-2", "shadow")
-            style {
-                width(miniPlayerWidth)
-                height(miniPlayerHeight)
-            }
-        } else {
-            classes("h-100", "w-100")
+            Button({
+                classes("as-player-expand")
+                title(LARGE_PLAYER)
+                attr("aria-label", LARGE_PLAYER)
+                onClick { onMiniModeChange(false) }
+            }) { I({ classes("bi", "bi-chevron-up") }) }
         }
-    }) {
-        if (isInMiniMode) {
-            MiniModeOverlay(
-                width = miniPlayerWidth,
-                height = miniPlayerHeight,
-                onExitMiniMode = { onMiniModeChange(false) },
-            )
-        }
-        /*val posterPath by remember {
-            derivedStateOf {
-                "https://image.tmdb.org/t/p/w1920_and_h800_multi_faces${mediaItem.value?.backdropPath}"
-            }
-        }*/
         Video({
             id("player")
             classes("video-js", "h-100", "w-100")
@@ -416,29 +462,24 @@ private fun Player(
             // iPhones would open their own player without subtitles.
             attr("playsinline", "")
             // attr("poster", posterPath)
-            onClick {
-                if (isChoosingTracks) {
-                    isChoosingTracks = false
-                    return@onClick
-                }
-                if (errorMessage != null) return@onClick
-                if (player?.paused() == true) {
-                    player?.play()
-                } else {
-                    player?.pause()
-                }
+            onClick { onPictureClick() }
+            onTouchStart {
+                isTap = areControlsVisible
+                activityFlow.tryEmit(Unit)
             }
-            onTouchStart { mouseMoveFlow.tryEmit(Unit) }
-            onTouchMove { mouseMoveFlow.tryEmit(Unit) }
+            onTouchMove {
+                isTap = false
+                activityFlow.tryEmit(Unit)
+            }
+            onTouchEnd { event ->
+                // video.js does the same in most browsers, so there is no click to rely on.
+                event.preventDefault()
+                if (isTap) onPictureClick()
+            }
             onDoubleClick {
                 setFullscreen?.invoke(document.fullscreenElement == null)
             }
             ref { element ->
-                window.document.onmousemove = {
-                    if (!currentIsInMiniMode) {
-                        mouseMoveFlow.tryEmit(Unit)
-                    }
-                }
                 player = VideoJs.default(
                     element,
                     VjsOptions {
@@ -447,6 +488,7 @@ private fun Player(
                         loadingSpinner = false
                     },
                 )
+                player?.restoreVolume()
                 player?.on("error") {
                     val code = player?.error()?.code
                     println("[player] error $code: ${player?.error()?.message}")
@@ -469,10 +511,13 @@ private fun Player(
                 var hasPicture = false
                 element.onloadedmetadata = {
                     element.awaitFrame { hasPicture = true }
-                    duration = player?.duration() ?: 1.0
                     val startPosition = resumePosition ?: playbackState?.position ?: ZERO
                     element.currentTime = startPosition.toDouble(SECONDS)
                     lastPosition = startPosition
+                    true
+                }
+                element.ondurationchange = {
+                    duration = element.duration.takeIf(Double::isFinite)?.seconds ?: ZERO
                     true
                 }
                 element.ontimeupdate = {
@@ -491,7 +536,6 @@ private fun Player(
                             }
                         }
                     }
-                    progress = player?.currentTime() ?: 0.0
                     true
                 }
                 element.onplay = {
@@ -519,11 +563,11 @@ private fun Player(
                 }
 
                 onDispose {
-                    window.document.onmousemove = null
                     player?.dispose()
                     player = null
                     element.ontimeupdate = null
                     element.onloadedmetadata = null
+                    element.ondurationchange = null
                 }
             }
         }) {
@@ -536,69 +580,153 @@ private fun Player(
         }
     }
 
+    val restartWith = { newAttempts: PlaybackAttempts ->
+        sessionHandle?.close()
+        // Nothing was paused by the user when it didn't start or has failed.
+        val isPlaying = if (source == null) playWhenReady else player?.paused() == false || errorMessage != null
+        onChoiceChange(newAttempts, seeker.target ?: lastPosition, sessionHandle?.token, isPlaying)
+    }
+    val selectSubtitles = { id: String? -> if (tracks.chooseSubtitles(id)) restartWith(attempts.forNewVideo()) }
+    LaunchedEffect(trackState.subtitleTrack) {
+        trackState.subtitleTrack?.also { lastSubtitles.value = it }
+    }
+    var hint by remember { mutableStateOf<PlayerHint?>(null) }
+    LaunchedEffect(hint) {
+        delay(HINT_TIME)
+        hint = null
+    }
+    val hasChoice = (trackState.hasChoice || quality.hasChoice) && !isInMiniMode
+    val onShortcut = { shortcut: PlayerShortcut ->
+        when (shortcut) {
+            PlayerShortcut.TogglePlayback -> {
+                togglePlayback()
+            }
+
+            is PlayerShortcut.SeekBy -> {
+                seeker.seekBy(shortcut.offset)
+            }
+
+            is PlayerShortcut.SeekTo -> {
+                seeker.seekTo(duration * shortcut.share)
+            }
+
+            is PlayerShortcut.ChangeVolume -> {
+                player?.also { hint = PlayerHint("Volume ${it.changeVolume(shortcut.steps)} %") }
+            }
+
+            PlayerShortcut.ToggleSound -> {
+                player?.also {
+                    it.muted(!it.muted())
+                    hint = PlayerHint(if (it.muted()) "Sound off" else "Sound on")
+                }
+            }
+
+            PlayerShortcut.ToggleFullscreen -> {
+                setFullscreen?.also {
+                    // The small player would stay small on the whole screen.
+                    if (isInMiniMode && !isFullscreen) onMiniModeChange(false)
+                    it(!isFullscreen)
+                }
+            }
+
+            PlayerShortcut.ToggleSubtitles -> {
+                val usable = trackState.subtitles.filter(trackState::canShow)
+                val track = usable.find { it.id == lastSubtitles.value } ?: usable.firstOrNull()
+                if (trackState.subtitleTrack != null) {
+                    hint = PlayerHint("Subtitles off")
+                    selectSubtitles(null)
+                } else if (track != null) {
+                    hint = PlayerHint("Subtitles: ${track.label}")
+                    selectSubtitles(track.id)
+                } else {
+                    hint = PlayerHint("No subtitles")
+                }
+            }
+
+            PlayerShortcut.PreviousEpisode -> {
+                episodes.previous?.let(onPlayEpisode)
+            }
+
+            PlayerShortcut.NextEpisode -> {
+                episodes.next?.let(onPlayEpisode)
+            }
+
+            PlayerShortcut.Back -> {
+                when {
+                    isChoosingTracks -> {
+                        isChoosingTracks = false
+                        (document.getElementById(PLAYER_MENU_BUTTON) as? HTMLElement)?.focus()
+                    }
+
+                    // The browser leaves fullscreen with the same key.
+                    !isFullscreen && !isInMiniMode -> {
+                        onMiniModeChange(true)
+                    }
+                }
+            }
+        }
+        Unit
+    }
+    PlayerInput(
+        container = container,
+        isInMiniMode = isInMiniMode,
+        isMenuOpen = isChoosingTracks,
+        onActivity = { activityFlow.tryEmit(Unit) },
+        onShortcut = onShortcut,
+    )
+    NowPlaying(
+        mediaItem = mediaItem,
+        episodes = episodes,
+        position = lastPosition ?: ZERO,
+        duration = duration,
+        isPlaying = playerIsPlaying,
+        seeker = seeker,
+        onPlay = { if (errorMessage == null) player?.play() },
+        onPause = { player?.pause() },
+        onPlayEpisode = onPlayEpisode,
+    )
+
     if (!isInMiniMode) {
         SubtitleOverlay(cues, isRaised = areControlsVisible)
         if (isChoosingTracks) {
-            val restart = { newAttempts: PlaybackAttempts ->
-                sessionHandle?.close()
-                // Nothing was paused by the user when it didn't start or has failed.
-                val isPlaying = if (source == null) playWhenReady else player?.paused() == false || errorMessage != null
-                onChoiceChange(newAttempts, lastPosition, sessionHandle?.token, isPlaying)
-            }
             TracksMenu(
                 tracks = trackState,
                 quality = quality,
-                onSelectAudio = { if (tracks.chooseAudio(it)) restart(attempts.forNewAudio()) },
-                onSelectSubtitles = { if (tracks.chooseSubtitles(it)) restart(attempts.forNewVideo()) },
+                onSelectAudio = { if (tracks.chooseAudio(it)) restartWith(attempts.forNewAudio()) },
+                onSelectSubtitles = { selectSubtitles(it) },
                 onSelectQuality = { selected ->
                     if (selected != quality.selected) {
                         client.playbackPreferences.maxQuality = selected
                         onQualityChange(quality.copy(selected = selected))
-                        restart(attempts.forNewVideo())
+                        restartWith(attempts.forNewVideo())
                     }
                 },
             )
         }
-        MaxPlayerTopBar(
-            areControlsVisible = areControlsVisible,
+        PlayerTopBar(
+            isVisible = areControlsVisible,
             isFullscreen = isFullscreen,
             onToggleFullscreen = setFullscreen?.let { { it(!isFullscreen) } },
-            onToggleMiniMode = { onMiniModeChange(!isInMiniMode) },
+            onEnterMiniMode = { onMiniModeChange(true) },
         )
 
         if (!playerIsPlaying && errorMessage == null) {
-            I({
-                classes(
-                    "bi",
-                    "bi-play-circle-fill",
-                    "user-select-none",
-                    "position-absolute",
-                    "start-50",
-                    "top-50",
-                )
-                onClick { if (player?.paused() == true) player?.play() else player?.pause() }
-                style {
-                    fontSize(82.px)
-                    cursor("pointer")
-                    property("transform", "translate(-50%, -50%)")
-                    color(rgba(199, 8, 28, 0.8))
-                }
-            })
-            I({
-                classes("bi", "bi-play-circle", "user-select-none")
-                classes("position-absolute", "start-50", "top-50")
-                onClick { if (player?.paused() == true) player?.play() else player?.pause() }
-                style {
-                    fontSize(82.px)
-                    color(Color.white)
-                    cursor("pointer")
-                    property("transform", "translate(-50%, -50%)")
-                }
-            })
+            // The controls have a button that everybody can reach.
+            Div({
+                classes("as-player-play")
+                attr("aria-hidden", "true")
+                onClick { togglePlayback() }
+            }) {
+                I({ classes("bi", "bi-play-circle-fill") })
+                I({ classes("bi", "bi-play-circle") })
+            }
         }
     }
+    Div({
+        classes("as-player-hint")
+        attr("role", "status")
+    }) { hint?.also { Div { Text(it.text) } } }
 
-    val hasChoice = (trackState.hasChoice || quality.hasChoice) && !isInMiniMode
     errorMessage?.takeUnless { isChoosingTracks }?.also { message ->
         PlayerErrorPanel(
             message = message,
@@ -609,7 +737,8 @@ private fun Player(
         )
     }
 
-    episodes.next?.takeIf { errorMessage == null && !isChoosingTracks }?.also { next ->
+    val offeredEpisode = episodes.next?.takeIf { errorMessage == null && !isChoosingTracks }
+    offeredEpisode?.also { next ->
         NextEpisodePrompt(
             offer = nextEpisodeOffer,
             next = next,
@@ -618,22 +747,134 @@ private fun Player(
             onPlay = { onPlayEpisode(next) },
         )
     }
+    SkipButton(
+        marker = skipOffer.marker.takeIf {
+            errorMessage == null && !isChoosingTracks && (offeredEpisode == null || !nextEpisodeOffer.isVisible)
+        },
+        isInMiniMode = isInMiniMode,
+        onSkip = { marker ->
+            seeker.move(marker.end)
+            seeker.commit()
+        },
+    )
 
     player?.takeIf { errorMessage == null }?.also { currentPlayer ->
         PlaybackControls(
-            areControlsVisible = areControlsVisible,
+            isVisible = isInMiniMode || areControlsVisible,
             player = currentPlayer,
-            mediaLinkId = mediaLinkId,
+            isPlaying = playerIsPlaying,
+            onTogglePlayback = togglePlayback,
+            position = seeker.target ?: lastPosition ?: resumePosition ?: ZERO,
+            duration = duration,
             mediaItem = mediaItem,
             episodes = episodes,
             onPlayEpisode = onPlayEpisode,
-            progressScale = progressScale,
-            bufferedPercent = bufferedProgress,
-            overlayMode = !isInMiniMode,
-            onChooseTracks = { isChoosingTracks = !isChoosingTracks }.takeIf { hasChoice },
             onEnterMiniMode = { onMiniModeChange(true) },
+            isChoosingTracks = isChoosingTracks,
+            onToggleTracks = { isChoosingTracks = !isChoosingTracks }.takeIf { hasChoice },
+            seekBar = seekBar.takeUnless { isInMiniMode },
         )
     }
+}
+
+/** Compared by identity, so the same text is shown for its full time again. */
+private class PlayerHint(
+    val text: String,
+)
+
+/** Listens to the mouse, fingers and the keyboard, also outside of the controls. */
+@Composable
+internal fun PlayerInput(
+    container: HTMLElement?,
+    isInMiniMode: Boolean,
+    isMenuOpen: Boolean,
+    onActivity: () -> Unit,
+    onShortcut: (PlayerShortcut) -> Unit,
+) {
+    val currentIsMenuOpen by rememberUpdatedState(isMenuOpen)
+    val currentOnShortcut by rememberUpdatedState(onShortcut)
+    DisposableEffect(container, isInMiniMode) {
+        fun isInPlayer(event: Event) = container?.contains(event.target as? Node) == true
+        val onMouseMove: (Event) -> Unit = { if (!isInMiniMode) onActivity() }
+        // A finger doesn't move the mouse. The picture has its own listeners.
+        val onPointer: (Event) -> Unit = {
+            val controls = (it.target as? Element)?.closest(".as-player-controls, .as-player-top-bar")
+            if (controls != null && isInPlayer(it)) onActivity()
+        }
+        // Hidden controls can still get the focus.
+        val onFocus: (Event) -> Unit = { if (it.target != container && isInPlayer(it)) onActivity() }
+        val onKeyDown = onKeyDown@{ event: Event ->
+            event as KeyboardEvent
+            // Also when the control uses the key itself.
+            if (event.target != container && isInPlayer(event)) onActivity()
+            // The page around the small player has its own use for the keys.
+            if (event.defaultPrevented || event.isComposing || (isInMiniMode && !isInPlayer(event))) return@onKeyDown
+            if (event.ctrlKey || event.altKey || event.metaKey) return@onKeyDown
+            val target = (event.target as? Element).toKeyTarget()
+            val shortcut = playerShortcut(event.key, target, currentIsMenuOpen) ?: return@onKeyDown
+            event.preventDefault()
+            onActivity()
+            if (!event.repeat || shortcut.isRepeatable) currentOnShortcut(shortcut)
+        }
+        document.addEventListener("mousemove", onMouseMove)
+        POINTER_EVENTS.forEach { document.addEventListener(it, onPointer) }
+        document.addEventListener("focusin", onFocus)
+        document.addEventListener("keydown", onKeyDown)
+        onDispose {
+            document.removeEventListener("mousemove", onMouseMove)
+            POINTER_EVENTS.forEach { document.removeEventListener(it, onPointer) }
+            document.removeEventListener("focusin", onFocus)
+            document.removeEventListener("keydown", onKeyDown)
+        }
+    }
+}
+
+/** Shows the media in the title of the page and in the controls of the browser and the system. */
+@Composable
+private fun NowPlaying(
+    mediaItem: MediaItem?,
+    episodes: AdjacentEpisodes,
+    position: Duration,
+    duration: Duration,
+    isPlaying: Boolean,
+    seeker: PlayerSeeker,
+    onPlay: () -> Unit,
+    onPause: () -> Unit,
+    onPlayEpisode: (UpNext) -> Unit,
+) {
+    val client = LocalAnyStreamClient.current
+    val session = remember { BrowserMediaSession() }
+    val currentOnPlayEpisode by rememberUpdatedState(onPlayEpisode)
+    DisposableEffect(Unit) {
+        val offsetOf = { details: dynamic -> (details.seekOffset as? Double)?.seconds ?: SEEK_STEP }
+        session.setHandler("play") { onPlay() }
+        session.setHandler("pause") { onPause() }
+        session.setHandler("stop") { playerMediaLinkId.value = null }
+        session.setHandler("seekbackward") { seeker.seekBy(-offsetOf(it)) }
+        session.setHandler("seekforward") { seeker.seekBy(offsetOf(it)) }
+        session.setHandler("seekto") { details ->
+            (details.seekTime as? Double)?.let { seeker.seekTo(it.seconds) }
+        }
+        onDispose {
+            session.clear()
+            document.title = APP_TITLE
+        }
+    }
+    LaunchedEffect(episodes) {
+        session.setHandler("previoustrack", episodes.previous?.let { { _ -> currentOnPlayEpisode(it) } })
+        session.setHandler("nexttrack", episodes.next?.let { { _ -> currentOnPlayEpisode(it) } })
+    }
+    LaunchedEffect(mediaItem) {
+        if (mediaItem == null) return@LaunchedEffect
+        val title = listOfNotNull(mediaItem.contentTitle, mediaItem.subtitle1, mediaItem.subtitle2)
+        document.title = (title + APP_TITLE).joinToString(" · ")
+        session.setMedia(
+            title = mediaItem.contentTitle,
+            subtitle = title.drop(1).joinToString(" · "),
+            artworkUrl = client.images.buildImageUrl("poster", mediaItem.rootMetadataId ?: mediaItem.mediaId, 300),
+        )
+    }
+    LaunchedEffect(position.inWholeSeconds, duration, isPlaying) { session.setProgress(position, duration, isPlaying) }
 }
 
 @Composable
@@ -646,6 +887,7 @@ private fun PlayerErrorPanel(
 ) {
     Div({
         classes("d-flex", "justify-content-center", "align-items-center", "p-3", "text-white")
+        attr("role", "alert")
         if (isInMiniMode) {
             classes("flex-grow-1")
         } else {
@@ -679,648 +921,5 @@ private fun PlayerErrorPanel(
                 onClick { onClose() }
             }) { Text("Close") }
         }
-    }
-}
-
-@Composable
-private fun MiniModeOverlay(
-    width: CSSpxValue,
-    height: CSSpxValue,
-    onExitMiniMode: () -> Unit,
-) {
-    var isVisible by remember { mutableStateOf(false) }
-    Div({
-        classes("position-absolute", "d-flex", "justify-content-center", "align-items-center")
-        style {
-            property("z-index", "1")
-            width(width)
-            height(height)
-            backgroundColor(rgba(0, 0, 0, .6))
-            cursor("pointer")
-            opacity(if (isVisible) 100 else 0)
-        }
-        onMouseEnter { isVisible = true }
-        onMouseLeave { isVisible = false }
-        onClick { onExitMiniMode() }
-    }) {
-        I({ classes("bi", "bi-chevron-up", "user-select-none") })
-    }
-}
-
-@Composable
-private fun MaxPlayerTopBar(
-    areControlsVisible: Boolean,
-    isFullscreen: Boolean,
-    onToggleFullscreen: (() -> Unit)?,
-    onToggleMiniMode: () -> Unit,
-) {
-    Div({
-        classes(
-            "position-absolute",
-            "d-flex",
-            "flex-row",
-            "justify-content-between",
-            "align-items-center",
-            "w-100",
-            "p-3",
-            "top-0",
-        )
-        style {
-            height(60.px)
-            backgroundColor(playerControlsColor)
-            fontSize(20.px)
-            property("transition", "transform .2s,background .2s")
-            if (!areControlsVisible) {
-                property("transform", "translateY(-100%)")
-            }
-        }
-    }) {
-        Div({
-            style {
-                cursor("pointer")
-                if (isFullscreen) {
-                    opacity(0)
-                }
-            }
-            onClick { onToggleMiniMode() }
-        }) {
-            I({
-                classes("bi", "bi-chevron-down", "user-select-none")
-                style {
-                    property("pointer-events", "none")
-                }
-            })
-        }
-        if (onToggleFullscreen == null) return@Div
-        Div({
-            style {
-                cursor("pointer")
-            }
-            onClick { onToggleFullscreen() }
-        }) {
-            I({
-                classes(
-                    "user-select-none",
-                    "bi",
-                    if (isFullscreen) {
-                        "bi-arrows-angle-contract"
-                    } else {
-                        "bi-arrows-angle-expand"
-                    },
-                )
-                style {
-                    property("pointer-events", "none")
-                }
-            })
-        }
-    }
-}
-
-@Composable
-private fun PlaybackControls(
-    areControlsVisible: Boolean,
-    player: VjsPlayer,
-    mediaLinkId: MediaLinkId,
-    mediaItem: MediaItem?,
-    episodes: AdjacentEpisodes,
-    onPlayEpisode: (UpNext) -> Unit,
-    progressScale: Double,
-    bufferedPercent: Double,
-    onEnterMiniMode: () -> Unit,
-    overlayMode: Boolean,
-    onChooseTracks: (() -> Unit)?,
-) {
-    Div({
-        classes("d-flex", "justify-content-between", "align-items-center", "w-100", "p-3")
-        style {
-            if (overlayMode) {
-                position(Position.Absolute)
-                height(100.px)
-                bottom((-100).px)
-                backgroundColor(playerControlsColor)
-                property("transition", "transform .2s,background .2s")
-                if (areControlsVisible) {
-                    property("transform", "translateY(-100%)")
-                } else {
-                    property("transform", "translateY(0)")
-                }
-            }
-        }
-    }) {
-        Div({
-            classes("d-flex", "flex-column", "overflow-hidden")
-            style {
-                flexBasis(33.percent)
-            }
-        }) {
-            mediaItem?.run {
-                LinkedText(
-                    url = "/media/${rootMetadataId ?: mediaId}",
-                    afterClick = onEnterMiniMode,
-                    singleLine = true,
-                ) {
-                    Text(contentTitle)
-                }
-            }
-            Div({
-                classes("d-flex", "justify-content-start", "align-items-center")
-                style {
-                    gap(10.px)
-                }
-            }) {
-                mediaItem?.apply {
-                    if (!subtitle1.isNullOrBlank() && !subtitle2.isNullOrBlank()) {
-                        LinkedText(
-                            url = "/media/$parentMetadataId",
-                            afterClick = onEnterMiniMode,
-                            singleLine = true,
-                        ) {
-                            Text("$subtitle1")
-                        }
-                        Text(" · ")
-                        LinkedText(
-                            url = "/media/$mediaId",
-                            afterClick = onEnterMiniMode,
-                            singleLine = true,
-                        ) {
-                            Text("$subtitle2")
-                        }
-                    } else {
-                        subtitle1?.also { subtitle ->
-                            LinkedText(
-                                url = "/media/$mediaId",
-                                afterClick = onEnterMiniMode,
-                                singleLine = true,
-                            ) {
-                                Text(subtitle)
-                            }
-                        }
-                        subtitle2?.also { subtitle ->
-                            LinkedText(
-                                url = "/media/$parentMetadataId",
-                                afterClick = onEnterMiniMode,
-                                singleLine = true,
-                            ) {
-                                Text(subtitle)
-                            }
-                        }
-                    }
-                }
-            }
-            val playProgressString = remember(progressScale) {
-                if (player.currentTime().isNaN() || player.duration().isNaN()) {
-                    return@remember ""
-                }
-                val currentTime = player.currentTime().seconds
-                val duration = player.duration().seconds
-                formatProgressAndRuntime(currentTime, duration)
-            }
-            Div {
-                Div { Text(playProgressString) }
-            }
-        }
-
-        Div({
-            classes("d-flex", "justify-content-center", "fs-3")
-            style {
-                flexBasis(33.percent)
-                gap(6.px)
-            }
-        }) {
-            Div({
-                style {
-                    property("pointer-events", "none")
-                    opacity(0)
-                }
-            }) { I({ classes("bi", "bi-skip-start-fill", "user-select-none") }) }
-            EpisodeSkipButton(episodes.previous, isNext = false, onPlayEpisode)
-
-            var isPlaying by remember { mutableStateOf(!player.paused()) }
-            Div({
-                style {
-                    cursor("pointer")
-                }
-                onClick {
-                    if (isPlaying) player.pause() else player.play()
-                }
-                ref {
-                    player.on("play") {
-                        isPlaying = true
-                    }
-                    player.on("pause") {
-                        isPlaying = false
-                    }
-                    onDispose { }
-                }
-            }) {
-                I({
-                    classes(
-                        "user-select-none",
-                        "bi",
-                        if (isPlaying) "bi-pause-fill" else "bi-play-fill",
-                    )
-                    style {
-                        property("pointer-events", "none")
-                    }
-                })
-            }
-
-            EpisodeSkipButton(episodes.next, isNext = true, onPlayEpisode)
-
-            Div({
-                style {
-                    cursor("pointer")
-                }
-                onClick {
-                    playerMediaLinkId.value = null
-                }
-            }) {
-                I({
-                    classes("bi", "bi-stop-fill", "user-select-none")
-                    style {
-                        property("pointer-events", "none")
-                    }
-                })
-            }
-        }
-
-        var isPipAvailable by remember { mutableStateOf(false) }
-        var isInPipMode by remember { mutableStateOf(false) }
-        Div({
-            classes("d-flex", "flex-row-reverse", "align-items-center")
-            style {
-                flexBasis(33.percent)
-                fontSize(20.px)
-                padding(12.px)
-                gap(6.px)
-            }
-            ref {
-                player.on("loadedmetadata") {
-                    isPipAvailable = document["pictureInPictureEnabled"] == true
-                }
-                player.on("enterpictureinpicture") {
-                    isInPipMode = true
-                }
-                player.on("leavepictureinpicture") {
-                    isInPipMode = false
-                }
-                onDispose { }
-            }
-        }) {
-            if (isPipAvailable) {
-                Div({
-                    style {
-                        cursor("pointer")
-                    }
-                    onClick {
-                        if (isInPipMode) {
-                            player.exitPictureInPicture()
-                        } else {
-                            player.requestPictureInPicture()
-                        }
-                    }
-                }) {
-                    I({
-                        classes(
-                            "user-select-none",
-                            "bi",
-                            if (isInPipMode) "bi-pip-fill" else "bi-pip",
-                        )
-                        style {
-                            property("pointer-events", "none")
-                        }
-                    })
-                }
-            }
-
-            if (onChooseTracks != null) {
-                Button({
-                    classes("btn", "p-0", "border-0", "text-white")
-                    title(PLAYER_MENU)
-                    attr("aria-label", PLAYER_MENU)
-                    style { fontSize(20.px) }
-                    onClick { onChooseTracks() }
-                }) { I({ classes("bi", "bi-sliders", "user-select-none") }) }
-            }
-
-            var muted by remember { mutableStateOf(player.muted()) }
-            var volume by remember { mutableStateOf(player.volume()) }
-            val volumeScale by derivedStateOf { if (muted) 0f else volume }
-            LaunchedEffect(Unit) {
-                localStorage
-                    .getItem("PLAYER_VOLUME")
-                    ?.toFloatOrNull()
-                    ?.run(player::volume)
-                localStorage
-                    .getItem("PLAYER_MUTED")
-                    ?.toBoolean()
-                    ?.run(player::muted)
-            }
-            LaunchedEffect(volume, muted) {
-                localStorage.setItem("PLAYER_VOLUME", volume.toString())
-                localStorage.setItem("PLAYER_MUTED", muted.toString())
-            }
-            Div({
-                style {
-                    cursor("pointer")
-                    height(50.px)
-                    width(2.px)
-                    paddingLeft(4.px)
-                    paddingRight(4.px)
-                }
-                onClick { event ->
-                    val elementHeight = (event.target as HTMLDivElement).clientHeight
-                    val percent = (elementHeight - event.offsetY) / elementHeight
-                    player.volume(percent.toFloat())
-                    volume = player.volume()
-                }
-                var isMouseDown by mutableStateOf(false)
-                onMouseUp { isMouseDown = false }
-                onMouseOut { isMouseDown = false }
-                onMouseDown { isMouseDown = true }
-                onMouseMove { event ->
-                    if (isMouseDown) {
-                        val elementHeight = (event.target as HTMLDivElement).clientHeight
-                        val percent = (elementHeight - event.offsetY) / elementHeight
-                        player.volume(percent.toFloat())
-                        volume = player.volume()
-                    }
-                }
-            }) {
-                Div({
-                    classes("position-absolute")
-                    style {
-                        height(50.px)
-                        backgroundColor(Color.white)
-                        width(2.px)
-                        property("pointer-events", "none")
-                    }
-                })
-                Div({
-                    classes("position-absolute")
-                    style {
-                        height(50.px)
-                        backgroundColor(rgb(199, 8, 28))
-                        width(2.px)
-                        property("transform", "scaleY($volumeScale)")
-                        property("transform-origin", "bottom")
-                        property("pointer-events", "none")
-                    }
-                })
-            }
-
-            Div({
-                style {
-                    cursor("pointer")
-                }
-                onClick {
-                    muted = !player.muted()
-                    player.muted(muted)
-                }
-                ref {
-                    player.on("volumechange") {
-                        volume = player.volume()
-                        muted = player.muted()
-                    }
-                    onDispose { }
-                }
-            }) {
-                val icon = remember(muted, volume) {
-                    when {
-                        muted -> "bi-volume-mute-fill"
-                        volume == 0f -> "bi-volume-off-fill"
-                        volume < 0.5f -> "bi-volume-down-fill"
-                        else -> "bi-volume-up-fill"
-                    }
-                }
-                I({
-                    classes("bi", icon, "user-select-none", "fs-4")
-                    style {
-                        property("pointer-events", "none")
-                    }
-                })
-            }
-        }
-
-        if (overlayMode) {
-            Div({
-                classes("position-absolute", "w-100", "h-auto", "top-0", "start-0")
-                style {
-                    if (!areControlsVisible) {
-                        property("transform", "translateY(100%)")
-                    }
-                }
-            }) {
-                SeekBar(
-                    player = player,
-                    mediaLinkId = mediaLinkId,
-                    progressScale = progressScale,
-                    bufferedPercent = bufferedPercent,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SeekBar(
-    player: VjsPlayer,
-    mediaLinkId: MediaLinkId,
-    progressScale: Double,
-    bufferedPercent: Double,
-) {
-    val client = LocalAnyStreamClient.current
-    var isThumbVisible by remember { mutableStateOf(false) }
-    var isMouseDown by remember { mutableStateOf(false) }
-    var mouseHoverX by remember { mutableStateOf(0) }
-    var mouseHoverProgress by remember { mutableStateOf(ZERO) }
-    var popperVirtualElement by remember {
-        mutableStateOf(popperFixedPosition(-1000, -1000))
-    }
-    var bif by remember { mutableStateOf<BifFileReader?>(null) }
-    LaunchedEffect(mediaLinkId) {
-        bif = client.images
-            .getPreviewBif(mediaLinkId)
-            ?.run(BifFileReader::open)
-    }
-    DisposableEffect(mediaLinkId) {
-        onDispose {
-            bif?.close()
-            bif = null
-        }
-    }
-    val previewUrl by remember {
-        derivedStateOf {
-            val currentBif = bif
-            val lastIndex = (currentBif?.header?.imageCount ?: 0) - 1
-            if (currentBif == null || lastIndex < 0) {
-                ""
-            } else {
-                val index =
-                    (mouseHoverProgress.inWholeSeconds / 5)
-                        .coerceIn(0, lastIndex.toLong())
-                        .toInt()
-                "data:image/webp;base64,${Base64.encode(currentBif.readFrame(index).bytes)}"
-            }
-        }
-    }
-    val hasPreview by produceState(false, mediaLinkId) {
-        value = try {
-            fetch(previewUrl).await().ok
-        } catch (_: Throwable) {
-            false
-        }
-    }
-    Div({
-        classes("w-100")
-        style {
-            paddingTop(8.px)
-            paddingBottom(8.px)
-            cursor("pointer")
-            property("transform", "translateY(-50%)")
-        }
-        onClick { event ->
-            val percent = event.clientX.toDouble() / (event.target as HTMLDivElement).clientWidth
-            player.currentTime(player.duration() * percent.toFloat())
-        }
-
-        onMouseUp { isMouseDown = false }
-        onMouseDown { isMouseDown = true }
-        onMouseEnter {
-            isThumbVisible = player.duration() > 0
-        }
-        onMouseLeave {
-            mouseHoverX = 0
-            mouseHoverProgress = ZERO
-            isThumbVisible = false
-            isMouseDown = false
-        }
-        onMouseMove { event ->
-            val percent = event.clientX.toDouble() / (event.target as HTMLDivElement).clientWidth
-            val progress = player.duration() * percent
-            mouseHoverProgress = if (progress.isNaN()) ZERO else progress.seconds
-            mouseHoverX = event.clientX
-            isThumbVisible = player.duration() > 0
-
-            if (isMouseDown) {
-                player.currentTime(player.duration() * percent.toFloat())
-            }
-        }
-    }) {
-        I({
-            classes("position-absolute", "bi", "bi-circle-fill", "user-select-none")
-            style {
-                opacity(if (isThumbVisible) 1 else 0)
-                color(Color.white)
-                marginLeft((progressScale * 100).percent)
-                fontSize(12.px)
-                property("z-index", "1")
-                property("transform", "translate(-50%, -50%)")
-                property("pointer-events", "none")
-                property("transition", "opacity 0.15s ease-in-out")
-            }
-        })
-        Div({
-            classes("w-100")
-            style {
-                height(4.px)
-                property("transform", "translateY(-50%)")
-                backgroundColor(rgba(255, 255, 255, .7))
-            }
-        }) {
-            Div({
-                classes("position-absolute", "w-100", "h-100")
-                style {
-                    backgroundColor(Color("#C7081C"))
-                    opacity(.5)
-                    property("pointer-events", "none")
-                    property("transform", "scaleX($bufferedPercent)")
-                    property("transform-origin", "left")
-                    property("transition", "transform .1s")
-                }
-            })
-            Div({
-                classes("position-absolute", "w-100", "h-100")
-                style {
-                    backgroundColor(Color("#C7081C"))
-                    property("pointer-events", "none")
-                    property("transform", "scaleX($progressScale)")
-                    property("transform-origin", "left")
-                    property("transition", "transform .1s")
-                }
-            })
-        }
-        DisposableEffect(Unit) {
-            popperVirtualElement = object : PopperVirtualElement {
-                override val contextElement: HTMLElement = scopeElement
-
-                override fun getBoundingClientRect(): PopperRect {
-                    return unsafeJso {
-                        right = mouseHoverX
-                        left = mouseHoverX
-                        width = 0
-                        height = 0
-                    }
-                }
-            }
-            onDispose {
-                popperVirtualElement = popperFixedPosition(-1000, -1000)
-            }
-        }
-        if (hasPreview) {
-            PopperElement(
-                popperVirtualElement,
-                popperOptions(placement = "top"),
-                attrs = {
-                    style { property("pointer-events", "none") }
-                },
-            ) { popper ->
-                LaunchedEffect(mouseHoverX) { popper.update() }
-                Div({
-                    style {
-                        property("pointer-events", "none")
-                        opacity(if (isThumbVisible) 1 else 0)
-                        width(240.px)
-                    }
-                }) {
-                    PreviewImage(previewUrl)
-                }
-            }
-        }
-        val timestamp by remember { derivedStateOf { mouseHoverProgress.formatted() } }
-        PopperElement(
-            popperVirtualElement,
-            popperOptions(placement = "top"),
-            attrs = {
-                style {
-                    property("pointer-events", "none")
-                    opacity(if (isThumbVisible) 1 else 0)
-                }
-            },
-        ) { popper ->
-            LaunchedEffect(mouseHoverX) { popper.update() }
-            Div({
-                classes("px-2", "py-1", "shadow", "bg-dark-translucent")
-                style {
-                    property("transform", "translateY(-100%)")
-                }
-            }) {
-                Text(timestamp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun PreviewImage(src: String) {
-    Div({
-        classes("position-absolute")
-        style {
-            property("transform", "translateY(-120%)")
-        }
-    }) {
-        Img(src = src, attrs = {
-            style { width(240.px) }
-        })
     }
 }

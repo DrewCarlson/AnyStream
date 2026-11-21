@@ -164,7 +164,7 @@ class OriginalFileRouteTest :
                 global(Permission.Global)
                 extract { (it as UserSession).permissions }
             }
-            routing { route("/api") { StreamRoutes(service).init(this) } }
+            routing { route("/api") { StreamRoutes(service, mockk(relaxed = true)).init(this) } }
         }
 
         suspend fun withServer(
