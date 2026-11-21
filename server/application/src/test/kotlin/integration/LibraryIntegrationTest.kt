@@ -19,6 +19,7 @@ package anystream.integration
 
 import anystream.models.Library
 import anystream.models.MediaKind
+import anystream.models.MediaLink
 import anystream.models.api.MoviesResponse
 import anystream.models.api.TvShowsResponse
 import io.kotest.core.spec.style.FunSpec
@@ -26,6 +27,7 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.ktor.client.call.body
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.http.HttpStatusCode
 
@@ -83,6 +85,21 @@ class LibraryIntegrationTest :
                 val libraries = response.body<List<Library>>()
                 libraries.map { it.mediaKind } shouldContain MediaKind.MOVIE
                 libraries.map { it.mediaKind } shouldContain MediaKind.TV
+            }
+        }
+
+        test("removing a file deletes its record without a job") {
+            integrationTest(libraryFileTree = MEMENTO_LAYOUT) {
+                val session = signupAdmin()
+                waitForLibrary(MediaKind.MOVIE, session)
+
+                suspend fun files() = client.get("/api/medialink") { withSession(session) }.body<List<MediaLink>>()
+                val file = files().single()
+
+                client.delete("/api/medialink/${file.id.value}") { withSession(session) }.status shouldBe HttpStatusCode.OK
+
+                files() shouldBe emptyList()
+                client.delete("/api/medialink/${file.id.value}") { withSession(session) }.status shouldBe HttpStatusCode.NotFound
             }
         }
 

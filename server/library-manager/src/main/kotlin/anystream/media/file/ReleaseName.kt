@@ -29,7 +29,7 @@ private val SEPARATOR = Regex("""((?<=\b\p{L})\.(?=\p{L}\b))|[._]""")
 private val YEAR = Regex("""\d{4}""")
 
 /** Words that describe the file, and never appear in titles. */
-private val RELEASE_TAG = Regex(
+internal val RELEASE_TAG = Regex(
     """(?:\d{3,4}[pi]|blu-?ray|b[dr]-?rip|bd-?remux|remux|web-?dl|web-?rip|hdtv|dvd-?rip|[xh]\.?26[45]|hevc|avc|uhd|hdr10\+?|s\d{1,2}(?:-?s?\d{1,2})?)(?:-.*)?""",
     RegexOption.IGNORE_CASE,
 )

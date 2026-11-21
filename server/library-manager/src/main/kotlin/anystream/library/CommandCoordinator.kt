@@ -35,6 +35,7 @@ import anystream.library.policy.PolicyOutcome
 import anystream.library.policy.PolicyResolver
 import anystream.models.LibraryTarget
 import anystream.models.MetadataTarget
+import anystream.models.RefreshDepth
 import anystream.models.RunCause
 import anystream.models.Stage
 import anystream.models.UserId
@@ -215,6 +216,7 @@ class CommandCoordinator(
         when (command) {
             is LibraryCommand.RematchMediaLink -> JobPayload.ManualMatch(command.remoteId).encode()
             is LibraryCommand.RefreshMetadata -> JobPayload.RefreshMetadata(command.depth).encode()
+            is LibraryCommand.RefetchImages -> JobPayload.RefreshMetadata(RefreshDepth.SELF_ONLY, refetchImages = true).encode()
             is LibraryCommand.AddLibraryRoot -> JobPayload.AddLibraryRoot(command.path).encode()
             is LibraryCommand.RemoveLibraryRoot -> JobPayload.RemoveLibraryRoot.encode()
             else -> null
@@ -233,9 +235,9 @@ class CommandCoordinator(
                 is LibraryCommand.CancelDirectory -> Stage.DISCOVER
                 is LibraryCommand.IdentifyTarget -> Stage.IDENTIFY
                 is LibraryCommand.RematchMediaLink -> Stage.IDENTIFY
-                is LibraryCommand.RemoveMediaLink -> Stage.IDENTIFY
                 is LibraryCommand.RefreshMetadata -> Stage.REFRESH_METADATA
-                is LibraryCommand.RefetchImages -> Stage.FETCH_IMAGE
+                // The provider has to be asked for the addresses of the images first.
+                is LibraryCommand.RefetchImages -> Stage.REFRESH_METADATA
             }
 
         /**
@@ -249,7 +251,6 @@ class CommandCoordinator(
                 is LibraryCommand.CancelDirectory -> CommandTarget.Directory(command.directoryId)
                 is LibraryCommand.IdentifyTarget -> targetFor(command.target)
                 is LibraryCommand.RematchMediaLink -> CommandTarget.MediaLink(command.mediaLinkId)
-                is LibraryCommand.RemoveMediaLink -> CommandTarget.MediaLink(command.mediaLinkId)
                 is LibraryCommand.RefreshMetadata -> targetFor(command.target)
                 is LibraryCommand.RefetchImages -> targetFor(command.target)
             }

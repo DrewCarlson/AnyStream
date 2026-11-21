@@ -61,8 +61,11 @@ Each episode is contained within its respective season folder using the
 `S<season number>E<episode number> - <episode name>` format where the season and episode numbers contain optional
 leading zeros.
 
+Season folders can have other names, like `Staffel 1`. A folder that directly contains the episodes of a show also works
+without season folders, but files that are directly in the library folder are not matched.
+
 Episode files may optionally use the `<show name> - S00E00 - <episode title>` format but the directory structure must
-still contain a parent show and season folder.
+still contain a parent show folder.
 
 ### Music
 

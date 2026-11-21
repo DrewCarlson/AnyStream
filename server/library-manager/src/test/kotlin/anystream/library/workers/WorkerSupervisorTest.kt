@@ -23,17 +23,16 @@ import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
 import anystream.db.MetadataDao
-import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.library.CommandCoordinator
-import anystream.library.jobs.stubJobScopeResolver
-import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
-import anystream.library.policy.PolicyResolver
+import anystream.library.jobs.stubJobScopeResolver
+import anystream.library.jobs.testNewJobRow
 import anystream.library.observability.testMediaChangeNotifier
+import anystream.library.policy.PolicyResolver
 import anystream.library.policy.SqliteCommandPolicyDao
 import anystream.media.analyzer.MediaFileAnalyzer
 import anystream.media.scanner.MediaFileScanner
@@ -60,16 +59,20 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onSubscription
 import org.jooq.DSLContext
-import java.nio.file.Path
+import java.nio.file.FileSystems
+import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectory
 import kotlin.io.path.createFile
+import kotlin.io.path.createTempDirectory
+import kotlin.io.path.deleteRecursively
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -87,29 +90,29 @@ import kotlin.time.Duration.Companion.minutes
  * (which stage enqueues which next stage, and which lifecycle event lands)
  * is unaffected by that test simplification.
  */
+@OptIn(ExperimentalPathApi::class)
 class WorkerSupervisorTest :
     FunSpec({
 
         val db: DSLContext by bindTestDatabase()
         val libraryDao by bindForTest({ LibraryDao(db) })
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
-        val fs by bindFileSystem()
+        val fs = FileSystems.getDefault()
+        // The analyzer only reads files that exist on the disk.
+        val moviesRoot by bindForTest({ createTempDirectory("movies-") }, { it.deleteRecursively() })
 
         test("DISCOVER fans out through identify/analyze/enrich and emits Enriched")
             .config(timeout = Duration.parse("10s")) {
                 libraryDao.insertDefaultLibraries().shouldBeTrue()
                 val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
-                val moviesRoot = fs.getPath("/movies").createDirectory()
                 val movieDir = moviesRoot.resolve("Test (2020)").createDirectory()
-                // Non-video extension keeps MediaFileAnalyzer's FFprobe path off.
-                movieDir.resolve("Test (2020).placeholder").createFile()
                 libraryDao.insertDirectory(null, library.id, moviesRoot.absolutePathString())
                 val rootDir = libraryDao.fetchDirectoryByPath(moviesRoot.absolutePathString())!!
 
                 val metadataDao = MetadataDao(db)
                 val mediaChangeNotifier = testMediaChangeNotifier()
                 val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs, mediaChangeNotifier)
-                val analyzerImpl = MediaFileAnalyzer({ error("ffprobe not used") }, mediaLinkDao)
+                val analyzerImpl = MediaFileAnalyzer({ mockk(relaxed = true) }, mediaLinkDao)
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
@@ -161,11 +164,9 @@ class WorkerSupervisorTest :
                 val resolver = PolicyResolver(jobDao, SqliteCommandPolicyDao(db))
                 val coordinator = CommandCoordinator(jobDao, resolver, stubJobScopeResolver())
 
-                // Mark VIDEO so scanner discovers it. The scanner only recognises
-                // canonical extensions, so we lay a real .mp4 alongside.
                 val realVideo = movieDir.resolve("Test (2020).mp4").createFile()
 
-                val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs)
+                val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs, mockk(relaxed = true))
                 val identifier = Identifier(
                     mediaLinkDao = mediaLinkDao,
                     libraryDao = libraryDao,

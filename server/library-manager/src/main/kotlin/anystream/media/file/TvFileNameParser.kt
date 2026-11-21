@@ -40,29 +40,22 @@ class TvFileNameParser : FileNameParser {
             return ParsedFileNameResult.Tv.SeasonFolder(seasonNumber)
         }
 
-        val matchResult = when {
-            episodeIndexRegex.containsMatchIn(fileName) -> {
-                checkNotNull(episodeIndexRegex.find(fileName))
-            }
-
-            episodeNumberRegex.containsMatchIn(fileName) -> {
-                checkNotNull(episodeNumberRegex.find(fileName))
-            }
-
-            simpleEpisodeIndexRegex.containsMatchIn(fileName) -> {
-                checkNotNull(simpleEpisodeIndexRegex.find(fileName))
-            }
-
-            else -> {
-                val (name, year) = parseReleaseName(fileName)
-                return ParsedFileNameResult.Tv.ShowFolder(
-                    name = name,
-                    year = year,
-                )
-            }
+        return parseEpisode(fileName) ?: parseReleaseName(fileName).let { (name, year) ->
+            ParsedFileNameResult.Tv.ShowFolder(name = name, year = year)
         }
+    }
 
-        val (seasonNumber, episodeNumber) = matchResult.groupValues.drop(1)
+    /** Reads a [fileName] without extension, null when it isn't the one of an episode. */
+    internal fun parseEpisode(fileName: String): ParsedFileNameResult.Tv.EpisodeFile? {
+        val (seasonNumber, episodeNumber) = findEpisode(fileName)?.destructured ?: return null
         return ParsedFileNameResult.Tv.EpisodeFile(seasonNumber.toIntOrNull(), episodeNumber.toInt())
     }
+
+    /** Null when [fileName] isn't the one of an episode. */
+    internal fun textBeforeEpisode(fileName: String): String? = findEpisode(fileName)?.let { fileName.take(it.range.first) }
+
+    private fun findEpisode(fileName: String): MatchResult? =
+        episodeIndexRegex.find(fileName)
+            ?: episodeNumberRegex.find(fileName)
+            ?: simpleEpisodeIndexRegex.find(fileName)
 }

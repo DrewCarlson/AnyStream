@@ -80,7 +80,10 @@ class MetadataImageStore(
                 .set(METADATA_IMAGE.BYTES, bytes.bytes.size.toLong())
                 .set(METADATA_IMAGE.MIME_TYPE, bytes.mimeType)
                 .set(METADATA_IMAGE.FETCHED_AT, now)
-                .onConflictDoNothing()
+                .onConflict(METADATA_IMAGE.METADATA_ID, METADATA_IMAGE.IMAGE_TYPE, METADATA_IMAGE.CONTENT_HASH)
+                .doUpdate()
+                // The newest image is the one that is shown.
+                .set(METADATA_IMAGE.FETCHED_AT, now)
                 .executeAsync()
                 .await()
             WorkerOutcome.Success(path)

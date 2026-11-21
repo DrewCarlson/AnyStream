@@ -24,24 +24,33 @@ import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.pojos.toMediaLink
-import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
+import anystream.library.jobs.testNewJobRow
 import anystream.media.analyzer.MediaFileAnalyzer
 import anystream.models.Descriptor
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
+import anystream.models.ProblemCode
 import anystream.models.Stage
+import com.github.kokorin.jaffree.JaffreeException
+import com.github.kokorin.jaffree.ffprobe.FFprobe
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.mockk.every
+import io.mockk.mockk
 import org.jooq.DSLContext
+import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectory
 import kotlin.io.path.createFile
+import kotlin.io.path.createTempDirectory
+import kotlin.io.path.deleteRecursively
+import kotlin.io.path.writeText
 import kotlin.time.Duration
 
 /**
@@ -52,6 +61,7 @@ import kotlin.time.Duration
  * import) and the lifecycle still advances to `ANALYZED`. This keeps the
  * test free of FFmpeg dependencies.
  */
+@OptIn(ExperimentalPathApi::class)
 class AnalyzerTest :
     FunSpec({
 
@@ -122,4 +132,50 @@ class AnalyzerTest :
                 val outcome = worker.run(claimed)
                 outcome shouldBe WorkerOutcome.Failure.UnsupportedMediaKind
             }
+
+        /** Analyzes a video file that ffprobe can't read, or that doesn't exist. */
+        suspend fun analyzeBroken(exists: Boolean): Pair<WorkerOutcome<*>, LifecycleState?> {
+            libraryDao.insertDefaultLibraries().shouldBeTrue()
+            val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+            val folder = createTempDirectory("analyzer-test-")
+            try {
+                val root = libraryDao.insertDirectory(null, library.id, folder.absolutePathString())
+                val file = folder.resolve("Movie (2000).mkv")
+                if (exists) file.writeText("no video")
+                val link = file.toMediaLink(MediaKind.MOVIE, Descriptor.VIDEO, root.id)
+                mediaLinkDao.insertLink(link).shouldBeTrue()
+                mediaLinkDao.setLifecycleState(link.id, LifecycleState.MATCHED)
+                val ffprobe = mockk<FFprobe>(relaxed = true)
+                every { ffprobe.execute() } throws JaffreeException("Process execution has ended with non-zero status: 1")
+                val jobDao = SqliteJobDao(db)
+                val queue = SqliteJobQueue(jobDao)
+                queue.submit(
+                    testNewJobRow(
+                        stage = Stage.ANALYZE,
+                        targetKind = TargetKind.MEDIA_LINK,
+                        targetId = link.id.value,
+                        targetPath = "/x/${link.id.value}",
+                        nextAttemptAt = 0,
+                    ),
+                )
+                val outcome = Analyzer(MediaFileAnalyzer({ ffprobe }, mediaLinkDao), mediaLinkDao, queue, LifecyclePublisher())
+                    .run(queue.claimNext(Stage.ANALYZE, "test")!!)
+                jobDao.listByTarget(TargetKind.MEDIA_LINK.name, link.id.value).filter { it.stage == Stage.ENRICH }.shouldHaveSize(0)
+                return outcome to mediaLinkDao.getLifecycleState(link.id)
+            } finally {
+                folder.deleteRecursively()
+            }
+        }
+
+        test("a file that ffprobe can't read is FAILED") {
+            val (outcome, state) = analyzeBroken(exists = true)
+            outcome.shouldBeInstanceOf<WorkerOutcome.Failure.Problem>().code shouldBe ProblemCode.PROBE_FAILED
+            state shouldBe LifecycleState.FAILED
+        }
+
+        test("a missing file is FAILED") {
+            val (outcome, state) = analyzeBroken(exists = false)
+            outcome.shouldBeInstanceOf<WorkerOutcome.Failure.Problem>().code shouldBe ProblemCode.FILE_UNREADABLE
+            state shouldBe LifecycleState.FAILED
+        }
     })

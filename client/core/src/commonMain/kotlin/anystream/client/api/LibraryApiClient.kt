@@ -208,8 +208,8 @@ class LibraryApiClient(
             }.bodyOrThrow()
     }
 
-    suspend fun removeMediaLink(mediaLinkId: MediaLinkId): CommandAcceptance {
-        return core.http.delete("/api/medialink/${mediaLinkId.value}").bodyOrThrow()
+    suspend fun removeMediaLink(mediaLinkId: MediaLinkId) {
+        core.http.delete("/api/medialink/${mediaLinkId.value}").orThrow()
     }
 
     suspend fun getDirectories(libraryId: LibraryId): List<Directory> {

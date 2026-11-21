@@ -48,10 +48,14 @@ sealed interface JobPayload {
     @Serializable
     data object RemoveLibraryRoot : JobPayload
 
-    /** REFRESH_METADATA: how deep to fan out child refreshes. */
+    /**
+     * REFRESH_METADATA: how deep to fan out child refreshes, and whether images
+     * that were fetched before are fetched again.
+     */
     @Serializable
     data class RefreshMetadata(
         val depth: RefreshDepth,
+        val refetchImages: Boolean = false,
     ) : JobPayload
 
     /** FETCH_IMAGE: the queued image descriptor. */

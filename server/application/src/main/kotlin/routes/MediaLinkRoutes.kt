@@ -24,6 +24,7 @@ import anystream.di.ServerScope
 import anystream.jobs.GenerateVideoPreviewJob
 import anystream.library.LibraryCoordinator
 import anystream.library.LibraryReader
+import anystream.media.scanner.MediaFileScanner
 import anystream.models.DirectoryId
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
@@ -60,6 +61,7 @@ class MediaLinkRoutes(
     private val libraryReader: LibraryReader,
     private val coordinator: LibraryCoordinator,
     private val mediaLinkDao: MediaLinkDao,
+    private val scanner: MediaFileScanner,
     private val queries: MetadataDbQueries,
     private val generateVideoPreviewJob: GenerateVideoPreviewJob,
     private val scope: CoroutineScope,
@@ -144,7 +146,8 @@ class MediaLinkRoutes(
 
     suspend fun RoutingContext.deleteMediaLink() {
         val mediaLink = mediaLink() ?: return call.respond(NotFound)
-        call.respond(coordinator.removeMediaLink(mediaLink.id, currentUserId()))
+        scanner.remove(mediaLink)
+        call.respond(OK)
     }
 
     suspend fun RoutingContext.getMediaLink() {

@@ -19,6 +19,8 @@ package anystream.media
 
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
+import anystream.db.MediaLinkMetadataUpdate
+import anystream.db.MetadataDao
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
@@ -26,7 +28,11 @@ import anystream.library.observability.testMediaChangeNotifier
 import anystream.media.scanner.MediaFileScanner
 import anystream.models.Directory
 import anystream.models.MediaKind
+import anystream.models.MediaType
+import anystream.models.Metadata
+import anystream.models.MetadataId
 import anystream.models.api.MediaScanResult
+import anystream.util.ObjectId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
@@ -40,6 +46,7 @@ import kotlin.io.path.createDirectory
 import kotlin.io.path.createFile
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
+import kotlin.time.Clock
 
 @OptIn(ExperimentalPathApi::class)
 class MediaFileScannerPruneTest :
@@ -140,5 +147,31 @@ class MediaFileScannerPruneTest :
             scanner.remove(root)
 
             libraryDao.fetchDirectory(root.id).shouldBeNull()
+        }
+
+        test("removing the only video of a title also unlinks its subtitles") {
+            libraryDao.insertDefaultLibraries()
+            val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+            val folder = fs.getPath("/movies/A (2000)").createDirectories()
+            val root = libraryDao.insertDirectory(parentId = null, libraryId = library.id, path = "/movies")
+            listOf("A.mkv", "A 4K.mkv", "A.srt").forEach { folder.resolve(it).createFile() }
+            scanner.scan(root).shouldBeInstanceOf<MediaScanResult.Success>()
+            val now = Clock.System.now()
+            val movie = MetadataId(ObjectId.next())
+            MetadataDao(db).insertMetadata(
+                Metadata(id = movie, mediaKind = MediaKind.MOVIE, mediaType = MediaType.MOVIE, createdAt = now, updatedAt = now),
+            )
+            mediaLinkDao.all().forEach { mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(it.id, movie, movie)) }
+
+            suspend fun find(name: String) = mediaLinkDao.findByFilePath("/movies/A (2000)/$name")
+
+            scanner.remove(find("A.mkv").shouldNotBeNull())
+            find("A.mkv").shouldBeNull()
+            find("A.srt").shouldNotBeNull().metadataId shouldBe movie
+
+            scanner.remove(find("A 4K.mkv").shouldNotBeNull())
+            find("A.srt").shouldNotBeNull().metadataId.shouldBeNull()
+            mediaLinkDao.findByRootMetadataIds(listOf(movie)).shouldHaveSize(0)
+            folder.resolve("A.mkv").exists() shouldBe true
         }
     })

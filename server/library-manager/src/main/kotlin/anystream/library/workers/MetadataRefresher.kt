@@ -34,6 +34,7 @@ import anystream.library.jobs.JobTrigger
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.VISIBLE_WORK_JOB_PRIORITY
+import anystream.library.jobs.decodeJobPayload
 import anystream.library.jobs.encode
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.MetadataImageStore
@@ -123,6 +124,7 @@ class MetadataRefresher(
                 val mutation = outcome.value
                 enqueueImageJobs(
                     mutation,
+                    job.row.payload.decodeJobPayload<JobPayload.RefreshMetadata>()?.refetchImages == true,
                     job.rootJobIdForChildren,
                     JobScope(job.row.libraryId, job.row.directoryId),
                     job.row.trigger,
@@ -170,6 +172,7 @@ class MetadataRefresher(
 
     private suspend fun enqueueImageJobs(
         mutation: MetadataMutation,
+        refetchImages: Boolean,
         rootJobId: JobId,
         scope: JobScope,
         trigger: JobTrigger,
@@ -180,7 +183,11 @@ class MetadataRefresher(
         // Skip slots already persisted on disk — the wire URL is stable, the
         // bytes hash to the same content, and `onConflictDoNothing` would drop
         // any duplicate insert anyway. One batched query beats N point reads.
-        val alreadyFetched = imageStore.existingTypes(mutation.pendingImages.map { it.metadataId }.toSet())
+        val alreadyFetched = if (refetchImages) {
+            emptyMap()
+        } else {
+            imageStore.existingTypes(mutation.pendingImages.map { it.metadataId }.toSet())
+        }
         for (image in mutation.pendingImages) {
             if (image.source.imageType in alreadyFetched.getOrDefault(image.metadataId, emptySet())) continue
             queue.submit(

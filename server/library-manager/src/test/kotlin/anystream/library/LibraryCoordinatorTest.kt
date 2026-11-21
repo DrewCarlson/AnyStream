@@ -19,6 +19,8 @@ package anystream.library
 
 import anystream.commands.CommandAcceptance
 import anystream.db.bindForTest
+import anystream.library.jobs.JobPayload
+import anystream.library.jobs.decodeJobPayload
 import anystream.library.jobs.stubJobScopeResolver
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
@@ -86,12 +88,6 @@ class LibraryCoordinatorTest :
                 .shouldBeInstanceOf<CommandAcceptance.Accepted>()
         }
 
-        test("removeMediaLink(command) enqueues IDENTIFY job") {
-            coordinator
-                .removeMediaLink(MediaLinkId("m"))
-                .shouldBeInstanceOf<CommandAcceptance.Accepted>()
-        }
-
         test("refreshMetadata(target) enqueues REFRESH_METADATA job") {
             val acceptance = coordinator.refreshMetadata(
                 MetadataTarget.Movie(MetadataId("m")),
@@ -103,11 +99,11 @@ class LibraryCoordinatorTest :
                 .second.stage shouldBe Stage.REFRESH_METADATA
         }
 
-        test("refetchImages enqueues FETCH_IMAGE job") {
+        test("refetchImages enqueues REFRESH_METADATA job that fetches known images again") {
             val acceptance = coordinator.refetchImages(MetadataTarget.Movie(MetadataId("m")))
             acceptance.shouldBeInstanceOf<CommandAcceptance.Accepted>()
-            jobDao.enqueued
-                .single()
-                .second.stage shouldBe Stage.FETCH_IMAGE
+            val job = jobDao.enqueued.single().second
+            job.stage shouldBe Stage.REFRESH_METADATA
+            job.payload.decodeJobPayload<JobPayload>() shouldBe JobPayload.RefreshMetadata(RefreshDepth.SELF_ONLY, refetchImages = true)
         }
     })

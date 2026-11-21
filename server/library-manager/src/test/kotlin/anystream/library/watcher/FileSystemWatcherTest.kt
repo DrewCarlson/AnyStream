@@ -30,6 +30,9 @@ import anystream.library.jobs.TargetKind
 import anystream.library.jobs.stubJobScopeResolver
 import anystream.models.DirectoryId
 import anystream.models.MediaKind
+import com.google.common.jimfs.Configuration
+import com.google.common.jimfs.Jimfs
+import com.google.common.jimfs.WatchServiceConfiguration
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
@@ -38,12 +41,14 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withTimeout
 import org.jooq.DSLContext
 import java.nio.file.FileSystem
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.deleteRecursively
 import kotlin.time.Duration
@@ -51,8 +56,7 @@ import kotlin.time.Duration
 /**
  * Tests for [FileSystemWatcher].
  *
- * **jimfs vs real FS choice.** Jimfs does not support `WatchService`, but
- * macOS's default `WatchService` is `PollingWatchService` with a 10-second
+ * **jimfs vs real FS choice.** macOS's default `WatchService` is `PollingWatchService` with a 10-second
  * poll interval, too slow for sub-10s tests. To get deterministic timing we
  * drive the debounce/coalesce loop directly via the watcher's
  * `debounceForTest` seam, feeding paths through a `Channel<Path>`. This
@@ -107,10 +111,11 @@ class FileSystemWatcherTest :
         fun makeWatcher(
             jobDao: InMemoryJobDao,
             scope: CoroutineScope,
+            fs: FileSystem = realFs,
         ): FileSystemWatcher {
             val cmdCoord = CommandCoordinator(jobDao, NoOpPolicyResolver(), stubJobScopeResolver())
             val coordinator = LibraryCoordinator(cmdCoord, io.mockk.mockk())
-            return FileSystemWatcher(realFs, coordinator, libraryDao, db, scope)
+            return FileSystemWatcher(fs, coordinator, libraryDao, db, scope)
         }
 
         test("single file create yields one RescanDirectory for parent")
@@ -186,6 +191,109 @@ class FileSystemWatcherTest :
                     val rescans = rescansFrom(jobDao)
                     rescans.isNotEmpty() shouldBe true
                     rescans.all { it == rootDirectoryId } shouldBe true
+                }
+            }
+
+        /** Jimfs polls more often than the WatchService of macOS. */
+        suspend fun withPollingWatcher(block: suspend (FileSystem, FileSystemWatcher, InMemoryJobDao) -> Unit) {
+            val config = Configuration
+                .unix()
+                .toBuilder()
+                .setWatchServiceConfiguration(WatchServiceConfiguration.polling(20, TimeUnit.MILLISECONDS))
+                .build()
+            setSetting("watcher.debounce_ms", "50")
+            Jimfs.newFileSystem(config).use { fs ->
+                coroutineScope {
+                    val jobDao = InMemoryJobDao()
+                    val watcher = makeWatcher(jobDao, this, fs)
+                    block(fs, watcher, jobDao)
+                    watcher.stop()
+                }
+            }
+        }
+
+        test("a root that is added while the watcher runs is watched until it is removed")
+            .config(timeout = Duration.parse("10s")) {
+                withPollingWatcher { fs, watcher, jobDao ->
+                    watcher.start()
+                    val root = Files.createDirectory(fs.getPath("/movies"))
+                    val directory = libraryDao.fetchDirectory(seedRootDirectory(root))!!
+
+                    watcher.watch(directory)
+                    // The first poll only takes a snapshot.
+                    delay(300)
+                    Files.createFile(root.resolve("a.mkv"))
+                    withTimeout(3_000) {
+                        while (rescansFrom(jobDao).isEmpty()) delay(20)
+                    }
+                    rescansFrom(jobDao).distinct() shouldBe listOf(directory.id)
+
+                    watcher.unwatch(directory.id)
+                    val before = rescansFrom(jobDao).size
+                    Files.createFile(root.resolve("b.mkv"))
+                    delay(400)
+                    rescansFrom(jobDao).shouldHaveSize(before)
+                }
+            }
+
+        test("a root that was unavailable at the start is watched later")
+            .config(timeout = Duration.parse("10s")) {
+                withPollingWatcher { fs, watcher, jobDao ->
+                    val root = fs.getPath("/movies")
+                    val directory = libraryDao.fetchDirectory(seedRootDirectory(root))!!
+                    watcher.start()
+
+                    Files.createDirectory(root)
+                    watcher.watch(directory)
+                    delay(300)
+                    Files.createFile(root.resolve("a.mkv"))
+                    withTimeout(3_000) {
+                        while (rescansFrom(jobDao).isEmpty()) delay(20)
+                    }
+                }
+            }
+
+        test("a root is watched again when another directory took its place")
+            .config(timeout = Duration.parse("10s")) {
+                // Like a mounted drive: the old watcher doesn't notice it, here because it hardly ever polls.
+                val config = Configuration
+                    .unix()
+                    .toBuilder()
+                    .setWatchServiceConfiguration(WatchServiceConfiguration.polling(1, TimeUnit.HOURS))
+                    .build()
+                Jimfs.newFileSystem(config).use { fs ->
+                    coroutineScope {
+                        val watcher = makeWatcher(InMemoryJobDao(), this, fs)
+                        val root = Files.createDirectory(fs.getPath("/movies"))
+                        val directory = libraryDao.fetchDirectory(seedRootDirectory(root))!!
+                        val watches = coroutineContext.job.children
+                        watcher.start()
+                        val first = watches.single()
+
+                        watcher.watch(directory)
+                        watches.single() shouldBe first
+
+                        Files.move(root, fs.getPath("/old"))
+                        Files.createDirectory(root)
+                        watcher.watch(directory)
+                        first.join()
+                        watches.single().isActive shouldBe true
+                        watcher.stop()
+                    }
+                }
+            }
+
+        test("a root isn't watched when watching is turned off")
+            .config(timeout = Duration.parse("10s")) {
+                setSetting("libraries.watch_filesystem", "false")
+                withPollingWatcher { fs, watcher, jobDao ->
+                    watcher.start()
+                    val root = Files.createDirectory(fs.getPath("/movies"))
+                    watcher.watch(libraryDao.fetchDirectory(seedRootDirectory(root))!!)
+                    delay(200)
+                    Files.createFile(root.resolve("a.mkv"))
+                    delay(400)
+                    rescansFrom(jobDao).shouldHaveSize(0)
                 }
             }
 

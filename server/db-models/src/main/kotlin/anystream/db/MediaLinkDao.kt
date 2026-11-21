@@ -268,6 +268,19 @@ class MediaLinkDao(
             .awaitInto()
     }
 
+    /** The files at or below [basePath] with an open problem of the kind [code]. */
+    suspend fun findIdsWithProblem(
+        basePath: String,
+        code: ProblemCode,
+    ): Set<MediaLinkId> =
+        db
+            .select(MEDIA_LINK.ID)
+            .from(MEDIA_LINK)
+            .where(MEDIA_LINK.FILE_PATH.isWithinPath(basePath))
+            .and(hasProblem(listOf(code)))
+            .awaitInto<MediaLinkId>()
+            .toSet()
+
     suspend fun findByDirectoryId(directoryId: DirectoryId): List<MediaLink> {
         return db
             .selectFrom(MEDIA_LINK)

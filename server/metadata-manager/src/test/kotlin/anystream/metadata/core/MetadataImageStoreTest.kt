@@ -34,6 +34,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.future.await
 import kotlin.io.path.exists
 import kotlin.io.path.readBytes
@@ -133,5 +134,31 @@ class MetadataImageStoreTest :
             // where xx is the last two chars of the id.
             val expectedBucket = pathBucketFor(seasonId.value)
             resolved.toString() shouldContain "/metadata/$expectedBucket/${seasonId.value}/poster/"
+        }
+
+        test("fetching the same image again makes it the newest one") {
+            val metadataId = MetadataId("wire:movie:78")
+            seedMetadata(metadataId)
+
+            suspend fun save(content: String) =
+                store
+                    .save(
+                        metadataId = metadataId,
+                        imageType = ImageType.POSTER,
+                        bytes = ProviderImageBytes(content.toByteArray(), "image/jpeg"),
+                        source = ProviderId("wire"),
+                        sourceUrl = "https://example/$content.jpg",
+                    ).shouldBeInstanceOf<WorkerOutcome.Success<java.nio.file.Path>>()
+                    .value
+
+            val first = save("first")
+            delay(5)
+            val second = save("second")
+            store.get(metadataId, ImageType.POSTER) shouldBe second
+
+            delay(5)
+            save("first") shouldBe first
+            store.get(metadataId, ImageType.POSTER) shouldBe first
+            db.fetchCount(METADATA_IMAGE) shouldBe 2
         }
     })

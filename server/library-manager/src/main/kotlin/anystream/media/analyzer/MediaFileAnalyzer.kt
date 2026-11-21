@@ -66,12 +66,12 @@ class MediaFileAnalyzer(
                 val hasDetails = mediaLinkDao.countStreamDetails(mediaLink.id) > 0
                 if (!hasDetails || overwrite) {
                     val result = processMediaFileStreams(mediaLink)
-                    val streamDetails = (result as? MediaAnalyzerResult.Success)?.streams.orEmpty()
+                    if (result !is MediaAnalyzerResult.Success) return@mapNotNull result
                     try {
-                        if (streamDetails.isNotEmpty()) {
-                            mediaLinkDao.insertStreamDetails(streamDetails)
+                        if (result.streams.isNotEmpty()) {
+                            mediaLinkDao.insertStreamDetails(result.streams)
                         }
-                        MediaAnalyzerResult.Success(mediaLink.id.value, streamDetails)
+                        result
                     } catch (e: Throwable) {
                         logger.error("Failed to update stream data", e)
                         MediaAnalyzerResult.ErrorDatabaseException(e.stackTraceToString())

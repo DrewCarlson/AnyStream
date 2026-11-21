@@ -81,19 +81,14 @@ class CommandCoordinatorTest :
                 Stage.IDENTIFY to TargetKind.MEDIA_LINK,
             ),
             Triple(
-                "RemoveMediaLink maps to IDENTIFY on MEDIA_LINK",
-                LibraryCommand.RemoveMediaLink(linkId),
-                Stage.IDENTIFY to TargetKind.MEDIA_LINK,
-            ),
-            Triple(
                 "RefreshMetadata(Movie) maps to REFRESH_METADATA on METADATA",
                 LibraryCommand.RefreshMetadata(MetadataTarget.Movie(movieMetadataId), RefreshDepth.SELF_ONLY),
                 Stage.REFRESH_METADATA to TargetKind.METADATA,
             ),
             Triple(
-                "RefetchImages(Movie) maps to FETCH_IMAGE on METADATA",
+                "RefetchImages(Movie) maps to REFRESH_METADATA on METADATA",
                 LibraryCommand.RefetchImages(MetadataTarget.Movie(movieMetadataId)),
-                Stage.FETCH_IMAGE to TargetKind.METADATA,
+                Stage.REFRESH_METADATA to TargetKind.METADATA,
             ),
         )
 

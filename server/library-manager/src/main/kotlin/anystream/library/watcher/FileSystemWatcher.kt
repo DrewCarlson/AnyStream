@@ -46,10 +46,12 @@ import java.nio.file.Path
 import java.nio.file.StandardWatchEventKinds
 import java.nio.file.WatchKey
 import java.nio.file.WatchService
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
+import kotlin.io.path.readAttributes
 
 /**
  * Filesystem watcher that translates `WatchService` events into debounced
@@ -91,7 +93,17 @@ class FileSystemWatcher(
     private val scope: CoroutineScope,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
-    private val rootJobs = ConcurrentHashMap<DirectoryId, Job>()
+    private val rootWatches = ConcurrentHashMap<DirectoryId, RootWatch>()
+
+    /** @param fileKey Identifies the directory that is watched, null if the file system has no such key. */
+    private class RootWatch(
+        val job: Job,
+        val fileKey: Any?,
+    )
+
+    /** Null while the watcher isn't running. */
+    @Volatile
+    private var debounceMs: Long? = null
 
     /**
      * Read the watch master switch and, if enabled, spawn a watcher job per
@@ -103,24 +115,38 @@ class FileSystemWatcher(
             logger.info("FileSystemWatcher disabled via libraries.watch_filesystem=false")
             return
         }
-        val debounceMs = readDebounceMs()
-        val roots = libraryDao.fetchLibraryRootDirectories()
-        roots.forEach { directory ->
-            val rootPath = runCatching { fs.getPath(directory.filePath) }.getOrNull() ?: return@forEach
-            if (!rootPath.exists() || !rootPath.isDirectory()) {
-                logger.warn("Skipping non-existent watch root '{}'", directory.filePath)
-                return@forEach
-            }
-            rootJobs.computeIfAbsent(directory.id) {
-                watchTreeInternal(directory, rootPath, scope, debounceMs)
-            }
+        // Set before the roots are read, so that one added meanwhile is watched by its scan.
+        debounceMs = readDebounceMs()
+        libraryDao.fetchLibraryRootDirectories().forEach(::watch)
+    }
+
+    /** Watch the library root [directory], unless it is watched already or the watcher isn't running. */
+    fun watch(directory: Directory) {
+        val debounceMs = debounceMs ?: return
+        val rootPath = runCatching { fs.getPath(directory.filePath) }.getOrNull() ?: return
+        if (!rootPath.exists() || !rootPath.isDirectory()) {
+            logger.warn("Skipping non-existent watch root '{}'", directory.filePath)
+            return
         }
+        rootWatches.compute(directory.id) { _, watch ->
+            // A drive that is mounted later hides the watched directory without an event.
+            val fileKey = runCatching { rootPath.readAttributes<BasicFileAttributes>().fileKey() }.getOrNull()
+            if (watch != null && watch.job.isActive && watch.fileKey == fileKey) return@compute watch
+            watch?.job?.cancel()
+            RootWatch(watchTreeInternal(directory, rootPath, scope, debounceMs), fileKey)
+        }
+    }
+
+    /** Stop watching the library root [directoryId]. */
+    suspend fun unwatch(directoryId: DirectoryId) {
+        rootWatches.remove(directoryId)?.job?.cancelAndJoin()
     }
 
     /** Cancel all running watcher jobs. */
     suspend fun stop() {
-        rootJobs.values.toList().forEach { it.cancelAndJoin() }
-        rootJobs.clear()
+        debounceMs = null
+        rootWatches.values.toList().forEach { it.job.cancelAndJoin() }
+        rootWatches.clear()
     }
 
     /**
@@ -143,22 +169,12 @@ class FileSystemWatcher(
         debounceMs: Long,
     ): Job {
         val events = Channel<Path>(Channel.UNLIMITED)
-        val pollerJob = scope.launch(Dispatchers.IO) {
-            runWatcher(root, events)
-        }
-        val debouncerJob = scope.launch(Dispatchers.Default) {
+        return scope.launch(Dispatchers.Default) {
+            val pollerJob = launch(Dispatchers.IO) { runWatcher(root, events) }
             try {
                 runDebouncer(root, directory, events, debounceMs)
             } finally {
                 pollerJob.cancel()
-            }
-        }
-        return scope.launch {
-            try {
-                pollerJob.join()
-                debouncerJob.join()
-            } finally {
-                events.close()
             }
         }
     }

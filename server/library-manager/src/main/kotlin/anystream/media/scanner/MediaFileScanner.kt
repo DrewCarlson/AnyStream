@@ -19,16 +19,19 @@ package anystream.media.scanner
 
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
+import anystream.db.MediaLinkMetadataUpdate
 import anystream.db.pojos.toMediaLink
 import anystream.di.ServerScope
 import anystream.library.observability.MediaChangeNotifier
 import anystream.media.AUDIO_EXTENSIONS
 import anystream.media.SUBTITLE_EXTENSIONS
 import anystream.media.VIDEO_EXTENSIONS
+import anystream.media.processor.SupplementaryFileLinker
 import anystream.models.Descriptor
 import anystream.models.Directory
 import anystream.models.LibraryId
 import anystream.models.MediaKind
+import anystream.models.MediaLink
 import anystream.models.MetadataId
 import anystream.models.api.ContentIdContainer
 import anystream.models.api.MediaScanResult
@@ -204,6 +207,30 @@ class MediaFileScanner(
         return result
     }
 
+    /** Remove the record of one file, leaving it on disk. */
+    suspend fun remove(mediaLink: MediaLink) {
+        mediaLinkDao.deleteById(mediaLink.id)
+        mediaLink.metadataId?.let { metadataId ->
+            // Subtitles and images alone would keep the title in the library.
+            val others = mediaLinkDao.findByMetadataId(metadataId)
+            if (others.none { it.descriptor.isMediaFileLink() }) {
+                mediaLinkDao.updateMetadataIds(others.map { MediaLinkMetadataUpdate(it.id) })
+            }
+        }
+        SupplementaryFileLinker.linkDirectory(libraryDao, mediaLinkDao, mediaLink.directoryId)
+        val libraryId = libraryDao.fetchDirectory(mediaLink.directoryId)?.libraryId ?: return
+        mediaLink.rootMetadataId?.let { notifyIfRemoved(it, libraryId) }
+    }
+
+    private suspend fun notifyIfRemoved(
+        rootId: MetadataId,
+        libraryId: LibraryId,
+    ) {
+        if (mediaLinkDao.findByRootMetadataIds(listOf(rootId)).isEmpty()) {
+            mediaChangeNotifier.itemRemoved(libraryId)
+        }
+    }
+
     /** Prune the records of a missing [path], unless its library root is unavailable. */
     private suspend fun pruneMissingPath(path: Path): MediaScanResult {
         val root = libraryDao
@@ -240,10 +267,7 @@ class MediaFileScanner(
             }.toMap()
         val deletedMediaLinks = mediaLinkDao.deleteByBasePath(pathString, nestedRoots)
         rootInfo.forEach { (rootId, libraryId) ->
-            if (libraryId == null) return@forEach
-            if (mediaLinkDao.findByRootMetadataIds(listOf(rootId)).isEmpty()) {
-                mediaChangeNotifier.itemRemoved(libraryId)
-            }
+            if (libraryId != null) notifyIfRemoved(rootId, libraryId)
         }
         val deletedIds = libraryDao.deleteDirectoriesByBasePath(pathString, nestedRoots)
 

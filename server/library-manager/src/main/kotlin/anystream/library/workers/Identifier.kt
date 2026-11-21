@@ -45,7 +45,6 @@ import anystream.media.file.MovieFileNameParser
 import anystream.media.file.ParsedFileNameResult
 import anystream.media.file.TvFileNameParser
 import anystream.metadata.core.CoreMetadataService
-import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.models.Descriptor
 import anystream.models.DirectoryId
@@ -55,6 +54,7 @@ import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaType
+import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.MetadataTarget
 import anystream.models.ProblemCode
@@ -90,6 +90,7 @@ class Identifier(
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val movieParser = MovieFileNameParser()
     private val tvParser = TvFileNameParser()
+    private val showLocator = ShowLocator(libraryDao, mediaLinkDao, metadataDao, fs, tvParser)
 
     override val stage: Stage = Stage.IDENTIFY
     override val workerId: String = "identifier-1"
@@ -160,16 +161,17 @@ class Identifier(
             return WorkerOutcome.Success(JobResult.None)
         }
 
-        // Already identified by a prior pass (e.g. recovered after restart
-        // or a stale resume) — skip the search/link/analyze chain.
-        if (jobRow.payload.decodeJobPayload<JobPayload.Identify>()?.force != true && link.metadataId != null &&
-            link.lifecycleState in IDENTIFIED_LIFECYCLE_STATES
-        ) {
-            return WorkerOutcome.Success(JobResult.None)
+        val resume = jobRow.payload.decodeJobPayload<JobPayload.Identify>()
+
+        // Only a manual match changes an existing link. When a later stage
+        // failed, that stage is all that has to run again.
+        val linkedId = link.metadataId
+        if (resume?.force != true && linkedId != null) {
+            if (link.lifecycleState in IDENTIFIED_LIFECYCLE_STATES) return WorkerOutcome.Success(JobResult.None)
+            return linkAndAnalyze(link, linkedId, link.rootMetadataId ?: linkedId, rootJobId, scope, trigger)
         }
 
         // Resume path: a held job just unblocked and carries the resolved id.
-        val resume = jobRow.payload.decodeJobPayload<JobPayload.Identify>()
         if (resume != null) {
             return resumeAfterRefresh(link, resume, rootJobId, scope, trigger)
         }
@@ -220,7 +222,7 @@ class Identifier(
             is WorkerOutcome.Failure -> return search
             is WorkerOutcome.Success -> search.value.firstOrNull()
         } ?: return unmatched(link.id)
-        val uncertain = isUncertain(movieFile.name, movieFile.year, match)
+        val uncertain = isUncertainMatch(movieFile.name, movieFile.year, match.title, match.year)
 
         // Prefer an existing local row by remote_id; otherwise drive an
         // import via REFRESH_METADATA. The refresh target carries the
@@ -272,40 +274,41 @@ class Identifier(
             ?: return parseFailed(link.id, "episode missing season number")
         val episodeNumber = episodeFile.episodeNumber
 
-        val seasonDir = libraryDao.fetchDirectory(link.directoryId)
-            ?: return matchFailed(link.id, ProblemCode.INTERNAL, "season directory not found")
-        val showDirId = seasonDir.parentId
-            ?: return matchFailed(link.id, ProblemCode.NO_MATCH, "Episode files must be inside a season folder of a show folder")
-        val showDir = libraryDao.fetchDirectory(showDirId)
-            ?: return matchFailed(link.id, ProblemCode.INTERNAL, "show directory not found")
+        val directory = libraryDao.fetchDirectory(link.directoryId)
+            ?: return matchFailed(link.id, ProblemCode.INTERNAL, "directory not found")
+        val location = showLocator.locate(directory, fs.getPath(filePath))
+            ?: return matchFailed(link.id, ProblemCode.NO_MATCH, "Episode files must be inside a folder of their show")
 
-        // Local fast path: if a sibling under the show directory already
-        // resolved the show, reuse that id rather than calling the provider.
-        val knownShowId = mediaLinkDao
-            .findByBasePathAndDescriptors(showDir.filePath, listOf(Descriptor.VIDEO, Descriptor.AUDIO))
-            .firstNotNullOfOrNull { it.rootMetadataId }
-        if (knownShowId != null) {
-            val show = metadataDao.find(knownShowId)
-                ?: return matchFailed(link.id, ProblemCode.INTERNAL, "linked show $knownShowId no longer present")
-            return linkEpisodeOrFail(link, show.id, show.remoteId, seasonNumber, episodeNumber, rootJobId, scope, trigger)
+        val (folder, parent) = when (location) {
+            // Local fast path: no need to call the provider.
+            is ShowLocation.Linked -> {
+                val show = location.show
+                val uncertain = !location.isCertain
+                return linkEpisodeOrFail(link, show.id, show.remoteId, seasonNumber, episodeNumber, rootJobId, scope, trigger, uncertain)
+            }
+
+            is ShowLocation.Named -> {
+                location
+            }
         }
-
-        val showFolder = tvParser.parseFileName(fs.getPath(showDir.filePath))
-            as? ParsedFileNameResult.Tv.ShowFolder
-            ?: return parseFailed(link.id, "show folder parse failed for ${showDir.filePath}")
-        val search = core.search(
-            ProviderQuery(
-                mediaKind = MediaKind.TV,
-                text = showFolder.name,
-                year = showFolder.year,
-                firstResultOnly = true,
-            ),
-        )
-        val match = when (search) {
-            is WorkerOutcome.Failure -> return search
-            is WorkerOutcome.Success -> search.value.firstOrNull()
-        } ?: return unmatched(link.id)
-        val uncertain = isUncertain(showFolder.name, showFolder.year, match)
+        val matches = listOfNotNull(folder, parent).mapNotNull { showFolder ->
+            val search = core.search(
+                ProviderQuery(
+                    mediaKind = MediaKind.TV,
+                    text = showFolder.name,
+                    year = showFolder.year,
+                    firstResultOnly = true,
+                ),
+            )
+            when (search) {
+                is WorkerOutcome.Failure -> return search
+                is WorkerOutcome.Success -> search.value.firstOrNull()?.let { showFolder to it }
+            }
+        }
+        val exact = matches.filter { (showFolder, found) -> showFolder.isNamed(found.title, found.year) }
+        val (showFolder, match) = exact.firstOrNull() ?: matches.firstOrNull() ?: return unmatched(link.id)
+        // A category and an unknown season can have the name of another show.
+        val uncertain = !location.isCertain || exact.size != 1 || showFolder != folder
 
         val existingShow = metadataDao.findByRemoteId(match.remoteId.canonical)
         if (existingShow != null) {
@@ -536,23 +539,6 @@ class Identifier(
         val root = if (rootId != targetId) metadataDao.find(rootId) else null
         return listOfNotNull(root?.title, target.title).joinToString(" · ").ifBlank { null }
     }
-
-    private fun isUncertain(
-        parsedName: String,
-        parsedYear: Int?,
-        match: ProviderMatch,
-    ): Boolean {
-        // The year in "Wonder.Woman.1984" belongs to its title.
-        if (parsedYear != null && match.title.normalizedTitle() == "$parsedName $parsedYear".normalizedTitle()) return false
-        val matchYear = match.year
-        val yearsDiffer = parsedYear != null && matchYear != null && kotlin.math.abs(parsedYear - matchYear) > 1
-        val parsed = parsedName.normalizedTitle()
-        val found = match.title.normalizedTitle()
-        val namesDiffer = parsed.isNotEmpty() && found.isNotEmpty() && !parsed.contains(found) && !found.contains(parsed)
-        return yearsDiffer || namesDiffer
-    }
-
-    private fun String.normalizedTitle(): String = lowercase().filter(Char::isLetterOrDigit)
 
     private suspend fun parseFailed(
         linkId: MediaLinkId,

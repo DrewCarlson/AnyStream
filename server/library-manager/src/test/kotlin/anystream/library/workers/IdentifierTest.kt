@@ -26,6 +26,7 @@ import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.pojos.toMediaLink
+import anystream.db.tables.references.METADATA
 import anystream.library.CommandCoordinator
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobResult
@@ -50,9 +51,11 @@ import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.metadata.core.api.ProviderRecord
 import anystream.models.Descriptor
+import anystream.models.DirectoryId
 import anystream.models.ItemChangeKind
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
+import anystream.models.MediaLinkId
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
@@ -61,6 +64,7 @@ import anystream.models.RemoteId
 import anystream.models.Stage
 import anystream.util.ObjectId
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -70,11 +74,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import org.jooq.DSLContext
+import java.nio.file.Path
 import kotlin.io.path.absolutePathString
+import kotlin.io.path.createDirectories
 import kotlin.io.path.createDirectory
 import kotlin.io.path.createFile
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Instant
 
 private class SearchOnlyProvider(
     private val matches: List<ProviderMatch>,
@@ -124,7 +131,7 @@ class IdentifierTest :
             return link to moviePath
         }
 
-        fun makeIdentifier(provider: SearchOnlyProvider): Triple<Identifier, SqliteJobDao, SqliteJobQueue> {
+        fun makeIdentifier(provider: MetadataProvider): Triple<Identifier, SqliteJobDao, SqliteJobQueue> {
             val jobDao = SqliteJobDao(db)
             val queue = SqliteJobQueue(jobDao)
             val resolver = PolicyResolver(jobDao, SqliteCommandPolicyDao(db))
@@ -1057,4 +1064,677 @@ class IdentifierTest :
                     .listByTarget(TargetKind.MEDIA_LINK.name, link.id.value)
                     .filter { it.stage == Stage.ANALYZE } shouldHaveSize 0
             }
+
+        // ---- show folders ------------------------------------------------------
+
+        suspend fun seedShow(
+            title: String,
+            remoteId: String,
+            episodes: IntRange = 1..3,
+            year: Int? = null,
+        ): MetadataId {
+            val now = Clock.System.now()
+            val showId = MetadataId(ObjectId.next())
+            metadataDao.insertMetadata(
+                Metadata(
+                    id = showId,
+                    remoteId = remoteId,
+                    title = title,
+                    firstAvailableAt = year?.let { Instant.parse("$it-06-01T00:00:00Z") },
+                    mediaKind = MediaKind.TV,
+                    mediaType = MediaType.TV_SHOW,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+            episodes.forEach { number ->
+                metadataDao.insertMetadata(
+                    Metadata(
+                        id = MetadataId(ObjectId.next()),
+                        remoteId = "$remoteId-1-$number",
+                        rootId = showId,
+                        mediaKind = MediaKind.TV,
+                        mediaType = MediaType.TV_EPISODE,
+                        index = number,
+                        parentIndex = 1,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+            }
+            return showId
+        }
+
+        suspend fun addEpisode(
+            showId: MetadataId,
+            season: Int,
+            number: Int,
+        ) {
+            val now = Clock.System.now()
+            metadataDao.insertMetadata(
+                Metadata(
+                    id = MetadataId(ObjectId.next()),
+                    remoteId = "${showId.value}-$season-$number",
+                    rootId = showId,
+                    mediaKind = MediaKind.TV,
+                    mediaType = MediaType.TV_EPISODE,
+                    index = number,
+                    parentIndex = season,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+        }
+
+        /** Adds the file and its directories, everything up to [root] has a row already or gets one. */
+        suspend fun seedEpisodeFile(
+            path: String,
+            root: String = "/tv",
+        ): MediaLinkId {
+            libraryDao.insertDefaultLibraries()
+            val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.TV }
+            val file = fs.getPath(path)
+            file.parent.createDirectories()
+            file.createFile()
+
+            suspend fun directoryId(directory: Path): DirectoryId =
+                libraryDao.fetchDirectoryByPath(directory.toString())?.id
+                    ?: libraryDao
+                        .insertDirectory(
+                            parentId = if (directory.toString() == root) null else directoryId(directory.parent),
+                            libraryId = library.id,
+                            path = directory.toString(),
+                        ).id
+
+            val link = file.toMediaLink(MediaKind.TV, Descriptor.VIDEO, directoryId(file.parent))
+            mediaLinkDao.insertLink(link).shouldBeTrue()
+            mediaLinkDao.setLifecycleState(link.id, LifecycleState.SCANNED)
+            return link.id
+        }
+
+        suspend fun linkTo(
+            id: MediaLinkId,
+            showId: MetadataId,
+            episode: Int = 1,
+        ) {
+            val episodeId = metadataDao
+                .findAllByRootIdAndParentIndexAndType(showId, 1, MediaType.TV_EPISODE)
+                .first { it.index == episode }
+                .id
+            mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(id, episodeId, showId))
+            mediaLinkDao.setLifecycleState(id, LifecycleState.READY)
+        }
+
+        val searches = mutableListOf<String>()
+
+        /** The title that is found when no show has the searched one. */
+        var inexactResult: String? = null
+
+        /** Runs an identify job for [id], the provider knows shows by their exact title. */
+        suspend fun identify(id: MediaLinkId): WorkerOutcome<JobResult> {
+            val provider = object : MetadataProvider by SearchOnlyProvider(emptyList()) {
+                override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> {
+                    val title = query.text.orEmpty()
+                    searches += title
+                    val shows = listOfNotNull(title, inexactResult).firstNotNullOfOrNull { known ->
+                        db
+                            .selectFrom(METADATA)
+                            .where(METADATA.TITLE.eq(known))
+                            .fetch()
+                            .sortedByDescending { it.firstAvailableAt?.toString()?.startsWith(query.year.toString()) == true }
+                            .ifEmpty { null }
+                    }
+                    return WorkerOutcome.Success(
+                        shows.orEmpty().map {
+                            ProviderMatch(
+                                ProviderId("wire"),
+                                RemoteId.parseOrThrow(it.remoteId!!),
+                                MediaKind.TV,
+                                it.title!!,
+                                it.firstAvailableAt
+                                    ?.toString()
+                                    ?.take(4)
+                                    ?.toIntOrNull(),
+                            )
+                        },
+                    )
+                }
+            }
+            val (identifier, jobDao, queue) = makeIdentifier(provider)
+            queue.submit(
+                testNewJobRow(
+                    stage = Stage.IDENTIFY,
+                    targetKind = TargetKind.MEDIA_LINK,
+                    targetId = id.value,
+                    targetPath = "/x/${id.value}",
+                    nextAttemptAt = 0,
+                ),
+            )
+            val job = queue.claimNext(Stage.IDENTIFY, "test")!!
+            return identifier.run(job).also { outcome ->
+                when (outcome) {
+                    is WorkerOutcome.Success -> jobDao.complete(job.row.id, 1, outcome.value)
+                    is WorkerOutcome.Failure -> jobDao.cancel(job.row.id, 1)
+                }
+            }
+        }
+
+        suspend fun showOf(id: MediaLinkId) = mediaLinkDao.findById(id)!!.rootMetadataId
+
+        fun WorkerOutcome<JobResult>.isUncertain(): Boolean =
+            (this as? WorkerOutcome.Success)?.value?.problem?.code == ProblemCode.UNCERTAIN_MATCH
+
+        beforeTest {
+            searches.clear()
+            inexactResult = null
+        }
+
+        listOf(
+            "season packs in a root" to listOf(
+                "/tv/Dark.S01.1080p.WEB-DL/Dark.S01E01.mkv" to "Dark",
+                "/tv/Ozark.S01.1080p.WEB-DL/Ozark.S01E01.mkv" to "Ozark",
+            ),
+            "folders of single episodes in a root" to listOf(
+                "/tv/Dark.S01E01.1080p/Dark.S01E01.mkv" to "Dark",
+                "/tv/Ozark.S01E01.1080p/Ozark.S01E01.mkv" to "Ozark",
+            ),
+            "shows with the number of the season in their names" to listOf(
+                "/tv/9-1-1/S01E01.mkv" to "9-1-1",
+                "/tv/9-1-1 Lone Star/S01E01.mkv" to "9-1-1 Lone Star",
+            ),
+            "a season pack in a category with the name of a show" to listOf(
+                "/tv/Drama/Dark.S01.1080p/Dark.S01E01.mkv" to "Dark",
+                "/tv/Drama/Ozark.S01.1080p/Ozark.S01E01.mkv" to "Ozark",
+            ),
+            "folders in a season folder" to listOf(
+                "/tv/Dark/Season 1/Disc 1/S01E01.mkv" to "Dark",
+                "/tv/Dark/Season 1/Disc 2/S01E02.mkv" to "Dark",
+                "/tv/Dark/S01/DVD1/S01E03.mkv" to "Dark",
+                "/tv/Ozark/Season 1/Extras/S00E01.mkv" to "Ozark",
+                "/tv/Ozark/Season 1/1080p/S01E01.mkv" to "Ozark",
+                "/tv/Ozark/Season 1/720p/S01E01.mkv" to "Ozark",
+            ),
+            "seasons with the name of their show" to listOf(
+                "/tv/Dark/Dark Season 1/S01E01.mkv" to "Dark",
+                "/tv/Ozark Season 1/S01E01.mkv" to "Ozark",
+                "/tv/24 Season 1/S01E01.mkv" to "24",
+                "/tv/9-1-1/S01.1080p.WEB-GRP/9-1-1.S01E01.mkv" to "9-1-1",
+            ),
+        ).forEach { (name, files) ->
+            test("$name are matched to their shows") {
+                val shows = (files.map { it.second } + listOf("Drama", "Season 1", "Disc 1"))
+                    .distinct()
+                    .mapIndexed {
+                        index,
+                        title,
+                        ->
+                        title to seedShow(title, "wire:tv:$index").also { addEpisode(it, season = 0, number = 1) }
+                    }.toMap()
+                val ids = files.map { (path, _) -> seedEpisodeFile(path) }
+
+                val outcomes = ids.map { identify(it) }
+
+                ids.map { showOf(it) } shouldBe files.map { (_, title) -> shows[title] }
+                outcomes.any { it.isUncertain() }.shouldBeFalse()
+                searches.filter { it in listOf("Season 1", "Disc 1", "1080p", "720p") } shouldBe emptyList()
+            }
+        }
+
+        listOf(
+            "/media/tv/Dark.S01.1080p/Dark.S01E01.mkv",
+            "/media/tv/Dark/S01E01.mkv",
+            "/media/tv/Dark/Staffel 1/S01E01.mkv",
+        ).forEach { path ->
+            test("$path doesn't follow a neighbor whose folder has another name than its show") {
+                val moneyHeist = seedShow("Money Heist", "wire:tv:1")
+                val dark = seedShow("Dark", "wire:tv:2")
+                linkTo(seedEpisodeFile("/media/tv/Haus des Geldes/S01E01.mkv", root = "/media"), moneyHeist)
+                val file = seedEpisodeFile(path, root = "/media")
+
+                identify(file).isUncertain().shouldBeFalse()
+
+                showOf(file) shouldBe dark
+            }
+        }
+
+        test("shows without season folders in one root are matched separately") {
+            val first = seedShow("First Show", "wire:tv:1")
+            val second = seedShow("Second Show", "wire:tv:2")
+            val firstFile = seedEpisodeFile("/tv/First Show/First Show - S01E01.mkv")
+            val secondFile = seedEpisodeFile("/tv/Second Show/Second Show - S01E01.mkv")
+
+            identify(firstFile).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+            identify(secondFile).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+
+            showOf(firstFile) shouldBe first
+            showOf(secondFile) shouldBe second
+        }
+
+        listOf(
+            "/tv/24/S01E01.mkv" to "24",
+            "/tv/24/Season 1/S01E01.mkv" to "24",
+            "/tv/Drama/24/Season 1/S01E01.mkv" to "24",
+            "/tv/Drama/My Show/S01E01.mkv" to "My Show",
+            "/tv/My Show/01/S01E01.mkv" to "My Show",
+            "/tv/My Show/S01/S01E01.mkv" to "My Show",
+            "/tv/My Show/Specials/S01E01.mkv" to "My Show",
+            "/tv/My Show/My.Show.S01.1080p.WEB/My.Show.S01E01.mkv" to "My Show",
+            "/tv/My Show/Season 1/My.Show.S01E01.1080p/My.Show.S01E01.mkv" to "My Show",
+            "/tv/My Show/Season 01 (1999)/S01E01.mkv" to "My Show",
+            "/tv/My Show/Staffel 1/S01E01.mkv" to "My Show",
+            "/tv/My Show/1. évad/S01E01.mkv" to "My Show",
+            "/tv/My Show/Book 1 - Water/S01E01.mkv" to "My Show",
+            "/tv/My Show/Staffel 1-2/S01E01.mkv" to "My Show",
+            "/tv/My Show/Bonus/S00E01.mkv" to "My Show",
+            "/tv/My Show/Staffel 1/Staffel 1 - S01E01.mkv" to "My Show",
+            "/tv/My Show/Specials/Specials - S00E01.mkv" to "My Show",
+            "/tv/My Show/Miniseries/My Show - S01E01.mkv" to "My Show",
+            "/tv/Drama/My Show/My.Show.S01E01.mkv" to "My Show",
+            "/tv/Drama/24/S01E01.mkv" to "24",
+            "/tv/Drama/9-1-1/S01E01.mkv" to "9-1-1",
+            "/tv/Extras/S01E01.mkv" to "Extras",
+            "/tv/Extras/Season 1/S01E01.mkv" to "Extras",
+            "/tv/Comedy/Extras/Season 1/S01E01.mkv" to "Extras",
+            "/tv/Comedy/Extras/Extras - S01E01.mkv" to "Extras",
+            "/tv/Specials/Staffel 1/S01E01.mkv" to "Specials",
+        ).forEach { (path, title) ->
+            test("the show of $path is $title") {
+                val showId = seedShow(title, "wire:tv:1")
+                addEpisode(showId, season = 0, number = 1)
+                // Another show next to it must not be reused.
+                val other = seedShow("Other", "wire:tv:2")
+                linkTo(seedEpisodeFile("/tv/Other/S01E01.mkv"), other)
+                linkTo(seedEpisodeFile("/tv/Drama/Other/S01E01.mkv"), other)
+                val file = seedEpisodeFile(path)
+
+                identify(file).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+
+                showOf(file) shouldBe showId
+                searches.first() shouldBe title
+            }
+        }
+
+        listOf(
+            "/tv/Show - S01E01.mkv",
+            "/tv/Season 1/S01E01.mkv",
+            "/tv/Season 1 (1080p)/S01E01.mkv",
+            "/tv/Specials/S00E01.mkv",
+            "/tv/Series 7/Season 1/S01E01.mkv",
+        ).forEach { path ->
+            test("$path has no show folder, so it doesn't match") {
+                val other = seedShow("Other", "wire:tv:2")
+                linkTo(seedEpisodeFile("/tv/Other/S01E01.mkv"), other)
+                val file = seedEpisodeFile(path)
+
+                identify(file)
+                    .shouldBeInstanceOf<WorkerOutcome.Failure.Problem>()
+                    .code shouldBe ProblemCode.NO_MATCH
+
+                showOf(file) shouldBe null
+                searches shouldBe emptyList()
+            }
+        }
+
+        test("the folder of a nested root is not a show") {
+            val file = seedEpisodeFile("/tv/anime/S01E01.mkv", root = "/tv/anime")
+            identify(file).shouldBeInstanceOf<WorkerOutcome.Failure.Problem>().code shouldBe ProblemCode.NO_MATCH
+        }
+
+        test("a wrong link of the folder is kept, but not used for new files") {
+            val first = seedShow("First Show", "wire:tv:1")
+            val second = seedShow("Second Show", "wire:tv:2")
+            linkTo(seedEpisodeFile("/tv/First Show/S01E01.mkv"), first)
+            val wrong = seedEpisodeFile("/tv/Second Show/S01E01.mkv")
+            linkTo(wrong, first)
+            val files = (2..3).map { seedEpisodeFile("/tv/Second Show/S01E0$it.mkv") }
+
+            files.forEach { identify(it).shouldBeInstanceOf<WorkerOutcome.Success<*>>() }
+
+            files.map { showOf(it) } shouldBe listOf(second, second)
+            showOf(wrong) shouldBe first
+            searches shouldBe listOf("Second Show")
+        }
+
+        test("a wrong link to a show of the same name from another year is not used for new files") {
+            val old = seedShow("My Show", "wire:tv:1", year = 1990)
+            linkTo(seedEpisodeFile("/tv/My Show (1990)/S01E01.mkv"), old)
+            linkTo(seedEpisodeFile("/tv/My Show (2020)/S01E01.mkv"), old)
+            val file = seedEpisodeFile("/tv/My Show (2020)/S01E02.mkv")
+
+            identify(file)
+
+            searches shouldBe listOf("My Show")
+        }
+
+        test("a show that was chosen by hand is used for new files of its folder") {
+            val show = seedShow("Attack on Titan", "wire:tv:1")
+            linkTo(seedEpisodeFile("/tv/Shingeki no Kyojin/S01E01.mkv"), show)
+            val file = seedEpisodeFile("/tv/Shingeki no Kyojin/S01E02.mkv")
+
+            identify(file).shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>().value.problem shouldBe null
+
+            showOf(file) shouldBe show
+            searches shouldBe emptyList()
+        }
+
+        listOf("Season One", "Erste Staffel", "Miniseries", "Disc 2").forEach { season ->
+            test("the folder above $season is searched when that isn't a show") {
+                val show = seedShow("My Show", "wire:tv:1")
+                val file = seedEpisodeFile("/tv/My Show/$season/S01E01.mkv")
+
+                identify(file).shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>().value.problem shouldBe null
+
+                showOf(file) shouldBe show
+            }
+        }
+
+        test("a show in a folder that isn't known as a category yet is found") {
+            val show = seedShow("My Show", "wire:tv:1")
+            seedShow("Drama", "wire:tv:2")
+            val file = seedEpisodeFile("/tv/Drama/My Show/S01E01.mkv")
+
+            identify(file).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+
+            showOf(file) shouldBe show
+        }
+
+        listOf(
+            listOf("Staffel 1", "Staffel 2", "Staffel 3"),
+            listOf("Erste Staffel", "Zweite Staffel", "Dritte Staffel"),
+        ).forEach { (first, second, third) ->
+            listOf("Dark (2017)" to "Dark", "Shingeki no Kyojin" to "Attack on Titan").forEach { (folder, title) ->
+                test("$third of $folder follows the seasons that are linked to $title") {
+                    val show = seedShow(title, "wire:tv:1", year = 2017)
+                    addEpisode(show, season = 3, number = 1)
+                    linkTo(seedEpisodeFile("/tv/$folder/$first/S01E01.mkv"), show)
+                    linkTo(seedEpisodeFile("/tv/$folder/$second/S02E01.mkv"), show)
+                    val file = seedEpisodeFile("/tv/$folder/$third/S03E01.mkv")
+
+                    identify(file).shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>().value.problem shouldBe null
+
+                    showOf(file) shouldBe show
+                    searches shouldBe emptyList()
+                }
+            }
+        }
+
+        test("a season with an unusual name doesn't follow the folder next to it") {
+            val show = seedShow("Attack on Titan", "wire:tv:1")
+            addEpisode(show, season = 2, number = 1)
+            linkTo(seedEpisodeFile("/tv/Shingeki no Kyojin/Marley/S01E01.mkv"), show)
+            val file = seedEpisodeFile("/tv/Shingeki no Kyojin/Paradis/S02E01.mkv")
+
+            identify(file)
+
+            showOf(file) shouldBe null
+            searches shouldBe listOf("Paradis", "Shingeki no Kyojin")
+        }
+
+        test("a file that follows an uncertain match is flagged until that is confirmed") {
+            val show = seedShow("Attack on Titan", "wire:tv:1")
+            inexactResult = "Attack on Titan"
+            val (first, second, third) = (1..3).map { seedEpisodeFile("/tv/Shingeki no Kyojin/S01E0$it.mkv") }
+
+            identify(first).isUncertain().shouldBeTrue()
+            identify(second).isUncertain().shouldBeTrue()
+            val jobDao = SqliteJobDao(db)
+            val problem = jobDao
+                .itemDetail(first)!!
+                .summary.problems
+                .single()
+            jobDao.dismissProblem(problem.id, null, 1).shouldBeTrue()
+            identify(third).isUncertain().shouldBeFalse()
+
+            listOf(first, second, third).map { showOf(it) }.toSet() shouldBe setOf(show)
+            searches shouldBe listOf("Shingeki no Kyojin")
+        }
+
+        test("a new season of a root that is the folder of one show follows the other seasons") {
+            val show = seedShow("Dark", "wire:tv:1")
+            addEpisode(show, season = 2, number = 1)
+            linkTo(seedEpisodeFile("/dark/Staffel 1/S01E01.mkv", root = "/dark"), show)
+            val file = seedEpisodeFile("/dark/Staffel 2/S02E01.mkv", root = "/dark")
+
+            identify(file).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+
+            showOf(file) shouldBe show
+        }
+
+        test("a new show in a category doesn't follow the show next to it") {
+            val other = seedShow("Attack on Titan", "wire:tv:1")
+            linkTo(seedEpisodeFile("/tv/Anime/Shingeki no Kyojin/S01E01.mkv"), other)
+            val file = seedEpisodeFile("/tv/Anime/Unknown/S01E01.mkv")
+
+            identify(file)
+
+            showOf(file) shouldBe null
+        }
+
+        test("a wrong link to a show whose title is a part of the folder's name is not used for new files") {
+            val ncis = seedShow("NCIS", "wire:tv:1", year = 2003)
+            val losAngeles = seedShow("NCIS Los Angeles", "wire:tv:2")
+            linkTo(seedEpisodeFile("/tv/NCIS/S01E01.mkv"), ncis)
+            linkTo(seedEpisodeFile("/tv/NCIS Los Angeles/S01E01.mkv"), ncis)
+            val file = seedEpisodeFile("/tv/NCIS Los Angeles/S01E02.mkv")
+
+            identify(file).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+
+            showOf(file) shouldBe losAngeles
+        }
+
+        listOf(
+            "/tv-4k/Shingeki no Kyojin" to "/tv-4k",
+            "/tv-4k/Attack on Titan" to "/tv-4k",
+            "/tv/4K/Shingeki no Kyojin" to "/tv/4K",
+        ).forEach { (folder, root) ->
+            test("a show that was chosen by hand is used when it is in $folder too") {
+                val show = seedShow("Attack on Titan", "wire:tv:1")
+                linkTo(seedEpisodeFile("/tv/Shingeki no Kyojin/S01E01.mkv"), show)
+                linkTo(seedEpisodeFile("$folder/S01E01.mkv", root), show)
+                val file = seedEpisodeFile("/tv/Shingeki no Kyojin/S01E02.mkv")
+
+                identify(file).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+
+                showOf(file) shouldBe show
+                searches shouldBe emptyList()
+            }
+        }
+
+        // Whatever the provider answers, a wrong show is never linked without a flag.
+        mapOf(
+            "flat packs" to listOf(
+                "/tv/Dark.S01.1080p.WEB-DL-GRP/Dark.S01E01.mkv" to "Dark",
+                "/tv/Dark.S02.1080p/Dark.S02E01.mkv" to "Dark",
+                "/tv/24.S01.720p/24.S01E01.mkv" to "24",
+                "/tv/1923.S01.2160p.WEB/1923.S01E01.mkv" to "1923",
+                "/tv/The.100.S01.1080p/The.100.S01E01.mkv" to "The 100",
+                "/tv/9-1-1.S01.1080p/9-1-1.S01E01.mkv" to "9-1-1",
+                "/tv/9-1-1.Lone.Star.S01.1080p/9-1-1.Lone.Star.S01E01.mkv" to "9-1-1 Lone Star",
+            ),
+            "numbers with seasons" to listOf(
+                "/tv/24/Season 1/S01E01.mkv" to "24",
+                "/tv/24/Season 2/S02E01.mkv" to "24",
+                "/tv/1923/Season 1/S01E01.mkv" to "1923",
+                "/tv/The 100/01/S01E01.mkv" to "The 100",
+                "/tv/9-1-1/1/S01E01.mkv" to "9-1-1",
+                "/tv/9-1-1/2/S02E01.mkv" to "9-1-1",
+            ),
+            "numbers in a category" to listOf(
+                "/tv/Drama/24/S01E01.mkv" to "24",
+                "/tv/Drama/1923/S01E01.mkv" to "1923",
+                "/tv/Drama/9-1-1/S01E01.mkv" to "9-1-1",
+                "/tv/Drama/9-1-1 Lone Star/S01E01.mkv" to "9-1-1 Lone Star",
+                "/tv/Drama/The 100/The.100.S01E01.mkv" to "The 100",
+            ),
+            "category files" to listOf(
+                "/tv/Drama/Dark.S01E01.mkv" to "Dark",
+                "/tv/Drama/Ozark.S01E01.mkv" to "Ozark",
+                "/tv/Drama/Drama - S01E01.mkv" to "Drama",
+            ),
+            "category with unknown" to listOf(
+                "/tv/Drama/Unbekannt/S01E01.mkv" to "",
+                "/tv/Drama/Unbekannt/Season 1/S01E02.mkv" to "",
+                "/tv/Comedy/Nobody Knows/Nobody.Knows.S01E01.mkv" to "",
+            ),
+            "category episodes" to listOf(
+                "/tv/Drama/Dark.S01E01.1080p/Dark.S01E01.mkv" to "Dark",
+                "/tv/Drama/Ozark.S01E01.1080p/S01E01.mkv" to "Ozark",
+                "/tv/Drama/Ozark.S01E02.1080p/ozk-s01e02.mkv" to "Ozark",
+            ),
+            "episode folders in show" to listOf(
+                "/tv/Dark/Dark.S01E01.1080p/Dark.S01E01.mkv" to "Dark",
+                "/tv/Dark/Season 1/Dark.S01E02.1080p/S01E02.mkv" to "Dark",
+                "/tv/Ozark/Season 1/Pilot - S01E01/S01E01.mkv" to "Ozark",
+            ),
+            "german" to listOf(
+                "/tv/Dark/Staffel 1/S01E01.mkv" to "Dark",
+                "/tv/Dark/Staffel 2/S02E01.mkv" to "Dark",
+                "/tv/Ozark/Erste Staffel/S01E01.mkv" to "Ozark",
+                "/tv/Ozark/Zweite Staffel/S02E01.mkv" to "Ozark",
+                "/tv/24/1. Staffel/S01E01.mkv" to "24",
+            ),
+            "unknown language" to listOf(
+                "/tv/Dark/1 Kausia/S01E01.mkv" to "Dark",
+                "/tv/Dark/Tuotantokausi 1/S01E02.mkv" to "Dark",
+                "/tv/Drama/Dark/Tuotantokausi 1/S01E03.mkv" to "Dark",
+            ),
+            "subtitled seasons" to listOf(
+                "/tv/Dark/Season 1 - Water/S01E01.mkv" to "Dark",
+                "/tv/Dark/Season 2 - Asylum/Dark - S02E01.mkv" to "Dark",
+                "/tv/Ozark/Book 1 - Water/S01E01.mkv" to "Ozark",
+            ),
+            "season names shows" to listOf(
+                "/tv/Dark/Water/S01E01.mkv" to "Dark",
+                "/tv/Dark/Water/S01E02.mkv" to "Dark",
+            ),
+            "nested season extras" to listOf(
+                "/tv/Dark/Season 1/Extras/S00E01.mkv" to "Dark",
+                "/tv/Dark/Season 1/Extras/S01E01.mkv" to "Dark",
+                "/tv/Dark/Extras/S01E02.mkv" to "Dark",
+                "/tv/Dark/Extras/Season 1/S01E02.mkv" to "Dark",
+                "/tv/Dark/Extras/S00E01.mkv" to "Dark",
+            ),
+            "extras show" to listOf(
+                "/tv/Extras/S01E01.mkv" to "Extras",
+                "/tv/Comedy/Extras/S01E01.mkv" to "Extras",
+                "/tv/Comedy/Extras/Season 1/S01E02.mkv" to "Extras",
+                "/tv/Comedy/Extras/Extras - S01E01.mkv" to "Extras",
+            ),
+            "discs" to listOf(
+                "/tv/Dark/Season 1/Disc 1/S01E01.mkv" to "Dark",
+                "/tv/Dark/S01/DVD2/S01E02.mkv" to "Dark",
+                "/tv/Ozark/Disc 1/S01E01.mkv" to "Ozark",
+                "/tv/Drama/24/Season 1/CD 1/S01E01.mkv" to "24",
+                "/tv/Drama/Ozark/1080p/S01E01.mkv" to "Ozark",
+            ),
+            "stray seasons" to listOf(
+                "/tv/Season 1/S01E01.mkv" to "",
+                "/tv/Season 1/Disc 1/S01E02.mkv" to "",
+                "/tv/Dark/S01E01.mkv" to "Dark",
+                "/tv/Season 2/S02E01.mkv" to "",
+                "/tv/1080p/S01E01.mkv" to "",
+            ),
+            "titled stray seasons" to listOf(
+                "/tv/Season 1/Dark.S01E01.mkv" to "Dark",
+                "/tv/Season 1/Ozark.S01E01.mkv" to "Ozark",
+            ),
+            "years" to listOf(
+                "/tv/Battlestar Galactica/Battlestar Galactica (1978)/Battlestar Galactica - S01E01.mkv" to "Battlestar Galactica@1978",
+                "/tv/Battlestar Galactica/Battlestar Galactica (2003)/Battlestar Galactica - S01E01.mkv" to "Battlestar Galactica@2003",
+                "/tv/Battlestar Galactica/Battlestar Galactica (2003)/S01E02.mkv" to "Battlestar Galactica@2003",
+            ),
+            "years in files" to listOf(
+                "/tv/Battlestar Galactica/Battlestar.Galactica.1978.S01E01.mkv" to "Battlestar Galactica@1978",
+                "/tv/Battlestar Galactica/Battlestar.Galactica.2003.S01E01.mkv" to "Battlestar Galactica@2003",
+            ),
+            "spin-off in the wrong folder" to listOf(
+                "/tv/9-1-1/9-1-1.S01E01.mkv" to "9-1-1",
+                "/tv/9-1-1/9-1-1.Lone.Star.S01E01.mkv" to "9-1-1 Lone Star",
+                "/tv/9-1-1/9-1-1.Lone.Star.S01E02.mkv" to "9-1-1 Lone Star",
+            ),
+            "downloads" to listOf(
+                "/tv/Downloads/Dark.S01E01.mkv" to "Dark",
+                "/tv/Downloads/Ozark.S01E01.mkv" to "Ozark",
+                "/tv/Downloads/Dark.S01E02.mkv" to "Dark",
+                "/tv/Downloads/24.S01E01.mkv" to "24",
+            ),
+            "show called like its neighbor" to listOf(
+                "/tv/Drama/S01E01.mkv" to "Drama",
+                "/tv/Drama/Extras/S01E01.mkv" to "Extras",
+                "/tv/Drama/Dark/S01E01.mkv" to "Dark",
+                "/tv/Drama/Season 1/S01E02.mkv" to "Drama",
+                "/tv/Drama/24/S01E02.mkv" to "24",
+            ),
+            "arc folders" to listOf(
+                "/tv/Naruto/Shippuden/S01E01.mkv" to "Naruto",
+                "/tv/Naruto/Arc 1/S01E02.mkv" to "Naruto",
+                "/tv/Naruto/Cour 2/S01E03.mkv" to "Naruto",
+            ),
+            "titles in front" to listOf(
+                "/tv/Dark/Season 1/Pilot - S01E01.mkv" to "Dark",
+                "/tv/Dark/Season 1/S01E02 - Ozark.mkv" to "Dark",
+                "/tv/Dark/Season 1/Water - S01E03.mkv" to "Dark",
+            ),
+        ).forEach { (name, files) ->
+            listOf(null, "Random Show").forEach { inexact ->
+                test(
+                    "$name have no wrong show without a flag, the provider ${if (inexact == null) "finds" else "doesn't only find"} exact titles",
+                ) {
+                    val titles = listOf(
+                        "Dark",
+                        "Ozark",
+                        "24",
+                        "1923",
+                        "The 100",
+                        "9-1-1",
+                        "9-1-1 Lone Star",
+                        "Naruto",
+                        "Drama",
+                        "Comedy",
+                        "Extras",
+                        "Specials",
+                        "Season 1",
+                        "Staffel 1",
+                        "Water",
+                        "Pilot",
+                        "Series",
+                        "Random Show",
+                    )
+                    val shows = titles.associateWith { seedShow(it, "wire:tv:${titles.indexOf(it)}") } +
+                        listOf(1978, 2003).associate {
+                            "Battlestar Galactica@$it" to seedShow("Battlestar Galactica", "wire:tv:$it", year = it)
+                        }
+                    shows.values.forEach { show ->
+                        addEpisode(show, season = 0, number = 1)
+                        addEpisode(show, season = 2, number = 1)
+                    }
+                    inexactResult = inexact
+
+                    val wrong = files.filter { (path, title) ->
+                        val file = seedEpisodeFile(path)
+                        val uncertain = identify(file).isUncertain()
+                        val found = showOf(file)
+                        found != null && found != shows[title] && !uncertain
+                    }
+
+                    wrong shouldBe emptyList()
+                }
+            }
+        }
+
+        test("retrying a failed file keeps the title it is linked to") {
+            val first = seedShow("First Show", "wire:tv:1")
+            seedShow("Second Show", "wire:tv:2")
+            val file = seedEpisodeFile("/tv/Second Show/S01E01.mkv")
+            linkTo(file, first)
+            mediaLinkDao.setLifecycleState(file, LifecycleState.FAILED)
+
+            identify(file).shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>().value.change shouldBe null
+
+            showOf(file) shouldBe first
+            mediaLinkDao.getLifecycleState(file) shouldBe LifecycleState.MATCHED
+            SqliteJobDao(db)
+                .listByTarget(TargetKind.MEDIA_LINK.name, file.value)
+                .count { it.stage == Stage.ANALYZE } shouldBe 1
+        }
     })

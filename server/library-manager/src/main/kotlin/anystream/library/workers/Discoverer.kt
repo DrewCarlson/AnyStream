@@ -30,6 +30,7 @@ import anystream.library.jobs.JobResult
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.decodeJobPayload
+import anystream.library.watcher.FileSystemWatcher
 import anystream.media.processor.SupplementaryFileLinker
 import anystream.media.scanner.MediaFileScanner
 import anystream.models.DirectoryId
@@ -67,6 +68,7 @@ class Discoverer(
     private val queue: JobQueue,
     private val lifecycle: LifecyclePublisher,
     private val fs: FileSystem,
+    private val watcher: FileSystemWatcher,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -150,6 +152,7 @@ class Discoverer(
 
     private suspend fun removeDirectory(directoryId: DirectoryId): WorkerOutcome<JobResult> {
         val directory = libraryDao.fetchDirectory(directoryId) ?: return WorkerOutcome.Success(JobResult.None)
+        watcher.unwatch(directoryId)
         scanner.remove(directory)
         return WorkerOutcome.Success(JobResult.None)
     }
@@ -176,6 +179,8 @@ class Discoverer(
     ): WorkerOutcome<JobResult> {
         val directory = libraryDao.fetchDirectory(directoryId)
             ?: return WorkerOutcome.Failure.NoLibraryForTarget
+        // Before the scan, so that no file is missed in between.
+        if (directory.parentId == null) watcher.watch(directory)
 
         val before = mediaLinkDao
             .findByBasePath(directory.filePath)

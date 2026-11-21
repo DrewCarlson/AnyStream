@@ -17,6 +17,8 @@
  */
 package anystream.library.workers
 
+import anystream.commands.CommandAcceptance
+import anystream.commands.LibraryCommand
 import anystream.commands.WorkerOutcome
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
@@ -26,12 +28,16 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.tables.references.MEDIA_LINK_PROBLEM
 import anystream.db.tables.references.METADATA
+import anystream.library.CommandCoordinator
+import anystream.library.NoOpPolicyResolver
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.encode
+import anystream.library.jobs.stubJobScopeResolver
 import anystream.library.jobs.testNewJobRow
+import anystream.library.observability.testNotificationBus
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.MetadataMutation
@@ -56,6 +62,7 @@ import anystream.models.MediaLinkType
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
+import anystream.models.MetadataTarget
 import anystream.models.ProblemCode
 import anystream.models.RefreshDepth
 import anystream.models.RemoteId
@@ -68,6 +75,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.future.await
+import kotlin.io.path.readBytes
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -264,6 +272,63 @@ class MetadataRefresherTest :
                     .shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
 
                 queue.claimNext(Stage.FETCH_IMAGE, "test").shouldBeNull()
+            }
+
+        test("refetching images fetches an image again that was fetched before")
+            .config(timeout = Duration.parse("10s")) {
+                val remoteId = RemoteId.parseOrThrow("wire:movie:777")
+                val metadataId = MetadataId(ObjectId.next())
+                val now = Clock.System.now()
+                metadataDao.insertMetadata(
+                    Metadata(
+                        id = metadataId,
+                        remoteId = remoteId.canonical,
+                        mediaKind = MediaKind.MOVIE,
+                        mediaType = MediaType.MOVIE,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+                suspend fun save(content: Byte) =
+                    imageStore.save(
+                        metadataId,
+                        ImageType.POSTER,
+                        ProviderImageBytes(byteArrayOf(content), "image/jpeg"),
+                        ProviderId("wire"),
+                        "https://x/poster.jpg",
+                    )
+                save(1)
+                save(2)
+                val image = ProviderImageSource("https://x/poster.jpg", ImageType.POSTER)
+                val provider = object : MetadataProvider by StubProvider(
+                    record = ProviderRecord.Movie(remoteId = remoteId, title = "Movie", images = listOf(image)),
+                ) {
+                    override suspend fun fetchImageBytes(source: ProviderImageSource): WorkerOutcome<ProviderImageBytes> =
+                        WorkerOutcome.Success(ProviderImageBytes(byteArrayOf(1), "image/jpeg"))
+                }
+                val chain = ProviderChain(setOf(provider))
+                val jobDao = SqliteJobDao(db)
+                val queue = SqliteJobQueue(jobDao)
+                val refresher = MetadataRefresher(
+                    coreMetadataService = CoreMetadataService(chain, MetadataWriter(db, RefreshCadence(FakeSettings()))),
+                    imageStore = imageStore,
+                    metadataDao = metadataDao,
+                    mediaLinkDao = mediaLinkDao,
+                    queue = queue,
+                    lifecycle = LifecyclePublisher(),
+                )
+
+                CommandCoordinator(jobDao, NoOpPolicyResolver(), stubJobScopeResolver())
+                    .submit(LibraryCommand.RefetchImages(MetadataTarget.Movie(metadataId)))
+                    .shouldBeInstanceOf<CommandAcceptance.Accepted>()
+                refresher
+                    .run(queue.claimNext(Stage.REFRESH_METADATA, "test")!!)
+                    .shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
+                ImageFetcher(chain, imageStore, queue, testNotificationBus())
+                    .run(queue.claimNext(Stage.FETCH_IMAGE, "test")!!)
+                    .shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+
+                imageStore.get(metadataId, ImageType.POSTER)!!.readBytes() shouldBe byteArrayOf(1)
             }
 
         test("SELF_AND_DESCENDANTS on a show writes children inline and does not fan out per-child refresh jobs")

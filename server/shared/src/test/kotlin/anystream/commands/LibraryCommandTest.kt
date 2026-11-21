@@ -86,10 +86,6 @@ class LibraryCommandTest :
             )
         }
 
-        test("RemoveMediaLink round-trips") {
-            roundTrip(LibraryCommand.RemoveMediaLink(MediaLinkId("ml_q")))
-        }
-
         test("RefreshMetadata for Show with descendants round-trips") {
             roundTrip(
                 LibraryCommand.RefreshMetadata(

@@ -35,6 +35,7 @@ import anystream.library.jobs.TargetKind
 import anystream.library.jobs.encode
 import anystream.library.jobs.testNewJobRow
 import anystream.library.observability.testMediaChangeNotifier
+import anystream.library.watcher.FileSystemWatcher
 import anystream.media.createMovieDirectory
 import anystream.media.scanner.MediaFileScanner
 import anystream.models.LifecycleState
@@ -53,6 +54,9 @@ import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.mockk.coVerify
+import io.mockk.mockk
+import io.mockk.verify
 import org.jooq.DSLContext
 import java.nio.file.Path
 import kotlin.io.path.absolutePathString
@@ -68,6 +72,7 @@ class DiscovererTest :
         val libraryDao by bindForTest({ LibraryDao(db) })
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
         val fs by bindFileSystem()
+        val watcher by bindForTest({ mockk<FileSystemWatcher>(relaxed = true) })
 
         test("discovers files, marks SCANNED, enqueues IDENTIFY jobs")
             .config(timeout = Duration.parse("10s")) {
@@ -89,7 +94,7 @@ class DiscovererTest :
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
-                val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs)
+                val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs, watcher)
 
                 val rootJobId = queue.submit(
                     testNewJobRow(
@@ -140,7 +145,7 @@ class DiscovererTest :
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
-                val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs)
+                val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs, watcher)
 
                 val jobId = queue.submit(
                     testNewJobRow(
@@ -178,7 +183,7 @@ class DiscovererTest :
                 ),
             )
             val claimed = queue.claimNext(Stage.DISCOVER, "test").shouldNotBeNull()
-            return Discoverer(scanner, libraryDao, mediaLinkDao, queue, LifecyclePublisher(), fs).run(claimed)
+            return Discoverer(scanner, libraryDao, mediaLinkDao, queue, LifecyclePublisher(), fs, watcher).run(claimed)
         }
 
         test("removing a library root deletes its records whether or not it is available")
@@ -196,6 +201,26 @@ class DiscovererTest :
                     libraryDao.fetchDirectory(directory.id) shouldBe null
                 }
                 mediaLinkDao.all().shouldHaveSize(0)
+            }
+
+        test("library roots are watched from their first scan until they are removed")
+            .config(timeout = Duration.parse("10s")) {
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+                val root = fs.getPath("/movies").createDirectory()
+                root.resolve("Movie (2000)").createDirectory()
+
+                discover(TargetKind.LIBRARY, library.id.value, JobPayload.AddLibraryRoot("/movies").encode())
+                    .shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+
+                val directory = libraryDao.fetchDirectoryByPath("/movies").shouldNotBeNull()
+                val nested = libraryDao.fetchDirectoryByPath("/movies/Movie (2000)").shouldNotBeNull()
+                discover(TargetKind.DIRECTORY, nested.id.value)
+                verify(exactly = 1) { watcher.watch(any()) }
+                verify { watcher.watch(directory) }
+
+                discover(TargetKind.DIRECTORY, directory.id.value, JobPayload.RemoveLibraryRoot.encode())
+                coVerify(exactly = 1) { watcher.unwatch(directory.id) }
             }
 
         test("an unavailable root is reported without skipping the other roots")

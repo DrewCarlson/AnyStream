@@ -100,11 +100,6 @@ class LibraryCoordinator(
         requestedBy: UserId? = null,
     ): CommandAcceptance = submit(LibraryCommand.RematchMediaLink(mediaLinkId, remoteId), requestedBy)
 
-    suspend fun removeMediaLink(
-        mediaLinkId: MediaLinkId,
-        requestedBy: UserId? = null,
-    ): CommandAcceptance = submit(LibraryCommand.RemoveMediaLink(mediaLinkId), requestedBy)
-
     suspend fun refreshMetadata(
         target: MetadataTarget,
         depth: RefreshDepth,

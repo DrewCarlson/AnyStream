@@ -66,11 +66,6 @@ sealed interface LibraryCommand {
     ) : LibraryCommand
 
     @Serializable
-    data class RemoveMediaLink(
-        val mediaLinkId: MediaLinkId,
-    ) : LibraryCommand
-
-    @Serializable
     data class RefreshMetadata(
         val target: MetadataTarget,
         val depth: RefreshDepth,
