@@ -19,6 +19,7 @@ package anystream.service.user
 
 import anystream.config.AnyStreamConfig
 import anystream.data.UserSession
+import anystream.db.DeleteUserResult
 import anystream.db.InviteCodeDao
 import anystream.db.SessionsDao
 import anystream.db.UserDao
@@ -27,6 +28,8 @@ import anystream.db.bindTestDatabase
 import anystream.db.createUserObject
 import anystream.models.AuthSource
 import anystream.models.Permission
+import anystream.models.UpdateUserBody
+import anystream.models.UpdateUserError
 import anystream.models.User
 import anystream.util.SqlSessionStorage
 import io.kotest.assertions.throwables.shouldThrow
@@ -139,10 +142,11 @@ class UserServiceOidcTest :
                 .loginWithOidc(identity("subject", "admin", ADMINS))
                 .shouldBeInstanceOf<OidcLoginResult.Success>()
                 .session
-            sessions.write("old", SqlSessionStorage.Serializer.serialize(admin))
+            val old = sessions.newId()
+            sessions.write(old, SqlSessionStorage.Serializer.serialize(admin))
 
             service.loginWithOidc(identity("subject", "admin", ADMINS))
-            sessions.readSession("old") shouldBe admin
+            sessions.readSession(old) shouldBe admin
 
             val viewer = service
                 .loginWithOidc(identity("subject", "admin", VIEWERS))
@@ -150,7 +154,7 @@ class UserServiceOidcTest :
                 .session
             viewer.permissions shouldBe setOf(Permission.ViewCollection)
             dao.fetchPermissions(admin.userId) shouldBe setOf(Permission.ViewCollection)
-            shouldThrow<NoSuchElementException> { sessions.readSession("old") }
+            shouldThrow<NoSuchElementException> { sessions.readSession(old) }
         }
 
         test("a user removed from all groups is denied and their sessions end") {
@@ -159,12 +163,31 @@ class UserServiceOidcTest :
                 .loginWithOidc(identity("subject", "admin", ADMINS))
                 .shouldBeInstanceOf<OidcLoginResult.Success>()
                 .session
-            sessions.write("old", SqlSessionStorage.Serializer.serialize(admin))
+            val old = sessions.newId()
+            sessions.write(old, SqlSessionStorage.Serializer.serialize(admin))
 
             service.loginWithOidc(identity("subject", "admin")).shouldBeInstanceOf<OidcLoginResult.Denied>()
 
             dao.fetchPermissions(admin.userId) shouldBe emptySet()
-            shouldThrow<NoSuchElementException> { sessions.readSession("old") }
+            shouldThrow<NoSuchElementException> { sessions.readSession(old) }
+        }
+
+        test("an account without a password refuses a new one") {
+            val user = insertUser("viewer", AuthSource.OIDC)
+
+            service()
+                .updateUser(user.id, UpdateUserBody("Name", "new-password", "password"), null)
+                .shouldBeInstanceOf<UpdateUserResult.Refused>()
+                .error.passwordError shouldBe UpdateUserError.PasswordError.NO_PASSWORD
+
+            dao.fetchUser(user.id) shouldBe user
+        }
+
+        test("an administrator who uses OIDC can manage the server") {
+            val admin = insertUser("admin", AuthSource.INTERNAL)
+            insertUser("other", AuthSource.OIDC)
+
+            service().deleteUser(admin.id) shouldBe DeleteUserResult.DELETED
         }
 
         test("the first user must be an admin") {

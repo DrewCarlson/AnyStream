@@ -20,10 +20,7 @@ package anystream.service.user
 import anystream.data.UserSession
 import anystream.util.secureRandom
 import java.net.URI
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 private const val MOBILE_CALLBACK_URI = "anystream://auth/callback"
@@ -75,28 +72,6 @@ class OidcLoginStore(
     }
 
     fun redeemCode(code: String): UserSession? = completed.remove(code)
-}
-
-private class ExpiringMap<T : Any>(
-    private val timeout: Duration,
-    private val timeSource: TimeSource,
-) {
-    private class Entry<T>(
-        val value: T,
-        val expiresAt: TimeMark,
-    )
-
-    private val entries = ConcurrentHashMap<String, Entry<T>>()
-
-    fun put(
-        key: String,
-        value: T,
-    ) {
-        entries.values.removeIf { it.expiresAt.hasPassedNow() }
-        entries[key] = Entry(value, timeSource.markNow() + timeout)
-    }
-
-    fun remove(key: String): T? = entries.remove(key)?.takeUnless { it.expiresAt.hasPassedNow() }?.value
 }
 
 /** Allows pages of this server, the mobile app callback and loopback addresses. */

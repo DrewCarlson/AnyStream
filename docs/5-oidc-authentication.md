@@ -7,25 +7,27 @@ authentication. This allows users to log in using an external identity provider 
 
 ## Configuration
 
-OIDC is configured in the AnyStream config file under the `oidc` section:
+OIDC is configured in the [YAML config file](installation/configure-server.md#config-file) under the `oidc` section:
 
-```hocon
-app {
-    oidc {
-        enable = true
-        provider {
-            name = "my-provider"
-            endpoint = "https://auth.example.com"
-            client_id = "anystream"
-            client_secret = "your-client-secret"
-            admin_group = "anystream-admin"
-            viewer_group = "anystream-viewer"
-            groups_field = "groups"
-            username_fields = ["preferred_username", "username"]
-            scopes = ["openid", "profile", "email", "groups"]
-        }
-    }
-}
+```yaml
+oidc:
+  enable: true
+  provider:
+    name: my-provider
+    endpoint: https://auth.example.com
+    client_id: anystream
+    client_secret: your-client-secret
+    admin_group: anystream-admin
+    viewer_group: anystream-viewer
+    groups_field: groups
+    username_fields:
+      - preferred_username
+      - username
+    scopes:
+      - openid
+      - profile
+      - email
+      - groups
 ```
 
 ### Provider Settings

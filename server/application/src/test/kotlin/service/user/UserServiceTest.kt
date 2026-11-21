@@ -191,12 +191,67 @@ class UserServiceTest :
             )
             val user = dao.insertUser(createUserObject(), emptySet()).shouldNotBeNull()
             val session = UserSession(user.id, setOf(Permission.Global))
-            sessionStorage.write("session", SqlSessionStorage.Serializer.serialize(session))
-            sessionStorage.readSession("session").userId shouldBe user.id
+            val sessionId = sessionStorage.newId()
+            sessionStorage.write(sessionId, SqlSessionStorage.Serializer.serialize(session))
+            sessionStorage.readSession(sessionId).userId shouldBe user.id
 
-            userService.deleteUser(user.id) shouldBe true
+            userService.deleteUser(user.id) shouldBe DeleteUserResult.DELETED
 
-            shouldThrow<NoSuchElementException> { sessionStorage.read("session") }
+            shouldThrow<NoSuchElementException> { sessionStorage.read(sessionId) }
+        }
+
+        test("a response doesn't bring back a session that ended meanwhile") {
+            val sessionStorage = SqlSessionStorage(db, SessionsDao(db))
+            val user = dao.insertUser(createUserObject(), emptySet())
+            val session = SqlSessionStorage.Serializer.serialize(UserSession(user.id, emptySet()))
+            val id = sessionStorage.newId()
+            sessionStorage.write(id, session)
+            sessionStorage.write(id, session)
+            sessionStorage.read(id) shouldBe session
+
+            sessionStorage.invalidate(id)
+            sessionStorage.write(id, session)
+
+            shouldThrow<NoSuchElementException> { sessionStorage.read(id) }
+        }
+
+        test("the last administrator who can log in is kept while OIDC is off") {
+            val admin = dao.insertUser(createUserObject(0), setOf(Permission.Global))
+            val oidcAdmin = dao.insertUser(
+                createUserObject(1).copy(passwordHash = null, authSource = AuthSource.OIDC),
+                setOf(Permission.Global),
+            )
+
+            userService.deleteUser(admin.id) shouldBe DeleteUserResult.LAST_ADMIN
+            userService.deleteUser(oidcAdmin.id) shouldBe DeleteUserResult.DELETED
+        }
+
+        test("the last administrator is kept when they can't log in") {
+            val admin = dao.insertUser(
+                createUserObject().copy(passwordHash = null, authSource = AuthSource.OIDC),
+                setOf(Permission.Global),
+            )
+
+            userService.deleteUser(admin.id) shouldBe DeleteUserResult.LAST_ADMIN
+        }
+
+        test("a login ends when the password changed or the user was deleted meanwhile") {
+            val sessionStorage = SqlSessionStorage(db, SessionsDao(db))
+            userService = UserService(dao, inviteDao, AnyStreamConfig(), sessionStorage)
+            val user = dao.insertUser(createUserObject(), emptySet())
+
+            suspend fun login(): String {
+                val id = sessionStorage.newId()
+                sessionStorage.write(id, SqlSessionStorage.Serializer.serialize(UserSession(user.id, emptySet())))
+                userService.endOutdatedLogin(SessionId(id), user)
+                return id
+            }
+
+            sessionStorage.readSession(login()).userId shouldBe user.id
+            dao.updatePassword(user.id, "Name", checkNotNull(user.passwordHash), "new-hash", null) shouldBe true
+            shouldThrow<NoSuchElementException> { sessionStorage.read(login()) }
+            dao.deleteUser(user.id) shouldBe DeleteUserResult.DELETED
+            shouldThrow<NoSuchElementException> { sessionStorage.read(login()) }
         }
 
         test("create session username invalid") {

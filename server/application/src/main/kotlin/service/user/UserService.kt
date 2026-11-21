@@ -19,6 +19,7 @@ package anystream.service.user
 
 import anystream.config.AnyStreamConfig
 import anystream.data.UserSession
+import anystream.db.DeleteUserResult
 import anystream.db.InviteCodeDao
 import anystream.db.UserDao
 import anystream.di.ServerScope
@@ -31,12 +32,21 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import org.bouncycastle.crypto.generators.OpenBSDBCrypt
 import org.slf4j.LoggerFactory
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 
 private const val SALT_BYTES = 16
 private const val BCRYPT_COST = 10
 private const val INVITE_CODE_SIZE = 32
+
+sealed class UpdateUserResult {
+    data object Updated : UpdateUserResult()
+
+    data object NotFound : UpdateUserResult()
+
+    data class Refused(
+        val error: UpdateUserError,
+    ) : UpdateUserResult()
+}
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -47,7 +57,7 @@ class UserService(
     private val sessionStorage: SqlSessionStorage,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
-    private val pairingCodes = ConcurrentHashMap<String, PairingMessage>()
+    val pairingCodes = PairingCodes()
 
     suspend fun getUser(userId: UserId): User? {
         return queries.fetchUser(userId)
@@ -61,8 +71,11 @@ class UserService(
         return queries.fetchUsers().toMutableList()
     }
 
-    suspend fun deleteUser(userId: UserId): Boolean {
-        return queries.deleteUser(userId).also { sessionStorage.evictUser(userId) }
+    suspend fun deleteUser(userId: UserId): DeleteUserResult {
+        val isOidcEnabled = config.oidc.enable && config.oidc.provider != null
+        return queries.deleteUser(userId, isOidcEnabled).also { result ->
+            if (result == DeleteUserResult.DELETED) sessionStorage.evictUser(userId)
+        }
     }
 
     suspend fun createInviteCode(
@@ -119,20 +132,21 @@ class UserService(
             )
 
         val now = Clock.System.now()
-        val newUser = queries.insertUser(
-            User(
-                id = UserId(ObjectId.next()),
-                username = username,
-                displayName = body.username,
-                createdAt = now,
-                updatedAt = now,
-                passwordHash = hashPassword(body.password),
-                authSource = AuthSource.INTERNAL,
-            ),
-            permissions = permissions,
+        val user = User(
+            id = UserId(ObjectId.next()),
+            username = username,
+            displayName = body.username,
+            createdAt = now,
+            updatedAt = now,
+            passwordHash = hashPassword(body.password),
+            authSource = AuthSource.INTERNAL,
         )
-        if (inviteCode != null) {
-            inviteCodeDao.deleteInviteCode(inviteCode.secret, null)
+        val newUser = if (inviteCode == null) {
+            queries.insertUser(user, permissions)
+        } else {
+            // Another signup can use the invite at the same time.
+            queries.insertInvitedUser(user, permissions, inviteCode.secret)
+                ?: return CreateUserResponse.Error(reason = CreateUserResponse.ErrorReason.SignupDisabled)
         }
 
         return CreateUserResponse.Success(newUser.toPublic(), permissions)
@@ -182,7 +196,7 @@ class UserService(
             logger.info("Linking user {} to their OIDC identity.", existingUser.id)
             queries.insertIdentity(existingUser.id, identity.issuer, identity.subject)
             val user = if (existingUser.authSource == AuthSource.INTERNAL) {
-                existingUser.copy(authSource = AuthSource.BOTH).also { queries.updateUser(it) }
+                existingUser.copy(authSource = AuthSource.BOTH).also { queries.updateAuthSource(it.id, it.authSource) }
             } else {
                 existingUser
             }
@@ -230,43 +244,60 @@ class UserService(
         sessionStorage.evictUser(userId)
     }
 
+    /** A new password ends all sessions of the user except [currentSession]. */
     suspend fun updateUser(
         userId: UserId,
         body: UpdateUserBody,
-    ): Boolean {
-        val user = queries.fetchUser(userId) ?: return false
+        currentSession: SessionId?,
+    ): UpdateUserResult {
+        val user = queries.fetchUser(userId) ?: return UpdateUserResult.NotFound
 
-        // Attempt password verification and update first, if this fails
-        // any other updates will be ignored.
         val newPassword = body.password
+        if (newPassword == null) {
+            val isUpdated = queries.updateDisplayName(userId, body.displayName)
+            return if (isUpdated) UpdateUserResult.Updated else UpdateUserResult.NotFound
+        }
+
+        // A refused password also ignores the display name.
+        fun refuse(error: UpdateUserError.PasswordError) = UpdateUserResult.Refused(UpdateUserError(error))
+        val currentHash = user.passwordHash
         val currentPassword = body.currentPassword
-        val newPasswordHash =
-            if (user.authSource != AuthSource.OIDC && !newPassword.isNullOrBlank() && !currentPassword.isNullOrBlank()) {
-                if (verifyPassword(currentPassword, checkNotNull(user.passwordHash))) {
-                    hashPassword(newPassword)
-                } else {
-                    return false
-                }
-            } else {
-                null
+        return when {
+            user.authSource == AuthSource.OIDC || currentHash == null -> {
+                refuse(UpdateUserError.PasswordError.NO_PASSWORD)
             }
 
-        val updatedUser = user.copy(
-            displayName = body.displayName,
-            passwordHash = newPasswordHash ?: user.passwordHash,
-        )
-        return queries.updateUser(updatedUser)
+            newPassword.isBlank() || newPassword.length < PASSWORD_LENGTH_MIN -> {
+                refuse(UpdateUserError.PasswordError.TOO_SHORT)
+            }
+
+            newPassword.length > PASSWORD_LENGTH_MAX -> {
+                refuse(UpdateUserError.PasswordError.TOO_LONG)
+            }
+
+            currentPassword == null || !verifyPassword(currentPassword, currentHash) -> {
+                refuse(UpdateUserError.PasswordError.INCORRECT)
+            }
+
+            queries.updatePassword(userId, body.displayName, currentHash, hashPassword(newPassword), currentSession) -> {
+                sessionStorage.evictUser(userId)
+                UpdateUserResult.Updated
+            }
+
+            // Another request changed the password first.
+            else -> {
+                refuse(UpdateUserError.PasswordError.INCORRECT)
+            }
+        }
     }
 
-    fun getPairingMessage(
-        pairingCode: String,
-        registerCode: Boolean,
-    ): PairingMessage? {
-        return if (registerCode) {
-            pairingCodes.getOrPut(pairingCode) { PairingMessage.Idle }
-        } else {
-            pairingCodes[pairingCode]
-        }
+    /** Ends [sessionId] when the password of [loginUser] changed or they were deleted during their login. */
+    suspend fun endOutdatedLogin(
+        sessionId: SessionId,
+        loginUser: User,
+    ) {
+        val user = queries.fetchUser(loginUser.id)
+        if (user == null || user.passwordHash != loginUser.passwordHash) sessionStorage.invalidate(sessionId.value)
     }
 
     suspend fun verifyPairingSecret(
@@ -295,7 +326,7 @@ class UserService(
         }
 
         val username = body.username.lowercase()
-        if (pairingCodes.containsKey(body.password)) {
+        if (pairingCodes[body.password] != null) {
             val session =
                 parent ?: return CreateSessionResponse.Error(
                     CreateSessionResponse.UsernameError.INVALID,
@@ -303,14 +334,10 @@ class UserService(
 
             val user = queries.fetchUserByUsername(username) ?: return null
             return if (session.userId == user.id) {
-                pairingCodes[body.password] = PairingMessage.Authorized(
-                    pairingCode = body.password,
-                    secret = secureRandom.nextBytes(28).toHexString(),
-                    userId = session.userId.value,
-                )
+                pairingCodes.authorize(body.password, session.userId)
                 CreateSessionResponse.Success(user.toPublic(), session.permissions)
             } else {
-                pairingCodes[body.password] = PairingMessage.Failed
+                pairingCodes.fail(body.password)
                 CreateSessionResponse.Error(
                     passwordError = CreateSessionResponse.PasswordError.INCORRECT,
                 )

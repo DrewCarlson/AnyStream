@@ -49,9 +49,24 @@ class SessionsDao(
             .insertInto(SESSION, SESSION.ID, SESSION.USER_ID, SESSION.DATA)
             .values(id, userId, data)
             .onDuplicateKeyUpdate()
+            .set(SESSION.USER_ID, userId)
             .set(SESSION.DATA, data)
             .where(SESSION.ID.eq(id))
             .awaitFirstOrNull()
+    }
+
+    /** Returns false when the session no longer exists. */
+    suspend fun update(
+        id: SessionId,
+        userId: UserId,
+        data: String,
+    ): Boolean {
+        return db
+            .update(SESSION)
+            .set(SESSION.USER_ID, userId)
+            .set(SESSION.DATA, data)
+            .where(SESSION.ID.eq(id))
+            .awaitFirstOrNull() == 1
     }
 
     suspend fun delete(id: SessionId) {

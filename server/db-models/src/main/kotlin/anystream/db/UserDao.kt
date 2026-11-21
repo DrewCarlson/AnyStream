@@ -32,6 +32,12 @@ import org.jooq.kotlin.coroutines.transactionCoroutine
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 
+enum class DeleteUserResult {
+    DELETED,
+    NOT_FOUND,
+    LAST_ADMIN,
+}
+
 @SingleIn(ServerScope::class)
 @Inject
 class UserDao(
@@ -81,26 +87,90 @@ class UserDao(
         user: User,
         permissions: Set<Permission>,
     ): User {
+        return db.transactionCoroutine { configuration -> configuration.dsl().insertUser(user, permissions) }
+    }
+
+    /** Uses up the invite [inviteSecret], returns null when it no longer exists. */
+    suspend fun insertInvitedUser(
+        user: User,
+        permissions: Set<Permission>,
+        inviteSecret: String,
+    ): User? {
         return db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            val newUser: User = tx.newRecordAsync(USER, UserRecord(user))
-            val inserts = permissions.map { permission ->
-                UserPermissionRecord(newUser.id, permission)
-            }
-            tx
-                .batchInsert(inserts)
-                .executeAsync()
-                .await()
-            newUser
+            val isInvited = tx
+                .deleteFrom(INVITE_CODE)
+                .where(INVITE_CODE.SECRET.eq(inviteSecret))
+                .awaitFirstOrNull() == 1
+            if (isInvited) tx.insertUser(user, permissions) else null
         }
     }
 
-    suspend fun updateUser(user: User): Boolean {
+    private suspend fun DSLContext.insertUser(
+        user: User,
+        permissions: Set<Permission>,
+    ): User {
+        val newUser: User = newRecordAsync(USER, UserRecord(user))
+        batchInsert(permissions.map { UserPermissionRecord(newUser.id, it) })
+            .executeAsync()
+            .await()
+        return newUser
+    }
+
+    suspend fun updateDisplayName(
+        userId: UserId,
+        displayName: String,
+    ): Boolean {
         return db
             .update(USER)
-            .set(UserRecord(user.copy(updatedAt = Clock.System.now())))
-            .where(USER.ID.eq(user.id))
+            .set(USER.DISPLAY_NAME, displayName)
+            .set(USER.UPDATED_AT, Clock.System.now())
+            .where(USER.ID.eq(userId))
             .awaitFirstOrNull() == 1
+    }
+
+    suspend fun updateAuthSource(
+        userId: UserId,
+        authSource: AuthSource,
+    ): Boolean {
+        return db
+            .update(USER)
+            .set(USER.AUTH_SOURCE, authSource)
+            .set(USER.UPDATED_AT, Clock.System.now())
+            .where(USER.ID.eq(userId))
+            .awaitFirstOrNull() == 1
+    }
+
+    /**
+     * Also deletes the user's sessions, except [keepSession].
+     * Changes nothing when the password is no longer the one of [currentHash].
+     */
+    suspend fun updatePassword(
+        userId: UserId,
+        displayName: String,
+        currentHash: String,
+        newHash: String,
+        keepSession: SessionId?,
+    ): Boolean {
+        return db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val isUpdated = tx
+                .update(USER)
+                .set(USER.DISPLAY_NAME, displayName)
+                .set(USER.PASSWORD_HASH, newHash)
+                .set(USER.UPDATED_AT, Clock.System.now())
+                .where(USER.ID.eq(userId))
+                .and(USER.PASSWORD_HASH.eq(currentHash))
+                .awaitFirstOrNull() == 1
+            if (isUpdated) {
+                tx
+                    .deleteFrom(SESSION)
+                    .where(SESSION.USER_ID.eq(userId))
+                    .run { if (keepSession == null) this else and(SESSION.ID.ne(keepSession)) }
+                    .awaitFirstOrNull()
+            }
+            isUpdated
+        }
     }
 
     suspend fun fetchUserByIdentity(
@@ -157,17 +227,36 @@ class UserDao(
         }
     }
 
-    suspend fun deleteUser(userId: UserId): Boolean {
+    /**
+     * Refuses to delete an administrator when no other one could manage the server.
+     * Users without a password can only log in when [isOidcEnabled].
+     */
+    suspend fun deleteUser(
+        userId: UserId,
+        isOidcEnabled: Boolean = true,
+    ): DeleteUserResult {
         return db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
+            val admins = tx
+                .select(USER.asterisk())
+                .from(USER)
+                .join(USER_PERMISSION)
+                .on(USER_PERMISSION.USER_ID.eq(USER.ID))
+                .where(USER_PERMISSION.VALUE.eq(Permission.Global))
+                .awaitInto<User>()
+            val (deleted, others) = admins.partition { it.id == userId }
+            if (deleted.isNotEmpty() && others.none { isOidcEnabled || it.authSource != AuthSource.OIDC }) {
+                return@transactionCoroutine DeleteUserResult.LAST_ADMIN
+            }
             tx
                 .deleteFrom(SESSION)
                 .where(SESSION.USER_ID.eq(userId))
                 .awaitFirstOrNull()
-            tx
+            val isDeleted = tx
                 .deleteFrom(USER)
                 .where(USER.ID.eq(userId))
                 .awaitFirstOrNull() == 1
+            if (isDeleted) DeleteUserResult.DELETED else DeleteUserResult.NOT_FOUND
         }
     }
 }

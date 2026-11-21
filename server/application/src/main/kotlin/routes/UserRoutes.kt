@@ -19,6 +19,7 @@ package anystream.routes
 
 import anystream.config.AnyStreamConfig
 import anystream.data.UserSession
+import anystream.db.DeleteUserResult
 import anystream.db.SessionsDao
 import anystream.di.ServerScope
 import anystream.json
@@ -26,6 +27,7 @@ import anystream.models.*
 import anystream.models.api.*
 import anystream.service.user.OidcLoginResult
 import anystream.service.user.OidcProviderService
+import anystream.service.user.UpdateUserResult
 import anystream.service.user.UserService
 import anystream.service.user.isTrustedRedirect
 import dev.zacsweers.metro.ContributesIntoSet
@@ -33,6 +35,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.ktor.http.HttpStatusCode.Companion.BadRequest
+import io.ktor.http.HttpStatusCode.Companion.Conflict
 import io.ktor.http.HttpStatusCode.Companion.Forbidden
 import io.ktor.http.HttpStatusCode.Companion.InternalServerError
 import io.ktor.http.HttpStatusCode.Companion.NotFound
@@ -47,12 +50,11 @@ import io.ktor.server.routing.*
 import io.ktor.server.sessions.*
 import io.ktor.server.websocket.*
 import io.ktor.websocket.*
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.drewcarlson.ktor.permissions.withAnyPermission
-import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
-
-private const val PAIRING_SESSION_SECONDS = 60
 
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -160,7 +162,7 @@ class UserRoutes(
         val session = call.sessions.get<UserSession>()!!
         call.respond(
             userService.getInvites(
-                session.userId.takeIf {
+                session.userId.takeUnless {
                     session.permissions.contains(Permission.Global)
                 },
             ),
@@ -189,7 +191,7 @@ class UserRoutes(
         // their own InviteCodes.
         val result = userService.deleteInvite(
             inviteCode = inviteCode,
-            byUserId = session.userId.takeIf {
+            byUserId = session.userId.takeUnless {
                 session.permissions.contains(Permission.Global)
             },
         )
@@ -275,19 +277,19 @@ class UserRoutes(
         val body = runCatching { call.receive<CreateSessionBody?>() }
             .getOrNull() ?: return call.respond(UnprocessableEntity)
 
+        val user = userService.getUserByName(body.username)
         val result = userService.createSession(body, call.principal())
-        if (result is CreateSessionResponse.Success) {
-            call.sessions.set(
-                UserSession(
-                    checkNotNull(result.user.id),
-                    result.permissions,
-                ),
-            )
-        }
-        if (result == null) {
-            call.respond(Forbidden)
-        } else {
-            call.respond(result)
+            ?: return call.respond(Forbidden)
+        if (user == null || result !is CreateSessionResponse.Success) return call.respond(result)
+
+        call.sessions.set(UserSession(result.user.id, result.permissions))
+        try {
+            call.respond<CreateSessionResponse>(result)
+        } finally {
+            // The session is stored with the response, so a new password could not end it before.
+            withContext(NonCancellable) {
+                call.sessionId<UserSession>()?.let { userService.endOutdatedLogin(SessionId(it), user) }
+            }
         }
     }
 
@@ -334,8 +336,11 @@ class UserRoutes(
             .getOrNull() ?: return call.respond(UnprocessableEntity)
 
         if (userId == session.userId) {
-            val success = userService.updateUser(userId, body)
-            call.respond(if (success) OK else InternalServerError)
+            when (val result = userService.updateUser(userId, body, call.sessionId<UserSession>()?.let(::SessionId))) {
+                UpdateUserResult.Updated -> call.respond(OK)
+                UpdateUserResult.NotFound -> call.respond(NotFound)
+                is UpdateUserResult.Refused -> call.respond(UnprocessableEntity, result.error)
+            }
         } else {
             call.respond(Forbidden)
         }
@@ -343,8 +348,12 @@ class UserRoutes(
 
     suspend fun RoutingContext.deleteUser() {
         val userId = UserId(call.parameters["user_id"]!!)
-        val result = userService.deleteUser(userId)
-        call.respond(if (result) OK else NotFound)
+        val status = when (userService.deleteUser(userId)) {
+            DeleteUserResult.DELETED -> OK
+            DeleteUserResult.NOT_FOUND -> NotFound
+            DeleteUserResult.LAST_ADMIN -> Conflict
+        }
+        call.respond(status)
     }
 
     suspend fun RoutingContext.listUsers() {
@@ -352,24 +361,21 @@ class UserRoutes(
     }
 
     suspend fun DefaultWebSocketServerSession.wsCreatePairSession() {
-        val pairingCode = UUID.randomUUID().toString().lowercase()
-        val startingJson = json.encodeToString<PairingMessage>(PairingMessage.Started(pairingCode))
-        send(Frame.Text(startingJson))
-
-        var tick = 0
-        var finalMessage = userService.getPairingMessage(pairingCode, true)!!
-        while (finalMessage == PairingMessage.Idle) {
-            delay(1.seconds)
-            tick++
-            finalMessage = userService.getPairingMessage(pairingCode, false) ?: finalMessage
-            if (tick >= PAIRING_SESSION_SECONDS) {
-                send(Frame.Text(json.encodeToString<PairingMessage>(PairingMessage.Failed)))
-                return close()
+        val pairingCode = userService.pairingCodes.start()
+        var message: PairingMessage = PairingMessage.Idle
+        try {
+            sendSerialized<PairingMessage>(PairingMessage.Started(pairingCode))
+            while (message == PairingMessage.Idle) {
+                delay(1.seconds)
+                // The device is gone, nobody is left to use the code.
+                if (closeReason.isCompleted) return
+                message = userService.pairingCodes[pairingCode] ?: PairingMessage.Failed
             }
+            sendSerialized<PairingMessage>(message)
+            close()
+        } finally {
+            // An authorized device still needs its code to create the session.
+            if (message !is PairingMessage.Authorized) userService.pairingCodes.remove(pairingCode)
         }
-
-        val finalJson = json.encodeToString(finalMessage)
-        send(Frame.Text(finalJson))
-        close()
     }
 }

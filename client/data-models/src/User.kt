@@ -54,3 +54,20 @@ class UpdateUserBody(
     val password: String?,
     val currentPassword: String?,
 )
+
+/** Why the server refused an [UpdateUserBody], nothing was changed. */
+@Poko
+@Serializable
+class UpdateUserError(
+    val passwordError: PasswordError,
+) {
+    enum class PasswordError {
+        /** The current password is wrong. */
+        INCORRECT,
+        TOO_SHORT,
+        TOO_LONG,
+
+        /** The user has no password, they log in with OIDC. */
+        NO_PASSWORD,
+    }
+}

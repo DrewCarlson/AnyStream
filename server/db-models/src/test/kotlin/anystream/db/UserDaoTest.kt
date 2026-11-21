@@ -118,7 +118,7 @@ class UserDaoTest :
         test("delete user") {
             val user = dao.insertUser(createUserObject(), emptySet()).shouldNotBeNull()
 
-            dao.deleteUser(user.id).shouldBeTrue()
+            dao.deleteUser(user.id) shouldBe DeleteUserResult.DELETED
 
             dao.fetchUser(user.id).shouldBeNull()
         }
@@ -130,17 +130,40 @@ class UserDaoTest :
             sessions.insertOrUpdate(SessionId("deleted"), user.id, "{}")
             sessions.insertOrUpdate(SessionId("kept"), other.id, "{}")
 
-            dao.deleteUser(user.id).shouldBeTrue()
+            dao.deleteUser(user.id) shouldBe DeleteUserResult.DELETED
 
             sessions.find(SessionId("deleted")).shouldBeNull()
             sessions.find(SessionId("kept")).shouldNotBeNull()
+        }
+
+        test("the last administrator is kept") {
+            val admin = dao.insertUser(createUserObject(0), Permission.all)
+            val other = dao.insertUser(createUserObject(1), setOf(Permission.ManageCollection))
+
+            dao.deleteUser(admin.id) shouldBe DeleteUserResult.LAST_ADMIN
+            dao.fetchUser(admin.id) shouldBe admin
+            dao.deleteUser(other.id) shouldBe DeleteUserResult.DELETED
+            dao.deleteUser(other.id) shouldBe DeleteUserResult.NOT_FOUND
+        }
+
+        test("a session follows the user who logged in last") {
+            val first = dao.insertUser(createUserObject(0), emptySet())
+            val second = dao.insertUser(createUserObject(1), emptySet())
+            val sessions = SessionsDao(db)
+            sessions.insertOrUpdate(SessionId("session"), first.id, "first")
+            sessions.insertOrUpdate(SessionId("session"), second.id, "second")
+
+            dao.deleteUser(first.id)
+            sessions.find(SessionId("session")) shouldBe "second"
+            dao.deleteUser(second.id)
+            sessions.find(SessionId("session")).shouldBeNull()
         }
 
         test("update user - display name") {
             val user = dao.insertUser(createUserObject(), emptySet()).shouldNotBeNull()
             delay(1.seconds)
 
-            dao.updateUser(user.copy(displayName = "updated-username")).shouldBeTrue()
+            dao.updateDisplayName(user.id, "updated-username").shouldBeTrue()
 
             dao
                 .fetchUser(user.id)
@@ -159,7 +182,7 @@ class UserDaoTest :
             val user = dao.insertUser(createUserObject(), emptySet()).shouldNotBeNull()
             delay(1.seconds)
 
-            dao.updateUser(user.copy(passwordHash = "updated-password-hash")).shouldBeTrue()
+            dao.updatePassword(user.id, user.displayName, "test-pw-hash", "updated-password-hash", null).shouldBeTrue()
 
             val updatedUser = dao.fetchUser(user.id).shouldNotBeNull()
 
@@ -169,6 +192,17 @@ class UserDaoTest :
             updatedUser.passwordHash.shouldNotBeNull() shouldBeEqual "updated-password-hash"
             updatedUser.createdAt shouldBeEqual user.createdAt
             updatedUser.updatedAt shouldBeGreaterThan user.updatedAt
+        }
+
+        test("a password that changed meanwhile is kept") {
+            val user = dao.insertUser(createUserObject(), emptySet())
+            val sessions = SessionsDao(db)
+            sessions.insertOrUpdate(SessionId("session"), user.id, "{}")
+
+            dao.updatePassword(user.id, "updated", "older-hash", "updated-hash", null) shouldBe false
+
+            dao.fetchUser(user.id) shouldBe user
+            sessions.find(SessionId("session")).shouldNotBeNull()
         }
 
         test("count users") {
@@ -182,7 +216,7 @@ class UserDaoTest :
             val user = dao.insertUser(createUserObject(0), emptySet())
             val other = dao.insertUser(createUserObject(1), emptySet())
 
-            dao.updateUser(user.copy(displayName = "updated", passwordHash = "updated-hash")).shouldBeTrue()
+            dao.updatePassword(user.id, "updated", "test-pw-hash", "updated-hash", null).shouldBeTrue()
 
             dao.fetchUser(user.id).shouldNotBeNull().displayName shouldBe "updated"
             dao.fetchUser(other.id) shouldBe other
@@ -197,7 +231,7 @@ class UserDaoTest :
             dao.fetchUserByIdentity("https://other-idp", "subject").shouldBeNull()
             dao.hasIdentity(user.id).shouldBeTrue()
 
-            dao.deleteUser(user.id).shouldBeTrue()
+            dao.deleteUser(user.id) shouldBe DeleteUserResult.DELETED
             dao.fetchUserByIdentity("https://idp", "subject").shouldBeNull()
             dao.hasIdentity(user.id) shouldBe false
         }

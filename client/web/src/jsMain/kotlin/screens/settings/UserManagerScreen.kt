@@ -92,7 +92,7 @@ private fun InviteCodeDialog(users: List<UserPublic>) {
     var inviteCodesState by remember {
         mutableStateOf<List<InviteCode>>(emptyList())
     }
-    scope.launch { inviteCodesState = client.user.getInvites() }
+    LaunchedEffect(Unit) { inviteCodesState = client.user.getInvites() }
     val createInviteCode: (Set<Permission>) -> Unit = { permissions ->
         scope.launch {
             inviteCodesState = inviteCodesState + client.user.createInvite(permissions)

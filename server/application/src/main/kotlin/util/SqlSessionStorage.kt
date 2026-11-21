@@ -42,6 +42,7 @@ class SqlSessionStorage(
     private val logger = LoggerFactory.getLogger(this::class.java)
 
     private val sessionsCache = ConcurrentHashMap<String, String>()
+    private val newIds = ConcurrentHashMap.newKeySet<String>()
 
     object Serializer : SessionSerializer<UserSession> {
         override fun serialize(session: UserSession): String {
@@ -59,8 +60,15 @@ class SqlSessionStorage(
     ) {
         logger.trace("Writing session {}, {}", id, value)
         sessionsCache[id] = value
+        val sessionId = SessionId(id)
+        val userId = Serializer.deserialize(value).userId
         try {
-            sessionsDao.insertOrUpdate(SessionId(id), Serializer.deserialize(value).userId, value)
+            if (newIds.remove(id)) {
+                sessionsDao.insertOrUpdate(sessionId, userId, value)
+            } else if (!sessionsDao.update(sessionId, userId, value)) {
+                // Every response writes its session, which may have ended since the request.
+                sessionsCache.remove(id)
+            }
         } catch (e: Throwable) {
             logger.trace("Failed to write session data", e)
         }
@@ -75,7 +83,6 @@ class SqlSessionStorage(
 
     override suspend fun invalidate(id: String) {
         logger.trace("Deleting session {}", id)
-        sessionsCache.remove(id)
         try {
             db
                 .deleteFrom(SESSION)
@@ -85,6 +92,7 @@ class SqlSessionStorage(
         } catch (e: Throwable) {
             logger.error("Failed to delete session '$id' from database", e)
         }
+        sessionsCache.remove(id)
     }
 
     fun evictUser(userId: UserId) {
@@ -96,6 +104,6 @@ class SqlSessionStorage(
     }
 
     fun newId(): String {
-        return secureRandom.nextBytes(28).toHexString()
+        return secureRandom.nextBytes(28).toHexString().also(newIds::add)
     }
 }

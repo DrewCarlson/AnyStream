@@ -20,8 +20,10 @@ package anystream.client.api
 import anystream.client.AnyStreamClientException
 import anystream.models.InviteCode
 import anystream.models.Permission
-import anystream.models.UpdateUserBody
 import anystream.models.TrackPreferences
+import anystream.models.UpdateUserBody
+import anystream.models.UpdateUserError
+import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.AuthProviderType
 import anystream.models.api.CreateOidcSessionBody
@@ -43,6 +45,7 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.OK
+import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.http.buildUrl
 import io.ktor.http.contentType
 import io.ktor.http.path
@@ -112,23 +115,26 @@ class UserApiClient(
         return core.http.get("/api/users").bodyOrThrow()
     }
 
+    /** Returns why the server refused the new password, or null when the user was updated. */
     suspend fun updateUser(
-        userId: Int,
+        userId: UserId,
         displayName: String,
         password: String?,
         currentPassword: String?,
-    ) {
-        core.http
-            .put("/api/users/$userId") {
-                contentType(ContentType.Application.Json)
-                setBody(
-                    UpdateUserBody(
-                        displayName = displayName,
-                        password = password,
-                        currentPassword = currentPassword,
-                    ),
-                )
-            }.orThrow()
+    ): UpdateUserError? {
+        val response = core.http.put("/api/users/${userId.value}") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                UpdateUserBody(
+                    displayName = displayName,
+                    password = password,
+                    currentPassword = currentPassword,
+                ),
+            )
+        }
+        if (response.status == UnprocessableEntity) return response.body()
+        response.orThrow()
+        return null
     }
 
     suspend fun getTrackPreferences(): TrackPreferences = core.http.get("/api/track-preferences").bodyOrThrow()

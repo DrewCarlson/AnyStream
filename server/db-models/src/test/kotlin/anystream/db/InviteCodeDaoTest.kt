@@ -24,6 +24,7 @@ import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.equals.shouldBeEqual
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import org.jooq.DSLContext
@@ -123,6 +124,19 @@ class InviteCodeDaoTest :
                 .shouldBeEqual(inviteCode)
         }
 
+        test("an invite is used up by one user") {
+            val creator = userDao.insertUser(createUserObject(0), emptySet())
+            dao.createInviteCode("secret", setOf(Permission.ViewCollection), creator.id)
+            val invited = createUserObject(1)
+            val late = createUserObject(2)
+
+            userDao.insertInvitedUser(invited, setOf(Permission.ViewCollection), "secret") shouldBe invited
+            userDao.insertInvitedUser(late, setOf(Permission.ViewCollection), "secret").shouldBeNull()
+
+            userDao.fetchPermissions(invited.id) shouldBe setOf(Permission.ViewCollection)
+            userDao.fetchUser(late.id).shouldBeNull()
+        }
+
         test("user delete triggers invite code delete") {
             val user = userDao
                 .insertUser(createUserObject(), emptySet())
@@ -134,9 +148,7 @@ class InviteCodeDaoTest :
                     .shouldNotBeNull()
             }
 
-            userDao
-                .deleteUser(user.id)
-                .shouldBeTrue()
+            userDao.deleteUser(user.id) shouldBe DeleteUserResult.DELETED
 
             dao
                 .fetchInviteCodes(user.id)
