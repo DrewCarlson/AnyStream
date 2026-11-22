@@ -99,7 +99,7 @@ class MediaFileScannerPruneTest :
             mediaLinkDao.findByBasePath(root.filePath).shouldHaveSize(2)
         }
 
-        test("pruning a deleted folder removes nested folders but not siblings with the same prefix") {
+        test("removing the files of a deleted folder removes nested folders but not siblings with the same prefix") {
             val root = scannedRoot("/media/Movies")
             fs.getPath("/media/Movies/A (2000) Remake").createDirectory()
             fs.getPath("/media/Movies/A (2000) Remake/Remake.mkv").createFile()
@@ -109,7 +109,10 @@ class MediaFileScannerPruneTest :
 
             val result = scanner.scan(movie).shouldBeInstanceOf<MediaScanResult.Success>()
 
-            result.directories.removedIds.shouldHaveSize(3)
+            result.mediaLinks.removedIds.shouldHaveSize(2)
+            result.directories.removedIds.shouldHaveSize(0)
+            scanner.removeMissing(mediaLinkDao.findMissing(), force = false) shouldBe 2
+            libraryDao.fetchDirectory(movie.id).shouldBeNull()
             libraryDao.fetchDirectoryByPath("/media/Movies/A (2000)/Extras/Deleted").shouldBeNull()
             mediaLinkDao.findByBasePath(root.filePath).map { it.filePath } shouldBe
                 listOf("/media/Movies/A (2000) Remake/Remake.mkv")

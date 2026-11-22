@@ -52,7 +52,7 @@ internal val PLAYABLE_DESCRIPTORS = Descriptor.entries.filter { it.isMediaFileLi
 
 /** Movies and episodes with a file to play. */
 internal fun playableIds(): Select<Record1<MetadataId?>> =
-    select(MEDIA_LINK.METADATA_ID).from(MEDIA_LINK).where(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS))
+    select(MEDIA_LINK.METADATA_ID).from(MEDIA_LINK).where(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS), isPresent())
 
 /** Movies and shows with a file to play, in [libraryId] or in any library. */
 internal fun playableTitleIds(libraryId: LibraryId? = null): Select<Record1<MetadataId?>> {
@@ -61,6 +61,7 @@ internal fun playableTitleIds(libraryId: LibraryId? = null): Select<Record1<Meta
         .from(MEDIA_LINK)
         .where(
             MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS),
+            isPresent(),
             if (libraryId == null) noCondition() else MEDIA_LINK.DIRECTORY_ID.`in`(directories),
         )
 }

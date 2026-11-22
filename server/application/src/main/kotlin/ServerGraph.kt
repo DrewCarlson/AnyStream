@@ -26,6 +26,7 @@ import anystream.di.TRANSCODE_PATH
 import anystream.jobs.PreviewScheduler
 import anystream.library.LibraryBootstrap
 import anystream.library.LibraryCoordinator
+import anystream.library.LibraryMaintenance
 import anystream.library.watcher.FileSystemWatcher
 import anystream.library.workers.WorkerSupervisor
 import anystream.metadata.core.RefreshCommandSink
@@ -70,6 +71,7 @@ interface ServerGraph {
     val http: HttpClient
     val libraryBootstrap: LibraryBootstrap
     val libraryCoordinator: LibraryCoordinator
+    val libraryMaintenance: LibraryMaintenance
     val workerSupervisor: WorkerSupervisor
     val fileSystemWatcher: FileSystemWatcher
     val refreshScheduler: RefreshScheduler

@@ -65,7 +65,7 @@ class MediaFileAnalyzer(
             }.mapNotNull { mediaLink ->
                 val hasDetails = mediaLinkDao.countStreamDetails(mediaLink.id) > 0
                 if (!hasDetails || overwrite) {
-                    val result = processMediaFileStreams(mediaLink)
+                    val result = processCurrentFile(mediaLink)
                     if (result !is MediaAnalyzerResult.Success) return@mapNotNull result
                     try {
                         if (result.streams.isNotEmpty()) {
@@ -81,6 +81,15 @@ class MediaFileAnalyzer(
                 }
             }.also { results -> logger.debug("Processed {} item(s)", results.size) }
             .ifEmpty { listOf(MediaAnalyzerResult.ErrorNothingToImport) }
+    }
+
+    /** Reads the file again when a scan noticed meanwhile that it was replaced. */
+    private suspend fun processCurrentFile(mediaLink: MediaLink): MediaAnalyzerResult {
+        val result = processMediaFileStreams(mediaLink)
+        val current = mediaLinkDao.findById(mediaLink.id) ?: return MediaAnalyzerResult.ErrorFileNotFound
+        val isReplaced = mediaLink.modifiedAt != null &&
+            (current.sizeBytes != mediaLink.sizeBytes || current.modifiedAt != mediaLink.modifiedAt)
+        return if (isReplaced) processCurrentFile(current) else result
     }
 
     private suspend fun processMediaFileStreams(mediaLink: MediaLink): MediaAnalyzerResult {

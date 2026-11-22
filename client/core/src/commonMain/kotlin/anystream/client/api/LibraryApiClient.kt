@@ -40,10 +40,12 @@ import anystream.models.api.MediaLinkMatchResult
 import anystream.models.api.MediaLinkResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MediaScanRequest
+import anystream.models.api.MissingFilesResponse
 import anystream.models.api.MoviesResponse
 import anystream.models.api.PersonResponse
 import anystream.models.api.Popular
 import anystream.models.api.RefreshMetadataRequest
+import anystream.models.api.RemoveMissingFilesResponse
 import anystream.models.api.SearchResponse
 import anystream.models.api.TvShowsResponse
 import io.ktor.client.request.HttpRequestBuilder
@@ -234,6 +236,13 @@ class LibraryApiClient(
     suspend fun scanLibrary(libraryId: LibraryId): List<CommandAcceptance> {
         return core.http.get("/api/library/${libraryId.value}/scan").bodyOrThrow()
     }
+
+    suspend fun getMissingFiles(libraryId: LibraryId): MissingFilesResponse =
+        core.http.get("/api/library/${libraryId.value}/missing").bodyOrThrow()
+
+    /** Remove the entries and playback positions of all missing files. */
+    suspend fun removeMissingFiles(libraryId: LibraryId): RemoveMissingFilesResponse =
+        core.http.delete("/api/library/${libraryId.value}/missing").bodyOrThrow()
 
     suspend fun getLibraryFolderList(): LibraryFolderList {
         return try {

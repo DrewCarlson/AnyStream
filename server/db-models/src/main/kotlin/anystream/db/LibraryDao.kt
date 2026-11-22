@@ -21,6 +21,7 @@ import anystream.db.tables.records.DirectoryRecord
 import anystream.db.tables.records.LibraryRecord
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.LIBRARY
+import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.util.*
 import anystream.di.ServerScope
 import anystream.models.Directory
@@ -35,7 +36,9 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirst
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.selectOne
 
 /** The default MediaKind's to create Libraries for in a new AnyStream instance */
 private val DEFAULT_LIBRARIES = listOf(MediaKind.MOVIE, MediaKind.TV, MediaKind.MUSIC)
@@ -81,6 +84,7 @@ class LibraryDao(
             descendantSizeBytes = 0L,
             lastScannedAt = null,
             createdAt = 0L,
+            isMounted = false,
         )
         return db.newRecordAsync(DIRECTORY, record)
     }
@@ -198,6 +202,43 @@ class LibraryDao(
 
         return if (deleted) ids else emptyList()
     }
+
+    /** Delete the directories at and below [basePath] without a file in or below them. */
+    suspend fun deleteEmptyDirectories(
+        basePath: String,
+        excludedPaths: List<String> = emptyList(),
+    ): List<DirectoryId> {
+        val separator = if ('\\' in basePath && '/' !in basePath) '\\' else '/'
+        val hasFile = exists(
+            selectOne()
+                .from(MEDIA_LINK)
+                .where(
+                    MEDIA_LINK.FILE_PATH.gt(DIRECTORY.FILE_PATH.concat("$separator")),
+                    MEDIA_LINK.FILE_PATH.lt(DIRECTORY.FILE_PATH.concat("${separator + 1}")),
+                ),
+        )
+        return db
+            .deleteFrom(DIRECTORY)
+            .where(DIRECTORY.FILE_PATH.isWithinPath(basePath, excludedPaths), DIRECTORY.PARENT_ID.isNotNull)
+            .andNot(hasFile)
+            .returningResult(DIRECTORY.ID)
+            .awaitInto()
+    }
+
+    suspend fun setMounted(
+        directoryId: DirectoryId,
+        isMounted: Boolean,
+    ) {
+        db
+            .update(DIRECTORY)
+            .set(DIRECTORY.IS_MOUNTED, isMounted)
+            .where(DIRECTORY.ID.eq(directoryId))
+            .awaitFirstOrNull()
+    }
+
+    /** The library folders and all directories that were seen on a disk of their own. */
+    suspend fun fetchRootsAndMounts(): List<Directory> =
+        db.selectFrom(DIRECTORY).where(DIRECTORY.PARENT_ID.isNull.or(DIRECTORY.IS_MOUNTED)).awaitInto()
 
     suspend fun fetchLibraries(): List<Library> {
         return db.selectFrom(LIBRARY).awaitInto()

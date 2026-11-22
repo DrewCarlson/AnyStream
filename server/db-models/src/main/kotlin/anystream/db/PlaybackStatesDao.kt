@@ -18,6 +18,7 @@
 package anystream.db
 
 import anystream.db.tables.records.PlaybackStateRecord
+import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.util.*
@@ -30,7 +31,10 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.exists
+import org.jooq.impl.DSL.selectOne
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -39,14 +43,14 @@ class PlaybackStatesDao(
 ) {
     suspend fun all(): List<PlaybackState> = db.selectFrom(PLAYBACK_STATE).awaitInto()
 
-    /** The positions of a user with the show they belong to, null for movies. */
+    /** The positions of a user in existing files, with the show they belong to, null for movies. */
     suspend fun findWithShowByUserId(userId: UserId): List<Pair<PlaybackState, MetadataId?>> {
         return db
             .select(PLAYBACK_STATE, METADATA.ROOT_ID)
             .from(PLAYBACK_STATE)
             .join(METADATA)
             .on(METADATA.ID.eq(PLAYBACK_STATE.METADATA_ID))
-            .where(PLAYBACK_STATE.USER_ID.eq(userId))
+            .where(PLAYBACK_STATE.USER_ID.eq(userId), hasPresentFile())
             .fetchAsync()
             .await()
             .map { (state, showId) -> state.intoType<PlaybackState>() to showId }
@@ -60,6 +64,7 @@ class PlaybackStatesDao(
         return findByUserIdAndMetadataIds(userId, listOf(metadataId)).maxByOrNull(PlaybackState::updatedAt)
     }
 
+    /** The positions in existing files. */
     suspend fun findByUserIdAndMetadataIds(
         userId: UserId,
         metadataIds: List<MetadataId>,
@@ -70,6 +75,7 @@ class PlaybackStatesDao(
             .where(
                 PLAYBACK_STATE.USER_ID.eq(userId),
                 PLAYBACK_STATE.METADATA_ID.`in`(metadataIds),
+                hasPresentFile(),
             ).awaitInto()
     }
 
@@ -95,4 +101,7 @@ class PlaybackStatesDao(
             .set(PlaybackStateRecord(playbackState))
             .awaitFirstOrNull() == 1
     }
+
+    private fun hasPresentFile(): Condition =
+        exists(selectOne().from(MEDIA_LINK).where(MEDIA_LINK.ID.eq(PLAYBACK_STATE.MEDIA_LINK_ID), isPresent()))
 }

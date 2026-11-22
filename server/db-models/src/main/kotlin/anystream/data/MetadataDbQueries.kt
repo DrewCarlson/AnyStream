@@ -61,6 +61,7 @@ class MetadataDbQueries(
                 .from(MEDIA_LINK)
                 .where(MEDIA_LINK.METADATA_ID.`in`(records.map(Metadata::id)))
                 .and(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS))
+                .and(isPresent())
                 .fetchAsync()
                 .thenApplyAsync {
                     it.map { row -> row.intoType<MediaLink>() }
@@ -277,6 +278,7 @@ class MetadataDbQueries(
                 .from(MEDIA_LINK)
                 .where(MEDIA_LINK.METADATA_ID.`in`(searchIds))
                 .and(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS))
+                .and(isPresent())
                 .awaitInto<MediaLink>()
                 .preferReady()
                 .distinctBy(MediaLink::metadataId)
@@ -374,7 +376,8 @@ class MetadataDbQueries(
             .on(
                 METADATA.ID
                     .eq(MEDIA_LINK.METADATA_ID)
-                    .and(MEDIA_LINK.DESCRIPTOR.eq(Descriptor.VIDEO)),
+                    .and(MEDIA_LINK.DESCRIPTOR.eq(Descriptor.VIDEO))
+                    .and(isPresent()),
             ).where(METADATA.MEDIA_TYPE.eq(MediaType.MOVIE))
             // Movies can have several files.
             .groupBy(METADATA.ID)

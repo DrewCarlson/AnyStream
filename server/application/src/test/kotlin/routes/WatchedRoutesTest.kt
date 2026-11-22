@@ -93,7 +93,7 @@ class WatchedRoutesTest :
                 val controllers = listOf(
                     HomeRoutes(queries, WatchingQueries(db, metadataDao, mediaLinkDao, playbackStatesDao), states),
                     MediaRoutes(mockk(), queries, metadataDao, WatchedStateService(streamService, states, watchedMediaDao)),
-                    LibraryRoutes(reader, mockk(), queries),
+                    LibraryRoutes(reader, mockk(), queries, mockk()),
                     SearchRoutes(SearchService(SearchableContentDao(db), metadataDao, mediaLinkDao, states)),
                 )
                 application {

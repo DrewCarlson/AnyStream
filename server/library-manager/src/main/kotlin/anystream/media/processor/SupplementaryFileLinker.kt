@@ -147,13 +147,13 @@ object SupplementaryFileLinker {
         return candidates.firstOrNull()?.takeIf { first -> candidates.all { it.metadataId == first.metadataId } }
     }
 
-    private fun episodeOf(link: MediaLink): ParsedFileNameResult.Tv.EpisodeFile? {
+    internal fun episodeOf(link: MediaLink): ParsedFileNameResult.Tv.EpisodeFile? {
         if (link.mediaKind != MediaKind.TV) return null
         return tvParser.parseFileName(Path.of(link.filename)) as? ParsedFileNameResult.Tv.EpisodeFile
     }
 
     /** Names like `Show - 01 - Title` have no season number, which matches any season. */
-    private fun ParsedFileNameResult.Tv.EpisodeFile.isSameAs(other: ParsedFileNameResult.Tv.EpisodeFile): Boolean =
+    internal fun ParsedFileNameResult.Tv.EpisodeFile.isSameAs(other: ParsedFileNameResult.Tv.EpisodeFile): Boolean =
         episodeNumber == other.episodeNumber &&
             (seasonNumber == null || other.seasonNumber == null || seasonNumber == other.seasonNumber)
 

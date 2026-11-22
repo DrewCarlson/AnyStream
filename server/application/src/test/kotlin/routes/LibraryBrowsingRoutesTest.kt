@@ -24,6 +24,7 @@ import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
+import anystream.db.SettingsDao
 import anystream.db.TagsDao
 import anystream.db.UserDao
 import anystream.db.WatchedMediaDao
@@ -31,7 +32,9 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.createUserObject
 import anystream.json
+import anystream.library.LibraryMaintenance
 import anystream.library.LibraryReader
+import anystream.media.scanner.MediaFileScanner
 import anystream.models.CreditType
 import anystream.models.Descriptor
 import anystream.models.LibraryFilters
@@ -49,8 +52,11 @@ import anystream.models.Permission
 import anystream.models.TagType
 import anystream.models.TvShow
 import anystream.models.UserId
+import anystream.models.api.MissingFile
+import anystream.models.api.MissingFilesResponse
 import anystream.models.api.MoviesResponse
 import anystream.models.api.PersonResponse
+import anystream.models.api.RemoveMissingFilesResponse
 import anystream.models.api.TvShowsResponse
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -58,6 +64,7 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.ktor.client.HttpClient
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
@@ -71,6 +78,8 @@ import io.ktor.server.testing.testApplication
 import io.mockk.mockk
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
 import java.nio.file.FileSystems
+import kotlin.io.path.createTempDirectory
+import kotlin.io.path.writeText
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -122,7 +131,7 @@ class LibraryBrowsingRoutesTest :
             return library
         }
 
-        /** The token of a request is the id of its user, only "stranger" may not view the collection. */
+        /** The token of a request is the id of its user, "stranger" may not view the collection and only "manager" may manage it. */
         fun withServer(block: suspend HttpClient.() -> Unit) =
             testApplication {
                 application {
@@ -130,7 +139,11 @@ class LibraryBrowsingRoutesTest :
                     install(Authentication) {
                         bearer {
                             authenticate {
-                                val permissions = if (it.token == "stranger") emptySet() else setOf(Permission.ViewCollection)
+                                val permissions = when (it.token) {
+                                    "stranger" -> emptySet()
+                                    "manager" -> setOf(Permission.ViewCollection, Permission.ManageCollection)
+                                    else -> setOf(Permission.ViewCollection)
+                                }
                                 UserSession(UserId(it.token), permissions)
                             }
                         }
@@ -145,7 +158,11 @@ class LibraryBrowsingRoutesTest :
                         MetadataDbQueries(db, metadataDao, tagsDao, mediaLinkDao, playbackStatesDao, watchedMediaDao, userStates)
                     routing {
                         val reader = LibraryReader(mediaLinkDao, libraryDao, FileSystems.getDefault())
-                        LibraryRoutes(reader, mockk(), queries).init(this)
+                        val fs = FileSystems.getDefault()
+                        val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs, mockk(relaxed = true))
+                        val maintenance =
+                            LibraryMaintenance(mediaLinkDao, libraryDao, metadataDao, SettingsDao(db), scanner, mockk(), fs)
+                        LibraryRoutes(reader, mockk(), queries, maintenance).init(this)
                         PeopleRoutes(queries).init(this)
                     }
                 }
@@ -233,6 +250,39 @@ class LibraryBrowsingRoutesTest :
                 response.movies.map(Movie::title).shouldContainExactly("b", "a")
                 response.characters[MetadataId("a")] shouldBe listOf("Role a")
                 request("/people/unknown").status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("missing files are listed and removed by managers") {
+            val library = addLibrary(MediaKind.MOVIE, "a", "b").value
+            val folder = createTempDirectory("library").toRealPath()
+            folder.resolve("other").writeText("other")
+            try {
+                db.execute("UPDATE directory SET file_path = ?", folder.toString())
+                mediaLinkDao.markMissing(listOf("/a"), 1_000)
+                // A file that is still there.
+                db.execute("UPDATE media_link SET file_path = ?, missing_since = 2000 WHERE id = 'b'", "$folder/other")
+                withServer {
+                    val path = "/library/$library/missing"
+                    read<MissingFilesResponse>(path, "manager") shouldBe MissingFilesResponse(
+                        files = listOf(
+                            MissingFile(MediaLinkId("b"), "$folder/other", 2_000, "b"),
+                            MissingFile(MediaLinkId("a"), "/a", 1_000, "a"),
+                        ),
+                        total = 2,
+                        keptDays = 30,
+                    )
+                    request(path).status shouldBe HttpStatusCode.Forbidden
+                    delete(path) { bearerAuth("user") }.status shouldBe HttpStatusCode.Forbidden
+                    request("/library/unknown/missing", "manager").status shouldBe HttpStatusCode.NotFound
+
+                    val response = delete(path) { bearerAuth("manager") }.bodyAsText()
+                    json.decodeFromString<RemoveMissingFilesResponse>(response) shouldBe RemoveMissingFilesResponse(removed = 1, kept = 1)
+                    mediaLinkDao.findMissing().map { it.id } shouldBe listOf(MediaLinkId("b"))
+                    metadataDao.find(MetadataId("a"))?.title shouldBe "a"
+                }
+            } finally {
+                folder.toFile().deleteRecursively()
             }
         }
 

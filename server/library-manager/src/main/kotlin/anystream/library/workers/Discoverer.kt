@@ -27,16 +27,20 @@ import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobQueue
 import anystream.library.jobs.JobResult
+import anystream.library.jobs.JobTrigger
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.decodeJobPayload
 import anystream.library.watcher.FileSystemWatcher
 import anystream.media.processor.SupplementaryFileLinker
 import anystream.media.scanner.MediaFileScanner
+import anystream.models.Directory
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLink
+import anystream.models.MediaLinkId
+import anystream.models.MediaLinkType
 import anystream.models.Stage
 import anystream.models.api.MediaScanResult
 import dev.zacsweers.metro.ContributesIntoSet
@@ -98,7 +102,7 @@ class Discoverer(
                 TargetKind.DIRECTORY -> {
                     val directoryId = DirectoryId(job.row.targetId)
                     if (job.row.payload.decodeJobPayload<JobPayload.RemoveLibraryRoot>() != null) {
-                        removeDirectory(directoryId)
+                        removeDirectory(directoryId, rootJobId, trigger)
                     } else {
                         discoverDirectory(directoryId, rootJobId, trigger)
                     }
@@ -124,7 +128,7 @@ class Discoverer(
         libraryId: LibraryId,
         path: String?,
         rootJobId: JobId,
-        trigger: anystream.library.jobs.JobTrigger,
+        trigger: JobTrigger,
     ): WorkerOutcome<JobResult> {
         if (path != null) {
             val resolved = runCatching { fs.getPath(path) }.getOrNull()
@@ -150,10 +154,28 @@ class Discoverer(
         return outcomes.firstOrNull { it is WorkerOutcome.Failure } ?: WorkerOutcome.Success(JobResult.None)
     }
 
-    private suspend fun removeDirectory(directoryId: DirectoryId): WorkerOutcome<JobResult> {
+    private suspend fun removeDirectory(
+        directoryId: DirectoryId,
+        rootJobId: JobId,
+        trigger: JobTrigger,
+    ): WorkerOutcome<JobResult> {
         val directory = libraryDao.fetchDirectory(directoryId) ?: return WorkerOutcome.Success(JobResult.None)
         watcher.unwatch(directoryId)
-        scanner.remove(directory)
+        val copies = scanner
+            .remove(directory)
+            .mediaLinks.existingIds
+            .map(::MediaLinkId)
+        // Files in other library folders that took over the title of a removed one.
+        val unprocessed = copies
+            .chunked(MAX_LINKS)
+            .flatMap { mediaLinkDao.findByIds(it) }
+            .filter { it.lifecycleState == LifecycleState.NEW.name }
+        if (unprocessed.isEmpty()) return WorkerOutcome.Success(JobResult.None)
+        queue.recordScanFiles(rootJobId, emptyList(), unprocessed.map { it.id })
+        unprocessed.groupBy { it.directoryId }.forEach { (id, links) ->
+            libraryDao.fetchDirectory(id)?.let { identify(links, it, rootJobId, trigger) }
+        }
+        linkSupplementaryFiles(unprocessed)
         return WorkerOutcome.Success(JobResult.None)
     }
 
@@ -175,7 +197,7 @@ class Discoverer(
     private suspend fun discoverDirectory(
         directoryId: DirectoryId,
         rootJobId: JobId,
-        trigger: anystream.library.jobs.JobTrigger,
+        trigger: JobTrigger,
     ): WorkerOutcome<JobResult> {
         val directory = libraryDao.fetchDirectory(directoryId)
             ?: return WorkerOutcome.Failure.NoLibraryForTarget
@@ -184,8 +206,7 @@ class Discoverer(
 
         val before = mediaLinkDao
             .findByBasePath(directory.filePath)
-            .map { it.id }
-            .toHashSet()
+            .associateBy { it.id }
 
         val result = scanner.scan(directory)
         if (result is MediaScanResult.ErrorDatabaseException) {
@@ -204,12 +225,40 @@ class Discoverer(
             )
         }
 
-        // Anything in the directory subtree that is not in `before` is new.
-        val current = mediaLinkDao.findByBasePath(directory.filePath)
-        queue.recordScanFiles(rootJobId, before.toList(), current.map { it.id })
-        val newLinks = current.filter { it.id !in before }
+        val inDirectory = mediaLinkDao.findByBasePath(directory.filePath)
+        // Files in other directories that took over the title of a removed one.
+        val others = (result as? MediaScanResult.Success)
+            ?.mediaLinks
+            ?.existingIds
+            .orEmpty()
+            .map(::MediaLinkId)
+            .minus(inDirectory.map { it.id }.toSet())
+            .let { if (it.isEmpty()) emptyList() else mediaLinkDao.findByIds(it) }
+            .filter { it.lifecycleState == LifecycleState.NEW.name }
+        val current = inDirectory + others
+        // New and replaced files, also those of an earlier scan that was interrupted before they were processed.
+        val (unprocessed, processed) = current.partition {
+            // A replaced file can have another state when the old one was still processed.
+            // The time of a moved file can change with its disk.
+            val old = before[it.id]?.takeIf { old -> old.modifiedAt != null && old.filePath == it.filePath }
+            val isReplaced = it.descriptor.isMediaFileLink() && old != null && old.version != it.version
+            it.type == MediaLinkType.LOCAL && (it.lifecycleState == LifecycleState.NEW.name || isReplaced)
+        }
+        val finished = before.keys + processed.map { it.id } - unprocessed.map { it.id }.toSet()
+        queue.recordScanFiles(rootJobId, finished.toList(), current.map { it.id })
 
-        newLinks.forEach { link ->
+        identify(unprocessed, directory, rootJobId, trigger)
+        linkSupplementaryFiles(current)
+        return WorkerOutcome.Success(JobResult.None)
+    }
+
+    private suspend fun identify(
+        links: List<MediaLink>,
+        directory: Directory,
+        rootJobId: JobId,
+        trigger: JobTrigger,
+    ) {
+        links.forEach { link ->
             mediaLinkDao.setLifecycleState(link.id, LifecycleState.SCANNED)
             lifecycle.emit(LifecycleEvent.Discovered(link.id))
             // Fan out per-link IDENTIFY jobs. Path is best-effort; the
@@ -230,16 +279,25 @@ class Discoverer(
                 ),
             )
         }
+    }
 
-        // Covers files added after their video was processed and repairs wrong links.
-        current
+    /** Covers files added after their video was processed and repairs wrong links. */
+    private suspend fun linkSupplementaryFiles(links: List<MediaLink>) {
+        links
             .filterNot { it.descriptor.isMediaFileLink() }
             .map { it.directoryId }
             .distinct()
             .forEach { SupplementaryFileLinker.linkDirectory(libraryDao, mediaLinkDao, it) }
-
-        return WorkerOutcome.Success(JobResult.None)
     }
 
+    /** The size and time of the file, without a time it wasn't scanned since that is stored. */
+    private val MediaLink.version: Pair<Long?, Long?>
+        get() = sizeBytes to modifiedAt
+
     private fun minimalLibraryPath(libraryId: LibraryId): String = "/${libraryId.value}"
+
+    private companion object {
+        /** How many files are loaded with one query. */
+        const val MAX_LINKS = 500
+    }
 }

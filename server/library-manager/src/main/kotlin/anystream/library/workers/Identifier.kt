@@ -44,6 +44,7 @@ import anystream.library.jobs.encode
 import anystream.media.file.MovieFileNameParser
 import anystream.media.file.ParsedFileNameResult
 import anystream.media.file.TvFileNameParser
+import anystream.media.scanner.MediaFileScanner
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.api.ProviderQuery
 import anystream.models.Descriptor
@@ -86,6 +87,7 @@ class Identifier(
     private val core: CoreMetadataService,
     private val fs: FileSystem,
     private val lifecycle: LifecyclePublisher,
+    private val scanner: MediaFileScanner,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val movieParser = MovieFileNameParser()
@@ -507,6 +509,8 @@ class Identifier(
                 rootMetadataId = rootId,
             ),
         )
+        // The file can be a better version of one that was deleted.
+        scanner.movePositionsOfMissing(targetId)
         mediaLinkDao.setLifecycleState(link.id, LifecycleState.MATCHED)
         lifecycle.emit(LifecycleEvent.Identified(link.id, targetId))
         queue.submit(

@@ -20,22 +20,27 @@ package anystream.library.workers
 import anystream.commands.WorkerOutcome
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
+import anystream.db.MediaLinkVersion
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.pojos.toMediaLink
+import anystream.library.jobs.JobResult
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.testNewJobRow
 import anystream.media.analyzer.MediaFileAnalyzer
 import anystream.models.Descriptor
+import anystream.models.ItemChangeKind
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
 import anystream.models.ProblemCode
 import anystream.models.Stage
 import com.github.kokorin.jaffree.JaffreeException
+import com.github.kokorin.jaffree.StreamType
 import com.github.kokorin.jaffree.ffprobe.FFprobe
+import com.github.kokorin.jaffree.ffprobe.Stream
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldHaveSize
@@ -43,7 +48,10 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.runBlocking
 import org.jooq.DSLContext
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectory
@@ -171,6 +179,51 @@ class AnalyzerTest :
             val (outcome, state) = analyzeBroken(exists = true)
             outcome.shouldBeInstanceOf<WorkerOutcome.Failure.Problem>().code shouldBe ProblemCode.PROBE_FAILED
             state shouldBe LifecycleState.FAILED
+        }
+
+        test("a file that was ready before is reported as updated, and read again when it is replaced meanwhile") {
+            libraryDao.insertDefaultLibraries().shouldBeTrue()
+            val folder = createTempDirectory("analyzer-test-")
+            try {
+                val root = libraryDao.insertDirectory(null, libraryDao.fetchLibraries().first().id, folder.absolutePathString())
+                val file = folder.resolve("Movie (2000).mkv").apply { writeText("video") }
+                val link = file.toMediaLink(MediaKind.MOVIE, Descriptor.VIDEO, root.id).copy(sizeBytes = 5, modifiedAt = 1)
+                mediaLinkDao.insertLink(link).shouldBeTrue()
+                mediaLinkDao.setLifecycleState(link.id, LifecycleState.READY)
+                val ffprobe = mockk<FFprobe>(relaxed = true)
+                val stream = mockk<Stream>(relaxed = true) {
+                    every { codecType } returns StreamType.VIDEO
+                    every { codecName } returns "h264"
+                }
+                val queue = SqliteJobQueue(SqliteJobDao(db))
+                val worker = Analyzer(MediaFileAnalyzer({ ffprobe }, mediaLinkDao), mediaLinkDao, queue, LifecyclePublisher())
+
+                val isReplaced = AtomicBoolean()
+                every { ffprobe.execute() } answers {
+                    if (!isReplaced.getAndSet(true)) runBlocking { mediaLinkDao.replaceFile(MediaLinkVersion(link.id, 6, 2)) }
+                    mockk(relaxed = true) { every { streams } returns listOf(stream) }
+                }
+                queue.submit(
+                    testNewJobRow(
+                        stage = Stage.ANALYZE,
+                        targetKind = TargetKind.MEDIA_LINK,
+                        targetId = link.id.value,
+                        targetPath = "/x/${link.id.value}",
+                        nextAttemptAt = 0,
+                    ),
+                )
+                val outcome = worker.run(queue.claimNext(Stage.ANALYZE, "test")!!)
+
+                outcome
+                    .shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+                    .value.change
+                    ?.kind shouldBe ItemChangeKind.ANALYZED
+                // Video, audio and subtitles of both files.
+                verify(exactly = 6) { ffprobe.execute() }
+                mediaLinkDao.countStreamDetails(link.id) shouldBe 1
+            } finally {
+                folder.deleteRecursively()
+            }
         }
 
         test("a missing file is FAILED") {

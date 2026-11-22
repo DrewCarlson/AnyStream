@@ -20,6 +20,7 @@ package anystream.library.jobs
 import anystream.commands.JobId
 import anystream.db.hasProblem
 import anystream.db.isBroken
+import anystream.db.isPresent
 import anystream.db.isUnmatched
 import anystream.db.tables.records.JobRecord
 import anystream.db.tables.records.MediaLinkProblemRecord
@@ -825,7 +826,7 @@ class SqliteJobDao(
         directoryId: anystream.models.DirectoryId?,
         problem: ProblemCode?,
     ): List<ItemSummaryRow> {
-        var condition = DSL.noCondition()
+        var condition = isPresent()
         if (libraryId != null) condition = condition.and(DIRECTORY.LIBRARY_ID.eq(libraryId))
         if (state != null) condition = condition.and(MEDIA_LINK.LIFECYCLE_STATE.eq(state.name))
         if (directoryId != null) condition = condition.and(folderCondition(directoryId) ?: return emptyList())
@@ -940,7 +941,7 @@ class SqliteJobDao(
         libraryId: LibraryId?,
         directoryId: DirectoryId?,
     ): Map<ProblemCode, Int> {
-        var condition = DSL.noCondition()
+        var condition = isPresent()
         if (libraryId != null) condition = condition.and(DIRECTORY.LIBRARY_ID.eq(libraryId))
         if (directoryId != null) condition = condition.and(folderCondition(directoryId) ?: return emptyMap())
         return db

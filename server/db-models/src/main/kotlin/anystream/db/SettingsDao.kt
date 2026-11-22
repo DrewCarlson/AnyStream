@@ -24,6 +24,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.serialization.json.Json
 import org.jooq.DSLContext
+import kotlin.time.Duration
 
 /** Reads the values that administrators can change, the default is used for missing and invalid ones. */
 @SingleIn(ServerScope::class)
@@ -46,13 +47,23 @@ class SettingsDao(
         default: String,
     ): String = find(key) ?: default
 
-    private suspend inline fun <reified T> find(key: String): T? {
-        val value = db
+    /** Reads values like `24h`, and `0`. */
+    suspend fun getDuration(
+        key: String,
+        default: Duration,
+    ): Duration {
+        val value = read(key)?.trim()?.trim('"') ?: return default
+        return if (value == "0") Duration.ZERO else Duration.parseOrNull(value) ?: default
+    }
+
+    private suspend inline fun <reified T> find(key: String): T? =
+        read(key)?.let { runCatching { Json.decodeFromString<T>(it) }.getOrNull() }
+
+    private suspend fun read(key: String): String? =
+        db
             .select(SETTING.VALUE)
             .from(SETTING)
             .where(SETTING.KEY.eq(key))
             .awaitFirstOrNull()
             ?.value1()
-        return value?.let { runCatching { Json.decodeFromString<T>(it) }.getOrNull() }
-    }
 }

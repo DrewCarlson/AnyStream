@@ -85,6 +85,30 @@ Use language codes to indicate the subtitle language:
       /../Movies/Primer (2004)/Primer (2004).en.srt
       /../Movies/Primer (2004)/Primer (2004).es.srt
 
+## Deleted, Moved and Replaced Files
+
+AnyStream watches the library folders and also scans them once a day, for changes that couldn't be noticed, for example
+on network drives. Change **Scan interval** in the system settings to do that more or less often.
+
+- **Deleted files** are hidden at once. When they come back they are shown again, with their title and playback
+  positions. Otherwise their entries and positions are removed after 30 days, which can be changed with **Days to keep
+  missing files**. What you have watched is always kept.
+- **Moved and renamed files** keep their title and playback positions, also in another library folder of the server. They
+  are recognized by their size and modification time, so nothing is recognized when several files share both. An episode
+  that gets another number is matched again.
+- **Replaced files** with the same name keep their title and playback positions. Their audio and subtitle tracks are read
+  again. A better version with another name is matched like a new file, and gets the positions of the file it replaces.
+
+To move a library to another disk, add the new folder and wait until it is scanned before you remove the old one. Titles
+and positions of the files in the old folder are lost when it is removed first.
+
+Nothing is hidden when a library folder is missing or empty, because its disk is probably disconnected. When a disk inside
+of a library folder is disconnected, its files are hidden until it is connected again, and are not removed after 30
+days. Servers on Windows can't tell that, turn the removal off there when you use such disks.
+
+**Settings > Libraries** shows the number of missing files of each library. Select it to list the files and to remove them
+earlier. Connect all disks before, files of a disk inside of a library folder are removed too.
+
 ## Browsing
 
 Movie and TV libraries can be sorted by title, date added, release date and rating, movies also by length. Filters limit

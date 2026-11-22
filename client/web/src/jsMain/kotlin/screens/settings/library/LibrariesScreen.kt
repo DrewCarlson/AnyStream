@@ -144,6 +144,11 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
                         ?.folders
                         .orEmpty()
                     anystream.components.activity.LibraryReadiness(folders)
+                    MissingFiles(
+                        library = library,
+                        refreshKey = folders.map { it.lastScanCompletedAt },
+                        onRemoved = { refreshToken += 1 },
+                    )
                     Div({ classes("as-library-folder-list") }) {
                         if (folders.isEmpty()) P { Text("Use Manage folders to add a folder.") }
                         folders.forEach { folder ->

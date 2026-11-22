@@ -20,6 +20,7 @@ package anystream.routes
 import anystream.data.MetadataDbQueries
 import anystream.di.ServerScope
 import anystream.library.LibraryCoordinator
+import anystream.library.LibraryMaintenance
 import anystream.library.LibraryReader
 import anystream.models.DirectoryId
 import anystream.models.LibraryFilters
@@ -57,6 +58,7 @@ class LibraryRoutes(
     private val libraryReader: LibraryReader,
     private val coordinator: LibraryCoordinator,
     private val queries: MetadataDbQueries,
+    private val maintenance: LibraryMaintenance,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/library") {
@@ -85,6 +87,11 @@ class LibraryRoutes(
                         put { addLibraryFolder() }
 
                         get("/scan") { getScanLibrary() }
+
+                        route("/missing") {
+                            get { getMissingFiles() }
+                            delete { deleteMissingFiles() }
+                        }
                     }
                 }
             }
@@ -138,6 +145,18 @@ class LibraryRoutes(
                 ?.let(::LibraryId)
                 ?: return call.respond(NotFound)
         call.respond(libraryReader.getLibraryRootDirectories(libraryId))
+    }
+
+    suspend fun RoutingContext.getMissingFiles() {
+        val libraryId = LibraryId(call.parameters["libraryId"] ?: return call.respond(NotFound))
+        if (libraryReader.getLibrary(libraryId) == null) return call.respond(NotFound)
+        call.respond(maintenance.findMissingFiles(libraryId))
+    }
+
+    suspend fun RoutingContext.deleteMissingFiles() {
+        val libraryId = LibraryId(call.parameters["libraryId"] ?: return call.respond(NotFound))
+        if (libraryReader.getLibrary(libraryId) == null) return call.respond(NotFound)
+        call.respond(maintenance.removeMissingFiles(libraryId))
     }
 
     suspend fun RoutingContext.getScanLibraryDirectory() {

@@ -38,6 +38,9 @@ fun LibraryModal(
     }) {
         Div({
             classes("as-modal", "d-flex", "flex-column")
+            attr("role", "dialog")
+            attr("aria-modal", "true")
+            attr("aria-label", title)
             style { maxWidth(width.px) }
             onClick { it.stopPropagation() }
         }) {

@@ -36,6 +36,16 @@
   > div { transition: width .2s; }
 }
 .as-library-readiness-caption { color: rgba(255, 255, 255, .4); font-size: 12px; margin-top: 8px; }
+.as-library-missing {
+  padding: 0 22px 20px;
+  button { font-size: 12px; padding: 7px 12px; min-height: 40px; }
+}
+.as-missing-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  li { padding: 10px 0; border-top: 1px solid var(--bs-border-color); overflow-wrap: anywhere; }
+}
 .as-library-folder-list {
   display: grid;
   gap: 10px;
@@ -81,6 +91,7 @@ button.as-folder-status-name:hover { color: white; text-decoration: underline; }
 @media (max-width: 600px) {
   .as-library-heading { padding: 16px 14px 0; gap: 10px; }
   .as-library-readiness { padding: 16px 14px; }
+  .as-library-missing { padding: 0 14px 16px; }
   .as-library-folder-list { padding: 0 8px 8px; }
   .as-folder-status { padding: 14px; }
   .as-folder-status-heading { gap: 9px; }

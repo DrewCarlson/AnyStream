@@ -25,8 +25,12 @@ import anystream.models.DirectoryId
 import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.MediaKind
+import anystream.models.MediaLinkId
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.api.MissingFile
+import anystream.models.api.MissingFilesResponse
+import anystream.models.api.RemoveMissingFilesResponse
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -35,6 +39,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.fullPath
 import io.ktor.http.headersOf
@@ -94,6 +99,19 @@ class LibraryApiClientTest :
                 .matchFor(anystream.models.MediaLinkId("file-1"), "wire:movie:1")
                 .shouldBeInstanceOf<CommandAcceptance.Accepted>()
             engine.requestHistory[1].url.fullPath shouldBe "/api/medialink/file-1/matches"
+        }
+
+        test("missing files are listed and removed for a library") {
+            val missing = MissingFilesResponse(listOf(MissingFile(MediaLinkId("a"), "/a.mkv", 1)), total = 1, keptDays = 30)
+            val removed = RemoveMissingFilesResponse(removed = 1, kept = 0)
+            val (core, engine) = fakeCore { request ->
+                respondJson(if (request.method == HttpMethod.Delete) json.encodeToString(removed) else json.encodeToString(missing))
+            }
+            val library = LibraryApiClient(core, sessionDataStoreOf())
+
+            library.getMissingFiles(LibraryId("movies")) shouldBe missing
+            library.removeMissingFiles(LibraryId("movies")) shouldBe removed
+            engine.requestHistory.map { it.url.fullPath }.distinct() shouldBe listOf("/api/library/movies/missing")
         }
 
         test("the stored library list is replaced by the server list") {

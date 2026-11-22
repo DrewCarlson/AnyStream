@@ -176,6 +176,7 @@ class WorkerSupervisorTest :
                     core = core,
                     fs = fs,
                     lifecycle = publisher,
+                    scanner = scanner,
                 )
                 val analyzer = Analyzer(analyzerImpl, mediaLinkDao, queue, publisher)
                 val enricher = Enricher(mediaLinkDao, libraryDao, queue, publisher, mediaChangeNotifier)

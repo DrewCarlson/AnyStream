@@ -22,6 +22,8 @@ import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
 import anystream.db.MetadataDao
+import anystream.db.PlaybackStatesDao
+import anystream.db.TestLibrary
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
@@ -36,8 +38,10 @@ import anystream.library.jobs.TargetKind
 import anystream.library.jobs.encode
 import anystream.library.jobs.stubJobScopeResolver
 import anystream.library.jobs.testNewJobRow
+import anystream.library.observability.testMediaChangeNotifier
 import anystream.library.policy.PolicyResolver
 import anystream.library.policy.SqliteCommandPolicyDao
+import anystream.media.scanner.MediaFileScanner
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.DatabaseSettingsLookup
 import anystream.metadata.core.MetadataWriter
@@ -79,6 +83,7 @@ import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createDirectory
 import kotlin.io.path.createFile
+import kotlin.io.path.deleteExisting
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -146,6 +151,7 @@ class IdentifierTest :
                 core = core,
                 fs = fs,
                 lifecycle = LifecyclePublisher(),
+                scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs, testMediaChangeNotifier()),
             )
             return Triple(identifier, jobDao, queue)
         }
@@ -1736,5 +1742,22 @@ class IdentifierTest :
             SqliteJobDao(db)
                 .listByTarget(TargetKind.MEDIA_LINK.name, file.value)
                 .count { it.stage == Stage.ANALYZE } shouldBe 1
+        }
+
+        test("a better version with another name gets the position of the deleted file") {
+            seedShow("Dark", "wire:tv:1")
+            val library = TestLibrary(db)
+            val user = library.addUser("user")
+            val old = seedEpisodeFile("/tv/Dark/Dark.S01E01.WEBDL-1080p.mkv")
+            identify(old)
+            val episode = mediaLinkDao.findById(old)!!.metadataId.shouldNotBeNull()
+            library.addPosition(user, episode)
+
+            val better = seedEpisodeFile("/tv/Dark/Dark.S01E01.Bluray-2160p.mkv")
+            fs.getPath("/tv/Dark/Dark.S01E01.WEBDL-1080p.mkv").deleteExisting()
+            mediaLinkDao.markMissing(listOf("/tv/Dark/Dark.S01E01.WEBDL-1080p.mkv"), 1)
+            identify(better)
+
+            PlaybackStatesDao(db).findByUserIdAndMetadataId(user, episode).shouldNotBeNull().mediaLinkId shouldBe better
         }
     })

@@ -201,7 +201,7 @@ class MediaFileScannerTest :
                 )
         }
 
-        test("scan - MOVIE prune deleted files") {
+        test("scan - MOVIE hides deleted files") {
             libraryDao.insertDefaultLibraries().shouldBeTrue()
 
             val movieLibrary = libraryDao
@@ -238,8 +238,11 @@ class MediaFileScannerTest :
                 .removedIds
                 .shouldContainExactlyInAnyOrder(deletedMovieVideoMediaLinks.map { it.id.value })
 
+            // It still contains the missing files.
             folderDeleteResult.directories
                 .removedIds
-                .shouldContainExactly(deletedMovieDirectoryRecord.id.value)
+                .shouldBeEmpty()
+            mediaLinkDao.findByBasePath(deletedMovieDirectoryPath).shouldBeEmpty()
+            mediaLinkDao.findMissing().map { it.id } shouldContainExactlyInAnyOrder deletedMovieVideoMediaLinks.map { it.id }
         }
     })

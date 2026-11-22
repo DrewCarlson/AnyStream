@@ -21,6 +21,7 @@ import anystream.db.MetadataDao
 import anystream.db.PLAYABLE_DESCRIPTORS
 import anystream.db.PlaybackStatesDao
 import anystream.db.WatchedMediaDao
+import anystream.db.isPresent
 import anystream.db.tables.MetadataTable
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
@@ -49,7 +50,7 @@ internal fun hasFile(metadataId: Field<MetadataId?>): Condition =
     exists(
         selectOne()
             .from(MEDIA_LINK)
-            .where(MEDIA_LINK.METADATA_ID.eq(metadataId), MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS)),
+            .where(MEDIA_LINK.METADATA_ID.eq(metadataId), MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS), isPresent()),
     )
 
 internal fun MetadataTable.isRegularEpisode(): Condition = MEDIA_TYPE.eq(MediaType.TV_EPISODE).and(PARENT_INDEX.ne(0))

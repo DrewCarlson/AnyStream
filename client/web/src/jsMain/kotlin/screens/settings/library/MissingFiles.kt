@@ -1,0 +1,126 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.screens.settings.library
+
+import androidx.compose.runtime.*
+import anystream.LocalAnyStreamClient
+import anystream.components.LocalToaster
+import anystream.components.ToastLevel
+import anystream.models.Library
+import anystream.models.api.MissingFile
+import anystream.models.api.MissingFilesResponse
+import anystream.util.relativeTimeAgo
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.web.dom.*
+
+/** Shows how many files of the [library] are gone from the disk, loaded again with each [refreshKey]. */
+@Composable
+fun MissingFiles(
+    library: Library,
+    refreshKey: Any?,
+    onRemoved: () -> Unit,
+) {
+    val client = LocalAnyStreamClient.current
+    val toaster = LocalToaster.current
+    val scope = rememberCoroutineScope()
+    var missing by remember(library.id) { mutableStateOf<MissingFilesResponse?>(null) }
+    var isOpen by remember(library.id) { mutableStateOf(false) }
+    var isRemoving by remember(library.id) { mutableStateOf(false) }
+
+    LaunchedEffect(library.id, refreshKey) {
+        try {
+            missing = client.library.getMissingFiles(library.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keeps what was loaded before.
+        }
+    }
+
+    val current = missing?.takeIf { it.total > 0 } ?: return
+    Div({ classes("as-library-missing") }) {
+        Button({
+            classes("as-btn-secondary")
+            onClick { isOpen = true }
+        }) { Text(missingFilesLabel(current.total)) }
+    }
+    if (!isOpen) return
+
+    LibraryModal(
+        title = missingFilesLabel(current.total),
+        subtitle = library.name,
+        onClose = { isOpen = false },
+        footer = {
+            SecondaryButton("Close") { isOpen = false }
+            PrimaryButton(if (isRemoving) "Removing..." else "Remove from library", enabled = !isRemoving) {
+                isRemoving = true
+                scope.launch {
+                    try {
+                        val result = client.library.removeMissingFiles(library.id)
+                        toaster.show(
+                            "Removed ${filesLabel(result.removed)}",
+                            if (result.kept > 0) ToastLevel.Warning else ToastLevel.Success,
+                            "${filesLabel(result.kept)} kept, they exist again or their folder can't be read."
+                                .takeIf { result.kept > 0 },
+                        )
+                        isOpen = false
+                        missing = client.library.getMissingFiles(library.id)
+                        onRemoved()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        toaster.show("Couldn't remove the missing files", ToastLevel.Error, "Try again later.")
+                    } finally {
+                        isRemoving = false
+                    }
+                }
+            }
+        },
+    ) {
+        P {
+            Text(
+                "These files are gone from the disk and hidden in the library. They return with their playback positions when a scan finds them again. ",
+            )
+            Text("If their disk is only disconnected, connect it and scan the library instead of removing them.")
+        }
+        P {
+            if (current.keptDays > 0) Text("Files that don't return are removed after ${current.keptDays} days. ")
+            Text("Removing them deletes their playback positions, but not what was watched.")
+        }
+        Ul({ classes("as-missing-files") }) {
+            current.files.forEach { file ->
+                key(file.id.value) { MissingFileItem(file) }
+            }
+        }
+        if (current.total > current.files.size) P { Text("And ${current.total - current.files.size} more.") }
+    }
+}
+
+@Composable
+private fun MissingFileItem(file: MissingFile) {
+    Li {
+        Div { Text(file.title ?: file.path.substringAfterLast('/').substringAfterLast('\\')) }
+        Div({ classes("as-folder-status-path") }) { Text(file.path) }
+        Div({ classes("as-folder-status-path") }) { Text("Disappeared ${relativeTimeAgo(file.missingSince)}") }
+    }
+}
+
+private fun filesLabel(count: Int): String = if (count == 1) "1 file" else "$count files"
+
+private fun missingFilesLabel(count: Int): String = if (count == 1) "1 missing file" else "$count missing files"

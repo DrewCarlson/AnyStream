@@ -20,6 +20,7 @@ package anystream.media.scanner
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
+import anystream.db.MediaLinkVersion
 import anystream.db.pojos.toMediaLink
 import anystream.di.ServerScope
 import anystream.library.observability.MediaChangeNotifier
@@ -29,10 +30,13 @@ import anystream.media.VIDEO_EXTENSIONS
 import anystream.media.processor.SupplementaryFileLinker
 import anystream.models.Descriptor
 import anystream.models.Directory
+import anystream.models.DirectoryId
+import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
+import anystream.models.MediaLinkType
 import anystream.models.MetadataId
 import anystream.models.api.ContentIdContainer
 import anystream.models.api.MediaScanResult
@@ -41,11 +45,16 @@ import anystream.models.backend.MediaScannerState
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.*
 import org.slf4j.LoggerFactory
+import java.io.IOException
+import java.nio.file.DirectoryIteratorException
 import java.nio.file.FileSystem
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
 import kotlin.io.path.*
 
 @SingleIn(ServerScope::class)
@@ -64,6 +73,14 @@ class MediaFileScanner(
         private val AUDIOBOOK_MUSIC_DESCRIPTOR_EXTENSION_MAP = mapOf(
             AUDIO_EXTENSIONS to Descriptor.AUDIO,
         )
+
+        /** How many files are loaded with one query. */
+        private const val MAX_LINKS = 500
+    }
+
+    /** Whether two existing paths are on different disks, false when the file system doesn't tell. */
+    internal var isOnOtherDisk: (Path, Path) -> Boolean = { path, other ->
+        runCatching { path.getAttribute("unix:dev") != other.getAttribute("unix:dev") }.getOrDefault(false)
     }
 
     private val logger = LoggerFactory.getLogger(this::class.java)
@@ -95,10 +112,13 @@ class MediaFileScanner(
             return MediaScanResult.ErrorAbsolutePathRequired
         }
 
-        return if (path.isDirectory()) {
-            scanDirectory(path, directory = null, parentDirectory = null)
-        } else {
-            scanFile(path, directory = null)
+        if (path.isDirectory()) return scanDirectory(path, directory = null, parentDirectory = null)
+        if (path.notExists() && mediaLinkDao.findByFilePath(path.absolutePathString()) != null) return hideMissingPath(path)
+        val attributes = path.readAttributesOrNull() ?: return MediaScanResult.ErrorFileNotFound
+        val directory = libraryDao.fetchDirectoryByPath(path.parent.absolutePathString())
+            ?: return MediaScanResult.ErrorNotInLibrary
+        return DirectoryScan(directory, mediaLinkDao.findAllInDirectory(directory.id)).run {
+            scanFile(path, attributes).also { saveKnownFiles() }
         }
     }
 
@@ -131,11 +151,10 @@ class MediaFileScanner(
     ): MediaScanResult {
         require(path.isAbsolute) { "scanDirectory path must be absolute: $path" }
 
-        if (path.exists()) {
-            require(path.isDirectory()) { "scanDirectory path must be directory: $path" }
-        } else {
-            return pruneMissingPath(path)
-        }
+        if (path.notExists()) return hideMissingPath(path)
+        // Whether it exists is unknown when its disk doesn't answer.
+        if (!path.exists()) return MediaScanResult.ErrorFileNotFound
+        require(path.isDirectory()) { "scanDirectory path must be directory: $path" }
 
         val scanName = if (parentDirectory == null) {
             path.name
@@ -143,7 +162,18 @@ class MediaFileScanner(
             "${path.parent.name} > ${path.name}"
         }
         addIdOrSetActiveState(scanName)
+        return try {
+            scanExistingDirectory(path, directory, parentDirectory)
+        } finally {
+            removeIdOrIdleState(scanName)
+        }
+    }
 
+    private suspend fun scanExistingDirectory(
+        path: Path,
+        directory: Directory?,
+        parentDirectory: Directory?,
+    ): MediaScanResult {
         val startedMessage = if (parentDirectory == null) {
             MediaScannerMessage.ScanDirectoryStarted(path.name, path.absolutePathString())
         } else {
@@ -176,19 +206,41 @@ class MediaFileScanner(
                 newDirectory
             }
 
-        // TODO: currently only returns information when sub results are successful.
-        //  modify this to propagate any errors and include any affected ids in error cases.
-        //  this also applies to the pruning process which is done above.
-        val subResults =
-            path
-                .listDirectoryEntries()
-                .map { childPath ->
-                    if (childPath.isDirectory()) {
-                        scanDirectory(childPath, null, directoryDb)
-                    } else {
-                        scanFile(childPath, directoryDb)
-                    }
-                }.filterIsInstance<MediaScanResult.Success>()
+        // Read before the directory, so that files added by another scan meanwhile aren't taken for missing ones.
+        val scan = DirectoryScan(directoryDb, mediaLinkDao.findAllInDirectory(directoryDb.id))
+        val knownDirectories = libraryDao.fetchChildDirectories(directoryDb.id)
+        val children = path.listOrNull() ?: return MediaScanResult.ErrorFileNotFound
+        val isRoot = directoryDb.parentId == null
+        if (isRoot && !path.isAvailable() && mediaLinkDao.findByBasePath(pathString).isNotEmpty()) {
+            logger.warn("Library root {} is empty, keeping its records", path)
+            return MediaScanResult.ErrorFileNotFound
+        }
+
+        val isMounted = isOnOtherDisk(path, if (isRoot) path.root else path.parent)
+        // Before the files, so that they are never removed when the disk is disconnected later.
+        if (isMounted && directoryDb.isMounted != true) libraryDao.setMounted(directoryDb.id, true)
+
+        // Only what could be read is returned, files below directories that couldn't be are left as they are.
+        val subResults = children
+            .map { childPath ->
+                val attributes = childPath.readAttributesOrNull()
+                when {
+                    attributes == null -> MediaScanResult.ErrorFileNotFound
+                    attributes.isDirectory -> scanDirectory(childPath, null, directoryDb)
+                    else -> scan.scanFile(childPath, attributes)
+                }
+            }.filterIsInstance<MediaScanResult.Success>()
+        scan.saveKnownFiles()
+
+        // Without any known file, the disk is disconnected.
+        if (!isMounted && directoryDb.isMounted == true && subResults.any { it.mediaLinks.existingIds.isNotEmpty() }) {
+            libraryDao.setMounted(directoryDb.id, false)
+        }
+
+        val listedPaths = children.map { it.absolutePathString() }.toSet()
+        val missingFiles = scan.files.keys.filter { it !in listedPaths && fs.getPath(it).parent == path }
+        val missingDirectories = knownDirectories.map(Directory::filePath).filter { it !in listedPaths }
+        val removed = hideMissing(path, missingFiles, missingDirectories)
 
         val message = if (parentDirectory == null) {
             MediaScannerMessage.ScanDirectoryCompleted(directoryDb)
@@ -196,16 +248,18 @@ class MediaFileScanner(
             MediaScannerMessage.ScanDirectoryCompleted(parentDirectory, directoryDb)
         }
         messageQueue.emit(message)
-        removeIdOrIdleState(scanName)
 
         return MediaScanResult
             .Success(
                 directories = resultIdContainer,
                 mediaLinks = ContentIdContainer.EMPTY,
-            ).merge(subResults)
+            ).merge(subResults + removed)
     }
 
-    /** Remove the records of [directory] and everything below it, leaving files on disk. */
+    /**
+     * Remove the records of [directory] and everything below it, leaving files on disk. Those with a copy elsewhere
+     * are merged with it, the existing ids of the result are these copies.
+     */
     suspend fun remove(directory: Directory): MediaScanResult.Success {
         val result = pruneAllPathRecords(fs.getPath(directory.filePath))
         // The stored path may not be normalized.
@@ -215,6 +269,7 @@ class MediaFileScanner(
 
     /** Remove the record of one file, leaving it on disk. */
     suspend fun remove(mediaLink: MediaLink) {
+        movePositions(listOf(mediaLink))
         if (mediaLinkDao.deleteById(mediaLink.id)) _removedLinks.emit(mediaLink.id)
         mediaLink.metadataId?.let { metadataId ->
             // Subtitles and images alone would keep the title in the library.
@@ -232,35 +287,219 @@ class MediaFileScanner(
         rootId: MetadataId,
         libraryId: LibraryId,
     ) {
-        if (mediaLinkDao.findByRootMetadataIds(listOf(rootId)).isEmpty()) {
-            mediaChangeNotifier.itemRemoved(libraryId)
-        }
+        if (!hasMedia(rootId)) mediaChangeNotifier.itemRemoved(libraryId)
     }
 
-    /** Prune the records of a missing [path], unless its library root is unavailable. */
-    private suspend fun pruneMissingPath(path: Path): MediaScanResult {
-        val root = libraryDao
-            .fetchLibraryRootDirectories()
-            .map { fs.getPath(it.filePath) }
-            .filter(path::startsWith)
-            .maxByOrNull { it.nameCount }
+    private suspend fun hasMedia(rootId: MetadataId): Boolean =
+        mediaLinkDao.findByRootMetadataIds(listOf(rootId)).any { it.descriptor.isMediaFileLink() }
+
+    /** Hide the records of a missing [path], unless its library root is unavailable. */
+    private suspend fun hideMissingPath(path: Path): MediaScanResult {
+        val root = findRoot(path)
         if (root != null && (path == root || !root.isAvailable())) {
             logger.warn("Library root {} is unavailable, keeping records for {}", root, path)
             return MediaScanResult.ErrorFileNotFound
         }
-        return pruneAllPathRecords(path)
+        return hideMissing(path, emptyList(), listOf(path.absolutePathString()))
     }
 
-    /** Unmounting usually leaves an empty mount point behind. */
-    private fun Path.isAvailable(): Boolean = runCatching { isDirectory() && listDirectoryEntries().isNotEmpty() }.getOrDefault(false)
+    /** Hide [files] and everything in [directories] that are missing from [path]. */
+    private suspend fun hideMissing(
+        path: Path,
+        files: List<String>,
+        directories: List<String>,
+    ): MediaScanResult.Success {
+        val nothing = MediaScanResult.Success(ContentIdContainer.EMPTY, ContentIdContainer.EMPTY)
+        if (files.isEmpty() && directories.isEmpty()) return nothing
+        // The disk can be disconnected while its files are scanned.
+        if (findRoot(path)?.isAvailable() == false) return nothing
+        val nestedRoots = nestedRoots(path)
+        val nestedFiles = directories
+            .flatMap { mediaLinkDao.findByBasePath(it, nestedRoots) }
+            .mapNotNull(MediaLink::filePath)
+        val mediaLinks = hideMissing(files + nestedFiles)
+        val removedDirectories = directories.flatMap { libraryDao.deleteEmptyDirectories(it, nestedRoots) }
+        return MediaScanResult.Success(
+            directories = ContentIdContainer(removedIds = removedDirectories.map { it.value }),
+            mediaLinks = mediaLinks,
+        )
+    }
 
-    private suspend fun pruneAllPathRecords(path: Path): MediaScanResult.Success {
-        val pathString = path.absolutePathString()
-        val nestedRoots = libraryDao
+    /**
+     * Hide the files at [paths] that weren't missing before. Records with a copy of the same file are merged with it,
+     * the existing ids of the result are these copies.
+     */
+    private suspend fun hideMissing(paths: List<String>): ContentIdContainer {
+        if (paths.isEmpty()) return ContentIdContainer.EMPTY
+        val removed = mediaLinkDao.markMissing(paths, System.currentTimeMillis())
+        val links = removed.chunked(MAX_LINKS).flatMap { mediaLinkDao.findByIds(it) }
+        links
+            .distinctBy(MediaLink::rootMetadataId)
+            .forEach { link ->
+                val libraryId = libraryDao.fetchDirectory(link.directoryId)?.libraryId
+                if (libraryId != null) link.rootMetadataId?.let { notifyIfRemoved(it, libraryId) }
+            }
+        val disconnected = findDisconnected(includeMounts = true)
+        val deleted = links.filter { it.isDeleted(disconnected) }
+        val copies = deleted.mapNotNull { mergeWithCopy(it) }
+        movePositions(deleted)
+        return ContentIdContainer(
+            removedIds = removed.map { it.value },
+            existingIds = copies.map { it.id.value },
+        )
+    }
+
+    /** Merges [link] with the only copy of its file, which is returned. */
+    private suspend fun mergeWithCopy(
+        link: MediaLink,
+        excludedIds: Set<MediaLinkId> = emptySet(),
+    ): MediaLink? =
+        mediaLinkDao
+            .findSameVersion(link)
+            .filter { it.missingSince == null && it.id !in excludedIds && it.exists() }
+            .singleVersionOf(link)
+            ?.takeIf { merge(link, it) }
+
+    /** The one with exactly the time of [link], or the only one. Not every disk stores times as precisely. */
+    private fun List<MediaLink>.singleVersionOf(link: MediaLink): MediaLink? =
+        singleOrNull { it.modifiedAt == link.modifiedAt } ?: singleOrNull()
+
+    private fun MediaLink.exists(): Boolean = filePath?.let { fs.getPath(it).exists() } == true
+
+    /** Gives the positions in [removed] files to the newest other file with the same title, like a better version. */
+    private suspend fun movePositions(removed: List<MediaLink>) {
+        val removedIds = removed.map(MediaLink::id).toSet()
+        for (link in removed) {
+            val titleId = link.metadataId?.takeIf { link.descriptor.isMediaFileLink() } ?: continue
+            mediaLinkDao
+                .findByMetadataId(titleId)
+                .filter { it.descriptor.isMediaFileLink() && it.id !in removedIds && it.exists() }
+                .sortedByDescending(MediaLink::createdAt)
+                .firstOrNull { mediaLinkDao.movePositions(link.id, it.id) }
+        }
+    }
+
+    /** Gives the positions in deleted files of the movie or episode [titleId] to one that exists. */
+    suspend fun movePositionsOfMissing(titleId: MetadataId) {
+        val missing = mediaLinkDao.findMissingByMetadataId(titleId)
+        if (missing.isEmpty()) return
+        val disconnected = findDisconnected(includeMounts = true)
+        movePositions(missing.filter { it.isDeleted(disconnected) })
+    }
+
+    private suspend fun merge(
+        old: MediaLink,
+        new: MediaLink,
+    ): Boolean {
+        if (!mediaLinkDao.mergeInto(old.id, new.id, keepsTitle = !isOtherEpisode(old, new))) return false
+        _removedLinks.emit(old.id)
+        return true
+    }
+
+    /** The one file that was deleted and had the content of [link], which is where it was moved to. */
+    private suspend fun findMoved(link: MediaLink): MediaLink? {
+        val path = fs.getPath(link.filePath!!)
+        return mediaLinkDao.findSameVersion(link).filter { isDeleted(it) || it.differsInCase(path) }.singleVersionOf(link)
+    }
+
+    /** Whether [path] is the same file on a file system that ignores the case. */
+    private fun MediaLink.differsInCase(path: Path): Boolean =
+        filePath.equals(path.absolutePathString(), ignoreCase = true) &&
+            runCatching { fs.getPath(filePath!!).isSameFileAs(path) }.getOrDefault(false)
+
+    private suspend fun isDeleted(link: MediaLink): Boolean = link.isDeleted(findDisconnected(includeMounts = true))
+
+    private fun MediaLink.isDeleted(disconnected: List<Path>): Boolean {
+        val path = fs.getPath(filePath ?: return false)
+        return path.notExists() && disconnected.none(path::startsWith)
+    }
+
+    /**
+     * The directories whose disk is not connected.
+     *
+     * @param includeMounts also those in a library root that were on a disk of their own, and aren't anymore.
+     */
+    private suspend fun findDisconnected(includeMounts: Boolean): List<Path> =
+        libraryDao.fetchRootsAndMounts().mapNotNull { directory ->
+            val path = fs.getPath(directory.filePath)
+            val isRoot = directory.parentId == null
+            val isUnmounted = includeMounts && directory.isMounted == true && !isOnOtherDisk(path, if (isRoot) path.root else path.parent)
+            path.takeIf { isUnmounted || (isRoot && !path.isAvailable()) }
+        }
+
+    /**
+     * Remove the records of missing files, which stay hidden when their disk can be disconnected.
+     *
+     * @param force also remove files of disks in a library folder that are disconnected.
+     * @return how many were removed.
+     */
+    suspend fun removeMissing(
+        links: List<MediaLink>,
+        force: Boolean,
+    ): Int {
+        if (links.isEmpty()) return 0
+        val disconnected = findDisconnected(includeMounts = !force)
+        val deleted = links.filter { it.isDeleted(disconnected) }
+        movePositions(deleted)
+        val removed = mediaLinkDao.deleteMissing(deleted.map(MediaLink::id))
+        removed.forEach { _removedLinks.emit(it) }
+        deleted.map(MediaLink::directoryId).distinct().forEach { removeMissingDirectory(it) }
+        return removed.size
+    }
+
+    private suspend fun removeMissingDirectory(directoryId: DirectoryId) {
+        var directory = libraryDao.fetchDirectory(directoryId) ?: return
+        if (directory.parentId == null || !fs.getPath(directory.filePath).notExists()) return
+        while (true) {
+            val parent = directory.parentId?.let { libraryDao.fetchDirectory(it) } ?: break
+            if (parent.parentId == null || !fs.getPath(parent.filePath).notExists()) break
+            directory = parent
+        }
+        libraryDao.deleteEmptyDirectories(directory.filePath, nestedRoots(fs.getPath(directory.filePath)))
+    }
+
+    private suspend fun findRoot(path: Path): Path? =
+        libraryDao
+            .fetchLibraryRootDirectories()
+            .map { fs.getPath(it.filePath) }
+            .filter(path::startsWith)
+            .maxByOrNull { it.nameCount }
+
+    private suspend fun nestedRoots(path: Path): List<String> =
+        libraryDao
             .fetchLibraryRootDirectories()
             .map { fs.getPath(it.filePath) }
             .filter { it != path && it.startsWith(path) }
             .map { it.absolutePathString() }
+
+    /** Unmounting usually leaves an empty mount point behind, systems only add hidden files to it. */
+    private fun Path.isAvailable(): Boolean =
+        runCatching {
+            Files.newDirectoryStream(this).use { children -> children.any { !it.isHidden() } }
+        }.getOrDefault(false)
+
+    private fun Path.readAttributesOrNull(): BasicFileAttributes? =
+        try {
+            readAttributes<BasicFileAttributes>()
+        } catch (e: IOException) {
+            logger.warn("Failed to read {}", this, e.toString())
+            null
+        }
+
+    private fun Path.listOrNull(): List<Path>? =
+        try {
+            listDirectoryEntries()
+        } catch (e: IOException) {
+            logger.warn("Failed to list {}", this, e.toString())
+            null
+        } catch (e: DirectoryIteratorException) {
+            logger.warn("Failed to list {}", this, e.toString())
+            null
+        }
+
+    private suspend fun pruneAllPathRecords(path: Path): MediaScanResult.Success {
+        val pathString = path.absolutePathString()
+        val nestedRoots = nestedRoots(path)
         // Snapshot impacted root metadata ids and their library ids before
         // deleting so we can fire ItemRemoved for any root that loses its
         // last underlying file.
@@ -271,6 +510,10 @@ class MediaFileScanner(
                 val libraryId = libraryDao.fetchDirectory(link.directoryId)?.libraryId
                 rootId to libraryId
             }.toMap()
+        val links = mediaLinkDao.findByBasePath(pathString, nestedRoots, includeMissing = true)
+        val removedIds = links.map(MediaLink::id).toSet()
+        val copies = links.mapNotNull { mergeWithCopy(it, excludedIds = removedIds) }
+        movePositions(links)
         val deletedMediaLinks = mediaLinkDao.deleteByBasePath(pathString, nestedRoots)
         deletedMediaLinks.forEach { _removedLinks.emit(it) }
         rootInfo.forEach { (rootId, libraryId) ->
@@ -280,61 +523,126 @@ class MediaFileScanner(
 
         return MediaScanResult.Success(
             directories = ContentIdContainer(removedIds = deletedIds.map { it.value }),
-            mediaLinks = ContentIdContainer(removedIds = deletedMediaLinks.map { it.value }),
+            mediaLinks = ContentIdContainer(
+                removedIds = removedIds.map { it.value },
+                existingIds = copies.map { it.id.value },
+            ),
         )
     }
 
-    private suspend fun scanFile(
-        path: Path,
-        directory: Directory?,
-    ): MediaScanResult {
-        val existingMediaLink = mediaLinkDao.findByFilePath(path.absolutePathString())
-        if (existingMediaLink != null) {
-            if (!path.exists()) {
-                return pruneMissingPath(path)
+    /** The scan of the files directly in [directory], of which it had [known] before. */
+    private inner class DirectoryScan(
+        private val directory: Directory,
+        known: List<MediaLink>,
+    ) {
+        val files = known.filter { it.type == MediaLinkType.LOCAL && it.filePath != null }.associateBy { it.filePath!! }
+        private var library: Library? = null
+
+        /** Files that were scanned for the first time since their version is stored. */
+        private val versions = mutableListOf<MediaLinkVersion>()
+        private val returned = mutableListOf<MediaLink>()
+
+        suspend fun scanFile(
+            path: Path,
+            attributes: BasicFileAttributes,
+        ): MediaScanResult {
+            val pathString = path.absolutePathString()
+            val link = files[pathString] ?: mediaLinkDao.findByFilePath(pathString) ?: return addFile(path, attributes)
+            val result = MediaScanResult.Success(
+                directories = ContentIdContainer.EMPTY,
+                mediaLinks = ContentIdContainer(existingIds = listOf(link.id.value)),
+            )
+            if (link.type != MediaLinkType.LOCAL) return result
+            val version = MediaLinkVersion(link.id, attributes.size(), attributes.lastModifiedTime().toMillis())
+            if (link.missingSince != null) returned += link
+            if (link.sizeBytes == null || link.modifiedAt == null) {
+                versions += version
+            } else if (link.sizeBytes != version.sizeBytes || link.modifiedAt != version.modifiedAt) {
+                mediaLinkDao.replaceFile(version)
+                // The file was still copied from its old place before.
+                val current = link.copy(sizeBytes = version.sizeBytes, modifiedAt = version.modifiedAt)
+                findMoved(current)?.let { merge(it, current) }
+            }
+            return result
+        }
+
+        /** Stores what [scanFile] read about known files at once. */
+        suspend fun saveKnownFiles() {
+            mediaLinkDao.updateVersions(versions)
+            if (returned.isEmpty()) return
+            val titles = returned.mapNotNull(MediaLink::rootMetadataId).distinct().filterNot { hasMedia(it) }
+            mediaLinkDao.clearMissing(returned.map(MediaLink::id))
+            directory.libraryId?.let { library -> titles.forEach { if (hasMedia(it)) mediaChangeNotifier.itemAdded(library) } }
+        }
+
+        private suspend fun addFile(
+            path: Path,
+            attributes: BasicFileAttributes,
+        ): MediaScanResult {
+            val library = library
+                ?: libraryDao.fetchLibraryForDirectory(directory.id)?.also { library = it }
+                ?: return MediaScanResult.ErrorNotInLibrary
+
+            val descriptorFilters = descriptorExtensionMapFor(library.mediaKind)
+                ?: return MediaScanResult.ErrorNothingToScan
+
+            val descriptor = descriptorFilters.firstNotNullOfOrNull { (extensions, descriptor) ->
+                descriptor.takeIf { path.extension.lowercase().run(extensions::contains) }
+            } ?: return MediaScanResult.ErrorNothingToScan
+
+            val mediaLink = path.toMediaLink(library.mediaKind, descriptor, directory.id).copy(
+                sizeBytes = attributes.size(),
+                modifiedAt = attributes.lastModifiedTime().toMillis(),
+            )
+            val moved = findMoved(mediaLink)
+            if (moved != null && moveFile(moved, mediaLink)) {
+                return MediaScanResult.Success(
+                    directories = ContentIdContainer.EMPTY,
+                    mediaLinks = ContentIdContainer(existingIds = listOf(moved.id.value)),
+                )
+            }
+            try {
+                check(mediaLinkDao.insertLink(mediaLink))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                logger.error("Failed to insert media link", e)
+                return MediaScanResult.ErrorDatabaseException(e.stackTraceToString())
             }
 
             return MediaScanResult.Success(
                 directories = ContentIdContainer.EMPTY,
                 mediaLinks = ContentIdContainer(
-                    existingIds = listOf(existingMediaLink.id.value),
+                    addedIds = listOf(mediaLink.id.value),
                 ),
             )
         }
 
-        if (!path.exists() || path.isDirectory()) {
-            logger.debug("Media link file is missing {}", path)
-            return MediaScanResult.ErrorFileNotFound
+        private suspend fun moveFile(
+            moved: MediaLink,
+            new: MediaLink,
+        ): Boolean {
+            val title = moved.rootMetadataId
+            val wasVisible = title != null && hasMedia(title)
+            val oldLibraryId = libraryDao.fetchDirectory(moved.directoryId)?.libraryId
+            val keepsTitle = moved.metadataId != null && !isOtherEpisode(moved, new)
+            if (!mediaLinkDao.moveFile(moved, new, keepsTitle)) return false
+            val isVisible = title != null && hasMedia(title)
+            val libraryChanged = wasVisible && isVisible && oldLibraryId != directory.libraryId
+            if (oldLibraryId != null && ((wasVisible && !isVisible) || libraryChanged)) mediaChangeNotifier.itemRemoved(oldLibraryId)
+            if ((!wasVisible && isVisible) || libraryChanged) mediaChangeNotifier.itemAdded(directory.libraryId)
+            return true
         }
+    }
 
-        val directoryDb = directory
-            ?: libraryDao.fetchDirectoryByPath(path.parent.absolutePathString())
-            ?: return MediaScanResult.ErrorNotInLibrary
-
-        val library = libraryDao.fetchLibraryForDirectory(directoryDb.id)
-            ?: return MediaScanResult.ErrorNotInLibrary
-
-        val descriptorFilters = descriptorExtensionMapFor(library.mediaKind)
-            ?: return MediaScanResult.ErrorNothingToScan
-
-        val descriptor = descriptorFilters.firstNotNullOfOrNull { (extensions, descriptor) ->
-            descriptor.takeIf { path.extension.lowercase().run(extensions::contains) }
-        } ?: return MediaScanResult.ErrorNothingToScan
-
-        val mediaLink = path.toMediaLink(library.mediaKind, descriptor, directoryDb.id)
-        try {
-            check(mediaLinkDao.insertLink(mediaLink))
-        } catch (e: Throwable) {
-            logger.error("Failed to insert media link", e)
-            return MediaScanResult.ErrorDatabaseException(e.stackTraceToString())
-        }
-
-        return MediaScanResult.Success(
-            directories = ContentIdContainer.EMPTY,
-            mediaLinks = ContentIdContainer(
-                addedIds = listOf(mediaLink.id.value),
-            ),
-        )
+    /** Renaming an episode is how a wrong number is corrected. */
+    private fun isOtherEpisode(
+        old: MediaLink,
+        new: MediaLink,
+    ): Boolean {
+        val newEpisode = SupplementaryFileLinker.episodeOf(new) ?: return false
+        val oldEpisode = SupplementaryFileLinker.episodeOf(old) ?: return true
+        return with(SupplementaryFileLinker) { !oldEpisode.isSameAs(newEpisode) }
     }
 
     private fun descriptorExtensionMapFor(mediaKind: MediaKind) =

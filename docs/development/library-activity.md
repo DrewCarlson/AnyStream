@@ -13,8 +13,10 @@ a nested folder belong to its root folder. The target path identifies the
 requested location.
 
 File outcomes are tracked once per run and media link in `library_run_item`.
-Discovery registers existing and removed files, and processing registers new
-files. A file counts as added only when it reaches READY for the first time.
+Discovery registers existing and removed files, and processing registers new and
+replaced files. A file that disappears is reported as removed once, its record
+stays with `missing_since` set until the hourly `LibraryMaintenance` removes it.
+A file counts as added only when it reaches READY for the first time.
 Subsequent processing counts as updated; files checked without processing count
 as unchanged. Failed or unresolved files count as needing attention. Job retries
 and artwork downloads do not increase file totals.

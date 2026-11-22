@@ -22,11 +22,13 @@ import anystream.commands.WorkerOutcome
 import anystream.db.MediaLinkDao
 import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
+import anystream.library.jobs.ItemChange
 import anystream.library.jobs.JobQueue
 import anystream.library.jobs.JobResult
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
 import anystream.media.analyzer.MediaFileAnalyzer
+import anystream.models.ItemChangeKind
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
 import anystream.models.ProblemCode
@@ -119,6 +121,8 @@ class Analyzer(
                 nextAttemptAt = System.currentTimeMillis(),
             ),
         )
-        return WorkerOutcome.Success(JobResult.None)
+        // The file of a title that was ready before has been replaced.
+        val isReplaced = link.firstReadyAt != null && results.any { it is MediaAnalyzerResult.Success }
+        return WorkerOutcome.Success(if (isReplaced) JobResult(change = ItemChange(ItemChangeKind.ANALYZED)) else JobResult.None)
     }
 }
