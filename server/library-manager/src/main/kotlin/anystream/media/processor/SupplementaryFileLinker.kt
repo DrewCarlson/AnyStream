@@ -29,7 +29,6 @@ import anystream.models.LifecycleState
 import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.filename
-import java.nio.file.Path
 
 /**
  * Associates SUBTITLE / IMAGE files with the metadata of the video they belong
@@ -55,6 +54,9 @@ object SupplementaryFileLinker {
     private val subtitleQualifiers = setOf("forced", "sdh", "cc", "hi", "default")
     private val subtitleDirectories = setOf("subs", "sub", "subtitles", "subtitle")
     private val tvParser = TvFileNameParser()
+
+    /** Like `.en` and `.pt-BR.forced`. */
+    private val LANGUAGE = Regex("""(\.[\p{L}-]{2,7}){1,2}$""")
 
     /**
      * Link the supplementary files that belong to [directoryId] to their videos,
@@ -135,13 +137,18 @@ object SupplementaryFileLinker {
             videos.find { stemOf(it.filename).equals(directories.last(), ignoreCase = true) }?.let { return it }
         }
 
-        val episode = episodeOf(file)
+        val videoEpisodes = videos.associateWith(::episodeOf)
+        val episode = episodeOf(file)?.takeIf { named ->
+            // Names like "02_English.srt" only count subtitles, unless the videos are named like that too.
+            named.absoluteNumber == null ||
+                videoEpisodes.values.any { it != null && (it.absoluteNumber != null || it.isSameAs(named)) }
+        }
         val candidates = if (episode == null) {
             videos
         } else {
             // Never fall back to a video of another episode, e.g. for a subtitle left behind by a deleted one.
-            videos.filter { episodeOf(it)?.isSameAs(episode) == true }.ifEmpty {
-                videos.takeIf { all -> all.all { episodeOf(it) == null } }.orEmpty()
+            videos.filter { videoEpisodes[it]?.isSameAs(episode) == true }.ifEmpty {
+                videos.takeIf { videoEpisodes.values.all { it == null } }.orEmpty()
             }
         }
         return candidates.firstOrNull()?.takeIf { first -> candidates.all { it.metadataId == first.metadataId } }
@@ -149,12 +156,14 @@ object SupplementaryFileLinker {
 
     internal fun episodeOf(link: MediaLink): ParsedFileNameResult.Tv.EpisodeFile? {
         if (link.mediaKind != MediaKind.TV) return null
-        return tvParser.parseFileName(Path.of(link.filename)) as? ParsedFileNameResult.Tv.EpisodeFile
+        val name = stemOf(link.filename) ?: return null
+        return tvParser.parseFile(if (link.descriptor.isMediaFileLink()) name else name.replace(LANGUAGE, ""))
     }
 
     /** Names like `Show - 01 - Title` have no season number, which matches any season. */
     internal fun ParsedFileNameResult.Tv.EpisodeFile.isSameAs(other: ParsedFileNameResult.Tv.EpisodeFile): Boolean =
-        episodeNumber == other.episodeNumber &&
+        airDate == other.airDate &&
+            (episodeNumber ?: absoluteNumber) == other.run { episodeNumber ?: absoluteNumber } &&
             (seasonNumber == null || other.seasonNumber == null || seasonNumber == other.seasonNumber)
 
     /** Visible for testing. */

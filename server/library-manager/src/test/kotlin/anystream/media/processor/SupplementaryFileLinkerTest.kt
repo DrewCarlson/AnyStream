@@ -226,4 +226,22 @@ class SupplementaryFileLinkerTest :
             findVideo("S01E01 English.srt", *versions("e1"), link("S01E02.HD.mkv")) shouldBe "S01E01.4K.mkv"
             findVideo("S01E01 English.srt", *versions("other"), link("S01E02.HD.mkv")) shouldBe null
         }
+
+        test("subtitles of episodes without a season or with a date") {
+            val numbers = arrayOf(link("[Group] Show - 05 [1080p].mkv"), link("[Group] Show - 06 [1080p].mkv"))
+            findVideo("Show - 05.en.srt", *numbers) shouldBe "[Group] Show - 05 [1080p].mkv"
+            findVideo("06.srt", *numbers) shouldBe "[Group] Show - 06 [1080p].mkv"
+            findVideo("07.srt", *numbers) shouldBe null
+            findVideo("Show - 07.srt", numbers[0]) shouldBe null
+
+            val dates = arrayOf(link("Show.2024.03.15.1080p.mkv"), link("Show.2024.03.16.1080p.mkv"))
+            findVideo("Show.2024-03-16.en.srt", *dates) shouldBe "Show.2024.03.16.1080p.mkv"
+            findVideo("Show.2024-03-17.en.srt", *dates) shouldBe null
+        }
+
+        test("the number of a subtitle is not the one of an episode") {
+            findVideo("02_English.srt", link("Show.S01E01.mkv")) shouldBe "Show.S01E01.mkv"
+            findVideo("02.srt", link("Show.S01E01.mkv")) shouldBe "Show.S01E01.mkv"
+            findVideo("02.srt", link("Show.S01E01.mkv"), link("Show.S01E02.mkv")) shouldBe "Show.S01E02.mkv"
+        }
     })

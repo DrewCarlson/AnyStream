@@ -42,7 +42,7 @@ class MediaFileScannerTest :
         val fs by bindFileSystem()
         val metadataDao by bindForTest({ MetadataDao(db) })
         val mediaChangeNotifier by bindForTest({ testMediaChangeNotifier() })
-        val mediaFileScanner by bindForTest({ MediaFileScanner(mediaLinkDao, libraryDao, fs, mediaChangeNotifier) })
+        val mediaFileScanner by bindForTest({ MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, mediaChangeNotifier) })
 
         listOf(MediaKind.MOVIE, MediaKind.TV).forEach { mediaKind ->
             suspend fun createLibrary() {

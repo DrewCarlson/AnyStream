@@ -21,6 +21,7 @@ import anystream.data.isWatched
 import anystream.db.tables.records.MetadataRecord
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.MEDIA_LINK
+import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_GENRE
 import anystream.db.tables.references.TAG
@@ -52,7 +53,16 @@ internal val PLAYABLE_DESCRIPTORS = Descriptor.entries.filter { it.isMediaFileLi
 
 /** Movies and episodes with a file to play. */
 internal fun playableIds(): Select<Record1<MetadataId?>> =
-    select(MEDIA_LINK.METADATA_ID).from(MEDIA_LINK).where(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS), isPresent())
+    select(MEDIA_LINK.METADATA_ID)
+        .from(MEDIA_LINK)
+        .where(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS), isPresent())
+        .unionAll(
+            select(MEDIA_LINK_EPISODE.METADATA_ID)
+                .from(MEDIA_LINK_EPISODE)
+                .join(MEDIA_LINK)
+                .on(MEDIA_LINK.ID.eq(MEDIA_LINK_EPISODE.MEDIA_LINK_ID))
+                .where(isPresent()),
+        )
 
 /** Movies and shows with a file to play, in [libraryId] or in any library. */
 internal fun playableTitleIds(libraryId: LibraryId? = null): Select<Record1<MetadataId?>> {

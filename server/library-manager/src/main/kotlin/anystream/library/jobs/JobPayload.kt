@@ -17,9 +17,11 @@
  */
 package anystream.library.jobs
 
+import anystream.media.file.ParsedFileNameResult.Tv.EpisodeFile
 import anystream.metadata.core.PendingImageDownload
 import anystream.models.RefreshDepth
 import anystream.models.RemoteId
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -67,7 +69,10 @@ sealed interface JobPayload {
     /**
      * IDENTIFY (resume after a held parent REFRESH_METADATA completed).
      * Carries the resolved show/movie [RemoteId] so the second-pass identifier
-     * skips the search and links the media link directly.
+     * skips the search and links the media link directly. For movies the
+     * fields of [EpisodeFile] are null.
+     *
+     * @property filePath The file whose name was searched, null when the title was chosen.
      */
     @Serializable
     data class Identify(
@@ -76,7 +81,32 @@ sealed interface JobPayload {
         val episodeNumber: Int? = null,
         val force: Boolean = false,
         val uncertain: Boolean = false,
-    ) : JobPayload
+        val lastEpisodeNumber: Int? = null,
+        val absoluteNumber: Int? = null,
+        val airDate: LocalDate? = null,
+        val filePath: String? = null,
+    ) : JobPayload {
+        constructor(
+            rootRemoteId: RemoteId,
+            episode: EpisodeFile?,
+            force: Boolean = false,
+            uncertain: Boolean = false,
+            filePath: String? = null,
+        ) : this(
+            rootRemoteId = rootRemoteId,
+            seasonNumber = episode?.seasonNumber,
+            episodeNumber = episode?.episodeNumber,
+            force = force,
+            uncertain = uncertain,
+            lastEpisodeNumber = episode?.lastEpisodeNumber,
+            absoluteNumber = episode?.absoluteNumber,
+            airDate = episode?.airDate,
+            filePath = filePath,
+        )
+
+        val episode: EpisodeFile?
+            get() = EpisodeFile(seasonNumber, episodeNumber, lastEpisodeNumber, absoluteNumber, airDate).takeIf { it != EpisodeFile() }
+    }
 }
 
 private val payloadJson = Json {

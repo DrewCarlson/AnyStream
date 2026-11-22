@@ -103,6 +103,11 @@ class StreamServiceQueriesJooq(
         return mediaLinkDao.findById(mediaLinkId)
     }
 
+    override suspend fun fetchTitleIds(mediaLinkId: MediaLinkId): List<MetadataId> {
+        val titleId = mediaLinkDao.findById(mediaLinkId)?.metadataId ?: return emptyList()
+        return listOf(titleId) + mediaLinkDao.findAdditionalEpisodeIds(mediaLinkId)
+    }
+
     override suspend fun fetchMediaLinks(metadataId: MetadataId): List<MediaLink> {
         return mediaLinkDao.findByMetadataId(metadataId)
     }
@@ -176,7 +181,8 @@ class StreamServiceQueriesJooq(
     override suspend fun completePlayback(playbackState: PlaybackState): Boolean {
         return try {
             // The player may have been left open long after the end.
-            watchedMediaDao.markWatched(playbackState.userId, playbackState.metadataId, playbackState.updatedAt)
+            val titleIds = listOf(playbackState.metadataId) + mediaLinkDao.findAdditionalEpisodeIds(playbackState.mediaLinkId)
+            titleIds.forEach { watchedMediaDao.markWatched(playbackState.userId, it, playbackState.updatedAt) }
             db
                 .deleteFrom(PLAYBACK_STATE)
                 .where(
@@ -186,7 +192,7 @@ class StreamServiceQueriesJooq(
                         .or(
                             PLAYBACK_STATE.USER_ID
                                 .eq(playbackState.userId)
-                                .and(PLAYBACK_STATE.METADATA_ID.eq(playbackState.metadataId))
+                                .and(PLAYBACK_STATE.METADATA_ID.`in`(titleIds))
                                 .and(PLAYBACK_STATE.UPDATED_AT.le(playbackState.updatedAt)),
                         ),
                 ).awaitFirstOrNull()

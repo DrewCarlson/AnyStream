@@ -31,6 +31,9 @@ interface StreamServiceQueries {
 
     suspend fun fetchMediaLink(mediaLinkId: MediaLinkId): MediaLink?
 
+    /** The movie or episodes in a file. */
+    suspend fun fetchTitleIds(mediaLinkId: MediaLinkId): List<MetadataId>
+
     /** All files of a movie or episode. */
     suspend fun fetchMediaLinks(metadataId: MetadataId): List<MediaLink>
 
@@ -66,6 +69,6 @@ interface StreamServiceQueries {
         position: Duration,
     ): Boolean
 
-    /** Mark the media as watched and forget its position. */
+    /** Mark the media as watched, with all episodes in its file, and forget its position. */
     suspend fun completePlayback(playbackState: PlaybackState): Boolean
 }

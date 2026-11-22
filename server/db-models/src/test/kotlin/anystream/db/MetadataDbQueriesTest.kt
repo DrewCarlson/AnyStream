@@ -24,6 +24,9 @@ import anystream.db.pojos.fromTvEpisode
 import anystream.db.pojos.fromTvSeason
 import anystream.db.pojos.toMetadataDb
 import anystream.models.*
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.api.EpisodeResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
 import anystream.util.ObjectId
@@ -846,5 +849,62 @@ class MetadataDbQueriesTest :
 
             queries.deleteLinksByRootContentId(movie.id)
             mediaLinkDao.findByRootMetadataIds(listOf(movie.id)).shouldBeEmpty()
+        }
+
+        test("the episodes of a file are skipped by its neighbors") {
+            val library = TestLibrary(db)
+            val user = library.addUser("user")
+            val watchedMediaDao = WatchedMediaDao(db)
+            val show = library.addShow("show", mapOf(1 to 6), hasFile = { _, episode -> episode in listOf(3, 6) })
+
+            fun id(number: Int) = MetadataId("show-s1e$number")
+            val first = library.addFile(listOf(id(1), id(2)), show)
+            val second = library.addFile(listOf(id(4), id(5)), show)
+
+            suspend fun find(
+                number: Int,
+                fileId: MediaLinkId? = null,
+            ) = queries
+                .findEpisodeById(
+                    id(number),
+                    includeLinks = true,
+                    includePlaybackStateForUser = user,
+                    fileId = fileId,
+                ).shouldNotBeNull()
+
+            fun EpisodeResponse.neighbors() =
+                listOf(previousEpisode, previousPlayable?.episode, nextEpisode, nextPlayable?.episode).map { it?.number }
+
+            listOf(1, 2).forEach { number ->
+                val response = find(number)
+                response.fileEpisodes.map { it.number } shouldBe listOf(1, 2)
+                response.mediaLinks.single().id shouldBe first
+                response.neighbors() shouldBe listOf(null, null, 3, 3)
+            }
+            find(3).fileEpisodes.shouldBeEmpty()
+            find(3).neighbors() shouldBe listOf(2, 1, 4, 4)
+            find(6).neighbors() shouldBe listOf(5, 4, null, null)
+
+            // Its own file is played, unless it is asked about the other one.
+            library.addFile(id(2), show)
+            find(2).fileEpisodes.shouldBeEmpty()
+            find(2).neighbors() shouldBe listOf(1, 1, 3, 3)
+            find(2, first).fileEpisodes.map { it.number } shouldBe listOf(1, 2)
+            find(2, first).neighbors() shouldBe listOf(null, null, 3, 3)
+
+            suspend fun upNext() =
+                queries.findShowById(show, includePlaybackStateForUser = user)?.upNext?.run {
+                    episode.number to
+                        mediaLinkId
+                }
+            library.addPosition(user, id(4))
+            upNext() shouldBe (4 to second)
+            queries
+                .findSeasonById(MetadataId("show-s1"), includeLinks = true)
+                ?.mediaLinkMap
+                ?.get(id(5))
+                ?.id shouldBe second
+            watchedMediaDao.setWatched(user, listOf(id(4), id(5)), isWatched = true)
+            upNext()?.first shouldBe 6
         }
     })

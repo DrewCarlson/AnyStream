@@ -18,6 +18,7 @@
 package anystream.db
 
 import anystream.db.tables.references.HIDDEN_NEXT_UP
+import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.tables.references.WATCHED_MEDIA
@@ -30,6 +31,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.`val`
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
@@ -138,8 +140,13 @@ class WatchedMediaDao(
         userId: UserId,
         metadataIds: List<MetadataId>,
     ) {
+        val files = select(MEDIA_LINK_EPISODE.MEDIA_LINK_ID)
+            .from(MEDIA_LINK_EPISODE)
+            .where(MEDIA_LINK_EPISODE.METADATA_ID.`in`(metadataIds))
         deleteFrom(PLAYBACK_STATE)
-            .where(PLAYBACK_STATE.USER_ID.eq(userId), PLAYBACK_STATE.METADATA_ID.`in`(metadataIds))
-            .awaitFirstOrNull()
+            .where(
+                PLAYBACK_STATE.USER_ID.eq(userId),
+                PLAYBACK_STATE.METADATA_ID.`in`(metadataIds).or(PLAYBACK_STATE.MEDIA_LINK_ID.`in`(files)),
+            ).awaitFirstOrNull()
     }
 }

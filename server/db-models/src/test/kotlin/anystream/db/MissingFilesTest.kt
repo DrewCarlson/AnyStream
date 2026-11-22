@@ -17,11 +17,15 @@
  */
 package anystream.db
 
-import anystream.data.MetadataDbQueries
+import anystream.data.UserMediaStateQueries
+import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.models.MediaKind
+import anystream.models.MetadataId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.future.await
 import org.jooq.impl.DSL
 
 class MissingFilesTest :
@@ -65,6 +69,43 @@ class MissingFilesTest :
             ids("recent_additions") shouldBe 2
             db.fetchValue("SELECT SUM(is_available) FROM tv_episode_availability") shouldBe 1
             db.fetchValue("SELECT SUM(total_count) FROM library_root_summary") shouldBe 2
+        }
+
+        test("a missing file with several episodes is hidden for each of them") {
+            val user = library.addUser("user")
+            val show = library.addShow("show", mapOf(1 to 3), hasFile = { _, episode -> episode == 1 })
+            val (first, second, third) = (1..3).map { MetadataId("show-s1e$it") }
+            val file = library.addFile(listOf(second, third), show)
+            library.addPosition(user, second)
+            val watchedDao = WatchedMediaDao(db)
+            val states = UserMediaStateQueries(db, metadataDao, statesDao, watchedDao)
+
+            suspend fun unwatched() = states.findStates(user, shows = listOf(show)).getValue(show).unwatchedCount
+
+            suspend fun playable() = db.fetchAsync(playableIds()).await().map { it.value1() }
+
+            fun available() = db.fetchValue("SELECT SUM(is_available) FROM tv_episode_availability")
+
+            unwatched() shouldBe 3
+            playable() shouldContainExactlyInAnyOrder listOf(first, second, third)
+            available() shouldBe 3
+            statesDao.findByUserIdAndMetadataId(user, third)?.mediaLinkId shouldBe file
+
+            mediaLinkDao.markMissing(listOf(mediaLinkDao.findById(file)!!.filePath!!), 1)
+
+            mediaLinkDao.findByMetadataIds(listOf(second, third)).shouldBeEmpty()
+            statesDao.findByUserIdAndMetadataIds(user, listOf(second, third)).shouldBeEmpty()
+            unwatched() shouldBe 1
+            playable() shouldBe listOf(first)
+            available() shouldBe 1
+
+            // It returns with all of its episodes.
+            mediaLinkDao.clearMissing(listOf(file))
+            mediaLinkDao.findByMetadataIds(listOf(second, third)).map { it.metadataId } shouldBe listOf(second, third)
+
+            mediaLinkDao.markMissing(listOf(mediaLinkDao.findById(file)!!.filePath!!), 1)
+            mediaLinkDao.deleteMissing(listOf(file)) shouldBe listOf(file)
+            db.fetchCount(MEDIA_LINK_EPISODE) shouldBe 0
         }
 
         test("durations are read with and without quotes") {

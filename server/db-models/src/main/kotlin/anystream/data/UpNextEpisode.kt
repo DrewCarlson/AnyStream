@@ -89,7 +89,11 @@ internal fun findUpNext(
         .asReversed()
         .maxByOrNull { lastActivity(it)!! }
         ?: return candidates.firstOrNull()?.let { upNext(it) }
-    if (!isFinished(last)) return upNext(last, states[last.id])
+    if (!isFinished(last)) {
+        // A file with several episodes has the same position for all of them.
+        val state = states.getValue(last.id)
+        return upNext(candidates.first { states[it.id]?.id == state.id }, state)
+    }
     val following = playable
         .drop(playable.indexOf(last) + 1)
         // A show doesn't continue with its specials.

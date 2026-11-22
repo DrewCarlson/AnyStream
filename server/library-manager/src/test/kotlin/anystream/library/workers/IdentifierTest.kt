@@ -35,12 +35,14 @@ import anystream.library.jobs.JobResult
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
+import anystream.library.jobs.decodeJobPayload
 import anystream.library.jobs.encode
 import anystream.library.jobs.stubJobScopeResolver
 import anystream.library.jobs.testNewJobRow
 import anystream.library.observability.testMediaChangeNotifier
 import anystream.library.policy.PolicyResolver
 import anystream.library.policy.SqliteCommandPolicyDao
+import anystream.media.file.ParsedFileNameResult.Tv.EpisodeFile
 import anystream.media.scanner.MediaFileScanner
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.DatabaseSettingsLookup
@@ -77,6 +79,7 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.datetime.LocalDate
 import org.jooq.DSLContext
 import java.nio.file.Path
 import kotlin.io.path.absolutePathString
@@ -151,7 +154,7 @@ class IdentifierTest :
                 core = core,
                 fs = fs,
                 lifecycle = LifecyclePublisher(),
-                scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs, testMediaChangeNotifier()),
+                scanner = MediaFileScanner(mediaLinkDao, libraryDao, metadataDao, fs, testMediaChangeNotifier()),
             )
             return Triple(identifier, jobDao, queue)
         }
@@ -1115,6 +1118,7 @@ class IdentifierTest :
             showId: MetadataId,
             season: Int,
             number: Int,
+            airedAt: String? = null,
         ) {
             val now = Clock.System.now()
             metadataDao.insertMetadata(
@@ -1126,6 +1130,7 @@ class IdentifierTest :
                     mediaType = MediaType.TV_EPISODE,
                     index = number,
                     parentIndex = season,
+                    firstAvailableAt = airedAt?.let(Instant::parse),
                     createdAt = now,
                     updatedAt = now,
                 ),
@@ -1177,7 +1182,10 @@ class IdentifierTest :
         var inexactResult: String? = null
 
         /** Runs an identify job for [id], the provider knows shows by their exact title. */
-        suspend fun identify(id: MediaLinkId): WorkerOutcome<JobResult> {
+        suspend fun identify(
+            id: MediaLinkId,
+            chosen: String? = null,
+        ): WorkerOutcome<JobResult> {
             val provider = object : MetadataProvider by SearchOnlyProvider(emptyList()) {
                 override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> {
                     val title = query.text.orEmpty()
@@ -1213,6 +1221,7 @@ class IdentifierTest :
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = id.value,
                     targetPath = "/x/${id.value}",
+                    payload = chosen?.let { JobPayload.ManualMatch(RemoteId.parseOrThrow(it)).encode() },
                     nextAttemptAt = 0,
                 ),
             )
@@ -1744,6 +1753,105 @@ class IdentifierTest :
                 .count { it.stage == Stage.ANALYZE } shouldBe 1
         }
 
+        // ---- which episodes ----------------------------------------------------
+
+        /** Like `1x01 1x02`. */
+        suspend fun episodesOf(id: MediaLinkId): String {
+            val ids = listOfNotNull(mediaLinkDao.findById(id)!!.metadataId) + mediaLinkDao.findAdditionalEpisodeIds(id)
+            return ids
+                .map { metadataDao.find(it)!! }
+                .joinToString(" ") { "${it.parentIndex}x${it.index.toString().padStart(2, '0')}" }
+        }
+
+        /** Shows with three episodes in the seasons 0 to 2, the ones of "Airing" are a week, or only a day, apart. */
+        suspend fun seedSeasons() {
+            listOf("Dark", "24", "Extras").forEachIndexed { index, title ->
+                val show = seedShow(title, "wire:tv:$index")
+                (1..3).forEach { number ->
+                    addEpisode(show, season = 0, number)
+                    addEpisode(show, season = 2, number)
+                }
+            }
+            seedShow("Single", "wire:tv:10")
+            val long = seedShow("Long", "wire:tv:12", episodes = 1..10)
+            (1..3).forEach { addEpisode(long, season = 2, it) }
+            val airing = seedShow("Airing", "wire:tv:11", episodes = IntRange.EMPTY)
+            listOf("01", "08", "10", "12", "20", "20", "30").forEachIndexed { index, day ->
+                addEpisode(airing, season = 2024, index + 1, airedAt = "2024-03-${day}T00:00:00Z")
+            }
+        }
+
+        mapOf(
+            "/tv/Dark/Season 1/Dark.S01E01E02.mkv" to "1x01 1x02",
+            "/tv/Dark/Dark.S02E01-E03.mkv" to "2x01 2x02 2x03",
+            "/tv/Dark/Dark 1x02-03.mkv" to "1x02 1x03",
+            "/tv/Dark/Dark.S01E03-E04.mkv" to "1x03?",
+            "/tv/Dark/Dark.S01E04-E05.mkv" to "",
+            "/tv/Dark/Season 2/02 - Title.mkv" to "2x02",
+            "/tv/Dark/Season 2/2.mkv" to "2x02",
+            "/tv/Dark/2nd Season/02.mkv" to "2x02",
+            "/tv/Dark/Dark S01-S02/Dark - 02.mkv" to "1x02?",
+            "/tv/Dark/Season 2/Disc 1/01-02.mkv" to "2x01 2x02",
+            "/tv/Dark/Season 2/Dark - 04.mkv" to "2x01?",
+            "/tv/Long/Season 2/Long - 04.mkv" to "",
+            "/tv/Long/Season 2/Long - 11.mkv" to "2x01?",
+            "/tv/Long/Season 2/Long - 10-11.mkv" to "",
+            "/tv/Long/Long - 11.mkv" to "2x01?",
+            "/tv/Dark/Dark.S01E01-02-03.mkv" to "1x01 1x02 1x03",
+            "/tv/Dark/Dark S02 1080p/Dark - 02.mkv" to "2x02",
+            "/tv/[Group] Dark S2 (BD 1080p)/[Group] Dark - 02 [1080p].mkv" to "2x02",
+            "/tv/[Group] Dark (01-12) [1080p]/[Group] Dark - 02 [1080p].mkv" to "1x02?",
+            "/tv/Dark/Dark - 05.mkv" to "2x02?",
+            "/tv/Dark/Dark - 07.mkv" to "",
+            "/tv/Dark/Dark - 00.mkv" to "",
+            "/tv/Dark/Specials/02.mkv" to "0x02?",
+            "/tv/Dark/Specials/04.mkv" to "",
+            "/tv/Dark/Extras/02.mkv" to "",
+            "/tv/Dark/Season 1/Featurettes/02.mkv" to "",
+            "/tv/Extras/02.mkv" to "1x02?",
+            "/tv/24/02.mkv" to "1x02?",
+            "/tv/24/Season 2/24 - 02.mkv" to "2x02",
+            "/tv/Single/[Group] Single - 02v2 [1080p][ABCD1234].mkv" to "1x02",
+            "/tv/Single/Single - 04.mkv" to "",
+            "/tv/Airing/Airing.2024.03.08.1080p.mkv" to "2024x02",
+            "/tv/Airing/Season 2024/Airing - 2024-03-08.mkv" to "2024x02",
+            "/tv/Airing/2024/2024-03-08.mkv" to "2024x02",
+            // One day off, but not when both neighbors fit or a newer one isn't known yet.
+            "/tv/Airing/Airing.2024.03.02.mkv" to "2024x01?",
+            "/tv/Airing/Airing.2024.03.09.mkv" to "",
+            "/tv/Airing/Airing.2024.03.31.mkv" to "",
+            "/tv/Airing/Airing.2024.03.15.mkv" to "",
+            "/tv/Airing/Airing.2024.03.20.mkv" to "2024x05?",
+        ).forEach { (path, expected) ->
+            test("$path has ${expected.ifEmpty { "no known episode" }}") {
+                seedSeasons()
+                val file = seedEpisodeFile(path)
+
+                val outcome = identify(file)
+
+                episodesOf(file) + (if (outcome.isUncertain()) "?" else "") shouldBe expected
+            }
+        }
+
+        test("episodes with other numbers keep the show of their folder") {
+            seedSeasons()
+            listOf("/tv/Dark/S01E01.mkv", "/tv/Dark/Season 2/02.mkv", "/tv/Dark/Dark - 03.mkv").forEach { path ->
+                val file = seedEpisodeFile(path)
+                identify(file)
+                metadataDao.find(showOf(file)!!)!!.title shouldBe "Dark"
+            }
+        }
+
+        test("an episode of a later season is found once its metadata knows it") {
+            seedSeasons()
+            val file = seedEpisodeFile("/tv/Long/Season 2/Long - 04.mkv")
+            identify(file).shouldBeInstanceOf<WorkerOutcome.Failure.Problem>().code shouldBe ProblemCode.NEEDS_EPISODE
+
+            addEpisode(metadataDao.findByRemoteId("wire:tv:12")!!.id, season = 2, 4)
+            identify(file)
+            episodesOf(file) shouldBe "2x04"
+        }
+
         test("a better version with another name gets the position of the deleted file") {
             seedShow("Dark", "wire:tv:1")
             val library = TestLibrary(db)
@@ -1759,5 +1867,43 @@ class IdentifierTest :
             identify(better)
 
             PlaybackStatesDao(db).findByUserIdAndMetadataId(user, episode).shouldNotBeNull().mediaLinkId shouldBe better
+        }
+
+        test("a file is matched again to a single episode and back") {
+            seedSeasons()
+            val file = seedEpisodeFile("/tv/Dark/Dark.S01E01-E02.mkv")
+            identify(file)
+            episodesOf(file) shouldBe "1x01 1x02"
+
+            identify(file, chosen = "wire:tv:0-1-1").shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+            episodesOf(file) shouldBe "1x01"
+
+            // Only a show or season is chosen, the name tells the rest.
+            identify(file, chosen = "wire:tv:0-2").shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+            episodesOf(file) shouldBe "2x01 2x02"
+            identify(file, chosen = "wire:tv:0").shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+            episodesOf(file) shouldBe "1x01 1x02"
+        }
+
+        test("retrying a failed file keeps all of its episodes") {
+            seedSeasons()
+            val file = seedEpisodeFile("/tv/Dark/Dark.S01E01-E02.mkv")
+            identify(file)
+            mediaLinkDao.setLifecycleState(file, LifecycleState.FAILED)
+
+            identify(file).shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>().value.change shouldBe null
+
+            episodesOf(file) shouldBe "1x01 1x02"
+        }
+
+        test("jobs that wait for the metadata of a show keep the episodes of their file") {
+            val payload = JobPayload.Identify(
+                RemoteId.parseOrThrow("wire:tv:1"),
+                EpisodeFile(airDate = LocalDate(2024, 3, 8)),
+                uncertain = true,
+            )
+            payload.encode().decodeJobPayload<JobPayload.Identify>() shouldBe payload
+            payload.episode shouldBe EpisodeFile(airDate = LocalDate(2024, 3, 8))
+            JobPayload.Identify(RemoteId.parseOrThrow("wire:movie:1")).episode shouldBe null
         }
     })

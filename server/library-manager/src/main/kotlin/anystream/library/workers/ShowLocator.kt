@@ -21,10 +21,14 @@ import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.media.file.FolderKind
+import anystream.media.file.ParsedFileNameResult.Tv.EpisodeFile
 import anystream.media.file.ReleaseName
 import anystream.media.file.TvFileNameParser
 import anystream.media.file.folderLabel
+import anystream.media.file.isExtrasFolder
 import anystream.media.file.parseShowName
+import anystream.media.file.seasonBehindTitle
+import anystream.media.file.withoutTags
 import anystream.models.Descriptor
 import anystream.models.Directory
 import anystream.models.MediaLink
@@ -38,14 +42,22 @@ import kotlin.io.path.name
 import kotlin.io.path.nameWithoutExtension
 import kotlin.math.abs
 
+/** The season of files that don't tell it, no folder is called like that. */
+private const val UNKNOWN_SEASON = -1
+
 /** What is known about the show of an episode without asking a provider. */
 internal sealed interface ShowLocation {
     /** False when the names of the file and its folders leave room for another show. */
     val isCertain: Boolean
 
-    /** Other files of the show are linked to [show] already. */
+    /**
+     * Other files of the show are linked to [show] already.
+     *
+     * @property wasThere Whether these files were there before the file was moved to them.
+     */
     data class Linked(
         val show: Metadata,
+        val wasThere: Boolean,
         override val isCertain: Boolean,
     ) : ShowLocation
 
@@ -53,11 +65,13 @@ internal sealed interface ShowLocation {
      * The show has the name of [folder].
      *
      * @param parent The folder of the show in case [folder] is a season with an unusual name.
+     * @param renamedShow The show of the other files in [folder], which were renamed and not looked up since.
      */
     data class Named(
         val folder: ShowFolder,
         val parent: ShowFolder?,
         override val isCertain: Boolean,
+        val renamedShow: Metadata?,
     ) : ShowLocation
 }
 
@@ -80,10 +94,34 @@ internal class ShowLocator(
     private val fs: FileSystem,
     private val tvParser: TvFileNameParser,
 ) {
-    /** Null when the [file] in [directory] has no folder of a show. */
+    /** Which episode the [file] in [directory] is, going by its name and the season of its folder. */
+    suspend fun parseEpisode(
+        directory: Directory,
+        file: Path,
+    ): EpisodeFile? {
+        val root = rootOf(directory) ?: return null
+        return parseEpisode(file, foldersOf(file, fs.getPath(root.filePath)))
+    }
+
+    /** The names that the show of the [file] in [directory] can have. */
+    suspend fun namesOfShow(
+        directory: Directory,
+        file: Path,
+    ): List<ReleaseName> {
+        val root = rootOf(directory) ?: return emptyList()
+        val place = placeOf(file, fs.getPath(root.filePath))
+        return listOfNotNull(place.folder, place.parent).map { ReleaseName(it.name, it.year) } + listOfNotNull(place.otherTitle)
+    }
+
+    /**
+     * Null when the [file] in [directory] has no folder of a show.
+     *
+     * @param renamedAt when the file got its name, null when it is new.
+     */
     suspend fun locate(
         directory: Directory,
         file: Path,
+        renamedAt: Long?,
     ): ShowLocation? {
         val root = rootOf(directory) ?: return null
         val rootPath = fs.getPath(root.filePath)
@@ -94,19 +132,27 @@ internal class ShowLocator(
 
         val links = mediaLinkDao
             .findByBasePathAndDescriptors((folder?.path ?: rootPath).toString(), listOf(Descriptor.VIDEO, Descriptor.AUDIO))
-            .filter { it.rootMetadataId != null }
+            .filter { it.rootMetadataId != null && it.filePath != file.toString() }
             .map { it to placeOf(fs.getPath(it.filePath!!), rootPath) }
         if (folder == null && links.any { (_, other) -> other.folder != null }) return null
 
         val siblings = links.filter { (_, other) -> other.isSameShow(place) }
-        findLinkedShow(folder, siblings.map { (link, _) -> link })?.let { show ->
+        // Renamed files only tell which show it was.
+        val settled = siblings.map { (link, _) -> link }.filter { it.renamedAt == null }
+        // Those that were renamed together with the file have changed since.
+        val residents = settled.filter { renamedAt != null && it.updatedAt.toEpochMilliseconds() <= renamedAt }
+        val showOfResidents = findLinkedShow(folder, residents, isMoved = true)
+        val show = showOfResidents ?: findLinkedShow(folder, settled)
+        if (show != null) {
+            val linked = siblings.filter { (link, _) -> link.rootMetadataId == show.id && link in settled }
             val toReview = mediaLinkDao.findIdsWithProblem(folder?.path?.toString() ?: root.filePath, ProblemCode.UNCERTAIN_MATCH)
-            val isCertain = siblings.any { (link, other) ->
-                link.rootMetadataId == show.id && link.id !in toReview && (place.isCertain || !other.isCertain)
+            val isCertain = linked.any { (link, other) ->
+                link.id !in toReview && (place.isCertain || !other.isCertain)
             }
-            return ShowLocation.Linked(show, isCertain)
+            return ShowLocation.Linked(show, wasThere = showOfResidents != null, isCertain)
         }
-        return folder?.let { ShowLocation.Named(it, place.parent, place.isCertain) }
+        val renamedShow = findLinkedShow(folder, siblings.map { (link, _) -> link })
+        return folder?.let { ShowLocation.Named(it, place.parent, place.isCertain, renamedShow) }
     }
 
     private suspend fun rootOf(directory: Directory): Directory? {
@@ -121,18 +167,23 @@ internal class ShowLocator(
         file.parent.toString() != root.filePath &&
             libraryDao.fetchChildDirectories(root.id).all { folderLabel(fs.getPath(it.filePath).name, season = null) != null }
 
-    /** The show that [siblings], the other files of the show in [folder], are linked to. */
+    /**
+     * The show that [siblings], the other files of the show in [folder], are linked to.
+     *
+     * @param isMoved whether a file was moved to them, which is enough to know that it belongs to them.
+     */
     private suspend fun findLinkedShow(
         folder: ShowFolder?,
         siblings: List<MediaLink>,
+        isMoved: Boolean = false,
     ): Metadata? {
         val shows = siblings.mapNotNull { it.rootMetadataId }.distinct().mapNotNull { metadataDao.find(it) }
         if (folder == null) return shows.singleOrNull()
         // Another title was chosen by hand, unless the show is in a folder next to this one
         // too. Older versions linked files to the show of their neighbors.
-        return shows.firstOrNull { folder.isNamed(it.title.orEmpty(), it.firstAvailableAt?.toLocalDateTime(TimeZone.UTC)?.year) }
+        return shows.firstOrNull { folder.isNamed(it.title.orEmpty(), it.releaseYear) }
             ?: shows.singleOrNull()?.takeIf { show ->
-                mediaLinkDao
+                isMoved || mediaLinkDao
                     .findByRootMetadataIds(listOf(show.id))
                     .mapNotNull { link -> link.filePath?.let(fs::getPath) }
                     .filter { it.startsWith(folder.path.parent) }
@@ -163,11 +214,11 @@ internal class ShowLocator(
         root: Path,
     ): Place {
         val fileName = file.nameWithoutExtension
-        val season = tvParser.parseEpisode(fileName)?.seasonNumber
-        val folders = generateSequence(file.parent) { it.parent }.takeWhile { it != root }.toList()
+        val folders = foldersOf(file, root)
+        val season = parseEpisode(file, folders)?.run { seasonNumber ?: airDate?.year ?: UNKNOWN_SEASON }
         val (episodeFolders, otherFolders) = folders.partition { tvParser.parseEpisode(it.name) != null }
-        val titleInFile = showTitle(fileName, season)
-        val title = titleInFile ?: episodeFolders.firstNotNullOfOrNull { showTitle(it.name, season) }
+        val titleInFile = showTitle(tvParser.textBeforeFileEpisode(fileName), season)
+        val title = titleInFile ?: episodeFolders.firstNotNullOfOrNull { showTitle(it, season) }
 
         if (title != null) {
             val named = { folders: List<Path> ->
@@ -196,7 +247,7 @@ internal class ShowLocator(
             true
         }
         val closest = candidates.firstOrNull()?.toShowFolder()
-            ?: return Place(episodeFolders.firstOrNull { showTitle(it.name, season) != null }?.toShowFolder(), null, null, false)
+            ?: return Place(episodeFolders.firstOrNull { showTitle(it, season) != null }?.toShowFolder(), null, null, false)
         val parent = candidates
             .drop(1)
             .firstOrNull { !isShow && folderLabel(it.name, season) == null }
@@ -210,13 +261,46 @@ internal class ShowLocator(
         )
     }
 
-    /** The title in front of the episode number, null for names like "Staffel 1 - S01E01". */
+    /** The folders of [file] below [root], the closest one first. */
+    private fun foldersOf(
+        file: Path,
+        root: Path,
+    ): List<Path> = generateSequence(file.parent) { it.parent }.takeWhile { it != root }.toList()
+
+    private fun parseEpisode(
+        file: Path,
+        folders: List<Path>,
+    ): EpisodeFile? {
+        val name = file.nameWithoutExtension
+        val episode = tvParser.parseFile(name) ?: return null
+        val number = episode.absoluteNumber ?: return episode
+        val title = parseShowName(tvParser.textBeforeFileEpisode(name).orEmpty()).title.normalizedTitle()
+        for (folder in folders) {
+            val folderName = folder.name
+            // The folder of this episode only.
+            if (tvParser.parseFile(folderName)?.absoluteNumber == number) continue
+            val isTopFolder = folder == folders.last()
+            val hasTitle = title.isNotEmpty() && parseShowName(folderName).title.normalizedTitle() == title
+            if (!hasTitle && !isTopFolder && isExtrasFolder(folderName)) return null
+            // There are shows called "24" and "86".
+            val label = folderLabel(folderName, season = null).takeUnless { isTopFolder && withoutTags(folderName).toIntOrNull() != null }
+            if (hasTitle || label == null) return episode.copy(seasonNumber = seasonBehindTitle(folderName))
+            if (label.season != null) return episode.copy(seasonNumber = label.season)
+        }
+        return episode
+    }
+
     private fun showTitle(
-        name: String,
+        folder: Path,
+        season: Int?,
+    ): ReleaseName? = showTitle(tvParser.textBeforeEpisode(folder.name), season)
+
+    /** The title in the [text] in front of the episode, null for names like "Staffel 1 - S01E01". */
+    private fun showTitle(
+        text: String?,
         season: Int?,
     ): ReleaseName? =
-        tvParser
-            .textBeforeEpisode(name)
+        text
             ?.let(::parseShowName)
             ?.takeIf { it.title.normalizedTitle().isNotEmpty() && !isSeason(it.title, season) }
 
@@ -231,6 +315,25 @@ internal class ShowLocator(
     }
 }
 
+internal val Metadata.releaseYear: Int?
+    get() = firstAvailableAt?.toLocalDateTime(TimeZone.UTC)?.year
+
+/** How well a title fits a name, the best comes last. */
+internal enum class TitleFit { UNCERTAIN, PARTIAL, SAME }
+
+/** The fit of the name that has the most in common with [title]. */
+internal fun List<ReleaseName>.fitOf(
+    title: String,
+    year: Int?,
+): TitleFit =
+    maxOfOrNull {
+        when {
+            isSameTitle(it.title, it.year, title, year) -> TitleFit.SAME
+            isUncertainMatch(it.title, it.year, title, year) -> TitleFit.UNCERTAIN
+            else -> TitleFit.PARTIAL
+        }
+    } ?: TitleFit.UNCERTAIN
+
 /** Unlike [isUncertainMatch], this doesn't accept titles that only contain the other one. */
 internal fun isSameTitle(
     parsedName: String,
@@ -239,7 +342,9 @@ internal fun isSameTitle(
     titleYear: Int?,
 ): Boolean {
     val name = parsedName.normalizedTitle()
-    return name.isNotEmpty() && (isTitleWithYear(parsedName, parsedYear, title) || name == title.normalizedTitle()) &&
+    // The year in "Blade Runner 1982" could also be part of the title.
+    val isSameName = name == title.normalizedTitle() || isTitleWithYear(title, titleYear, parsedName)
+    return name.isNotEmpty() && (isTitleWithYear(parsedName, parsedYear, title) || isSameName) &&
         !isUncertainMatch(parsedName, parsedYear, title, titleYear)
 }
 

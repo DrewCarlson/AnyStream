@@ -21,4 +21,6 @@ dependencies {
 
     // Reads the files that the server writes.
     testImplementation(projects.client.core)
+    testImplementation(projects.server.dbModels.testing)
+    testImplementation(libsServer.jdbc.sqlite)
 }

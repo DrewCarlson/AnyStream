@@ -19,6 +19,7 @@ package anystream.db
 
 import anystream.db.tables.records.PlaybackStateRecord
 import anystream.db.tables.references.MEDIA_LINK
+import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.util.*
@@ -64,19 +65,35 @@ class PlaybackStatesDao(
         return findByUserIdAndMetadataIds(userId, listOf(metadataId)).maxByOrNull(PlaybackState::updatedAt)
     }
 
-    /** The positions in existing files. */
+    /**
+     * The positions in existing files. The one in a file with several episodes is returned for each of the
+     * [metadataIds] it contains.
+     */
     suspend fun findByUserIdAndMetadataIds(
         userId: UserId,
         metadataIds: List<MetadataId>,
     ): List<PlaybackState> {
-        return db
+        val states = db
             .select(PLAYBACK_STATE)
             .from(PLAYBACK_STATE)
             .where(
                 PLAYBACK_STATE.USER_ID.eq(userId),
                 PLAYBACK_STATE.METADATA_ID.`in`(metadataIds),
                 hasPresentFile(),
-            ).awaitInto()
+            ).awaitInto<PlaybackState>()
+        val additional = db
+            .select(PLAYBACK_STATE, MEDIA_LINK_EPISODE.METADATA_ID)
+            .from(PLAYBACK_STATE)
+            .join(MEDIA_LINK_EPISODE)
+            .on(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.eq(PLAYBACK_STATE.MEDIA_LINK_ID))
+            .where(
+                PLAYBACK_STATE.USER_ID.eq(userId),
+                MEDIA_LINK_EPISODE.METADATA_ID.`in`(metadataIds),
+                hasPresentFile(),
+            ).fetchAsync()
+            .await()
+            .map { (state, episodeId) -> state.intoType<PlaybackState>().copy(metadataId = episodeId!!) }
+        return states + additional
     }
 
     suspend fun fetchById(playbackStateId: PlaybackStateId): PlaybackState? {

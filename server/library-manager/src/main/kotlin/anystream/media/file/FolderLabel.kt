@@ -21,10 +21,14 @@ import java.text.Normalizer
 
 internal enum class FolderKind { SEASON, SPECIALS, OTHER }
 
-/** @property isWholeName False for names like "Season 2 - Asylum", which could be a title too. */
+/**
+ * @property isWholeName False for names like "Season 2 - Asylum", which could be a title too.
+ * @property season Null when it is unknown or there are several.
+ */
 internal data class FolderLabel(
     val kind: FolderKind,
     val isWholeName: Boolean,
+    val season: Int? = null,
 )
 
 private val SEASON_WORDS = setOf(
@@ -45,11 +49,30 @@ private val SEASON_WORDS = setOf(
     "série",
     "сезон",
 )
+internal val SEASON_PATTERN = SEASON_WORDS.joinToString("|")
 private val PART_WORDS = setOf("book", "part", "volume", "vol", "cour")
 private val DISC_WORDS = setOf("disc", "disk", "dvd", "cd")
 private val SPECIALS = setOf("specials", "extras")
 private val OTHER_NAMES = setOf("miniseries", "bonus", "featurettes")
-private val ORDINALS = setOf(
+
+/** Folders with videos that aren't episodes. */
+private val EXTRAS = setOf(
+    "extras",
+    "bonus",
+    "featurettes",
+    "trailers",
+    "behind the scenes",
+    "deleted scenes",
+    "interviews",
+    "scenes",
+    "shorts",
+    "other",
+    "samples",
+    "sample",
+)
+
+/** One to ten in several languages. */
+private val ORDINALS = listOf(
     "one",
     "two",
     "three",
@@ -86,17 +109,31 @@ private val BRACKETS = Regex("""(?<=.)[(\[][^)\]]*[)\]]""")
 
 /** Splits "1-2" and "disc2", but not "s01". */
 private val NUMBER_START = Regex("""-|(?<=\p{L}{2})(?=\d)""")
+private val NUMBER_SUFFIX = Regex("""(?<=^\d{1,2})(?:st|nd|rd|th)$""")
 private val WORD_SEPARATOR = Regex("""[\s._]+""")
 
 /** The season tag of names like "Dark Season 1" and "Dark - Staffel 1". */
 private val SEASON_SUFFIX = Regex(
-    """(?<=[\p{L}\d)])[\s._-]+(?:${SEASON_WORDS.joinToString("|")})[\s._-]*\d{1,2}(?!\d).*$""",
+    """(?<=[\p{L}\d)])[\s._-]+(?:$SEASON_PATTERN)[\s._-]*\d{1,2}(?!\d).*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** The season behind a title, like in "Dark S02 1080p" and "Dark Season 2", but not in "Dark S01-S03". */
+private val SEASON_IN_NAME = Regex(
+    """(?<=[\s._)\]])(?<!\d\s?-\s)(?:s|(?:$SEASON_PATTERN)[\s._-]*)(\d{1,2})(?!\d|\s*-\s*s?\d)""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** Groups and descriptions like "[SubsPlease]" and "(BD 1080p)", but no years. */
+private val BRACKETED_TAG = Regex(
+    """\[(?!\d{4}])[^]]*]|\([^)]*(?:\b\d{3,4}[pi]\b|\bbd|blu-?ray|\d\s*[-~]\s*\d)[^)]*\)""",
     RegexOption.IGNORE_CASE,
 )
 
 /**
  * Tells what a folder is called when its name isn't the title of a show, like "Season 1", "S01.1080p",
  * "Disc 2" or "1080p". A bare number is only a season when it is the [season] of the file, or that is unknown.
+ * Files with a date have their year as the season.
  */
 internal fun folderLabel(
     name: String,
@@ -110,30 +147,54 @@ internal fun folderLabel(
         .filter(String::isNotEmpty)
         .takeWhile { SEASON_NUMBER.matchesAt(it, 0) || !isQuality(it) }
         .flatMap { it.split(NUMBER_START) }
+        .map { it.replace(NUMBER_SUFFIX, "") }
         .filter(String::isNotEmpty)
     if (words.isEmpty()) return FolderLabel(FolderKind.OTHER, isWholeName = true)
     if (words.size == 1) {
-        val number = words[0].takeIf { it.length <= 2 }?.toIntOrNull()
+        val number = words[0].toIntOrNull()
         when {
-            number != null && (season == null || number == season) -> return FolderLabel(FolderKind.SEASON, isWholeName = true)
-            words[0] in SPECIALS -> return FolderLabel(FolderKind.SPECIALS, isWholeName = true)
-            words[0] in OTHER_NAMES -> return FolderLabel(FolderKind.OTHER, isWholeName = true)
+            number != null && if (season == null) words[0].length <= 2 else number == season -> {
+                return FolderLabel(FolderKind.SEASON, isWholeName = true, number)
+            }
+
+            words[0] in SPECIALS -> {
+                return FolderLabel(FolderKind.SPECIALS, isWholeName = true, season = 0.takeIf { words[0] == "specials" })
+            }
+
+            words[0] in OTHER_NAMES -> {
+                return FolderLabel(FolderKind.OTHER, isWholeName = true)
+            }
         }
     }
-    val isNumbered = SEASON_NUMBER.matches(words[0]) ||
+    // "Season 2024" of a daily show.
+    val isYear = words.size > 1 && words[0] in SEASON_WORDS && words[1].length == 4 && words[1].all(Char::isDigit)
+    val isNumbered = isYear || SEASON_NUMBER.matches(words[0]) ||
         (words.size > 1 && isWord(words[0]) && isNumber(words[1])) ||
         // "24 Season 1" is a season of a show.
         (words.size > 1 && isNumber(words[0]) && words[1] in SEASON_WORDS && words.drop(2).none(::isNumber))
     if (!isNumbered) return null
     return FolderLabel(
         kind = if (words[0] in DISC_WORDS) FolderKind.OTHER else FolderKind.SEASON,
-        isWholeName = words.all { isWord(it) || isNumber(it) || SEASON_NUMBER.matches(it) },
+        isWholeName = words.drop(if (isYear) 2 else 0).all { isWord(it) || isNumber(it) || SEASON_NUMBER.matches(it) },
+        season = words.mapNotNull(::readNumber).takeIf { words[0] !in DISC_WORDS }?.singleOrNull(),
     )
 }
 
+/** The season of folders like "Dark S02 1080p", whose name starts with the title. */
+internal fun seasonBehindTitle(name: String): Int? =
+    SEASON_IN_NAME
+        .find(name)
+        ?.groupValues
+        ?.get(1)
+        ?.toInt()
+
+internal fun isExtrasFolder(name: String): Boolean = name.trim().lowercase() in EXTRAS
+
 /** Like [parseReleaseName], without the season in names of season packs. */
 internal fun parseShowName(name: String): ReleaseName {
-    val release = parseReleaseName(Normalizer.normalize(name, Normalizer.Form.NFC))
+    val normalized = Normalizer.normalize(name, Normalizer.Form.NFC)
+    val untagged = BRACKETED_TAG.replace(normalized, " ").trim()
+    val release = parseReleaseName(untagged.ifEmpty { normalized })
     val title = release.title.replace(SEASON_SUFFIX, "")
     // The year behind a season is the one of the season.
     return if (title == release.title) release else ReleaseName(title, null)
@@ -142,5 +203,8 @@ internal fun parseShowName(name: String): ReleaseName {
 private fun isWord(word: String): Boolean = word in SEASON_WORDS || word in PART_WORDS || word in DISC_WORDS
 
 private fun isNumber(word: String): Boolean = word in ORDINALS || (word.length <= 2 && word.all(Char::isDigit))
+
+private fun readNumber(word: String): Int? =
+    word.removePrefix("s").toIntOrNull() ?: ORDINALS.indexOf(word).takeIf { it >= 0 }?.let { it % 10 + 1 }
 
 private fun isQuality(word: String): Boolean = word == "4k" || word == "web" || RELEASE_TAG.matches(word)

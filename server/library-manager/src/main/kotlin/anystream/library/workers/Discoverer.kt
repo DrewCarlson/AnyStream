@@ -244,10 +244,15 @@ class Discoverer(
             val isReplaced = it.descriptor.isMediaFileLink() && old != null && old.version != it.version
             it.type == MediaLinkType.LOCAL && (it.lifecycleState == LifecycleState.NEW.name || isReplaced)
         }
-        val finished = before.keys + processed.map { it.id } - unprocessed.map { it.id }.toSet()
+        // Also those whose lookup failed after an earlier scan, unless it is still tried again.
+        val toLookUp = mediaLinkDao.findIdsToLookUp(directory.filePath)
+        val renamed = processed.filter { it.renamedAt != null && (it.renamedAt != before[it.id]?.renamedAt || it.id in toLookUp) }
+        val finished = before.keys + processed.map { it.id } - (unprocessed + renamed).map { it.id }.toSet()
         queue.recordScanFiles(rootJobId, finished.toList(), current.map { it.id })
 
         identify(unprocessed, directory, rootJobId, trigger)
+        // They stay as they are until then, so that they can be played.
+        renamed.forEach { submitIdentify(it, directory, rootJobId, trigger) }
         linkSupplementaryFiles(current)
         return WorkerOutcome.Success(JobResult.None)
     }
@@ -261,24 +266,33 @@ class Discoverer(
         links.forEach { link ->
             mediaLinkDao.setLifecycleState(link.id, LifecycleState.SCANNED)
             lifecycle.emit(LifecycleEvent.Discovered(link.id))
-            // Fan out per-link IDENTIFY jobs. Path is best-effort; the
-            // command coordinator's `lookupTargetPath` is the source of
-            // truth for production rows but workers can mint a path locally
-            // since the SqliteJobDao stores it as-is.
-            queue.submit(
-                NewJobRow(
-                    stage = Stage.IDENTIFY,
-                    targetKind = TargetKind.MEDIA_LINK,
-                    targetId = link.id.value,
-                    targetPath = "${minimalLibraryPath(directory.libraryId)}/${link.id.value}",
-                    libraryId = directory.libraryId,
-                    directoryId = directory.id,
-                    trigger = trigger,
-                    rootJobId = rootJobId,
-                    nextAttemptAt = System.currentTimeMillis(),
-                ),
-            )
+            submitIdentify(link, directory, rootJobId, trigger)
         }
+    }
+
+    private suspend fun submitIdentify(
+        link: MediaLink,
+        directory: Directory,
+        rootJobId: JobId,
+        trigger: JobTrigger,
+    ) {
+        // Fan out per-link IDENTIFY jobs. Path is best-effort; the
+        // command coordinator's `lookupTargetPath` is the source of
+        // truth for production rows but workers can mint a path locally
+        // since the SqliteJobDao stores it as-is.
+        queue.submit(
+            NewJobRow(
+                stage = Stage.IDENTIFY,
+                targetKind = TargetKind.MEDIA_LINK,
+                targetId = link.id.value,
+                targetPath = "${minimalLibraryPath(directory.libraryId)}/${link.id.value}",
+                libraryId = directory.libraryId,
+                directoryId = directory.id,
+                trigger = trigger,
+                rootJobId = rootJobId,
+                nextAttemptAt = System.currentTimeMillis(),
+            ),
+        )
     }
 
     /** Covers files added after their video was processed and repairs wrong links. */

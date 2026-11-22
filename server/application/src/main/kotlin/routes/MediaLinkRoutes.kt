@@ -159,6 +159,7 @@ class MediaLinkRoutes(
                 metadataId = metadataId,
                 includeLinks = false,
                 includePlaybackStateForUser = session.userId,
+                fileId = mediaLink.id,
             )
         } else {
             null

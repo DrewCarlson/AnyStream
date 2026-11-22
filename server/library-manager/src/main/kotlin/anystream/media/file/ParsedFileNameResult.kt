@@ -17,6 +17,8 @@
  */
 package anystream.media.file
 
+import kotlinx.datetime.LocalDate
+
 sealed class ParsedFileNameResult {
     sealed class Tv {
         data class ShowFolder(
@@ -28,9 +30,18 @@ sealed class ParsedFileNameResult {
             val seasonNumber: Int,
         ) : ParsedFileNameResult()
 
+        /**
+         * Has an [episodeNumber] in its season, an [airDate], or an [absoluteNumber] that may count all episodes.
+         *
+         * @property seasonNumber The one of the folder for an [absoluteNumber], if that has one.
+         * @property lastEpisodeNumber For files with several episodes, counted like the first one.
+         */
         data class EpisodeFile(
-            val seasonNumber: Int?,
-            val episodeNumber: Int,
+            val seasonNumber: Int? = null,
+            val episodeNumber: Int? = null,
+            val lastEpisodeNumber: Int? = null,
+            val absoluteNumber: Int? = null,
+            val airDate: LocalDate? = null,
         ) : ParsedFileNameResult()
     }
 

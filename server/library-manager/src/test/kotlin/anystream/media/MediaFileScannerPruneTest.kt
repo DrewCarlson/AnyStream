@@ -61,7 +61,7 @@ class MediaFileScannerPruneTest :
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
         val fs by bindFileSystem()
         val notifier by bindForTest({ testMediaChangeNotifier() })
-        val scanner by bindForTest({ MediaFileScanner(mediaLinkDao, libraryDao, fs, notifier) })
+        val scanner by bindForTest({ MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, notifier) })
 
         /** Create and scan a library root with one movie, which has a nested `Extras/Deleted` folder. */
         suspend fun scannedRoot(path: String): Directory {

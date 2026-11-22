@@ -72,12 +72,23 @@ internal fun MediaHero(
                 }
                 H1 { Text(details.title) }
                 details.originalTitle?.let { P({ classes("as-media-original-title") }) { Text("Original title: $it") } }
-                (details.response as? EpisodeResponse)?.episode?.let { episode ->
+                (details.response as? EpisodeResponse)?.let { response ->
+                    val episode = response.episode
                     P({ classes("as-media-subtitle") }) {
                         LinkedText("/media/${episode.seasonId}") {
                             Text(if (episode.seasonNumber == 0) "Specials" else "Season ${episode.seasonNumber}")
                         }
                         Text(" · Episode ${episode.number}")
+                    }
+                    val others = response.otherFileEpisodes
+                    if (others.isNotEmpty()) {
+                        P({ classes("as-media-subtitle") }) {
+                            Text("In the same file: ")
+                            others.forEachIndexed { index, other ->
+                                if (index > 0) Text(", ")
+                                LinkedText("/media/${other.id}") { Text("Episode ${other.number} - ${other.name}") }
+                            }
+                        }
                     }
                 }
                 Div({ classes("as-media-meta") }) {

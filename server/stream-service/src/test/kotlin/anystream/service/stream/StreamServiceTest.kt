@@ -100,6 +100,10 @@ private class FakeQueries(
 
     override suspend fun fetchMediaLink(mediaLinkId: MediaLinkId) = mediaLink
 
+    var additionalEpisodes = emptyList<MetadataId>()
+
+    override suspend fun fetchTitleIds(mediaLinkId: MediaLinkId) = listOfNotNull(mediaLink.metadataId) + additionalEpisodes
+
     override suspend fun fetchPlaybackStates() = rows.toList()
 
     override suspend fun fetchPlaybackState(
@@ -170,6 +174,7 @@ class StreamServiceTest :
             queries.completed.clear()
             queries.watched.clear()
             currentTitle = savedState.metadataId
+            queries.additionalEpisodes = emptyList()
         }
 
         val playsOriginal = PlaybackRequest(
@@ -454,6 +459,16 @@ class StreamServiceTest :
             service.updatePosition(open, 95.minutes)
             service.closeSession(open)
             queries.watched.last() shouldBe currentTitle
+        }
+
+        test("marking any episode of a file is not undone by its player") {
+            queries.additionalEpisodes = listOf(MetadataId("second"))
+            val service = serviceFor()
+            val session = service.start()
+            service.changeWatched(userId, listOf(MetadataId("second")), isWatched = true) { rows.clear() }
+            service.updatePosition(session, 60.minutes)
+            rows.shouldBeEmpty()
+            service.stopAll()
         }
 
         test("what was watched to the end before the server died is completed") {

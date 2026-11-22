@@ -217,7 +217,8 @@ class SqliteJobDao(
                 val cleared = runs.clearProblem(file, job.stage, target)
                 val change = result.change
                     ?: ItemChange(ItemChangeKind.RESOLVED).takeIf { cleared && result.problem == null }
-                if (change != null && change.kind in MATCH_CHANGES) runs.clearProblem(file, Stage.IDENTIFY, null)
+                val isSettled = change?.kind in MATCH_CHANGES || result.change?.kind == ItemChangeKind.RESOLVED
+                if (isSettled) runs.clearProblem(file, Stage.IDENTIFY, null)
                 result.problem?.let { runs.raiseProblem(file, job.stage, it.target ?: target, it, null, actor, now) }
                 if (change != null) {
                     runs.recordChange(file, change, actor, now)
@@ -238,7 +239,10 @@ class SqliteJobDao(
                 touchedFiles += file
                 runs.raiseProblem(file, job.stage, problem.target ?: target, problem, retryAt, actor, now)
                 if (retryAt == null && job.targetKind == TargetKind.MEDIA_LINK && problem.code.blocking) {
-                    anystream.db.MediaLinkDao(tx).setLifecycleState(file, LifecycleState.FAILED)
+                    val links = anystream.db.MediaLinkDao(tx)
+                    // Renamed files can be played with their old title, or are identified again by the scan that found them.
+                    val isRenamed = links.findById(file)?.run { renamedAt != null || lifecycleState == LifecycleState.NEW.name }
+                    if (job.stage != Stage.IDENTIFY || isRenamed != true) links.setLifecycleState(file, LifecycleState.FAILED)
                 }
             }
             if (retryAt == null) runs.recordLastProblem(job.runId, problem)

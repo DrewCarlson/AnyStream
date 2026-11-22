@@ -130,6 +130,7 @@ fun forcedTypes(): List<ForcedType> =
                 "metadata.parent_id",
                 "media_link.metadata_id",
                 "media_link.root_metadata_id",
+                "media_link_episode.metadata_id",
                 "metadata_company.metadata_id",
                 "metadata_genre.metadata_id",
                 "metadata_credit.metadata_id",
@@ -148,6 +149,7 @@ fun forcedTypes(): List<ForcedType> =
             userType = "anystream.models.MediaLinkId",
             includeExpression = listOf(
                 "media_link.id",
+                "media_link_episode.media_link_id",
                 "playback_state.media_link_id",
                 "stream_encoding.media_link_id",
             ).joinToString("|"),

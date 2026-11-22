@@ -80,7 +80,8 @@ class SearchService(
             val mediaLinks = mediaLinkDao
                 .findByMetadataIds(searchIds)
                 .filter { it.metadataId != null && it.descriptor.isMediaFileLink() }
-                .associateBy { it.metadataId!! }
+                .groupBy { it.metadataId!! }
+                .mapValues { (_, links) -> links.first() }
 
             SearchResponse(
                 movies = movies,

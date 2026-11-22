@@ -22,6 +22,7 @@ import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
 import anystream.db.pojos.*
 import anystream.db.tables.references.HIDDEN_NEXT_UP
+import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.tables.references.WATCHED_MEDIA
@@ -135,6 +136,12 @@ class WatchingQueries(
                 .unionAll(
                     select(PLAYBACK_STATE.METADATA_ID, PLAYBACK_STATE.UPDATED_AT)
                         .from(PLAYBACK_STATE)
+                        .where(PLAYBACK_STATE.ID.`in`(finished)),
+                ).unionAll(
+                    select(MEDIA_LINK_EPISODE.METADATA_ID, PLAYBACK_STATE.UPDATED_AT)
+                        .from(PLAYBACK_STATE)
+                        .join(MEDIA_LINK_EPISODE)
+                        .on(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.eq(PLAYBACK_STATE.MEDIA_LINK_ID))
                         .where(PLAYBACK_STATE.ID.`in`(finished)),
                 ),
         )

@@ -159,7 +159,7 @@ class LibraryBrowsingRoutesTest :
                     routing {
                         val reader = LibraryReader(mediaLinkDao, libraryDao, FileSystems.getDefault())
                         val fs = FileSystems.getDefault()
-                        val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs, mockk(relaxed = true))
+                        val scanner = MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, mockk(relaxed = true))
                         val maintenance =
                             LibraryMaintenance(mediaLinkDao, libraryDao, metadataDao, SettingsDao(db), scanner, mockk(), fs)
                         LibraryRoutes(reader, mockk(), queries, maintenance).init(this)

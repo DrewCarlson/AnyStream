@@ -20,6 +20,7 @@ package anystream.media
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
+import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
 import anystream.db.TestLibrary
 import anystream.db.WatchedMediaDao
@@ -75,7 +76,7 @@ class MediaFileScannerMissingTest :
         val statesDao by bindForTest({ PlaybackStatesDao(db) })
         val titles by bindForTest({ TestLibrary(db) })
         val fs by bindFileSystem()
-        val scanner by bindForTest({ MediaFileScanner(mediaLinkDao, libraryDao, fs, testMediaChangeNotifier()) })
+        val scanner by bindForTest({ MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, testMediaChangeNotifier()) })
 
         suspend fun addRoot(
             path: String,
@@ -172,7 +173,7 @@ class MediaFileScannerMissingTest :
         test("nothing changes below a folder that can't be listed, its siblings are scanned") {
             val folder = Files.createTempDirectory("scanner").toRealPath()
             val realFs = folder.fileSystem
-            val realScanner = MediaFileScanner(mediaLinkDao, libraryDao, realFs, testMediaChangeNotifier())
+            val realScanner = MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), realFs, testMediaChangeNotifier())
             try {
                 listOf("A", "B").forEach { name ->
                     folder
@@ -263,12 +264,12 @@ class MediaFileScannerMissingTest :
                 root.scan()
                 val link = match("/movies/Old/A.mkv", "A", titles.addUser("user"))
 
-                file.moveTo(fs.getPath("/movies/New/B.mkv"))
+                file.moveTo(fs.getPath("/movies/New/A (2020).mkv"))
                 directories.forEach { libraryDao.fetchDirectoryByPath(it).shouldNotBeNull().scan() }
 
                 val moved = mediaLinkDao.all().single()
                 moved.id shouldBe link.id
-                moved.filePath shouldBe "/movies/New/B.mkv"
+                moved.filePath shouldBe "/movies/New/A (2020).mkv"
                 moved.metadataId shouldBe MetadataId("A")
                 moved.lifecycleState shouldBe LifecycleState.READY.name
                 moved.directoryId shouldBe libraryDao.fetchDirectoryByPath("/movies/New")?.id
@@ -279,7 +280,7 @@ class MediaFileScannerMissingTest :
 
         test("a changed case keeps the title where the case is ignored") {
             Jimfs.newFileSystem(Configuration.osX()).use { macFs ->
-                val macScanner = MediaFileScanner(mediaLinkDao, libraryDao, macFs, testMediaChangeNotifier())
+                val macScanner = MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), macFs, testMediaChangeNotifier())
                 val folder = macFs.getPath("/movies/first").createDirectories()
                 val file = folder.resolve("a.mkv").apply { writeText("a") }
                 folder.resolve("other.mkv").writeText("other")
@@ -440,6 +441,26 @@ class MediaFileScannerMissingTest :
             statesDao.findByUserIdAndMetadataId(user, MetadataId("B")).shouldNotBeNull().position shouldBe 50.minutes
         }
 
+        test("a file with other episodes doesn't get the position") {
+            val root = addRoot("/tv", MediaKind.TV)
+            val file = write("/tv/Show/Show S01E01-E02.mkv")
+            write("/tv/Show/Show S01E01.mkv")
+            root.scan()
+            val show = titles.addShow("show", mapOf(1 to 2), hasFile = { _, _ -> false })
+            val (first, second) = listOf(MetadataId("show-s1e1"), MetadataId("show-s1e2"))
+            val double = find(file.toString()).shouldNotBeNull().id
+            mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(double, first, show, listOf(second)))
+            titles.addPosition(titles.addUser("user"), first)
+            mediaLinkDao.updateMetadataIds(
+                MediaLinkMetadataUpdate(find("/tv/Show/Show S01E01.mkv").shouldNotBeNull().id, first, show),
+            )
+
+            file.deleteExisting()
+            root.scan()
+
+            statesDao.all().single().mediaLinkId shouldBe double
+        }
+
         test("a file is recognized on a disk that stores its time less precisely") {
             val root = addRoot("/movies")
             val files = listOf("A" to 1_001L, "B" to 2_441L).map { (name, time) -> write("/movies/$name.mkv", "same", time) }
@@ -463,6 +484,121 @@ class MediaFileScannerMissingTest :
                 modifiedAt shouldBe 2_440
                 lifecycleState shouldBe LifecycleState.READY.name
             }
+        }
+
+        test("a movie that gets another name is looked up again, not when only its tags change") {
+            val root = addRoot("/movies")
+            val names = listOf("Alien", "xyz", "abc", "abc 1080p", "Alien 1080p")
+            names.forEach { write("/movies/$it/$it.mkv") }
+            root.scan()
+            val user = titles.addUser("user")
+            match("/movies/Alien/Alien.mkv", "Alien", user)
+            names.drop(1).forEach { name ->
+                val id = find("/movies/$name/$name.mkv").shouldNotBeNull().id
+                mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(id, MetadataId("Alien"), MetadataId("Alien")))
+                if (name.startsWith("abc")) {
+                    db.execute(
+                        """INSERT INTO media_link_problem (media_link_id, stage, target, code, first_at, last_at, cause)
+                        VALUES (?, 'IDENTIFY', 'match', 'UNCERTAIN_MATCH', 1, 1, 'SCAN')""",
+                        id.value,
+                    )
+                }
+            }
+
+            /** Whether the new name has to be looked up. */
+            suspend fun rename(
+                name: String,
+                newName: String,
+            ): Boolean {
+                val id = find("/movies/$name/$name.mkv").shouldNotBeNull().id
+                val folder = fs.getPath("/movies/$newName").createDirectory()
+                fs.getPath("/movies/$name/$name.mkv").moveTo(folder.resolve("$newName.mkv"))
+                root.scan()
+                return find("/movies/$newName/$newName.mkv").shouldNotBeNull().run {
+                    this.id shouldBe id
+                    metadataId shouldBe MetadataId("Alien")
+                    renamedAt != null
+                }
+            }
+            rename("Alien 1080p", "Alien Bluray-2160p") shouldBe false
+            // The title could have been chosen by hand, a lookup only replaces it when another one fits better.
+            rename("xyz", "zyx (1986)") shouldBe true
+            rename("abc", "Aliens") shouldBe true
+            rename("abc 1080p", "abc 2160p") shouldBe false
+            rename("Alien", "Aliens (1986)") shouldBe true
+            // It can still be played.
+            find("/movies/Aliens (1986)/Aliens (1986).mkv").shouldNotBeNull().lifecycleState shouldBe LifecycleState.READY.name
+        }
+
+        listOf(
+            Triple("Alien", "Aliens", "Alien (1979)"),
+            Triple("Alien", "Alien Romulus", "Alien (1979)"),
+            Triple("Dune", "Dune Part Two", "Dune (1984)"),
+        ).forEach { (name, title, newName) ->
+            test("$name.mkv, which was matched to $title, is looked up again as $newName") {
+                val root = addRoot("/movies")
+                val file = write("/movies/$name.mkv")
+                write("/movies/Other.mkv")
+                root.scan()
+                val link = match(file.toString(), title, titles.addUser("user"))
+
+                file.moveTo(fs.getPath("/movies/$newName.mkv"))
+                root.scan()
+
+                find("/movies/$newName.mkv").shouldNotBeNull().run {
+                    id shouldBe link.id
+                    metadataId shouldBe MetadataId(title)
+                    renamedAt.shouldNotBeNull()
+                    lifecycleState shouldBe LifecycleState.READY.name
+                }
+            }
+        }
+
+        test("the show of episodes is looked up again when its folder gets the name of another one, or when they are moved there") {
+            val root = addRoot("/tv", MediaKind.TV)
+            val folder = fs.getPath("/tv/Kingdom/Season 1")
+            (1..3).forEach { write("$folder/S01E0$it.mkv") }
+            write("/tv/xyz/S01E01.mkv")
+            root.scan()
+            val show = titles.addShow("Kingdom", mapOf(1 to 3), hasFile = { _, _ -> false })
+            db.execute("UPDATE metadata SET first_available_at = '2012-06-01T00:00:00Z' WHERE id = 'Kingdom'")
+            MetadataDao(db)
+                .find(show)
+                .shouldNotBeNull()
+                .firstAvailableAt
+                .shouldNotBeNull()
+
+            suspend fun link(
+                path: String,
+                episode: Int,
+            ) = mediaLinkDao.updateMetadataIds(
+                MediaLinkMetadataUpdate(find(path).shouldNotBeNull().id, MetadataId("Kingdom-s1e$episode"), show),
+            )
+            (1..3).forEach { link("$folder/S01E0$it.mkv", it) }
+            link("/tv/xyz/S01E01.mkv", 1)
+
+            /** Whether the show of the files has to be looked up. */
+            suspend fun isRenamed(path: String): Boolean {
+                val links = mediaLinkDao.findByBasePath(path)
+                links.map { it.rootMetadataId }.distinct() shouldBe listOf(show)
+                return links.map { it.renamedAt != null }.distinct().single()
+            }
+
+            fs.getPath("/tv/Dark").createDirectory()
+            fs.getPath("$folder/S01E03.mkv").moveTo(fs.getPath("/tv/Dark/S01E03.mkv"))
+            fs.getPath("/tv/xyz").moveTo(fs.getPath("/tv/zyx"))
+            root.scan()
+            isRenamed("/tv/Dark") shouldBe true
+            isRenamed("/tv/zyx") shouldBe true
+
+            fs.getPath("/tv/Kingdom").moveTo(fs.getPath("/tv/Kingdom {tvdb-1}"))
+            root.scan()
+            isRenamed("/tv/Kingdom {tvdb-1}") shouldBe false
+
+            fs.getPath("/tv/Kingdom {tvdb-1}").moveTo(fs.getPath("/tv/Kingdom (2019)"))
+            root.scan()
+            isRenamed("/tv/Kingdom (2019)") shouldBe true
+            mediaLinkDao.all().size shouldBe 4
         }
 
         test("the later position is kept when a file and its copy were both played") {
@@ -508,6 +644,80 @@ class MediaFileScannerMissingTest :
                 this.id shouldBe id
                 metadataId.shouldBeNull()
                 lifecycleState shouldBe LifecycleState.NEW.name
+            }
+        }
+
+        test("a file with several episodes keeps them when it is moved, until its name has others") {
+            val root = addRoot("/tv", MediaKind.TV)
+            val file = write("/tv/Show/Show S01E01-E02.mkv")
+            root.scan()
+            val show = titles.addShow("show", mapOf(1 to 2), hasFile = { _, _ -> false })
+            val (first, second) = listOf(MetadataId("show-s1e1"), MetadataId("show-s1e2"))
+            val id = find(file.toString()).shouldNotBeNull().id
+            mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(id, first, show, listOf(second)))
+
+            val moved = fs.getPath("/tv/Show/Season 01").createDirectory().resolve("Show - 1x01-02.mkv")
+            file.moveTo(moved)
+            root.scan()
+            find(moved.toString()).shouldNotBeNull().run {
+                this.id shouldBe id
+                metadataId shouldBe first
+            }
+            mediaLinkDao.findByMetadataId(second).single().id shouldBe id
+
+            val single = moved.moveTo(moved.resolveSibling("Show - S01E01.mkv"))
+            root.scan()
+            find(single.toString()).shouldNotBeNull().run {
+                this.id shouldBe id
+                metadataId.shouldBeNull()
+            }
+            mediaLinkDao.findByMetadataId(second).shouldBeEmpty()
+        }
+
+        test("a copy gets all episodes of the deleted original") {
+            val root = addRoot("/tv", MediaKind.TV)
+            val file = write("/tv/Show/Show S01E01-E02.mkv", "same")
+            root.scan()
+            val show = titles.addShow("show", mapOf(1 to 2), hasFile = { _, _ -> false })
+            val (first, second) = listOf(MetadataId("show-s1e1"), MetadataId("show-s1e2"))
+            val original = find(file.toString()).shouldNotBeNull().id
+            mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(original, first, show, listOf(second)))
+            val user = titles.addUser("user")
+            titles.addPosition(user, first)
+
+            write("/tv/Show/Season 01/Show S01E01-E02.mkv", "same")
+            root.scan()
+            // Linked by hand to the first one only.
+            val copy = find("/tv/Show/Season 01/Show S01E01-E02.mkv").shouldNotBeNull().id
+            mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(copy, first, show))
+            file.deleteExisting()
+            root.scan()
+
+            find(file.toString()).shouldBeNull()
+            mediaLinkDao.findAdditionalEpisodeIds(copy) shouldBe listOf(second)
+            statesDao.findByUserIdAndMetadataId(user, second).shouldNotBeNull().mediaLinkId shouldBe copy
+        }
+
+        test("a numbered file in the folder of another season is matched again") {
+            val root = addRoot("/tv", MediaKind.TV)
+            val file = write("/tv/Show/Season 1/05 - Title.mkv")
+            root.scan()
+            val show = titles.addShow("show", mapOf(1 to 5, 2 to 5), hasFile = { _, _ -> false })
+            val episode = MetadataId("show-s1e5")
+            val id = find(file.toString()).shouldNotBeNull().id
+            mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(id, episode, show))
+
+            val renamed = fs.getPath("/tv/Show/Staffel 1").createDirectory().resolve("05.mkv")
+            file.moveTo(renamed)
+            root.scan()
+            find(renamed.toString()).shouldNotBeNull().metadataId shouldBe episode
+
+            val corrected = fs.getPath("/tv/Show/Season 2").createDirectory().resolve("05.mkv")
+            renamed.moveTo(corrected)
+            root.scan()
+            find(corrected.toString()).shouldNotBeNull().run {
+                this.id shouldBe id
+                metadataId.shouldBeNull()
             }
         }
 

@@ -44,6 +44,9 @@ For example, AnyStream expects to find movies structured like:
 Note the first line is the folder with the `<movie title> (<year>)` format, and the second line is the movie file with
 a matching name and the video file extension.
 
+Tags like `{tmdb-438631}`, `[tmdbid-438631]` and `{edition-Final Cut}` in the names of movies and folders of shows are
+ignored.
+
 ### TV Shows
 
 TV Shows must have a directory with the show's title containing season folders which in turn contain individual episode
@@ -66,6 +69,29 @@ without season folders, but files that are directly in the library folder are no
 
 Episode files may optionally use the `<show name> - S00E00 - <episode title>` format but the directory structure must
 still contain a parent show folder.
+
+These names are understood too:
+
+| Name                                                     | Episode                                             |
+|----------------------------------------------------------|-----------------------------------------------------|
+| `Show - 1x02.mkv`, `Show S01 E02.mkv`                    | Season 1, episode 2                                 |
+| `Show.S01E01E02.mkv`, `Show - S01E01-E02.mkv`            | Episodes 1 and 2 in one file                        |
+| `Show - 1x01-02.mkv`                                     | Episodes 1 and 2 in one file                        |
+| `Show.S01E01-02-03.mkv`                                  | Episodes 1 to 3 in one file                         |
+| `The Daily Show 2024-03-15.mkv`                          | The one that aired on that day                      |
+| `[Group] Show - 05 [1080p].mkv`, `Show Episode 5.mkv`    | The fifth of the whole show, without its specials   |
+| `Season 2/05 - Title.mkv`                                | Season 2, episode 5                                 |
+| `Specials/S00E01.mkv`, `Season 00/S00E01.mkv`            | The first special                                   |
+
+A file with several episodes appears for each of them. Finishing it marks all of them as watched, and the player
+continues with the first episode that isn't in the file. A file can have up to 10 episodes, which follow each other.
+
+Numbers without a season can mean different episodes. When a show has several seasons, or when an episode aired a day
+before or after the date in the name, the file is matched but also listed as a match that may be wrong, so that you can
+keep it or choose another one. Files in folders like `Extras` or `Trailers` that only have a number are not matched.
+
+Files that an older version of AnyStream could not match are tried again with "Retry processing" on their page in the
+activity of the web client.
 
 ### Music
 
@@ -95,7 +121,12 @@ on network drives. Change **Scan interval** in the system settings to do that mo
   missing files**. What you have watched is always kept.
 - **Moved and renamed files** keep their title and playback positions, also in another library folder of the server. They
   are recognized by their size and modification time, so nothing is recognized when several files share both. An episode
-  that gets another number is matched again.
+  that gets another number, season or range of episodes is matched again. When the name of a movie or of the folder of
+  a show changes, apart from tags, the new name is looked up. The file keeps its title, also one that you chose,
+  unless the search finds one that fits the new name better. The match is listed as one that may be wrong when the old
+  title doesn't fit the new name, or only partly while the search found another one. Files can be played all the time.
+  When the metadata provider can't be reached, the next scans try again. Episodes that you move into the folder of
+  another show get the show of the files there.
 - **Replaced files** with the same name keep their title and playback positions. Their audio and subtitle tracks are read
   again. A better version with another name is matched like a new file, and gets the positions of the file it replaces.
 

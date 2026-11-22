@@ -49,8 +49,13 @@ class EpisodeResponse(
     /** The closest ones that have a file, null for older servers. */
     val previousPlayable: UpNext? = null,
     val nextPlayable: UpNext? = null,
+    /** All episodes in the file that is played, when there are several. */
+    val fileEpisodes: List<Episode> = emptyList(),
     /** Of the user who asked, for every title in this response. Empty for older servers. */
     val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
 ) : MediaLookupResponse {
     override val title: String = episode.name
+
+    val otherFileEpisodes: List<Episode>
+        get() = fileEpisodes.filter { it.id != episode.id }
 }

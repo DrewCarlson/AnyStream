@@ -397,7 +397,10 @@ class StreamService(
     ) {
         val ids = metadataIds.toSet()
         stateLock.withLock {
-            val open = activeSessions().filter { it.state.userId == userId && it.state.withCurrentTitle().metadataId in ids }
+            val open = activeSessions().filter { it.state.userId == userId }.filter { session ->
+                val titleIds = queries.fetchTitleIds(session.state.mediaLinkId).ifEmpty { listOf(session.state.metadataId) }
+                titleIds.any(ids::contains)
+            }
             store()
             open.forEach { it.watchedChange = createChange(it) }
         }

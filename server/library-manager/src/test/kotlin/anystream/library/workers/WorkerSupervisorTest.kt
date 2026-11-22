@@ -111,7 +111,7 @@ class WorkerSupervisorTest :
 
                 val metadataDao = MetadataDao(db)
                 val mediaChangeNotifier = testMediaChangeNotifier()
-                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs, mediaChangeNotifier)
+                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, mediaChangeNotifier)
                 val analyzerImpl = MediaFileAnalyzer({ mockk(relaxed = true) }, mediaLinkDao)
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)

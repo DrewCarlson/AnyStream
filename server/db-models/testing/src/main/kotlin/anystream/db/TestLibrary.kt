@@ -125,6 +125,16 @@ class TestLibrary(
         return id
     }
 
+    /** A file with several [episodeIds] of a show. */
+    suspend fun addFile(
+        episodeIds: List<MetadataId>,
+        showId: MetadataId,
+    ): MediaLinkId {
+        val id = addFile(episodeIds.first(), showId)
+        mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(id, episodeIds.first(), showId, episodeIds.drop(1)))
+        return id
+    }
+
     /** Stores a position in a title that takes 100 minutes. */
     suspend fun addPosition(
         userId: UserId,

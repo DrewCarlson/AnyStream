@@ -1,0 +1,64 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.service.stream
+
+import anystream.db.MediaLinkDao
+import anystream.db.PlaybackStatesDao
+import anystream.db.TestLibrary
+import anystream.db.WatchedMediaDao
+import anystream.db.bindForTest
+import anystream.db.bindTestDatabase
+import anystream.models.MetadataId
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.shouldBe
+import io.mockk.mockk
+import org.jooq.DSLContext
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+
+class StreamServiceQueriesTest :
+    FunSpec({
+        val db: DSLContext by bindTestDatabase()
+        val library by bindForTest({ TestLibrary(db) })
+        val playbackStatesDao by bindForTest({ PlaybackStatesDao(db) })
+        val watchedMediaDao by bindForTest({ WatchedMediaDao(db) })
+        val queries by bindForTest({
+            StreamServiceQueriesJooq(db, mockk(), playbackStatesDao, watchedMediaDao, mockk(), MediaLinkDao(db), mockk(), mockk())
+        })
+
+        test("finishing a file marks all of its episodes") {
+            val user = library.addUser("user")
+            val show = library.addShow("show", mapOf(1 to 3), hasFile = { _, episode -> episode > 1 })
+            val episodes = (1..3).map { MetadataId("show-s1e$it") }
+            val file = library.addFile(episodes.take(2), show)
+            val now = Clock.System.now()
+            // An older position in another file of the second episode.
+            library.addPosition(user, episodes[1], updatedAt = now - 1.hours)
+            library.addPosition(user, episodes[0], 99.minutes, now)
+
+            queries.fetchTitleIds(file) shouldBe episodes.take(2)
+            queries.completePlayback(playbackStatesDao.all().single { it.mediaLinkId == file }) shouldBe true
+
+            val watchedAt = watchedMediaDao.findWatchedAt(user, episodes)
+            watchedAt.keys shouldBe episodes.take(2).toSet()
+            watchedAt.values.distinct().size shouldBe 1
+            playbackStatesDao.all().shouldBeEmpty()
+        }
+    })

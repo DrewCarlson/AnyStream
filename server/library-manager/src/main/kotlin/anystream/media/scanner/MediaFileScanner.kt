@@ -21,12 +21,20 @@ import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
 import anystream.db.MediaLinkVersion
+import anystream.db.MetadataDao
+import anystream.db.RenamedTitle
 import anystream.db.pojos.toMediaLink
 import anystream.di.ServerScope
 import anystream.library.observability.MediaChangeNotifier
+import anystream.library.workers.ShowLocator
 import anystream.media.AUDIO_EXTENSIONS
 import anystream.media.SUBTITLE_EXTENSIONS
 import anystream.media.VIDEO_EXTENSIONS
+import anystream.media.file.ReleaseName
+import anystream.media.file.TvFileNameParser
+import anystream.media.file.folderLabel
+import anystream.media.file.parseReleaseName
+import anystream.media.file.seasonBehindTitle
 import anystream.media.processor.SupplementaryFileLinker
 import anystream.models.Descriptor
 import anystream.models.Directory
@@ -62,6 +70,7 @@ import kotlin.io.path.*
 class MediaFileScanner(
     private val mediaLinkDao: MediaLinkDao,
     private val libraryDao: LibraryDao,
+    private val metadataDao: MetadataDao,
     private val fs: FileSystem,
     private val mediaChangeNotifier: MediaChangeNotifier,
 ) {
@@ -84,6 +93,7 @@ class MediaFileScanner(
     }
 
     private val logger = LoggerFactory.getLogger(this::class.java)
+    private val showLocator = ShowLocator(libraryDao, mediaLinkDao, metadataDao, fs, TvFileNameParser())
     private val mediaScannerState = MutableStateFlow<MediaScannerState>(MediaScannerState.Idle)
     private val messageQueue = MutableSharedFlow<MediaScannerMessage>(
         replay = 0,
@@ -391,7 +401,7 @@ class MediaFileScanner(
         old: MediaLink,
         new: MediaLink,
     ): Boolean {
-        if (!mediaLinkDao.mergeInto(old.id, new.id, keepsTitle = !isOtherEpisode(old, new))) return false
+        if (!mediaLinkDao.mergeInto(old.id, new.id, titleAfterRename(old, new))) return false
         _removedLinks.emit(old.id)
         return true
     }
@@ -625,8 +635,7 @@ class MediaFileScanner(
             val title = moved.rootMetadataId
             val wasVisible = title != null && hasMedia(title)
             val oldLibraryId = libraryDao.fetchDirectory(moved.directoryId)?.libraryId
-            val keepsTitle = moved.metadataId != null && !isOtherEpisode(moved, new)
-            if (!mediaLinkDao.moveFile(moved, new, keepsTitle)) return false
+            if (!mediaLinkDao.moveFile(moved, new, titleAfterRename(moved, new))) return false
             val isVisible = title != null && hasMedia(title)
             val libraryChanged = wasVisible && isVisible && oldLibraryId != directory.libraryId
             if (oldLibraryId != null && ((wasVisible && !isVisible) || libraryChanged)) mediaChangeNotifier.itemRemoved(oldLibraryId)
@@ -635,6 +644,16 @@ class MediaFileScanner(
         }
     }
 
+    private suspend fun titleAfterRename(
+        old: MediaLink,
+        new: MediaLink,
+    ): RenamedTitle =
+        when {
+            old.metadataId == null || isOtherEpisode(old, new) -> RenamedTitle.FORGET
+            old.renamedAt != null || hasOtherName(old, new) -> RenamedTitle.CHECK
+            else -> RenamedTitle.KEEP
+        }
+
     /** Renaming an episode is how a wrong number is corrected. */
     private fun isOtherEpisode(
         old: MediaLink,
@@ -642,7 +661,39 @@ class MediaFileScanner(
     ): Boolean {
         val newEpisode = SupplementaryFileLinker.episodeOf(new) ?: return false
         val oldEpisode = SupplementaryFileLinker.episodeOf(old) ?: return true
+        if (oldEpisode.lastEpisodeNumber != newEpisode.lastEpisodeNumber) return true
+        if (oldEpisode.absoluteNumber != null && newEpisode.absoluteNumber != null) {
+            val oldSeason = seasonOfFolder(old)
+            val newSeason = seasonOfFolder(new)
+            if (oldSeason != null && newSeason != null && oldSeason != newSeason) return true
+        }
         return with(SupplementaryFileLinker) { !oldEpisode.isSameAs(newEpisode) }
+    }
+
+    /** Renaming is also how a wrong movie or show is corrected. */
+    private suspend fun hasOtherName(
+        old: MediaLink,
+        new: MediaLink,
+    ): Boolean {
+        if (!old.descriptor.isMediaFileLink()) return false
+        val names = namesOfTitle(new)
+        return names.isNotEmpty() && names != namesOfTitle(old)
+    }
+
+    /** The names that the movie or show of [link] can have. */
+    private suspend fun namesOfTitle(link: MediaLink): List<ReleaseName> {
+        val file = fs.getPath(link.filePath ?: return emptyList())
+        return when (link.mediaKind) {
+            MediaKind.MOVIE -> listOf(parseReleaseName(file.nameWithoutExtension))
+            MediaKind.TV -> libraryDao.fetchDirectory(link.directoryId)?.let { showLocator.namesOfShow(it, file) }.orEmpty()
+            else -> emptyList()
+        }
+    }
+
+    /** Files that only have a number belong to the season of their folder. */
+    private fun seasonOfFolder(link: MediaLink): Int? {
+        val name = fs.getPath(link.filePath ?: return null).parent?.name ?: return null
+        return folderLabel(name, season = null)?.season ?: seasonBehindTitle(name)
     }
 
     private fun descriptorExtensionMapFor(mediaKind: MediaKind) =

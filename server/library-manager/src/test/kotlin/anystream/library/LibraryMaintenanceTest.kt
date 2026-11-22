@@ -49,7 +49,7 @@ class LibraryMaintenanceTest :
         val libraryDao by bindForTest({ LibraryDao(db) })
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
         val fs by bindFileSystem()
-        val scanner by bindForTest({ MediaFileScanner(mediaLinkDao, libraryDao, fs, testMediaChangeNotifier()) })
+        val scanner by bindForTest({ MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, testMediaChangeNotifier()) })
         val coordinator by bindForTest({ mockk<LibraryCoordinator>(relaxed = true) })
         val maintenance by bindForTest({
             LibraryMaintenance(mediaLinkDao, libraryDao, MetadataDao(db), SettingsDao(db), scanner, coordinator, fs)

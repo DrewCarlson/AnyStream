@@ -309,4 +309,33 @@ class WatchedStateTest :
             watchedMediaDao.markWatched(user, id("show-s1e2"), Clock.System.now() + 1.minutes)
             nextUp(user) shouldBe listOf("show-s1e3", "other-s1e2")
         }
+
+        test("a file with several episodes counts for all of them") {
+            val user = library.addUser("user")
+            val show = library.addShow("show", mapOf(1 to 4), hasFile = { _, episode -> episode > 2 })
+            val double = library.addFile(listOf(id("show-s1e1"), id("show-s1e2")), show)
+            val mediaLinkDao = MediaLinkDao(db)
+
+            states.findStates(user, shows = listOf(show)).getValue(show).unwatchedCount shouldBe 4
+            mediaLinkDao.findByMetadataId(id("show-s1e2")).single().run { id to metadataId } shouldBe (double to id("show-s1e2"))
+
+            library.addPosition(user, id("show-s1e1"))
+            val episodes = listOf(id("show-s1e1"), id("show-s1e2"))
+            states.findStates(user, titles = episodes).values.map { it.progress } shouldBe listOf(0.5f, 0.5f)
+
+            // Finished while the player is still open.
+            watchedMediaDao.removePositions(user, listOf(id("show-s1e2")))
+            playbackStatesDao.all().shouldBeEmpty()
+            library.addPosition(user, id("show-s1e1"), 99.minutes)
+            nextUp(user) shouldBe listOf("show-s1e3")
+
+            setWatched(user, "show-s1e1")
+            nextUp(user) shouldBe listOf("show-s1e2")
+            setWatched(user, "show-s1e2")
+            nextUp(user) shouldBe listOf("show-s1e3")
+
+            mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(double, id("show-s1e1"), show))
+            mediaLinkDao.findByMetadataId(id("show-s1e2")).shouldBeEmpty()
+            states.findStates(user, shows = listOf(show)).getValue(show).unwatchedCount shouldBe 2
+        }
     })

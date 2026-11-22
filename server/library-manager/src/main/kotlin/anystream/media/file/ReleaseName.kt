@@ -28,6 +28,9 @@ private val BRACKETED_YEAR = Regex("""\s*[(\[](\d{4})[)\]]""")
 private val SEPARATOR = Regex("""((?<=\b\p{L})\.(?=\p{L}\b))|[._]""")
 private val YEAR = Regex("""\d{4}""")
 
+/** Tags like "{tmdb-438631}", "{edition-Final Cut}", "[tmdbid-438631]" and "[tt1160419]". */
+private val TAG = Regex("""\s*(?:\{[^{}]*\}|\[(?:[a-z]+[-=](?:tt)?|tt)\d+])""", RegexOption.IGNORE_CASE)
+
 /** Words that describe the file, and never appear in titles. */
 internal val RELEASE_TAG = Regex(
     """(?:\d{3,4}[pi]|blu-?ray|b[dr]-?rip|bd-?remux|remux|web-?dl|web-?rip|hdtv|dvd-?rip|[xh]\.?26[45]|hevc|avc|uhd|hdr10\+?|s\d{1,2}(?:-?s?\d{1,2})?)(?:-.*)?""",
@@ -40,7 +43,8 @@ internal data class ReleaseName(
 )
 
 /** Reads names like `Title (2004)`, `Title (2004) 1080p` and `Title.2004.1080p.BluRay.x264-GROUP`. */
-internal fun parseReleaseName(name: String): ReleaseName {
+internal fun parseReleaseName(taggedName: String): ReleaseName {
+    val name = withoutTags(taggedName)
     BRACKETED_YEAR
         .findAll(name)
         .lastOrNull { it.range.first > 0 && it.groupValues[1].toInt().isReleaseYear() }
@@ -59,7 +63,9 @@ internal fun parseReleaseName(name: String): ReleaseName {
     )
 }
 
-private fun Int.isReleaseYear(): Boolean = this in FIRST_YEAR..Year.now().value + 1
+internal fun withoutTags(name: String): String = TAG.replace(name, "").ifBlank { name }
+
+internal fun Int.isReleaseYear(): Boolean = this in FIRST_YEAR..Year.now().value + 1
 
 private fun String.isScene(): Boolean = ' ' !in trim() && any { it == '.' || it == '_' }
 

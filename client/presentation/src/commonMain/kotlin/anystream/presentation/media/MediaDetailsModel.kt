@@ -223,6 +223,9 @@ fun MediaLookupResponse.toDetails(): MediaDetailsModel =
                     crew.names("Written by ", CreditJob.WRITER),
                 ),
                 people = people(cast, crew),
+                information = information(
+                    "In the same file" to otherFileEpisodes.joinToString("\n") { "Episode ${it.number} - ${it.name}" },
+                ),
                 files = files(),
             )
         }

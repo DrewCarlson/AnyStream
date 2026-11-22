@@ -97,11 +97,12 @@ class MetadataDbQueries(
         metadataId: MetadataId,
         includeLinks: Boolean = false,
         includePlaybackStateForUser: UserId? = null,
+        fileId: MediaLinkId? = null,
     ): MediaLookupResponse? {
         return when (metadataDao.findType(metadataId)) {
             MediaType.MOVIE -> findMovieById(metadataId, includeLinks, includePlaybackStateForUser)
             MediaType.TV_SHOW -> findShowById(metadataId, includeLinks, includePlaybackStateForUser)
-            MediaType.TV_EPISODE -> findEpisodeById(metadataId, includeLinks, includePlaybackStateForUser)
+            MediaType.TV_EPISODE -> findEpisodeById(metadataId, includeLinks, includePlaybackStateForUser, fileId)
             MediaType.TV_SEASON -> findSeasonById(metadataId, includeLinks, includePlaybackStateForUser)
             null -> null
         }
@@ -273,13 +274,9 @@ class MetadataDbQueries(
         val episodeRecords = metadataDao.findAllByParentIdAndType(seasonId, MediaType.TV_EPISODE)
         val mediaLinks = if (includeLinks) {
             val searchIds = episodeRecords.map(Metadata::id) + tvShowId + seasonId
-            db
-                .select(MEDIA_LINK)
-                .from(MEDIA_LINK)
-                .where(MEDIA_LINK.METADATA_ID.`in`(searchIds))
-                .and(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS))
-                .and(isPresent())
-                .awaitInto<MediaLink>()
+            mediaLinkDao
+                .findByMetadataIds(searchIds)
+                .filter { it.descriptor.isMediaFileLink() }
                 .preferReady()
                 .distinctBy(MediaLink::metadataId)
                 .associateBy { checkNotNull(it.metadataId) }
@@ -316,10 +313,12 @@ class MetadataDbQueries(
         )
     }
 
+    /** @param fileId the file to describe, by default the one that is played. */
     suspend fun findEpisodeById(
         episodeId: MetadataId,
         includeLinks: Boolean = false,
         includePlaybackStateForUser: UserId? = null,
+        fileId: MediaLinkId? = null,
     ): EpisodeResponse? {
         val episodeRecord = metadataDao.findByIdAndType(episodeId, MediaType.TV_EPISODE) ?: return null
         val showRecord = metadataDao.find(checkNotNull(episodeRecord.rootId)) ?: return null
@@ -337,17 +336,28 @@ class MetadataDbQueries(
         val siblings = findEpisodesByShow(showRecord.id)
             .filter { (it.seasonNumber == 0) == (episode.seasonNumber == 0) }
             .sortedWith(EPISODE_ORDER)
-        val index = siblings.indexOfFirst { it.id == episodeId }
         val siblingIds = siblings.map(Episode::id)
         val siblingLinks = mediaLinkDao.findByMetadataIds(siblingIds).filter { it.descriptor.isMediaFileLink() }
         val siblingStates = includePlaybackStateForUser
             ?.let { userId -> playbackStatesDao.findByUserIdAndMetadataIds(userId, siblingIds) }
             .orEmpty()
-        val previousEpisode = siblings.getOrNull(index - 1)
-        val nextEpisode = siblings.getOrNull(index + 1)
-        val previousPlayable = findPlayable(siblings.takeWhile { it.id != episodeId }.asReversed(), siblingLinks, siblingStates)
-        val nextPlayable = findPlayable(siblings.drop(index + 1), siblingLinks, siblingStates)
-        val listedEpisodes = listOfNotNull(episode, previousEpisode, nextEpisode, previousPlayable?.episode, nextPlayable?.episode)
+
+        fun episodesOf(fileId: MediaLinkId?): List<Episode> {
+            val ids = siblingLinks.filter { it.id == fileId }.map(MediaLink::metadataId)
+            return siblings.filter { it.id in ids }
+        }
+
+        val playedFileId = fileId ?: findPlayable(listOf(episode), siblingLinks, siblingStates)?.mediaLinkId
+        val fileEpisodes = episodesOf(playedFileId).ifEmpty { listOf(episode) }
+        val before = siblings.subList(0, siblings.indexOfFirst { it.id == fileEpisodes.first().id })
+        val after = siblings.drop(siblings.indexOfFirst { it.id == fileEpisodes.last().id } + 1)
+        val previousEpisode = before.lastOrNull()
+        val nextEpisode = after.firstOrNull()
+        val previousPlayable = findPlayable(before.asReversed(), siblingLinks, siblingStates)
+            ?.let { UpNext(episodesOf(it.mediaLinkId).first(), it.mediaLinkId, it.playbackState) }
+        val nextPlayable = findPlayable(after, siblingLinks, siblingStates)
+        val listedEpisodes = fileEpisodes +
+            listOfNotNull(episode, previousEpisode, nextEpisode, previousPlayable?.episode, nextPlayable?.episode)
         return EpisodeResponse(
             episode = episode,
             show = showRecord.toTvShowModel(),
@@ -359,6 +369,7 @@ class MetadataDbQueries(
             nextEpisode = nextEpisode,
             previousPlayable = previousPlayable,
             nextPlayable = nextPlayable,
+            fileEpisodes = fileEpisodes.takeIf { it.size > 1 }.orEmpty(),
             streamEncodings = streamEncodings,
             userStates = userMediaStateQueries.findStates(
                 userId = includePlaybackStateForUser,

@@ -98,7 +98,7 @@ class DiscovererTest :
                     path = moviesRoot.absolutePathString(),
                 )
 
-                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs, testMediaChangeNotifier())
+                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, testMediaChangeNotifier())
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
@@ -149,7 +149,7 @@ class DiscovererTest :
                 val (moviesRoot, _) = fs.createMovieDirectory()
                 val dir = libraryDao.insertDirectory(null, library.id, moviesRoot.absolutePathString())
 
-                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs, testMediaChangeNotifier())
+                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, testMediaChangeNotifier())
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
@@ -178,7 +178,7 @@ class DiscovererTest :
             targetId: String,
             payload: String? = null,
         ): WorkerOutcome<*> {
-            val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs, testMediaChangeNotifier())
+            val scanner = MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, testMediaChangeNotifier())
             val queue = SqliteJobQueue(SqliteJobDao(db))
             queue.submit(
                 testNewJobRow(
@@ -344,7 +344,7 @@ class DiscovererTest :
                 val root = fs.getPath("/movies").createDirectory()
                 val directory = libraryDao.insertDirectory(null, library.id, root.absolutePathString())
                 val files = listOf("A", "BB", "CCC").map { root.resolve("$it.mkv").apply { writeText(it) } }
-                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, fs, testMediaChangeNotifier())
+                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, testMediaChangeNotifier())
                 val queue = mockk<JobQueue>(relaxed = true)
                 val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, LifecyclePublisher(), fs, watcher)
                 val job = ClaimedJob(

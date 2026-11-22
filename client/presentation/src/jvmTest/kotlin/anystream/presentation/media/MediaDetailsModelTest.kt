@@ -36,6 +36,7 @@ import anystream.models.TagId
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.TvShowResponse
+import anystream.models.toMediaItem
 import anystream.presentation.episode
 import anystream.presentation.link
 import anystream.presentation.season
@@ -220,5 +221,17 @@ class MediaDetailsModelTest :
             other?.label shouldBe "Play"
             other?.resumedId.shouldBeNull()
             response.toPlayModel(fileId = MediaLinkId("gone"))?.mediaLinkId shouldBe MediaLinkId("a")
+        }
+
+        test("a file with several episodes names the others, and all of them while it is played") {
+            val episodes = listOf(episode(1, 1), episode(1, 2), episode(1, 3))
+            val response = EpisodeResponse(episodes[1], show("show"), fileEpisodes = episodes)
+            response.toDetails().information shouldContainExactly
+                listOf("In the same file" to "Episode 1 - Episode 1\nEpisode 3 - Episode 3")
+            response.toMediaItem(concise = true).subtitle2 shouldBe "E1-E3 - Episode 1 / Episode 2 / Episode 3"
+
+            val single = EpisodeResponse(episodes[1], show("show"))
+            single.toDetails().information.shouldBeEmpty()
+            single.toMediaItem(concise = true).subtitle2 shouldBe "E2 - Episode 2"
         }
     })

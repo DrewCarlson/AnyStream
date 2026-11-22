@@ -123,6 +123,7 @@ fun TvShowResponse.toMediaItem(): MediaItem {
     )
 }
 
+/** @param concise names what is played, which can be several episodes. */
 fun EpisodeResponse.toMediaItem(concise: Boolean = false): MediaItem {
     return MediaItem(
         mediaId = episode.id,
@@ -146,7 +147,9 @@ fun EpisodeResponse.toMediaItem(concise: Boolean = false): MediaItem {
             "Season ${episode.seasonNumber}"
         },
         subtitle2 = if (concise) {
-            "E${episode.number} - ${episode.name}"
+            val episodes = fileEpisodes.filter { it.seasonNumber == episode.seasonNumber }.ifEmpty { listOf(episode) }
+            val numbers = listOf(episodes.first(), episodes.last()).distinct().joinToString("-") { "E${it.number}" }
+            "$numbers - ${episodes.joinToString(" / ") { it.name }}"
         } else {
             "Episode ${episode.number} - ${episode.name}"
         },
