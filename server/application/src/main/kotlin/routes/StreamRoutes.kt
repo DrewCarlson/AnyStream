@@ -27,7 +27,7 @@ import anystream.service.stream.PlayerSession
 import anystream.service.stream.StreamService
 import anystream.service.stream.StreamStartException
 import anystream.service.stream.fileVersion
-import anystream.util.extractUserSession
+import anystream.util.withUserSession
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -285,8 +285,9 @@ class StreamRoutes(
             runCatching { previewStore.hasPreviews(state.mediaLinkId, mediaPath.fileVersion()) }.getOrDefault(false)
         }
 
-    suspend fun DefaultWebSocketServerSession.wsPlaybackState() {
-        val userSession = checkNotNull(extractUserSession())
+    suspend fun DefaultWebSocketServerSession.wsPlaybackState() = withUserSession { play(it) }
+
+    private suspend fun DefaultWebSocketServerSession.play(userSession: UserSession) {
         check(Permission.check(Permission.ViewCollection, userSession.permissions))
         val userId = userSession.userId
         val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
@@ -305,39 +306,40 @@ class StreamRoutes(
                 start.join()
                 disconnect.cancel()
             }
+            startedSession?.let { serveSession(it) }
         } catch (e: StreamStartException) {
-            return close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, e.message.orEmpty()))
-        }
-        val session = startedSession ?: return
-
-        try {
-            // Older clients only read the state and build the playlist url from its id.
-            val state = json.encodeToJsonElement(session.state.copy(id = PlaybackStateId(session.token)))
-            val source = json.encodeToJsonElement(session.toSource())
-            send(Frame.Text(JsonObject(state.jsonObject + ("source" to source)).toString()))
-
-            launch {
-                // todo: provide flow from stream service, remove polling
-                while (true) {
-                    delay(2.seconds)
-                    val failure = streamService.getSessionFailure(session)
-                    if (failure != null) {
-                        return@launch close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, failure))
-                    }
-                    if (!streamService.isSessionActive(session)) {
-                        return@launch close(CloseReason(CloseReason.Codes.GOING_AWAY, "Session ended by server"))
-                    }
-                }
-            }
-
-            for (frame in incoming) {
-                if (frame is Frame.Text) {
-                    val position = json.decodeFromString<PlaybackState>(frame.readText()).position
-                    streamService.updatePosition(session, position)
-                }
-            }
+            close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, e.message.orEmpty()))
         } finally {
-            withContext(NonCancellable) { streamService.closeSession(session) }
+            // The user can be signed out at any moment, also between the start and the first message.
+            startedSession?.let { withContext(NonCancellable) { streamService.closeSession(it) } }
+        }
+    }
+
+    private suspend fun DefaultWebSocketServerSession.serveSession(session: PlayerSession) {
+        // Older clients only read the state and build the playlist url from its id.
+        val state = json.encodeToJsonElement(session.state.copy(id = PlaybackStateId(session.token)))
+        val source = json.encodeToJsonElement(session.toSource())
+        send(Frame.Text(JsonObject(state.jsonObject + ("source" to source)).toString()))
+
+        launch {
+            // todo: provide flow from stream service, remove polling
+            while (true) {
+                delay(2.seconds)
+                val failure = streamService.getSessionFailure(session)
+                if (failure != null) {
+                    return@launch close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, failure))
+                }
+                if (!streamService.isSessionActive(session)) {
+                    return@launch close(CloseReason(CloseReason.Codes.GOING_AWAY, "Session ended by server"))
+                }
+            }
+        }
+
+        for (frame in incoming) {
+            if (frame is Frame.Text) {
+                val position = json.decodeFromString<PlaybackState>(frame.readText()).position
+                streamService.updatePosition(session, position)
+            }
         }
     }
 }

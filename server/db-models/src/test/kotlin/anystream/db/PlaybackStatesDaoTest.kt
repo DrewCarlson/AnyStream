@@ -81,6 +81,9 @@ class PlaybackStatesDaoTest :
                 updatedAt = Clock.System.now(),
                 username = "user",
                 authSource = AuthSource.INTERNAL,
+                disabled = false,
+                permissionsManaged = false,
+                loginVersion = 0,
             )
 
             metadataDao

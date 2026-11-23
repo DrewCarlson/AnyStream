@@ -78,10 +78,11 @@ internal class FakeRouter : Router {
     override fun getPath(initPath: String) = remember { mutableStateOf(initPath) }
 }
 
-/** Answers with [bodies] by path, and with an error for any other path. Accepts every change. */
+/** Answers with [bodies] by path, and with an error for any other path. Accepts every change that isn't [refused]. */
 internal class FakeServer {
     val bodies = mutableMapOf<String, String>()
     val requests = mutableListOf<String>()
+    var refused = emptySet<String>()
     var beforeChange: suspend () -> Unit = {}
     private val data = mutableMapOf<String, String>()
     private val dataStore = object : SessionDataStore {
@@ -106,7 +107,7 @@ internal class FakeServer {
                 val path = request.url.encodedPath
                 requests += "${request.method.value} $path"
                 if (request.method != HttpMethod.Get) beforeChange()
-                val body = if (request.method == HttpMethod.Get) bodies[path] else ""
+                val body = if (request.method == HttpMethod.Get) bodies[path] else "".takeIf { path !in refused }
                 respond(
                     content = body.orEmpty(),
                     status = if (body == null) HttpStatusCode.InternalServerError else HttpStatusCode.OK,

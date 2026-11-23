@@ -479,4 +479,17 @@ class AnyStreamConfigTest {
         assertEquals(original.libraries.movies.directories, decoded.libraries.movies.directories)
         assertEquals(original.libraries.music.directories, decoded.libraries.music.directories)
     }
+
+    @Test
+    fun `trusted proxies come from yaml, then the environment, then are private networks`() {
+        assertTrue("192.168.0.0/16" in AnyStreamConfig().network.trustedProxies)
+
+        fakeEnv["TRUSTED_PROXIES"] = "10.0.0.2, 172.18.0.0/16,"
+        assertEquals(listOf("10.0.0.2", "172.18.0.0/16"), AnyStreamConfig().network.trustedProxies)
+        // A generated file would hide later changes of the variable.
+        assertFalse("trusted_proxies" in yaml.encodeToString(AnyStreamConfig.serializer(), AnyStreamConfig()))
+
+        val decoded = yaml.decodeFromString(AnyStreamConfig.serializer(), "network:\n  trusted_proxies: [ 10.0.0.3 ]")
+        assertEquals(listOf("10.0.0.3"), decoded.network.trustedProxies)
+    }
 }

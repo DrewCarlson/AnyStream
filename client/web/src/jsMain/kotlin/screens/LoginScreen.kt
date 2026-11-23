@@ -20,6 +20,7 @@ package anystream.screens
 import androidx.compose.runtime.Composable
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.LoginScreenModel.State
+import anystream.presentation.auth.login.message
 import anystream.screens.auth.*
 import app.softwork.routingcompose.Router
 import org.jetbrains.compose.web.attributes.InputType
@@ -71,7 +72,7 @@ fun LoginScreen(model: LoginScreenModel) {
                         }
                     },
                 )
-                model.loginError?.let { AuthErrorBanner(it.toString()) }
+                model.loginError?.let { AuthErrorBanner(it.message) }
                 AuthPrimaryButton(
                     label = "Sign in",
                     disabled = model.isInputLocked,

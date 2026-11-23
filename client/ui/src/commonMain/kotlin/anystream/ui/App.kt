@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import anystream.client.AnyStreamClient
 import anystream.di.AppGraph
+import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.app.AppModel
 import anystream.presentation.app.AppUiModel
 import anystream.presentation.auth.login.LoginScreenModel
@@ -58,6 +59,7 @@ import anystream.ui.login.WelcomeScreen
 import anystream.ui.media.LibraryScreen
 import anystream.ui.media.MediaScreen
 import anystream.ui.person.PersonScreen
+import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.DevicePairingScannerScreen
 import anystream.ui.profile.ProfileScreen
 import anystream.ui.search.SearchScreen
@@ -302,6 +304,16 @@ private fun DisplayScreenModel(
                 modifier = Modifier
                     .padding(padding)
                     .consumeWindowInsets(padding),
+            )
+        }
+
+        is AccountScreenModel -> {
+            AccountScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(padding)
+                    .consumeWindowInsets(padding),
+                onBackClick = { appUiModel.goBack() },
             )
         }
 

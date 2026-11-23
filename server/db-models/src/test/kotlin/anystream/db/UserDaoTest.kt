@@ -18,7 +18,9 @@
 package anystream.db
 
 import anystream.models.Permission
+import anystream.models.Session
 import anystream.models.SessionId
+import anystream.models.User
 import anystream.models.UserId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -32,6 +34,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.delay
 import org.jooq.DSLContext
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
 class UserDaoTest :
@@ -127,8 +130,8 @@ class UserDaoTest :
             val user = dao.insertUser(createUserObject(), emptySet()).shouldNotBeNull()
             val other = dao.insertUser(createUserObject(1), emptySet()).shouldNotBeNull()
             val sessions = SessionsDao(db)
-            sessions.insertOrUpdate(SessionId("deleted"), user.id, "{}")
-            sessions.insertOrUpdate(SessionId("kept"), other.id, "{}")
+            sessions.insert(session("deleted", user), 0) shouldBe true
+            sessions.insert(session("kept", other), 0) shouldBe true
 
             dao.deleteUser(user.id) shouldBe DeleteUserResult.DELETED
 
@@ -146,17 +149,32 @@ class UserDaoTest :
             dao.deleteUser(other.id) shouldBe DeleteUserResult.NOT_FOUND
         }
 
-        test("a session follows the user who logged in last") {
-            val first = dao.insertUser(createUserObject(0), emptySet())
-            val second = dao.insertUser(createUserObject(1), emptySet())
+        test("users only end their own sessions") {
+            val user = dao.insertUser(createUserObject(0), emptySet())
+            val other = dao.insertUser(createUserObject(1), emptySet())
             val sessions = SessionsDao(db)
-            sessions.insertOrUpdate(SessionId("session"), first.id, "first")
-            sessions.insertOrUpdate(SessionId("session"), second.id, "second")
+            listOf(session("first", user), session("second", user), session("third", user), session("other", other)).forEach {
+                sessions.insert(it, 0) shouldBe true
+            }
 
-            dao.deleteUser(first.id)
-            sessions.find(SessionId("session")) shouldBe "second"
-            dao.deleteUser(second.id)
-            sessions.find(SessionId("session")).shouldBeNull()
+            sessions.deleteOfUser(other.id, "public-first") shouldBe false
+            sessions.deleteOfUser(user.id, "public-first") shouldBe true
+            sessions.deleteOfUser(user.id, "public-first") shouldBe false
+            sessions.deleteOthers(user.id, SessionId("second"))
+
+            sessions.fetchSessions(user.id).map { it.id.value } shouldBe listOf("second")
+            sessions.fetchSessions(other.id).map { it.id.value } shouldBe listOf("other")
+        }
+
+        test("one administrator who isn't disabled remains") {
+            val first = dao.insertUser(createUserObject(0), setOf(Permission.Global))
+            val second = dao.insertUser(createUserObject(1), setOf(Permission.Global))
+
+            dao.updateDisabled(first.id, isDisabled = true, isOidcEnabled = false) shouldBe ChangeUserResult.CHANGED
+            dao.updateDisabled(second.id, isDisabled = true, isOidcEnabled = false) shouldBe ChangeUserResult.LAST_ADMIN
+            dao.managePermissions(second.id, setOf(Permission.ViewCollection), isOidcEnabled = false) shouldBe ChangeUserResult.LAST_ADMIN
+            dao.managePermissions(second.id, Permission.all, isOidcEnabled = false) shouldBe ChangeUserResult.CHANGED
+            dao.updateDisabled(UserId("unknown"), isDisabled = true, isOidcEnabled = false) shouldBe ChangeUserResult.NOT_FOUND
         }
 
         test("update user - display name") {
@@ -197,11 +215,12 @@ class UserDaoTest :
         test("a password that changed meanwhile is kept") {
             val user = dao.insertUser(createUserObject(), emptySet())
             val sessions = SessionsDao(db)
-            sessions.insertOrUpdate(SessionId("session"), user.id, "{}")
+            sessions.insert(session("session", user), 0) shouldBe true
+            val current = dao.fetchUser(user.id)
 
             dao.updatePassword(user.id, "updated", "older-hash", "updated-hash", null) shouldBe false
 
-            dao.fetchUser(user.id) shouldBe user
+            dao.fetchUser(user.id) shouldBe current
             sessions.find(SessionId("session")).shouldNotBeNull()
         }
 
@@ -236,3 +255,14 @@ class UserDaoTest :
             dao.hasIdentity(user.id) shouldBe false
         }
     })
+
+private fun session(
+    id: String,
+    user: User,
+) = Session(
+    id = SessionId(id),
+    data = "{}",
+    userId = user.id,
+    publicId = "public-$id",
+    createdAt = Clock.System.now(),
+)

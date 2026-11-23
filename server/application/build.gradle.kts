@@ -84,7 +84,6 @@ dependencies {
     implementation(libsCommon.ktor.server.partialContent)
     implementation(libsCommon.ktor.server.defaultHeaders)
     implementation(libsCommon.ktor.server.cachingHeaders)
-    implementation(libsCommon.ktor.server.forwardedHeader)
     implementation(libsCommon.ktor.server.contentNegotiation)
     implementation(libsCommon.ktor.server.autoHeadResponse)
     implementation(libsCommon.ktor.server.compression)
@@ -119,6 +118,7 @@ dependencies {
     implementation(libsServer.qbittorrent.client)
     implementation(libsServer.torrentSearch)
     implementation(libsCommon.ktor.client.apache)
+    testImplementation(libsCommon.coroutines.test)
     testImplementation(libsCommon.ktor.server.tests)
     testImplementation(projects.server.dbModels.testing)
 }

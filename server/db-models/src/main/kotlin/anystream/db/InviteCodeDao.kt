@@ -30,6 +30,7 @@ import kotlinx.coroutines.reactive.awaitFirst
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
+import kotlin.time.Instant
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -61,8 +62,9 @@ class InviteCodeDao(
         secret: String,
         permissions: Set<Permission>,
         userId: UserId,
+        expiresAt: Instant? = null,
     ): InviteCode? {
-        val record = InviteCodeRecord(secret, permissions, userId)
+        val record = InviteCodeRecord(secret, permissions, userId, expiresAt)
         val inserted = db
             .insertInto(INVITE_CODE)
             .set(record)

@@ -23,41 +23,55 @@ import anystream.models.InviteCode
 import anystream.models.Permission
 import anystream.models.UpdateUserBody
 import anystream.models.UserId
+import anystream.models.api.CLIENT_HEADER
 import anystream.models.api.CreateSessionBody
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.CreateUserBody
 import anystream.models.api.CreateUserResponse
+import anystream.models.api.DEVICE_HEADER
+import anystream.models.api.ManagedUser
 import anystream.models.api.PairingMessage
+import anystream.models.api.ResetPasswordBody
+import anystream.models.api.UserDevice
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.ints.shouldBeInRange
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.call.body
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.websocket.CloseReason
+import io.ktor.websocket.DefaultWebSocketSession
 import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
+import io.ktor.websocket.send
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.seconds
 
 private const val PASSWORD = "supersecret"
@@ -149,17 +163,227 @@ class UsersIntegrationTest :
             }
         }
 
-        test("a session belongs to the user who logged in last") {
+        test("a login replaces the session of the user before") {
             integrationTest {
                 val admin = signupAdmin()
                 val viewerId = currentUserId(signupInvited(admin, "viewer"))
-                val shared = checkNotNull(login("admin").headers[SESSION_HEADER])
-                login("viewer", session = shared).status shouldBe HttpStatusCode.OK
-                currentUserId(shared) shouldBe viewerId
+                val previous = checkNotNull(login("admin").headers[SESSION_HEADER])
 
-                deleteUser(admin, viewerId).status shouldBe HttpStatusCode.OK
+                val response = login("viewer", session = previous)
 
-                client.get("/api/users/session") { withSession(shared) }.status shouldBe HttpStatusCode.Unauthorized
+                val session = response.headers
+                    .getAll(SESSION_HEADER)
+                    .shouldNotBeNull()
+                    .single()
+                session shouldNotBe previous
+                currentUserId(session) shouldBe viewerId
+                sessionStatus(previous) shouldBe HttpStatusCode.Unauthorized
+
+                login("viewer", "wrong-password", session).body<CreateSessionResponse>().shouldBeInstanceOf<CreateSessionResponse.Error>()
+                sessionStatus(session) shouldBe HttpStatusCode.OK
+            }
+        }
+
+        test("users see their devices and sign them out") {
+            integrationTest {
+                val admin = signupAdmin()
+                val viewer = signupInvited(admin, "viewer")
+                val phone = checkNotNull(login("viewer", device = "Lea%E2%80%99s%20phone").headers[SESSION_HEADER])
+                val browser = checkNotNull(login("viewer").headers[SESSION_HEADER])
+
+                val devices = getDevices(viewer)
+                devices.map { it.isCurrent } shouldBe listOf(true, false, false)
+                val phoneDevice = devices.single { it.name == "Lea\u2019s phone" && it.client == "Android" }
+                val list = client.get("/api/users/session/list") { withSession(viewer) }.bodyAsText()
+                listOf(viewer, phone, browser).forEach { list shouldNotContain it }
+
+                // Administrators don't get into the devices of others either.
+                getDevices(admin) shouldHaveSize 1
+                signOutDevice(admin, phoneDevice.id) shouldBe HttpStatusCode.NotFound
+                signOutDevice(viewer, phoneDevice.id) shouldBe HttpStatusCode.OK
+                signOutDevice(viewer, phoneDevice.id) shouldBe HttpStatusCode.NotFound
+                sessionStatus(phone) shouldBe HttpStatusCode.Unauthorized
+                sessionStatus(browser) shouldBe HttpStatusCode.OK
+
+                client.post("/api/users/session/revoke-others") { withSession(viewer) }.status shouldBe HttpStatusCode.OK
+                sessionStatus(browser) shouldBe HttpStatusCode.Unauthorized
+                sessionStatus(viewer) shouldBe HttpStatusCode.OK
+                sessionStatus(admin) shouldBe HttpStatusCode.OK
+            }
+        }
+
+        test("a device from before names itself when it is used") {
+            integrationTest {
+                signupAdmin()
+                val other = checkNotNull(login("admin").headers[SESSION_HEADER])
+                db.execute("UPDATE session SET last_seen_at = NULL, device_name = NULL, client = NULL")
+
+                client.get("/api/users/session") {
+                    withSession(other)
+                    header(DEVICE_HEADER, "Pixel")
+                    header(CLIENT_HEADER, "Android")
+                }
+
+                eventually(5.seconds) {
+                    val device = getDevices(other).first()
+                    device.name shouldBe "Pixel"
+                    device.lastSeenAt.shouldNotBeNull()
+                }
+            }
+        }
+
+        test("a device that only uses a socket is seen") {
+            integrationTest {
+                val admin = signupAdmin()
+                db.execute("UPDATE session SET last_seen_at = NULL")
+
+                openNotifications(admin)
+
+                eventually(5.seconds) { db.fetchValue("SELECT last_seen_at FROM session").shouldNotBeNull() }
+            }
+        }
+
+        test("the sockets of a device close when it is signed out") {
+            integrationTest {
+                val admin = signupAdmin()
+                val viewer = signupInvited(admin, "viewer")
+                val kept = openNotifications(admin)
+                val socket = openNotifications(viewer)
+
+                disableUser(admin, currentUserId(viewer)).status shouldBe HttpStatusCode.OK
+
+                withTimeout(5.seconds) {
+                    socket.closeReason
+                        .await()
+                        .shouldNotBeNull()
+                        .knownReason shouldBe CloseReason.Codes.VIOLATED_POLICY
+                }
+                kept.closeReason.isCompleted shouldBe false
+                val refused = app.createClient { install(WebSockets) }.webSocketSession("/api/ws/notifications")
+                refused.send(viewer)
+                withTimeout(5.seconds) { refused.closeReason.await() }.shouldNotBeNull().message shouldBe "Authentication required"
+            }
+        }
+
+        test("administrators change permissions, passwords and disable users") {
+            integrationTest {
+                val admin = signupAdmin()
+                val viewer = signupInvited(admin, "viewer")
+                val viewerId = currentUserId(viewer)
+
+                client
+                    .put("/api/users/${viewerId.value}/permissions") {
+                        withSession(admin)
+                        contentType(ContentType.Application.Json)
+                        setBody(setOf(Permission.ViewCollection, Permission.ManageCollection))
+                    }.status shouldBe HttpStatusCode.OK
+                sessionStatus(viewer) shouldBe HttpStatusCode.Unauthorized
+                val next = login("viewer")
+                next.body<CreateSessionResponse.Success>().permissions shouldBe
+                    setOf(Permission.ViewCollection, Permission.ManageCollection)
+
+                resetPassword(admin, viewerId, "short").run {
+                    status shouldBe HttpStatusCode.UnprocessableEntity
+                    bodyAsText() shouldBe """{"passwordError":"TOO_SHORT"}"""
+                }
+                resetPassword(admin, viewerId, "new-password").status shouldBe HttpStatusCode.OK
+                sessionStatus(checkNotNull(next.headers[SESSION_HEADER])) shouldBe HttpStatusCode.Unauthorized
+                login("viewer").body<CreateSessionResponse>().shouldBeInstanceOf<CreateSessionResponse.Error>()
+                val last = checkNotNull(login("viewer", "new-password").headers[SESSION_HEADER])
+
+                disableUser(admin, viewerId).status shouldBe HttpStatusCode.OK
+                sessionStatus(last) shouldBe HttpStatusCode.Unauthorized
+                login("viewer", "new-password").run {
+                    headers[SESSION_HEADER] shouldBe null
+                    body<CreateSessionResponse>() shouldBe CreateSessionResponse.Error(
+                        passwordError = CreateSessionResponse.PasswordError.INCORRECT,
+                        isDisabled = true,
+                    )
+                }
+
+                val users = client.get("/api/users/admin") { withSession(admin) }.body<List<ManagedUser>>()
+                users.map { it.user.username to it.isDisabled } shouldBe listOf("admin" to false, "viewer" to true)
+                users.forEach { it.lastLoginAt.shouldNotBeNull() }
+            }
+        }
+
+        test("only other administrators manage a user") {
+            integrationTest {
+                val admin = signupAdmin()
+                val adminId = currentUserId(admin)
+                val system = signupInvited(admin, "system", Permission.ConfigureSystem)
+                val systemId = currentUserId(system)
+
+                suspend fun statuses(
+                    session: String?,
+                    userId: UserId,
+                ) = listOf(
+                    client.put("/api/users/${userId.value}/permissions") {
+                        session?.let { withSession(it) }
+                        contentType(ContentType.Application.Json)
+                        setBody(setOf<Permission>(Permission.Global))
+                    },
+                    client.put("/api/users/${userId.value}/disabled") {
+                        session?.let { withSession(it) }
+                        contentType(ContentType.Application.Json)
+                        setBody(false)
+                    },
+                    client.post("/api/users/${userId.value}/password") {
+                        session?.let { withSession(it) }
+                        contentType(ContentType.Application.Json)
+                        setBody(ResetPasswordBody("new-password"))
+                    },
+                ).map { it.status }.distinct()
+
+                statuses(null, systemId) shouldBe listOf(HttpStatusCode.Unauthorized)
+                statuses(system, systemId) shouldBe listOf(HttpStatusCode.Forbidden)
+                statuses(system, adminId) shouldBe listOf(HttpStatusCode.Forbidden)
+                statuses(admin, adminId) shouldBe listOf(HttpStatusCode.Conflict)
+                statuses(admin, UserId("unknown")) shouldBe listOf(HttpStatusCode.NotFound)
+                client.get("/api/users/admin") { withSession(system) }.status shouldBe HttpStatusCode.Forbidden
+                client.get("/api/users/admin").status shouldBe HttpStatusCode.Unauthorized
+                client.get("/api/users/session/list").status shouldBe HttpStatusCode.Unauthorized
+                client.post("/api/users/session/revoke-others").status shouldBe HttpStatusCode.Unauthorized
+                client
+                    .put("/api/users/${systemId.value}/permissions") {
+                        withSession(admin)
+                        contentType(ContentType.Application.Json)
+                        setBody("[]")
+                    }.status shouldBe HttpStatusCode.UnprocessableEntity
+            }
+        }
+
+        test("a device can't be paired by one that was signed out") {
+            integrationTest {
+                val admin = signupAdmin()
+                val stolen = checkNotNull(login("admin").headers[SESSION_HEADER])
+                val socket = openPairing()
+                val code = socket.receiveMessage().shouldBeInstanceOf<PairingMessage.Started>().pairingCode
+                login("admin", code, stolen).body<CreateSessionResponse>().shouldBeInstanceOf<CreateSessionResponse.Success>()
+                val authorized = socket.receiveMessage().shouldBeInstanceOf<PairingMessage.Authorized>()
+
+                client.post("/api/users/session/revoke-others") { withSession(admin) }.status shouldBe HttpStatusCode.OK
+
+                pair(authorized).status shouldBe HttpStatusCode.Forbidden
+                getDevices(admin) shouldHaveSize 1
+            }
+        }
+
+        test("too many wrong passwords have to wait") {
+            integrationTest {
+                signupAdmin()
+
+                repeat(10) { login("admin", "wrong-password").headers[HttpHeaders.RetryAfter] shouldBe null }
+
+                val response = login("admin")
+                response.status shouldBe HttpStatusCode.OK
+                response.headers[SESSION_HEADER] shouldBe null
+                checkNotNull(response.headers[HttpHeaders.RetryAfter]).toInt() shouldBeInRange 1..61
+                response
+                    .body<CreateSessionResponse>()
+                    .shouldBeInstanceOf<CreateSessionResponse.Error>()
+                    .retryAfterSeconds
+                    .shouldNotBeNull()
             }
         }
 
@@ -338,9 +562,14 @@ private suspend fun IntegrationTestScope.login(
     username: String,
     password: String = PASSWORD,
     session: String? = null,
+    device: String? = null,
 ): HttpResponse =
     client.post("/api/users/session") {
         session?.let { withSession(it) }
+        device?.let {
+            header(DEVICE_HEADER, it)
+            header(CLIENT_HEADER, "Android")
+        }
         contentType(ContentType.Application.Json)
         setBody(CreateSessionBody(username, password))
     }
@@ -350,6 +579,45 @@ private suspend fun IntegrationTestScope.currentUserId(session: String): UserId 
         .get("/api/users/session") { withSession(session) }
         .body<CreateSessionResponse.Success>()
         .user.id
+
+private suspend fun IntegrationTestScope.sessionStatus(session: String): HttpStatusCode =
+    client.get("/api/users/session") { withSession(session) }.status
+
+private suspend fun IntegrationTestScope.getDevices(session: String): List<UserDevice> =
+    client.get("/api/users/session/list") { withSession(session) }.body()
+
+private suspend fun IntegrationTestScope.signOutDevice(
+    session: String,
+    id: String,
+): HttpStatusCode = client.delete("/api/users/session/list/$id") { withSession(session) }.status
+
+private suspend fun IntegrationTestScope.disableUser(
+    session: String,
+    userId: UserId,
+): HttpResponse =
+    client.put("/api/users/${userId.value}/disabled") {
+        withSession(session)
+        contentType(ContentType.Application.Json)
+        setBody(true)
+    }
+
+private suspend fun IntegrationTestScope.resetPassword(
+    session: String,
+    userId: UserId,
+    password: String,
+): HttpResponse =
+    client.post("/api/users/${userId.value}/password") {
+        withSession(session)
+        contentType(ContentType.Application.Json)
+        setBody(ResetPasswordBody(password))
+    }
+
+/** Connected once the first message arrived. */
+private suspend fun IntegrationTestScope.openNotifications(session: String): DefaultWebSocketSession =
+    app.createClient { install(WebSockets) }.webSocketSession("/api/ws/notifications").also {
+        it.send(session)
+        it.incoming.receive()
+    }
 
 private suspend fun IntegrationTestScope.deleteUser(
     session: String,

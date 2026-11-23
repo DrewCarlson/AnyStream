@@ -17,32 +17,52 @@
  */
 package anystream.util
 
+import anystream.data.UserLogin
 import anystream.data.UserSession
 import anystream.db.SessionsDao
-import anystream.db.tables.references.SESSION
 import anystream.di.ServerScope
 import anystream.json
+import anystream.models.Session
 import anystream.models.SessionId
 import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.ktor.server.sessions.*
-import kotlinx.coroutines.future.await
-import org.jooq.DSLContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.NoSuchElementException
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
+private const val SESSION_ID_BYTES = 28
+private const val PUBLIC_ID_BYTES = 12
+private val LAST_SEEN_INTERVAL = 5.minutes
+
+private class SeenUpdate(
+    val next: TimeMark,
+    val hasDevice: Boolean,
+)
+
+/** Sessions are created by [create] and never change, so the writes of Ktor are ignored. */
 @SingleIn(ServerScope::class)
 @Inject
 class SqlSessionStorage(
-    private val db: DSLContext,
     private val sessionsDao: SessionsDao,
+    private val scope: CoroutineScope,
 ) : SessionStorage {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
-    private val sessionsCache = ConcurrentHashMap<String, String>()
-    private val newIds = ConcurrentHashMap.newKeySet<String>()
+    /** Counts how often sessions ended. */
+    private val endings = MutableStateFlow(0)
+
+    private val updates = ConcurrentHashMap<SessionId, SeenUpdate>()
 
     object Serializer : SessionSerializer<UserSession> {
         override fun serialize(session: UserSession): String {
@@ -54,56 +74,83 @@ class SqlSessionStorage(
         }
     }
 
+    /** Returns null when the account of [login] changed in a way that ends all sessions since they logged in. */
+    suspend fun create(
+        login: UserLogin,
+        device: ClientDevice?,
+    ): SessionId? {
+        val userId = login.user.id
+        val session = Session(
+            id = SessionId(secureRandom.nextBytes(SESSION_ID_BYTES).toHexString()),
+            data = Serializer.serialize(UserSession(userId, login.permissions)),
+            userId = userId,
+            publicId = secureRandom.nextBytes(PUBLIC_ID_BYTES).toHexString(),
+            deviceName = device?.name,
+            client = device?.client,
+            createdAt = Clock.System.now(),
+            lastSeenAt = Clock.System.now(),
+        )
+        return session.id.takeIf { sessionsDao.insert(session, login.user.loginVersion ?: 0) }
+    }
+
     override suspend fun write(
         id: String,
         value: String,
-    ) {
-        logger.trace("Writing session {}, {}", id, value)
-        sessionsCache[id] = value
-        val sessionId = SessionId(id)
-        val userId = Serializer.deserialize(value).userId
-        try {
-            if (newIds.remove(id)) {
-                sessionsDao.insertOrUpdate(sessionId, userId, value)
-            } else if (!sessionsDao.update(sessionId, userId, value)) {
-                // Every response writes its session, which may have ended since the request.
-                sessionsCache.remove(id)
-            }
-        } catch (e: Throwable) {
-            logger.trace("Failed to write session data", e)
-        }
-    }
+    ) = Unit
 
-    override suspend fun read(id: String): String {
-        logger.trace("Looking for session {}", id)
-        return (sessionsCache[id] ?: sessionsDao.find(SessionId(id)))
-            .also { logger.trace("Found session {}", id) }
-            ?: throw NoSuchElementException()
-    }
+    override suspend fun read(id: String): String = sessionsDao.find(SessionId(id)) ?: throw NoSuchElementException()
 
     override suspend fun invalidate(id: String) {
-        logger.trace("Deleting session {}", id)
-        try {
-            db
-                .deleteFrom(SESSION)
-                .where(SESSION.ID.eq(SessionId(id)))
-                .executeAsync()
-                .await()
-        } catch (e: Throwable) {
-            logger.error("Failed to delete session '$id' from database", e)
+        sessionsDao.delete(SessionId(id))
+        notifyEnded()
+    }
+
+    suspend fun find(id: SessionId): UserSession? = sessionsDao.find(id)?.run(Serializer::deserialize)
+
+    /** Remember that the session is in use, at most every few minutes and without delaying its request. */
+    fun markSeen(
+        id: SessionId,
+        device: ClientDevice?,
+    ) {
+        var isDue = false
+        updates.values.removeIf { it.next.hasPassedNow() }
+        updates.compute(id) { _, last ->
+            // Sockets don't know the device.
+            isDue = last == null || (device != null && !last.hasDevice)
+            if (isDue) SeenUpdate(TimeSource.Monotonic.markNow() + LAST_SEEN_INTERVAL, device != null) else last
         }
-        sessionsCache.remove(id)
+        if (!isDue) return
+        scope.launch {
+            try {
+                sessionsDao.updateLastSeen(id, Clock.System.now(), device?.name, device?.client)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn("Failed to store when a session was used", e)
+            }
+        }
     }
 
-    fun evictUser(userId: UserId) {
-        sessionsCache.values.removeIf { value -> Serializer.deserialize(value).userId == userId }
+    suspend fun fetchSessions(userId: UserId): List<Session> = sessionsDao.fetchSessions(userId)
+
+    suspend fun endSession(
+        userId: UserId,
+        publicId: String,
+    ): Boolean = sessionsDao.deleteOfUser(userId, publicId).also { if (it) notifyEnded() }
+
+    suspend fun endOthers(
+        userId: UserId,
+        keep: SessionId,
+    ) {
+        sessionsDao.deleteOthers(userId, keep)
+        notifyEnded()
     }
 
-    suspend fun readSession(id: String): UserSession {
-        return read(id).run(Serializer::deserialize)
-    }
+    /** Has to be called after sessions were deleted elsewhere, to close their connections. */
+    fun notifyEnded() = endings.update { it + 1 }
 
-    fun newId(): String {
-        return secureRandom.nextBytes(28).toHexString().also(newIds::add)
+    /** Suspends until the session no longer exists. */
+    suspend fun awaitEnd(id: SessionId) {
+        endings.first { !sessionsDao.exists(id) }
     }
 }

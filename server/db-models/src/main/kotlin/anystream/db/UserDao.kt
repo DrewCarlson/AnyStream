@@ -38,6 +38,12 @@ enum class DeleteUserResult {
     LAST_ADMIN,
 }
 
+enum class ChangeUserResult {
+    CHANGED,
+    NOT_FOUND,
+    LAST_ADMIN,
+}
+
 @SingleIn(ServerScope::class)
 @Inject
 class UserDao(
@@ -72,6 +78,14 @@ class UserDao(
             .toSet()
     }
 
+    suspend fun fetchPermissions(): Map<UserId, Set<Permission>> {
+        return db
+            .selectFrom(USER_PERMISSION)
+            .awaitInto<UserPermission>()
+            .groupBy({ it.userId }, { it.value })
+            .mapValues { (_, permissions) -> permissions.toSet() }
+    }
+
     suspend fun fetchUsers(): List<User> {
         return db.selectFrom(USER).awaitInto()
     }
@@ -88,6 +102,17 @@ class UserDao(
         permissions: Set<Permission>,
     ): User {
         return db.transactionCoroutine { configuration -> configuration.dsl().insertUser(user, permissions) }
+    }
+
+    /** Returns null when there is a user already, several people could sign up as the first one. */
+    suspend fun insertFirstUser(
+        user: User,
+        permissions: Set<Permission>,
+    ): User? {
+        return db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            if (tx.fetchCountAsync(USER) == 0) tx.insertUser(user, permissions) else null
+        }
     }
 
     /** Uses up the invite [inviteSecret], returns null when it no longer exists. */
@@ -110,7 +135,10 @@ class UserDao(
         user: User,
         permissions: Set<Permission>,
     ): User {
-        val newUser: User = newRecordAsync(USER, UserRecord(user))
+        val newUser: User = newRecordAsync(
+            USER,
+            UserRecord(user.copy(disabled = false, permissionsManaged = false, loginVersion = 0)),
+        )
         batchInsert(permissions.map { UserPermissionRecord(newUser.id, it) })
             .executeAsync()
             .await()
@@ -162,15 +190,47 @@ class UserDao(
                 .where(USER.ID.eq(userId))
                 .and(USER.PASSWORD_HASH.eq(currentHash))
                 .awaitFirstOrNull() == 1
-            if (isUpdated) {
-                tx
-                    .deleteFrom(SESSION)
-                    .where(SESSION.USER_ID.eq(userId))
-                    .run { if (keepSession == null) this else and(SESSION.ID.ne(keepSession)) }
-                    .awaitFirstOrNull()
-            }
+            if (isUpdated) tx.endLogins(userId, keepSession)
             isUpdated
         }
+    }
+
+    /** Also deletes the user's sessions. Returns false when there is no user with a password. */
+    suspend fun replacePassword(
+        userId: UserId,
+        newHash: String,
+    ): Boolean {
+        return db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val isUpdated = tx
+                .update(USER)
+                .set(USER.PASSWORD_HASH, newHash)
+                .set(USER.UPDATED_AT, Clock.System.now())
+                .where(USER.ID.eq(userId))
+                .and(USER.AUTH_SOURCE.ne(AuthSource.OIDC))
+                .awaitFirstOrNull() == 1
+            if (isUpdated) tx.endLogins(userId)
+            isUpdated
+        }
+    }
+
+    /** Deletes the sessions of the user, and refuses those of logins that are not finished yet. */
+    private suspend fun DSLContext.endLogins(
+        userId: UserId,
+        keepSession: SessionId? = null,
+    ) {
+        refuseUnfinishedLogins(userId)
+        deleteFrom(SESSION)
+            .where(SESSION.USER_ID.eq(userId))
+            .run { if (keepSession == null) this else and(SESSION.ID.ne(keepSession)) }
+            .awaitFirstOrNull()
+    }
+
+    private suspend fun DSLContext.refuseUnfinishedLogins(userId: UserId) {
+        update(USER)
+            .set(USER.LOGIN_VERSION, USER.LOGIN_VERSION.plus(1))
+            .where(USER.ID.eq(userId))
+            .awaitFirstOrNull()
     }
 
     suspend fun fetchUserByIdentity(
@@ -205,53 +265,158 @@ class UserDao(
             .awaitFirstOrNull()
     }
 
-    /** Also deletes the user's sessions, which carry a copy of their permissions. */
+    /**
+     * For linked accounts, whose permissions of the provider are only in the sessions. When they are no administrator
+     * any more, this ends the sessions in which they are one, and deletes their invites.
+     *
+     * @return whether anything ended.
+     */
+    suspend fun updateProviderAdmin(
+        userId: UserId,
+        isAdmin: Boolean,
+    ): Boolean {
+        return db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val wasAdmin = tx
+                .select(USER_IDENTITY.IS_ADMIN)
+                .from(USER_IDENTITY)
+                .where(USER_IDENTITY.USER_ID.eq(userId))
+                .awaitFirstOrNull()
+                ?.value1()
+            if (wasAdmin == isAdmin) return@transactionCoroutine false
+            tx
+                .update(USER_IDENTITY)
+                .set(USER_IDENTITY.IS_ADMIN, isAdmin)
+                .where(USER_IDENTITY.USER_ID.eq(userId))
+                .awaitFirstOrNull()
+            if (isAdmin) return@transactionCoroutine false
+            tx.refuseUnfinishedLogins(userId)
+            tx
+                .deleteFrom(SESSION)
+                .where(SESSION.USER_ID.eq(userId))
+                .and(SESSION.DATA.contains("\"${Permission.Global.serializer().descriptor.serialName}\""))
+                .awaitFirstOrNull()
+            tx.deleteInvites(userId)
+            true
+        }
+    }
+
+    /** Also deletes the user's sessions, which carry a copy of their permissions, and the invites of a former administrator. */
     suspend fun replacePermissions(
         userId: UserId,
         permissions: Set<Permission>,
     ) {
-        db.transactionCoroutine { configuration ->
-            val tx = configuration.dsl()
-            tx
-                .deleteFrom(USER_PERMISSION)
-                .where(USER_PERMISSION.USER_ID.eq(userId))
-                .awaitFirstOrNull()
-            tx
-                .batchInsert(permissions.map { UserPermissionRecord(userId, it) })
-                .executeAsync()
-                .await()
-            tx
-                .deleteFrom(SESSION)
-                .where(SESSION.USER_ID.eq(userId))
+        db.transactionCoroutine { configuration -> configuration.dsl().replacePermissions(userId, permissions) }
+    }
+
+    private suspend fun DSLContext.replacePermissions(
+        userId: UserId,
+        permissions: Set<Permission>,
+    ) {
+        deleteFrom(USER_PERMISSION)
+            .where(USER_PERMISSION.USER_ID.eq(userId))
+            .awaitFirstOrNull()
+        batchInsert(permissions.map { UserPermissionRecord(userId, it) })
+            .executeAsync()
+            .await()
+        endLogins(userId)
+        // Otherwise they could become one again.
+        if (Permission.Global !in permissions) deleteInvites(userId)
+    }
+
+    /** Like [replacePermissions] by an administrator, who takes over the decision from the OIDC provider. */
+    suspend fun managePermissions(
+        userId: UserId,
+        permissions: Set<Permission>,
+        isOidcEnabled: Boolean,
+    ): ChangeUserResult {
+        return changeUser(userId, isOidcEnabled, takesAdmin = Permission.Global !in permissions) {
+            replacePermissions(userId, permissions)
+            update(USER)
+                .set(USER.PERMISSIONS_MANAGED, true)
+                .set(USER.UPDATED_AT, Clock.System.now())
+                .where(USER.ID.eq(userId))
                 .awaitFirstOrNull()
         }
     }
 
+    /** Disabling also deletes the user's sessions and invites. */
+    suspend fun updateDisabled(
+        userId: UserId,
+        isDisabled: Boolean,
+        isOidcEnabled: Boolean,
+    ): ChangeUserResult {
+        return changeUser(userId, isOidcEnabled, takesAdmin = isDisabled) {
+            update(USER)
+                .set(USER.DISABLED, isDisabled)
+                .set(USER.UPDATED_AT, Clock.System.now())
+                .where(USER.ID.eq(userId))
+                .awaitFirstOrNull()
+            if (isDisabled) {
+                endLogins(userId)
+                deleteInvites(userId)
+            }
+        }
+    }
+
+    private suspend fun changeUser(
+        userId: UserId,
+        isOidcEnabled: Boolean,
+        takesAdmin: Boolean,
+        change: suspend DSLContext.() -> Unit,
+    ): ChangeUserResult {
+        return db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            when {
+                tx.fetchCountAsync(USER, USER.ID.eq(userId)) == 0 -> {
+                    ChangeUserResult.NOT_FOUND
+                }
+
+                takesAdmin && tx.isLastAdmin(userId, isOidcEnabled) -> {
+                    ChangeUserResult.LAST_ADMIN
+                }
+
+                else -> {
+                    tx.change()
+                    ChangeUserResult.CHANGED
+                }
+            }
+        }
+    }
+
+    private suspend fun DSLContext.deleteInvites(userId: UserId) {
+        deleteFrom(INVITE_CODE)
+            .where(INVITE_CODE.CREATED_BY_USER_ID.eq(userId))
+            .awaitFirstOrNull()
+    }
+
     /**
-     * Refuses to delete an administrator when no other one could manage the server.
+     * Whether [userId] is an administrator and no other one could manage the server.
      * Users without a password can only log in when [isOidcEnabled].
      */
+    private suspend fun DSLContext.isLastAdmin(
+        userId: UserId,
+        isOidcEnabled: Boolean,
+    ): Boolean {
+        val (user, others) = select(USER.asterisk())
+            .from(USER)
+            .join(USER_PERMISSION)
+            .on(USER_PERMISSION.USER_ID.eq(USER.ID))
+            .where(USER_PERMISSION.VALUE.eq(Permission.Global))
+            .awaitInto<User>()
+            .partition { it.id == userId }
+        return user.isNotEmpty() && others.none { it.disabled != true && (isOidcEnabled || it.authSource != AuthSource.OIDC) }
+    }
+
+    /** Refuses to delete the last administrator, see [isLastAdmin]. */
     suspend fun deleteUser(
         userId: UserId,
         isOidcEnabled: Boolean = true,
     ): DeleteUserResult {
         return db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            val admins = tx
-                .select(USER.asterisk())
-                .from(USER)
-                .join(USER_PERMISSION)
-                .on(USER_PERMISSION.USER_ID.eq(USER.ID))
-                .where(USER_PERMISSION.VALUE.eq(Permission.Global))
-                .awaitInto<User>()
-            val (deleted, others) = admins.partition { it.id == userId }
-            if (deleted.isNotEmpty() && others.none { isOidcEnabled || it.authSource != AuthSource.OIDC }) {
-                return@transactionCoroutine DeleteUserResult.LAST_ADMIN
-            }
-            tx
-                .deleteFrom(SESSION)
-                .where(SESSION.USER_ID.eq(userId))
-                .awaitFirstOrNull()
+            if (tx.isLastAdmin(userId, isOidcEnabled)) return@transactionCoroutine DeleteUserResult.LAST_ADMIN
+            // Their sessions, permissions and invites reference them.
             val isDeleted = tx
                 .deleteFrom(USER)
                 .where(USER.ID.eq(userId))

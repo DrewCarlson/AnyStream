@@ -42,8 +42,10 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onFillData
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import anystream.presentation.auth.login.LoginScreenModel
+import anystream.presentation.auth.login.message
 import anystream.ui.components.PrimaryButton
 import anystream.ui.components.QrCodeImage
 import anystream.ui.generated.resources.*
@@ -273,6 +276,8 @@ private fun ColumnScope.InternalAuthForm(model: LoginScreenModel) {
     var usernameValue by remember { mutableStateOf(TextFieldValue(model.username)) }
     var passwordValue by remember { mutableStateOf(TextFieldValue(model.password)) }
     val focusManager = LocalFocusManager.current
+    // The server doesn't tell which one it is.
+    val isWrong = model.loginError?.run { usernameError != null || passwordError != null } == true
     OutlineTextField(
         textFieldValue = usernameValue,
         onValueChange = {
@@ -285,7 +290,7 @@ private fun ColumnScope.InternalAuthForm(model: LoginScreenModel) {
             keyboardType = KeyboardType.Text,
             imeAction = ImeAction.Next,
         ),
-        isError = model.loginError?.usernameError != null,
+        isError = isWrong,
         readOnly = model.isInputLocked,
         modifier = Modifier
             .semantics {
@@ -299,15 +304,6 @@ private fun ColumnScope.InternalAuthForm(model: LoginScreenModel) {
                     true
                 }
             },
-    )
-
-    ErrorText(
-        isError = model.loginError?.usernameError != null,
-        errorText = model.loginError
-            ?.usernameError
-            ?.name
-            .orEmpty(),
-        label = "Username is",
     )
     Spacer(Modifier.height(24.dp))
 
@@ -330,7 +326,7 @@ private fun ColumnScope.InternalAuthForm(model: LoginScreenModel) {
             },
         ),
         visualTransformation = PasswordVisualTransformation(),
-        isError = model.loginError?.passwordError != null,
+        isError = isWrong,
         readOnly = model.isInputLocked,
         modifier = Modifier
             .semantics {
@@ -345,14 +341,7 @@ private fun ColumnScope.InternalAuthForm(model: LoginScreenModel) {
                 }
             },
     )
-    ErrorText(
-        isError = model.loginError?.passwordError != null,
-        errorText = model.loginError
-            ?.passwordError
-            ?.name
-            .orEmpty(),
-        label = "Password is",
-    )
+    ErrorText(model.loginError?.message)
 
     Spacer(Modifier.height(24.dp))
     PrimaryButton(
@@ -364,19 +353,17 @@ private fun ColumnScope.InternalAuthForm(model: LoginScreenModel) {
 }
 
 @Composable
-private fun ColumnScope.ErrorText(
-    isError: Boolean,
-    errorText: String,
-    label: String,
-) {
+private fun ColumnScope.ErrorText(message: String?) {
     AnimatedVisibility(
-        visible = isError,
+        visible = message != null,
         modifier = Modifier.align(Alignment.Start),
     ) {
         Text(
-            text = "$label ${errorText.lowercase()}",
+            text = message.orEmpty(),
             style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
             color = MaterialTheme.colorScheme.error,
         )
     }

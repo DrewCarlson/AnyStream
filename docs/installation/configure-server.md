@@ -81,6 +81,7 @@ and YAML keys is:
 | `TRANSCODE_PATH`     | `paths.transcode_path` |
 | `FFMPEG_PATH`        | `paths.ffmpeg_path`  |
 | `HARDWARE_ENCODING`  | `transcoding.hardware_encoding` |
+| `TRUSTED_PROXIES`    | `network.trusted_proxies` |
 
 ## Importing Media
 
@@ -106,30 +107,120 @@ Directories configured this way are added automatically on startup.
 
 ## Inviting Users
 
-You can add new users manually or create unique URLs to share which allow a single person to create an account with the
-desired permissions.
+Create a link that allows a single person to create an account with the permissions you choose:
 
-To create an invitation URL:
+1. Navigate to Settings > Account & users.
+2. Select the permissions of the new user under "Invites", then click "Create invite".
+3. Click "Copy link" and send the link to the person. It can be used once and expires after 7 days.
 
-1. Navigate to Settings > Users, then click "Manage Invites".
-2. Select the permissions required by the new User, then click "Create Invite".
-3. The new invite will be added to the list and a sharable signup link will be copied to your clipboard.
+Invites that were created before they had an expiry stay valid until they are used or deleted. The update deletes those
+for new administrators when AnyStream doesn't have their creator as an administrator any more, or only knew it from the
+groups of an OIDC provider.
 
 The available permissions are:
 
-| Permission        | Description                                                   |
-|-------------------|---------------------------------------------------------------|
-| View Collection   | Browse and stream media from the library.                     |
-| Manage Collection | Add, remove, and scan library directories.                    |
-| Manage Torrents   | View, add, pause, resume, and delete torrents in qBittorrent. |
-| Configure System  | Access admin settings, view active sessions and server logs.  |
+| Permission           | Description                                                          |
+|----------------------|----------------------------------------------------------------------|
+| Administrator        | Everything below, and manage users.                                  |
+| Watch                | Browse and stream media from the library.                            |
+| Manage libraries     | Add, remove, and scan library directories.                           |
+| Manage downloads     | View, add, pause, resume, and delete torrents in qBittorrent.        |
+| Configure the server | Access admin settings, view active sessions and server logs.         |
 
-An admin user (with Global permissions) has all permissions and can manage other users.
+## Managing Users
+
+Administrators find all users with their last login in Settings > Account & users. Open a user to:
+
+- **Change the permissions.**
+- **Set a new password**, for users who forgot theirs.
+- **Disable** the user, who keeps their history but can't sign in until you enable them again.
+- **Delete** the user with everything they have watched.
+
+Each of these changes signs the user out on all devices and stops what they are playing. The unused invites of an
+administrator are deleted when you disable them or take the administrator permission away.
+
+You can't do this to your own account, so you don't lock yourself out by accident. The last administrator who can sign in
+always stays one: if you are the only administrator and forget your password, nobody can reset it for you. Consider a
+second administrator account.
+
+For users who sign in with a provider, see [OIDC Authentication](../5-oidc-authentication.md#managing-users).
+
+## Protection Against Guessed Passwords
+
+Wrong passwords are counted for the address they come from:
+
+| Limit for                                                               | Wrong passwords | Then another one every |
+|-------------------------------------------------------------------------|-----------------|------------------------|
+| One user from one address                                               | 10              | minute                 |
+| All users together from one public address                              | 50              | 10 seconds             |
+| One user through one [proxy](#reverse-proxy), without `TRUSTED_PROXIES` | 50              | 20 seconds             |
+
+The right password resets the first limit, but it has to wait too once a limit is reached. IPv6 addresses with the same
+first 64 bits count as one. Private and loopback addresses (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`,
+`192.168.0.0/16`, `::1` and `fc00::/7`) and those of trusted proxies have no limit for all users together, because
+everyone can appear with the same one. Changing your own password has its own limit of 10 wrong passwords. The counts
+start again when the server restarts.
+
+Without `TRUSTED_PROXIES` or `network.trusted_proxies`, every computer with a private address is believed to be a proxy
+and can invent the addresses it sends. The last limit is for that. It counts for each computer that sends addresses, by
+its whole IPv6 address, and no longer applies once you list your proxies.
+
+This can't prevent everything:
+
+- Someone who shares your address and knows your username can keep you from signing in, by entering wrong passwords for
+  it. Everyone shares one when your proxy doesn't send `X-Forwarded-For`, or when visitors appear with the address of
+  Docker. Devices that are already signed in aren't affected.
+- Behind a proxy with a public or Tailscale address that you didn't list, all visitors also share the limit for all users
+  together.
+- Someone with many addresses gets 10 attempts with each of them.
+- Without `TRUSTED_PROXIES`, someone with five addresses can keep a user from signing in through your proxy, whatever
+  address the user has. A computer at home with a private IPv6 address can change it and guess without a limit.
+- With `TRUSTED_PROXIES`, the computers you list can invent addresses and guess without a limit, so only list your
+  proxies and not the whole network.
+- From a private address, one password can be tried for any number of users.
+
+So set `TRUSTED_PROXIES` when the server can be reached from the internet, and use long passwords that you don't use
+anywhere else.
 
 ## Reverse Proxy
 
 When running AnyStream behind a reverse proxy (e.g. Nginx, Caddy, Traefik), set the `BASE_URL` environment variable
-or config option to your public URL so that redirects and OIDC callbacks work correctly.
+or config option to your public URL so that redirects and OIDC callbacks work correctly. If it isn't set, AnyStream uses
+the `X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Forwarded-Port` headers of the proxy.
 
-AnyStream supports `X-Forwarded-For`, `X-Forwarded-Proto`, and standard `Forwarded` headers automatically when
-`BASE_URL` is not set.
+Let the proxy send `X-Forwarded-For` too. Otherwise all visitors share the address of the proxy, and anyone who knows
+your username can keep you from signing in by entering wrong passwords for it. Caddy and Traefik do this by default,
+Nginx needs:
+
+```nginx
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-For $remote_addr;
+proxy_set_header X-Forwarded-Proto $scheme;
+```
+
+This replaces an address that the visitor sent. Use `$proxy_add_x_forwarded_for` instead only when there is another proxy
+in front of Nginx.
+
+These headers are only believed when they come from a trusted proxy. By default these are all private addresses, which
+covers a proxy on the same computer, in a container or in your home network. Earlier versions believed every address.
+When the headers of another address are ignored, the server logs a warning with this address. The standard `Forwarded`
+header is not supported.
+
+Set `TRUSTED_PROXIES` to a comma separated list of addresses and networks when:
+
+- your proxy has a public address,
+- your proxy reaches the server over Tailscale or another network that uses `100.64.0.0/10`, preferably with only the
+  address of the proxy, or
+- you want to trust nobody else in your network, for example `172.18.0.2` or `10.0.0.0/24`.
+
+Set it to `127.0.0.1` when there is no proxy but the server can be reached from the internet. This matters most with
+Docker, where visitors can appear with a private address and could otherwise invent their address. They still
+[share the limit](#protection-against-guessed-passwords) for wrong passwords of each user then.
+
+In the config file it is a list:
+
+```yaml
+network:
+  trusted_proxies:
+    - 172.18.0.2
+```

@@ -18,6 +18,7 @@
 package anystream.data
 
 import anystream.models.Permission
+import anystream.models.User
 import anystream.models.UserId
 import kotlinx.serialization.Serializable
 import kotlin.time.Clock
@@ -32,3 +33,13 @@ data class UserSession(
         const val KEY = "as-user-session"
     }
 }
+
+/**
+ * A [user] who proved who they are, but has no session yet.
+ *
+ * @param user read before the proof was checked, so a change of their account since then refuses the session.
+ */
+class UserLogin(
+    val user: User,
+    val permissions: Set<Permission>,
+)

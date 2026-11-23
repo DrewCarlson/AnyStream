@@ -36,6 +36,7 @@ import anystream.presentation.core.rememberEventTrigger
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.mapNotNull
@@ -71,6 +72,7 @@ class LoginScreenPresenter(
                 return@rememberEventTrigger
             }
             state = State.AUTHENTICATING
+            loginError = null
             try {
                 when (val result = client.user.login(username, password)) {
                     is CreateSessionResponse.Success -> {
@@ -83,9 +85,12 @@ class LoginScreenPresenter(
                         loginError = result
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 e.printStackTrace()
                 state = State.IDLE
+                loginError = CreateSessionResponse.Error()
             }
         }
 

@@ -22,8 +22,11 @@ import anystream.client.AnyStreamClientException
 import anystream.client.OmitSessionAttribute
 import anystream.client.ServerUrlAttribute
 import anystream.client.SessionManager
+import anystream.client.deviceInfo
 import anystream.client.json
 import anystream.models.ServerValidation
+import anystream.models.api.CLIENT_HEADER
+import anystream.models.api.DEVICE_HEADER
 import io.ktor.client.HttpClient
 import io.ktor.client.call.HttpClientCall
 import io.ktor.client.call.body
@@ -50,6 +53,7 @@ import io.ktor.http.HttpProtocolVersion
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.HttpStatusCode.Companion.Unauthorized
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import io.ktor.http.path
 import io.ktor.http.takeFrom
@@ -125,6 +129,10 @@ class AnyStreamApiCore(
                 sessionManager.fetchToken()?.let { token ->
                     header(SESSION_KEY, token)
                 }
+                deviceInfo?.let {
+                    header(DEVICE_HEADER, it.name.encodeURLParameter())
+                    header(CLIENT_HEADER, it.client.encodeURLParameter())
+                }
             }
         }
         install("ErrorTransformer") {
@@ -161,8 +169,9 @@ class AnyStreamApiCore(
                         sessionManager.writeToken(token)
                     }
                 }
+                // An answer for the session before must not end the one that replaced it.
                 val sentToken = context.request.headers[SESSION_KEY]
-                if (context.response.status == Unauthorized && sentToken != null) {
+                if (context.response.status == Unauthorized && sentToken != null && sentToken == sessionManager.fetchToken()) {
                     sessionManager.clear()
                 }
             }

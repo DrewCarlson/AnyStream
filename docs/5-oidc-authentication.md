@@ -74,6 +74,18 @@ standard username/password login.
 - **Existing password accounts**: Logging in is denied if an account with the same username was created with a
   password. Set `link_by_username` to `true` to link such accounts on their first OIDC login instead. Only do this if
   users cannot choose their own username at the provider, otherwise they could take over someone else's account.
-  Linked accounts keep the permissions they have when logging in with their password.
+  Linked accounts get the permissions of their groups when they log in with the provider, and the stored ones when they
+  log in with their password. Once an administrator saved them in AnyStream, these are used for both.
 
 New users get their provider's username (determined by `username_fields`), which must have 4 to 12 characters.
+
+## Managing Users
+
+Accounts that only sign in with the provider get their permissions and password there, so AnyStream doesn't let you
+change them. You can still disable them in Settings > Account & users, which signs them out and denies further logins.
+
+For linked accounts, Settings > Account & users shows the permissions for the password, and tells when the groups decide
+about logins with the provider. Save the permissions, also unchanged, to use them for both.
+
+Removing a user from their groups at the provider takes effect at their next login. A former administrator also loses
+their unused invites then. Disable them in AnyStream to end their sessions at once.

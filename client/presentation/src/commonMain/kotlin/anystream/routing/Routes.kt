@@ -79,6 +79,10 @@ sealed class Routes {
         override val path: String = "profile"
     }
 
+    data object Account : Routes() {
+        override val path: String = "settings/account"
+    }
+
     data object PlaybackSettings : Routes() {
         override val path: String = "settings/playback"
     }
@@ -93,6 +97,7 @@ sealed class Routes {
                 Welcome,
                 -> true
 
+                Account,
                 is Details,
                 Home,
                 is Library,

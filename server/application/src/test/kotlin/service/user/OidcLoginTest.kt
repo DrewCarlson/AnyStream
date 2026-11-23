@@ -17,8 +17,8 @@
  */
 package anystream.service.user
 
-import anystream.data.UserSession
-import anystream.models.UserId
+import anystream.data.UserLogin
+import anystream.db.createUserObject
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlin.time.Duration.Companion.minutes
@@ -59,13 +59,13 @@ class OidcLoginTest :
         test("codes work once and expire") {
             val time = TestTimeSource()
             val store = OidcLoginStore(time)
-            val session = UserSession(UserId("user"), emptySet())
+            val login = UserLogin(createUserObject(), emptySet())
 
-            val code = store.createCode(session)
-            store.redeemCode(code) shouldBe session
+            val code = store.createCode(login)
+            store.redeemCode(code) shouldBe login
             store.redeemCode(code) shouldBe null
 
-            val expired = store.createCode(session)
+            val expired = store.createCode(login)
             time += 2.minutes
             store.redeemCode(expired) shouldBe null
         }

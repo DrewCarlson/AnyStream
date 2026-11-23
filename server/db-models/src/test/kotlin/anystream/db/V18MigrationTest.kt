@@ -62,7 +62,7 @@ class V18MigrationTest :
                 db.execute("INSERT INTO session (id, user_id, data) VALUES (?, ?, ?)", id, userId, data)
             }
 
-            flyway("latest").migrate()
+            flyway("18").migrate()
 
             db
                 .fetch("SELECT id, user_id FROM session ORDER BY id")

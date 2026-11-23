@@ -1,0 +1,143 @@
+/*
+ * AnyStream
+ * Copyright (C) 2021 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation.account
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import anystream.client.AnyStreamClient
+import anystream.client.AnyStreamClientException
+import anystream.models.api.UserDevice
+import anystream.presentation.core.Presenter
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.seconds
+
+data object AccountScreenProps
+
+@SingleIn(AppScope::class)
+@Inject
+class AccountScreenPresenter(
+    private val client: AnyStreamClient,
+) : Presenter<AccountScreenProps, AccountScreenModel> {
+    @Composable
+    override fun model(props: AccountScreenProps): AccountScreenModel {
+        val scope = rememberCoroutineScope()
+        var loads by remember { mutableIntStateOf(0) }
+        var devices by remember { mutableStateOf<List<UserDevice>?>(null) }
+        var hasFailedToLoad by remember { mutableStateOf(false) }
+        var isSigningOut by remember { mutableStateOf(false) }
+        var hasFailedToSignOut by remember { mutableStateOf(false) }
+        var isChangingPassword by remember { mutableStateOf(false) }
+        var passwordResult by remember { mutableStateOf<PasswordResult?>(null) }
+
+        LaunchedEffect(loads) {
+            hasFailedToLoad = false
+            try {
+                devices = client.user.getDevices()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                hasFailedToLoad = true
+            }
+        }
+
+        fun signOut(request: suspend () -> Unit) {
+            if (isSigningOut) return
+            isSigningOut = true
+            hasFailedToSignOut = false
+            scope.launch {
+                try {
+                    // Leaving the screen must not keep a lost device signed in.
+                    withContext(NonCancellable) { request() }
+                    loads += 1
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    hasFailedToSignOut = true
+                } finally {
+                    isSigningOut = false
+                }
+            }
+        }
+
+        return AccountScreenModel(
+            devices = devices,
+            hasFailedToLoad = hasFailedToLoad,
+            hasFailedToSignOut = hasFailedToSignOut,
+            isChangingPassword = isChangingPassword,
+            passwordResult = passwordResult,
+            onRetry = { loads += 1 },
+            onSignOutDevice = { device -> signOut { client.user.signOutDevice(device.id) } },
+            onSignOutOthers = { signOut { client.user.signOutOtherDevices() } },
+            onChangePassword = { currentPassword, newPassword ->
+                if (!isChangingPassword) {
+                    isChangingPassword = true
+                    passwordResult = null
+                    scope.launch {
+                        try {
+                            passwordResult = withContext(NonCancellable) { changePassword(currentPassword, newPassword) }
+                            // It signs out all other devices.
+                            if (passwordResult?.isChanged == true) loads += 1
+                        } finally {
+                            isChangingPassword = false
+                        }
+                    }
+                }
+            },
+        )
+    }
+
+    private suspend fun changePassword(
+        currentPassword: String,
+        newPassword: String,
+    ): PasswordResult {
+        return try {
+            val user = checkNotNull(client.user.authedUser())
+            val error = client.user.updateUser(user.id, user.displayName, newPassword, currentPassword)
+            when (error) {
+                null -> PasswordResult("Your password was changed. All other devices were signed out.", isChanged = true)
+                else -> PasswordResult(error.passwordError.message)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val response = (e as? AnyStreamClientException)?.response
+            val retryAfter = response?.headers?.get(HttpHeaders.RetryAfter)?.toIntOrNull()
+            PasswordResult(
+                if (response?.status == HttpStatusCode.TooManyRequests) {
+                    tooManyAttemptsMessage((retryAfter ?: 60).seconds)
+                } else {
+                    "Your password could not be changed."
+                },
+            )
+        }
+    }
+}

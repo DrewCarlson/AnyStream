@@ -23,6 +23,7 @@ import anystream.presentation.core.ScreenModel
 data class ProfileScreenModel(
     val user: UserPublic? = null,
     val serverUrl: String? = null,
+    val onAccountClicked: () -> Unit = {},
     val onPlaybackSettingsClicked: () -> Unit = {},
     val onPairDeviceClicked: () -> Unit = {},
     val onLogoutClicked: () -> Unit = {},

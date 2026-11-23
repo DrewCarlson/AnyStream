@@ -18,28 +18,34 @@
 package anystream.routes
 
 import anystream.config.AnyStreamConfig
+import anystream.data.UserLogin
 import anystream.data.UserSession
 import anystream.db.DeleteUserResult
-import anystream.db.SessionsDao
 import anystream.di.ServerScope
-import anystream.json
 import anystream.models.*
 import anystream.models.api.*
+import anystream.service.user.LoginResult
+import anystream.service.user.ManageUserResult
 import anystream.service.user.OidcLoginResult
 import anystream.service.user.OidcProviderService
 import anystream.service.user.UpdateUserResult
 import anystream.service.user.UserService
 import anystream.service.user.isTrustedRedirect
+import anystream.util.SqlSessionStorage
+import anystream.util.TrustedProxies
+import anystream.util.clientDevice
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode.Companion.BadRequest
 import io.ktor.http.HttpStatusCode.Companion.Conflict
 import io.ktor.http.HttpStatusCode.Companion.Forbidden
 import io.ktor.http.HttpStatusCode.Companion.InternalServerError
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.OK
+import io.ktor.http.HttpStatusCode.Companion.TooManyRequests
 import io.ktor.http.HttpStatusCode.Companion.Unauthorized
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.http.URLBuilder
@@ -50,9 +56,7 @@ import io.ktor.server.routing.*
 import io.ktor.server.sessions.*
 import io.ktor.server.websocket.*
 import io.ktor.websocket.*
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import org.drewcarlson.ktor.permissions.withAnyPermission
 import kotlin.time.Duration.Companion.seconds
 
@@ -64,7 +68,8 @@ import kotlin.time.Duration.Companion.seconds
 @Inject
 class UserRoutes(
     private val userService: UserService,
-    private val sessionsDao: SessionsDao,
+    private val sessionStorage: SqlSessionStorage,
+    private val trustedProxies: TrustedProxies,
     private val config: AnyStreamConfig,
     private val oidcProviderService: OidcProviderService,
 ) : RoutingController {
@@ -103,9 +108,7 @@ class UserRoutes(
 
                     get("/adopt") { getAdoptSession() }
 
-                    authenticate(optional = true) {
-                        post { createSession() }
-                    }
+                    post { createSession() }
 
                     post("/paired") { createPairedSession() }
 
@@ -113,12 +116,16 @@ class UserRoutes(
 
                     authenticate {
                         delete { deleteSession() }
+                        get("/list") { listDevices() }
+                        delete("/list/{id}") { endDevice() }
+                        post("/revoke-others") { endOtherDevices() }
                     }
                 }
 
                 authenticate {
                     withAnyPermission(Permission.Global) {
                         get { listUsers() }
+                        get("/admin") { listManagedUsers() }
                     }
 
                     route("/{user_id}") {
@@ -130,6 +137,9 @@ class UserRoutes(
 
                         withAnyPermission(Permission.Global) {
                             delete { deleteUser() }
+                            put("/permissions") { changePermissions() }
+                            put("/disabled") { changeDisabled() }
+                            post("/password") { resetPassword() }
                         }
                     }
                 }
@@ -148,14 +158,20 @@ class UserRoutes(
 
         val result = userService.createUser(body)
         if (createSession && result is CreateUserResponse.Success) {
-            call.sessions.getOrSet {
-                UserSession(
-                    userId = checkNotNull(result.user.id),
-                    permissions = result.permissions,
-                )
-            }
+            userService.getUser(result.user.id)?.let { startSession(UserLogin(it, result.permissions)) }
         }
         call.respond(result)
+    }
+
+    /**
+     * Replaces the session of the request, so nobody who knew its token gets into the account.
+     * Returns false when the account changed since the user logged in, see [SqlSessionStorage.create].
+     */
+    private suspend fun RoutingContext.startSession(login: UserLogin): Boolean {
+        val sessionId = sessionStorage.create(login, call.clientDevice()) ?: return false
+        call.sessions.clear<UserSession>()
+        call.response.header(UserSession.KEY, sessionId.value)
+        return true
     }
 
     suspend fun RoutingContext.getInviteCodes() {
@@ -224,7 +240,7 @@ class UserRoutes(
             is OidcLoginResult.Success -> {
                 val redirectUrl = login.redirectUrl ?: return call.respondRedirect("/")
                 val location = URLBuilder(redirectUrl).apply {
-                    parameters["code"] = oidcProviderService.logins.createCode(result.session)
+                    parameters["code"] = oidcProviderService.logins.createCode(result.login)
                     parameters["isNewUser"] = result.isNewUser.toString()
                 }
                 call.respondRedirect(location.buildString())
@@ -235,18 +251,25 @@ class UserRoutes(
     suspend fun RoutingContext.createOidcSession() {
         val body = runCatching { call.receive<CreateOidcSessionBody?>() }
             .getOrNull() ?: return call.respond(UnprocessableEntity)
-        val session = oidcProviderService.logins.redeemCode(body.code) ?: return call.respond(Forbidden)
-        val user = userService.getUser(session.userId) ?: return call.respond(Forbidden)
-
-        call.sessions.set(session)
-        call.respond<CreateSessionResponse>(CreateSessionResponse.Success(user.toPublic(), session.permissions))
+        respondLogin(oidcProviderService.logins.redeemCode(body.code))
     }
+
+    private suspend fun RoutingContext.respondLogin(login: UserLogin?) {
+        if (login != null && startSession(login)) {
+            call.respond(login.toResponse())
+        } else {
+            call.respond(Forbidden)
+        }
+    }
+
+    private fun UserLogin.toResponse(): CreateSessionResponse = CreateSessionResponse.Success(user.toPublic(), permissions)
 
     suspend fun RoutingContext.getSession() {
         val userSession = call.sessions.get<UserSession>()!!
+        val user = userService.getUser(userSession.userId) ?: return call.respond(Unauthorized)
         call.respond(
             CreateSessionResponse.Success(
-                user = userService.getUser(userSession.userId)!!.toPublic(),
+                user = user.toPublic(),
                 permissions = userSession.permissions,
             ),
         )
@@ -261,10 +284,7 @@ class UserRoutes(
             return call.respond(BadRequest)
         }
 
-        val sessionData: UserSession = sessionsDao
-            .find(sessionToken)
-            ?.run(json::decodeFromString)
-            ?: return call.respond(NotFound)
+        val sessionData = sessionStorage.find(sessionToken) ?: return call.respond(NotFound)
 
         call.sessions.set(sessionData)
         call.respondRedirect(redirectLocation)
@@ -277,41 +297,67 @@ class UserRoutes(
         val body = runCatching { call.receive<CreateSessionBody?>() }
             .getOrNull() ?: return call.respond(UnprocessableEntity)
 
-        val user = userService.getUserByName(body.username)
-        val result = userService.createSession(body, call.principal())
-            ?: return call.respond(Forbidden)
-        if (user == null || result !is CreateSessionResponse.Success) return call.respond(result)
+        when (val result = userService.login(body, currentSessionId(), trustedProxies.clientAddress(call))) {
+            is LoginResult.Refused -> {
+                result.error.retryAfterSeconds?.let { call.response.header(HttpHeaders.RetryAfter, it) }
+                // Always a success, older apps only show the reason then.
+                call.respond<CreateSessionResponse>(result.error)
+            }
 
-        call.sessions.set(UserSession(result.user.id, result.permissions))
-        try {
-            call.respond<CreateSessionResponse>(result)
-        } finally {
-            // The session is stored with the response, so a new password could not end it before.
-            withContext(NonCancellable) {
-                call.sessionId<UserSession>()?.let { userService.endOutdatedLogin(SessionId(it), user) }
+            is LoginResult.Paired -> {
+                call.respond(result.login.toResponse())
+            }
+
+            is LoginResult.Success -> {
+                if (startSession(result.login)) {
+                    call.respond(result.login.toResponse())
+                } else {
+                    // The password or the account changed in this moment.
+                    call.respond<CreateSessionResponse>(
+                        CreateSessionResponse.Error(passwordError = CreateSessionResponse.PasswordError.INCORRECT),
+                    )
+                }
             }
         }
     }
 
     suspend fun RoutingContext.createPairedSession() {
-        val pairingCode = call.parameters["pairingCode"]!!
-        val secret = call.parameters["secret"]!!
+        val pairingCode = call.parameters["pairingCode"] ?: return call.respond(BadRequest)
+        val secret = call.parameters["secret"] ?: return call.respond(BadRequest)
+        respondLogin(userService.redeemPairing(pairingCode, secret))
+    }
 
-        val result = userService.verifyPairingSecret(pairingCode, secret)
-        if (result is CreateSessionResponse.Success) {
-            call.sessions.set(
-                UserSession(
-                    userId = checkNotNull(result.user.id),
-                    permissions = result.permissions,
-                ),
-            )
-        }
+    /** Null when the token of the request isn't valid. */
+    private fun RoutingContext.currentSessionId(): SessionId? =
+        call.sessionId<UserSession>()?.takeIf { call.sessions.get<UserSession>() != null }?.let(::SessionId)
 
-        if (result == null) {
-            call.respond(Forbidden)
-        } else {
-            call.respond(result)
-        }
+    suspend fun RoutingContext.listDevices() {
+        val session = call.sessions.get<UserSession>()!!
+        val current = currentSessionId()
+        val devices = sessionStorage
+            .fetchSessions(session.userId)
+            .map {
+                UserDevice(
+                    id = it.publicId,
+                    name = it.deviceName,
+                    client = it.client,
+                    signedInAt = it.createdAt,
+                    lastSeenAt = it.lastSeenAt,
+                    isCurrent = it.id == current,
+                )
+            }.sortedWith(compareByDescending(UserDevice::isCurrent).thenByDescending { it.lastSeenAt ?: it.signedInAt })
+        call.respond(devices)
+    }
+
+    suspend fun RoutingContext.endDevice() {
+        val session = call.sessions.get<UserSession>()!!
+        call.respond(if (sessionStorage.endSession(session.userId, call.parameters["id"]!!)) OK else NotFound)
+    }
+
+    suspend fun RoutingContext.endOtherDevices() {
+        val session = call.sessions.get<UserSession>()!!
+        sessionStorage.endOthers(session.userId, checkNotNull(currentSessionId()))
+        call.respond(OK)
     }
 
     suspend fun RoutingContext.deleteSession() {
@@ -336,10 +382,23 @@ class UserRoutes(
             .getOrNull() ?: return call.respond(UnprocessableEntity)
 
         if (userId == session.userId) {
-            when (val result = userService.updateUser(userId, body, call.sessionId<UserSession>()?.let(::SessionId))) {
-                UpdateUserResult.Updated -> call.respond(OK)
-                UpdateUserResult.NotFound -> call.respond(NotFound)
-                is UpdateUserResult.Refused -> call.respond(UnprocessableEntity, result.error)
+            when (val result = userService.updateUser(userId, body, currentSessionId())) {
+                UpdateUserResult.Updated -> {
+                    call.respond(OK)
+                }
+
+                UpdateUserResult.NotFound -> {
+                    call.respond(NotFound)
+                }
+
+                is UpdateUserResult.Refused -> {
+                    call.respond(UnprocessableEntity, result.error)
+                }
+
+                is UpdateUserResult.TooManyAttempts -> {
+                    call.response.header(HttpHeaders.RetryAfter, result.wait.inWholeSeconds + 1)
+                    call.respond(TooManyRequests)
+                }
             }
         } else {
             call.respond(Forbidden)
@@ -358,6 +417,36 @@ class UserRoutes(
 
     suspend fun RoutingContext.listUsers() {
         call.respond(userService.getUsers().map(User::toPublic))
+    }
+
+    suspend fun RoutingContext.listManagedUsers() {
+        call.respond(userService.getManagedUsers())
+    }
+
+    suspend fun RoutingContext.changePermissions() {
+        val permissions = runCatching { call.receive<Set<Permission>>() }.getOrNull()
+        if (permissions.isNullOrEmpty()) return call.respond(UnprocessableEntity)
+        manageUser { userId, adminId -> userService.changePermissions(userId, permissions, adminId) }
+    }
+
+    suspend fun RoutingContext.changeDisabled() {
+        val isDisabled = runCatching { call.receive<Boolean>() }.getOrNull() ?: return call.respond(UnprocessableEntity)
+        manageUser { userId, adminId -> userService.changeDisabled(userId, isDisabled, adminId) }
+    }
+
+    suspend fun RoutingContext.resetPassword() {
+        val body = runCatching { call.receive<ResetPasswordBody>() }.getOrNull() ?: return call.respond(UnprocessableEntity)
+        manageUser { userId, adminId -> userService.resetPassword(userId, body.password, adminId) }
+    }
+
+    private suspend fun RoutingContext.manageUser(change: suspend (userId: UserId, adminId: UserId) -> ManageUserResult) {
+        val adminId = call.sessions.get<UserSession>()!!.userId
+        when (val result = change(UserId(call.parameters["user_id"]!!), adminId)) {
+            ManageUserResult.Changed -> call.respond(OK)
+            ManageUserResult.NotFound -> call.respond(NotFound)
+            is ManageUserResult.Refused -> call.respond(Conflict, ChangeUserError(result.reason))
+            is ManageUserResult.InvalidPassword -> call.respond(UnprocessableEntity, result.error)
+        }
     }
 
     suspend fun DefaultWebSocketServerSession.wsCreatePairSession() {

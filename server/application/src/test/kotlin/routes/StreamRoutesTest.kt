@@ -105,6 +105,7 @@ import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -145,6 +146,7 @@ class StreamRoutesTest :
             updatedAt = Clock.System.now(),
         )
         val request = json.encodeToString(PlaybackRequest())
+        var signedOut = CompletableDeferred<Unit>()
         val sessions = listOf("owner", "other").associateWith { UserSession(UserId(it), setOf(Permission.ViewCollection)) } +
             ("admin" to UserSession(UserId("admin"), setOf(Permission.ConfigureSystem)))
 
@@ -235,7 +237,10 @@ class StreamRoutesTest :
             }
             install(ContentNegotiation) { json(json) }
             install(Authentication) { bearer { authenticate { sessions[it.token] } } }
-            install(WebsocketAuthorization) { extractUserSession { sessions[it] } }
+            install(WebsocketAuthorization) {
+                extractUserSession { sessions[it] }
+                awaitSessionEnd { signedOut.await() }
+            }
             install(PermissionAuthorization) {
                 global(Permission.Global)
                 extract { (it as UserSession).permissions }
@@ -309,6 +314,30 @@ class StreamRoutesTest :
                 val sessions = client.get("/stream") { bearerAuth("admin") }.bodyAsText()
                 json.decodeFromString<PlaybackSessions>(sessions).sessions.shouldBeEmpty()
             }
+        }
+
+        test("a player that is signed out during the start stops the encoder") {
+            signedOut = CompletableDeferred()
+            val isKilled = AtomicBoolean()
+            val isStarted = CompletableDeferred<Unit>()
+            val encode = {
+                mockk<SegmentProcess>(relaxed = true) {
+                    every { isDone } answers { isKilled.get() }
+                    every { kill() } answers { isKilled.set(true) }
+                }.also { isStarted.complete(Unit) }
+            }
+            withSocket(encode = encode, writeSegments = false) { client, socket ->
+                isStarted.await()
+                signedOut.complete(Unit)
+                socket.closeReason
+                    .await()
+                    .shouldNotBeNull()
+                    .message shouldBe "You were signed out"
+                isKilled.get() shouldBe true
+                val sessions = client.get("/stream") { bearerAuth("admin") }.bodyAsText()
+                json.decodeFromString<PlaybackSessions>(sessions).sessions.shouldBeEmpty()
+            }
+            signedOut = CompletableDeferred()
         }
 
         test("the saved position is removed once the media is watched") {
@@ -529,36 +558,61 @@ class StreamRoutesTest :
             }
         }
 
-        test("a player that vanishes without closing the socket loses its session") {
-            val service = createService()
+        /** Runs [block] while a player is connected that never answers the server. */
+        fun withSilentPlayer(
+            service: StreamService,
+            pingPeriod: Duration?,
+            block: suspend () -> Unit,
+        ) {
             val server = embeddedServer(
                 Netty,
                 port = 0,
                 host = "127.0.0.1",
-            ) { streamModule(service, pingPeriod = 200.milliseconds) }.start()
+            ) { streamModule(service, pingPeriod) }.start()
             try {
-                val port = server.engine
-                    .resolvedConnectors()
-                    .single()
-                    .port
-                Socket("127.0.0.1", port).use { socket ->
-                    val output = socket.getOutputStream()
-                    output.write(
-                        "GET /ws/stream/link/state HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                            .plus("Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
-                            .toByteArray(),
-                    )
-                    socket.getInputStream().bufferedReader().readLine() shouldContain "101"
-                    listOf("owner", "{}").forEach { text ->
-                        // Masked with zeros, longer texts need another header.
-                        output.write(byteArrayOf(0x81.toByte(), (0x80 or text.length).toByte(), 0, 0, 0, 0) + text.toByteArray())
+                runBlocking {
+                    val port = server.engine
+                        .resolvedConnectors()
+                        .single()
+                        .port
+                    Socket("127.0.0.1", port).use { socket ->
+                        val output = socket.getOutputStream()
+                        output.write(
+                            "GET /ws/stream/link/state HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                                .plus("Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
+                                .toByteArray(),
+                        )
+                        socket.getInputStream().bufferedReader().readLine() shouldContain "101"
+                        listOf("owner", "{}").forEach { text ->
+                            // Masked with zeros, longer texts need another header.
+                            output.write(byteArrayOf(0x81.toByte(), (0x80 or text.length).toByte(), 0, 0, 0, 0) + text.toByteArray())
+                        }
+                        eventually(5.seconds) { service.getPlaybackSessions().sessions.size shouldBe 1 }
+                        block()
                     }
-                    eventually(5.seconds) { service.getPlaybackSessions().sessions.size shouldBe 1 }
-                    // The connection stays open, but pings are not answered.
-                    eventually(5.seconds) { service.getPlaybackSessions().sessions.shouldBeEmpty() }
                 }
             } finally {
                 server.stop()
             }
+        }
+
+        test("a player that vanishes without closing the socket loses its session") {
+            val service = createService()
+            withSilentPlayer(service, pingPeriod = 200.milliseconds) {
+                // The connection stays open, but pings are not answered.
+                eventually(5.seconds) { service.getPlaybackSessions().sessions.shouldBeEmpty() }
+            }
+        }
+
+        test("a player that is signed out loses its stream, also when it ignores the closed socket") {
+            signedOut = CompletableDeferred()
+            val service = createService()
+            withSilentPlayer(service, pingPeriod = null) {
+                delay(500.milliseconds)
+                service.getPlaybackSessions().sessions.size shouldBe 1
+                signedOut.complete(Unit)
+                eventually(1.seconds) { service.getPlaybackSessions().sessions.shouldBeEmpty() }
+            }
+            signedOut = CompletableDeferred()
         }
     })

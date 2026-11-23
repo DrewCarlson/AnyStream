@@ -23,6 +23,8 @@ import anystream.models.api.Notification
 import anystream.models.api.NotificationBatch
 import io.ktor.client.plugins.websocket.WebSocketException
 import io.ktor.client.plugins.websocket.wss
+import io.ktor.client.request.get
+import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
@@ -129,6 +131,10 @@ class NotificationsClient(
                         }
                     } catch (_: ClosedReceiveChannelException) {
                         // socket closed; reconnect
+                    }
+                    if (closeReason.await()?.code == CloseReason.Codes.VIOLATED_POLICY.code) {
+                        // The server ended the session, its answer clears the token.
+                        core.http.get("/api/users/session").orThrow()
                     }
                 }
             } catch (e: CancellationException) {

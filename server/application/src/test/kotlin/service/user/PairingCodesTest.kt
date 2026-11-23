@@ -17,7 +17,9 @@
  */
 package anystream.service.user
 
-import anystream.models.UserId
+import anystream.data.UserLogin
+import anystream.db.createUserObject
+import anystream.models.SessionId
 import anystream.models.api.PairingMessage
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
@@ -27,6 +29,8 @@ import kotlin.time.TestTimeSource
 
 class PairingCodesTest :
     FunSpec({
+        val approval = PairingApproval(UserLogin(createUserObject(), emptySet()), SessionId("session"))
+
         test("a waiting code expires") {
             val time = TestTimeSource()
             val codes = PairingCodes(time)
@@ -36,7 +40,6 @@ class PairingCodesTest :
             codes[code] shouldBe PairingMessage.Idle
             time += 2.seconds
             codes[code] shouldBe null
-            codes.remove(code) shouldBe null
         }
 
         test("an authorized code can be used for another 60 seconds") {
@@ -46,11 +49,27 @@ class PairingCodesTest :
             val unused = codes.start()
 
             time += 59.seconds
-            codes.authorize(used, UserId("user"))
-            codes.authorize(unused, UserId("user"))
+            codes.authorize(used, approval)
+            codes.authorize(unused, approval)
+            val usedSecret = codes.secret(used)
+            val unusedSecret = codes.secret(unused)
             time += 59.seconds
-            codes.remove(used).shouldBeInstanceOf<PairingMessage.Authorized>().userId shouldBe "user"
+            codes.redeem(used, usedSecret) shouldBe approval
+            codes.redeem(used, usedSecret) shouldBe null
             time += 2.seconds
-            codes.remove(unused) shouldBe null
+            codes.redeem(unused, unusedSecret) shouldBe null
+        }
+
+        test("a wrong secret uses the code up") {
+            val codes = PairingCodes()
+            val code = codes.start()
+            codes.redeem(code, "") shouldBe null
+            codes.authorize(code, approval)
+            val secret = codes.secret(code)
+
+            codes.redeem(code, "wrong") shouldBe null
+            codes.redeem(code, secret) shouldBe null
         }
     })
+
+private fun PairingCodes.secret(code: String): String = get(code).shouldBeInstanceOf<PairingMessage.Authorized>().secret

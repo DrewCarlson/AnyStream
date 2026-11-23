@@ -17,15 +17,23 @@
  */
 package anystream.db
 
+import anystream.db.tables.records.SessionRecord
 import anystream.db.tables.references.SESSION
+import anystream.db.tables.references.USER
 import anystream.db.util.awaitFirstOrNullInto
+import anystream.db.util.awaitInto
+import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
+import anystream.models.Session
 import anystream.models.SessionId
+import anystream.models.User
 import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
+import org.jooq.kotlin.coroutines.transactionCoroutine
+import kotlin.time.Instant
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -40,39 +48,81 @@ class SessionsDao(
             .awaitFirstOrNullInto()
     }
 
-    suspend fun insertOrUpdate(
-        id: SessionId,
-        userId: UserId,
-        data: String,
-    ) {
-        db
-            .insertInto(SESSION, SESSION.ID, SESSION.USER_ID, SESSION.DATA)
-            .values(id, userId, data)
-            .onDuplicateKeyUpdate()
-            .set(SESSION.USER_ID, userId)
-            .set(SESSION.DATA, data)
-            .where(SESSION.ID.eq(id))
-            .awaitFirstOrNull()
+    suspend fun exists(id: SessionId): Boolean {
+        return db.fetchCountAsync(SESSION, SESSION.ID.eq(id)) > 0
     }
 
-    /** Returns false when the session no longer exists. */
-    suspend fun update(
-        id: SessionId,
-        userId: UserId,
-        data: String,
-    ): Boolean {
+    suspend fun fetchSessions(userId: UserId): List<Session> {
         return db
+            .selectFrom(SESSION)
+            .where(SESSION.USER_ID.eq(userId))
+            .awaitInto()
+    }
+
+    /**
+     * Returns false when the user was disabled or deleted since their login began,
+     * or when something else ended all their sessions, see [User.loginVersion].
+     */
+    suspend fun insert(
+        session: Session,
+        loginVersion: Int,
+    ): Boolean {
+        return db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val isAllowed = tx
+                .update(USER)
+                .set(USER.LAST_LOGIN_AT, session.createdAt)
+                .where(USER.ID.eq(session.userId))
+                .and(USER.DISABLED.isFalse)
+                .and(USER.LOGIN_VERSION.eq(loginVersion))
+                .awaitFirstOrNull() == 1
+            if (isAllowed) tx.insertInto(SESSION).set(SessionRecord(session)).awaitFirstOrNull()
+            isAllowed
+        }
+    }
+
+    /** Keeps what is known about the device when it no longer tells. */
+    suspend fun updateLastSeen(
+        id: SessionId,
+        lastSeenAt: Instant,
+        deviceName: String?,
+        client: String?,
+    ) {
+        db
             .update(SESSION)
-            .set(SESSION.USER_ID, userId)
-            .set(SESSION.DATA, data)
+            .set(SESSION.LAST_SEEN_AT, lastSeenAt)
+            .run { if (deviceName == null) this else set(SESSION.DEVICE_NAME, deviceName) }
+            .run { if (client == null) this else set(SESSION.CLIENT, client) }
             .where(SESSION.ID.eq(id))
-            .awaitFirstOrNull() == 1
+            .awaitFirstOrNull()
     }
 
     suspend fun delete(id: SessionId) {
         db
             .deleteFrom(SESSION)
             .where(SESSION.ID.eq(id))
+            .awaitFirstOrNull()
+    }
+
+    suspend fun deleteOfUser(
+        userId: UserId,
+        publicId: String,
+    ): Boolean {
+        return db
+            .deleteFrom(SESSION)
+            .where(SESSION.USER_ID.eq(userId))
+            .and(SESSION.PUBLIC_ID.eq(publicId))
+            .awaitFirstOrNull() == 1
+    }
+
+    suspend fun deleteOthers(
+        userId: UserId,
+        keep: SessionId,
+    ) {
+        db
+            .deleteFrom(SESSION)
+            .where(SESSION.USER_ID.eq(userId))
+            .and(SESSION.ID.ne(keep))
             .awaitFirstOrNull()
     }
 }

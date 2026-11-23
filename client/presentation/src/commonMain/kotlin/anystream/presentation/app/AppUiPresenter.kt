@@ -19,6 +19,8 @@ package anystream.presentation.app
 
 import androidx.compose.runtime.*
 import anystream.client.AnyStreamClient
+import anystream.presentation.account.AccountScreenPresenter
+import anystream.presentation.account.AccountScreenProps
 import anystream.presentation.auth.AuthScreenPresenter
 import anystream.presentation.auth.AuthScreenProps
 import anystream.presentation.auth.AuthScreenType
@@ -68,6 +70,7 @@ private val TABS = listOf(Routes.Home, Routes.Search, Routes.Profile)
 @Inject
 class AppUiPresenter(
     private val client: AnyStreamClient,
+    private val accountScreenPresenter: AccountScreenPresenter,
     private val homeScreenPresenter: HomeScreenPresenter,
     private val libraryScreenPresenter: LibraryScreenPresenter,
     private val authScreenPresenter: AuthScreenPresenter,
@@ -213,6 +216,10 @@ class AppUiPresenter(
                 )
             }
 
+            Routes.Account -> {
+                accountScreenPresenter.model(AccountScreenProps)
+            }
+
             Routes.PlaybackSettings -> {
                 playbackSettingsScreenPresenter.model(PlaybackSettingsScreenProps)
             }
@@ -220,6 +227,7 @@ class AppUiPresenter(
             Routes.Profile -> {
                 profileScreenPresenter.model(
                     ProfileScreenProps(
+                        onAccountClicked = { router.pushRoute(Routes.Account) },
                         onPlaybackSettingsClicked = { router.pushRoute(Routes.PlaybackSettings) },
                         onPairDeviceClicked = { router.pushRoute(Routes.PairingScanner) },
                     ),

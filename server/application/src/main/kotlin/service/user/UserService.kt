@@ -18,25 +18,51 @@
 package anystream.service.user
 
 import anystream.config.AnyStreamConfig
-import anystream.data.UserSession
+import anystream.data.UserLogin
+import anystream.db.ChangeUserResult
 import anystream.db.DeleteUserResult
 import anystream.db.InviteCodeDao
 import anystream.db.UserDao
 import anystream.di.ServerScope
 import anystream.models.*
 import anystream.models.api.*
+import anystream.util.ClientAddress
 import anystream.util.ObjectId
 import anystream.util.SqlSessionStorage
 import anystream.util.secureRandom
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.bouncycastle.crypto.generators.OpenBSDBCrypt
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 
 private const val SALT_BYTES = 16
 private const val BCRYPT_COST = 10
 private const val INVITE_CODE_SIZE = 32
+private const val ACCOUNT_DISABLED = "Your account is disabled."
+private val INVITE_DURATION = 7.days
+
+/** Checked when there is no password to compare, so the time doesn't tell that a user doesn't exist. */
+private const val NO_PASSWORD_HASH = "$2y$10\$uHBdQFb5YgpLrrJzFmPXteBgDxQn6zEoCzcYO1qfVOjYOvCUr.9Qq"
+
+sealed class LoginResult {
+    class Success(
+        val login: UserLogin,
+    ) : LoginResult()
+
+    /** The user approved another device. */
+    class Paired(
+        val login: UserLogin,
+    ) : LoginResult()
+
+    class Refused(
+        val error: CreateSessionResponse.Error,
+    ) : LoginResult()
+}
 
 sealed class UpdateUserResult {
     data object Updated : UpdateUserResult()
@@ -46,6 +72,24 @@ sealed class UpdateUserResult {
     data class Refused(
         val error: UpdateUserError,
     ) : UpdateUserResult()
+
+    data class TooManyAttempts(
+        val wait: Duration,
+    ) : UpdateUserResult()
+}
+
+sealed class ManageUserResult {
+    data object Changed : ManageUserResult()
+
+    data object NotFound : ManageUserResult()
+
+    data class Refused(
+        val reason: ChangeUserError.Reason,
+    ) : ManageUserResult()
+
+    data class InvalidPassword(
+        val error: UpdateUserError,
+    ) : ManageUserResult()
 }
 
 @SingleIn(ServerScope::class)
@@ -55,16 +99,14 @@ class UserService(
     private val inviteCodeDao: InviteCodeDao,
     private val config: AnyStreamConfig,
     private val sessionStorage: SqlSessionStorage,
+    private val loginThrottle: LoginThrottle,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
+    private val isOidcEnabled = config.oidc.enable && config.oidc.provider != null
     val pairingCodes = PairingCodes()
 
     suspend fun getUser(userId: UserId): User? {
         return queries.fetchUser(userId)
-    }
-
-    suspend fun getUserByName(username: String): User? {
-        return queries.fetchUserByUsername(username)
     }
 
     suspend fun getUsers(): List<User> {
@@ -72,11 +114,92 @@ class UserService(
     }
 
     suspend fun deleteUser(userId: UserId): DeleteUserResult {
-        val isOidcEnabled = config.oidc.enable && config.oidc.provider != null
         return queries.deleteUser(userId, isOidcEnabled).also { result ->
-            if (result == DeleteUserResult.DELETED) sessionStorage.evictUser(userId)
+            if (result == DeleteUserResult.DELETED) sessionStorage.notifyEnded()
         }
     }
+
+    suspend fun getManagedUsers(): List<ManagedUser> {
+        val permissions = queries.fetchPermissions()
+        return queries.fetchUsers().sortedBy { it.username }.map { user ->
+            ManagedUser(
+                user = user.toPublic(),
+                permissions = permissions[user.id].orEmpty(),
+                authSource = user.authSource,
+                isDisabled = user.disabled == true,
+                createdAt = user.createdAt,
+                lastLoginAt = user.lastLoginAt,
+                arePermissionsManaged = user.permissionsManaged == true,
+            )
+        }
+    }
+
+    /** Signs the user out everywhere. */
+    suspend fun changePermissions(
+        userId: UserId,
+        permissions: Set<Permission>,
+        adminId: UserId,
+    ): ManageUserResult =
+        manageUser(userId, adminId) { user ->
+            // The groups of the provider would replace them at the next login.
+            if (user.authSource == AuthSource.OIDC) {
+                ManageUserResult.Refused(ChangeUserError.Reason.MANAGED_BY_PROVIDER)
+            } else {
+                queries.managePermissions(userId, permissions, isOidcEnabled).toResult()
+            }
+        }
+
+    /** A disabled user is signed out everywhere and can't log in. */
+    suspend fun changeDisabled(
+        userId: UserId,
+        isDisabled: Boolean,
+        adminId: UserId,
+    ): ManageUserResult = manageUser(userId, adminId) { queries.updateDisabled(userId, isDisabled, isOidcEnabled).toResult() }
+
+    /** Signs the user out everywhere. */
+    suspend fun resetPassword(
+        userId: UserId,
+        password: String,
+        adminId: UserId,
+    ): ManageUserResult =
+        manageUser(userId, adminId) { user ->
+            val error = newPasswordError(password)
+            when {
+                user.authSource == AuthSource.OIDC -> {
+                    ManageUserResult.Refused(ChangeUserError.Reason.MANAGED_BY_PROVIDER)
+                }
+
+                error != null -> {
+                    ManageUserResult.InvalidPassword(UpdateUserError(error))
+                }
+
+                queries.replacePassword(userId, withContext(Dispatchers.Default) { hashPassword(password) }) -> {
+                    ManageUserResult.Changed
+                }
+
+                else -> {
+                    ManageUserResult.NotFound
+                }
+            }
+        }
+
+    /** Administrators can't lock themselves out, and change their own password by entering the current one. */
+    private suspend fun manageUser(
+        userId: UserId,
+        adminId: UserId,
+        change: suspend (User) -> ManageUserResult,
+    ): ManageUserResult {
+        if (userId == adminId) return ManageUserResult.Refused(ChangeUserError.Reason.OWN_ACCOUNT)
+        val user = queries.fetchUser(userId) ?: return ManageUserResult.NotFound
+        return change(user).also { if (it == ManageUserResult.Changed) sessionStorage.notifyEnded() }
+    }
+
+    private fun ChangeUserResult.toResult(): ManageUserResult =
+        when (this) {
+            ChangeUserResult.CHANGED -> ManageUserResult.Changed
+            ChangeUserResult.NOT_FOUND -> ManageUserResult.NotFound
+            ChangeUserResult.LAST_ADMIN -> ManageUserResult.Refused(ChangeUserError.Reason.LAST_ADMIN)
+        }
 
     suspend fun createInviteCode(
         userId: UserId,
@@ -86,8 +209,13 @@ class UserService(
             secret = secureRandom.nextBytes(INVITE_CODE_SIZE).toHexString(),
             permissions = permissions,
             userId = userId,
+            expiresAt = Clock.System.now() + INVITE_DURATION,
         )
     }
+
+    /** Null when the invite was used, deleted or has expired. */
+    private suspend fun findInvite(secret: String): InviteCode? =
+        inviteCodeDao.fetchInviteCode(secret)?.takeIf { invite -> invite.expiresAt.let { it == null || it > Clock.System.now() } }
 
     suspend fun getInvites(byUserId: UserId?): List<InviteCode> {
         return inviteCodeDao.fetchInviteCodes(byUserId)
@@ -102,6 +230,17 @@ class UserService(
 
     suspend fun createUser(body: CreateUserBody): CreateUserResponse {
         val username = body.username.lowercase()
+        val inviteCode = body.inviteCode?.let { findInvite(it) }
+
+        // Use permissions from provided invite code if it exists
+        val permissions = inviteCode?.permissions
+            // If no users exist, create user 1 with GLOBAL permission
+            ?: setOf(Permission.Global).takeIf { queries.countUsers() == 0 }
+            // Others don't learn which usernames are taken.
+            ?: return CreateUserResponse.Error(
+                reason = CreateUserResponse.ErrorReason.SignupDisabled,
+            )
+
         val usernameError = when {
             body.username.isBlank() -> CreateUserResponse.UsernameError.BLANK
             body.username.length < USERNAME_LENGTH_MIN -> CreateUserResponse.UsernameError.TOO_SHORT
@@ -120,17 +259,6 @@ class UserService(
             return CreateUserResponse.Error(usernameError, passwordError)
         }
 
-        val inviteCode = body.inviteCode?.let { inviteCodeDao.fetchInviteCode(it) }
-
-        // Use permissions from provided invite code if it exists
-        val permissions = inviteCode?.permissions
-            // If no users exist, create user 1 with GLOBAL permission
-            ?: setOf(Permission.Global).takeIf { queries.countUsers() == 0 }
-            // otherwise ignore creation request
-            ?: return CreateUserResponse.Error(
-                reason = CreateUserResponse.ErrorReason.SignupDisabled,
-            )
-
         val now = Clock.System.now()
         val user = User(
             id = UserId(ObjectId.next()),
@@ -138,16 +266,15 @@ class UserService(
             displayName = body.username,
             createdAt = now,
             updatedAt = now,
-            passwordHash = hashPassword(body.password),
+            passwordHash = withContext(Dispatchers.Default) { hashPassword(body.password) },
             authSource = AuthSource.INTERNAL,
         )
+        // Another signup can use the invite or be the first one at the same time.
         val newUser = if (inviteCode == null) {
-            queries.insertUser(user, permissions)
+            queries.insertFirstUser(user, permissions)
         } else {
-            // Another signup can use the invite at the same time.
             queries.insertInvitedUser(user, permissions, inviteCode.secret)
-                ?: return CreateUserResponse.Error(reason = CreateUserResponse.ErrorReason.SignupDisabled)
-        }
+        } ?: return CreateUserResponse.Error(reason = CreateUserResponse.ErrorReason.SignupDisabled)
 
         return CreateUserResponse.Success(newUser.toPublic(), permissions)
     }
@@ -160,6 +287,7 @@ class UserService(
         val provider = checkNotNull(config.oidc.provider)
         val username = identity.username?.lowercase()
         val linkedUser = queries.fetchUserByIdentity(identity.issuer, identity.subject)
+        if (linkedUser?.disabled == true) return OidcLoginResult.Denied(ACCOUNT_DISABLED)
         val permissions = when {
             provider.adminGroup in identity.groups -> {
                 setOf(Permission.Global)
@@ -170,9 +298,10 @@ class UserService(
             }
 
             else -> {
-                if (linkedUser?.authSource == AuthSource.OIDC) {
-                    replaceOidcPermissions(linkedUser.id, emptySet())
-                }
+                val user = linkedUser ?: username
+                    ?.let { queries.fetchUserByUsername(it) }
+                    ?.takeIf { it.authSource != AuthSource.INTERNAL && !queries.hasIdentity(it.id) }
+                if (user != null) applyOidcPermissions(user, emptySet())
                 return OidcLoginResult.Denied("You are not a member of a group that can access AnyStream.")
             }
         }
@@ -193,6 +322,7 @@ class UserService(
                 logger.warn("Denied OIDC login: username belongs to user {}, which is not linked to it.", existingUser.id)
                 return OidcLoginResult.Denied("An AnyStream account with your username already exists.")
             }
+            if (existingUser.disabled == true) return OidcLoginResult.Denied(ACCOUNT_DISABLED)
             logger.info("Linking user {} to their OIDC identity.", existingUser.id)
             queries.insertIdentity(existingUser.id, identity.issuer, identity.subject)
             val user = if (existingUser.authSource == AuthSource.INTERNAL) {
@@ -221,27 +351,35 @@ class UserService(
             permissions = permissions,
         )
         queries.insertIdentity(newUser.id, identity.issuer, identity.subject)
-        return OidcLoginResult.Success(UserSession(newUser.id, permissions), isNewUser = true)
+        return OidcLoginResult.Success(UserLogin(newUser, permissions), isNewUser = true)
     }
 
     private suspend fun completeOidcLogin(
         user: User,
         permissions: Set<Permission>,
     ): OidcLoginResult {
-        // Users with a password keep the permissions stored for it.
-        if (user.authSource == AuthSource.OIDC) {
-            replaceOidcPermissions(user.id, permissions)
-        }
-        return OidcLoginResult.Success(UserSession(user.id, permissions), isNewUser = false)
+        applyOidcPermissions(user, permissions)
+        // New permissions refuse all logins from before, also this one.
+        val current = queries.fetchUser(user.id) ?: return OidcLoginResult.Denied(ACCOUNT_DISABLED)
+        val currentPermissions = if (current.permissionsManaged == true) queries.fetchPermissions(user.id) else permissions
+        return OidcLoginResult.Success(UserLogin(current, currentPermissions), isNewUser = false)
     }
 
-    private suspend fun replaceOidcPermissions(
-        userId: UserId,
+    /** Ends what the user could do before when the groups no longer allow it. */
+    private suspend fun applyOidcPermissions(
+        user: User,
         permissions: Set<Permission>,
     ) {
-        if (queries.fetchPermissions(userId) == permissions) return
-        queries.replacePermissions(userId, permissions)
-        sessionStorage.evictUser(userId)
+        val stored = queries.fetchPermissions(user.id)
+        if (user.authSource == AuthSource.OIDC) {
+            if (stored == permissions) return
+            queries.replacePermissions(user.id, permissions)
+        } else {
+            // Users with a password keep the permissions stored for it.
+            if (user.permissionsManaged == true || Permission.Global in stored) return
+            if (!queries.updateProviderAdmin(user.id, isAdmin = Permission.Global in permissions)) return
+        }
+        sessionStorage.notifyEnded()
     }
 
     /** A new password ends all sessions of the user except [currentSession]. */
@@ -262,113 +400,103 @@ class UserService(
         fun refuse(error: UpdateUserError.PasswordError) = UpdateUserResult.Refused(UpdateUserError(error))
         val currentHash = user.passwordHash
         val currentPassword = body.currentPassword
-        return when {
-            user.authSource == AuthSource.OIDC || currentHash == null -> {
-                refuse(UpdateUserError.PasswordError.NO_PASSWORD)
-            }
-
-            newPassword.isBlank() || newPassword.length < PASSWORD_LENGTH_MIN -> {
-                refuse(UpdateUserError.PasswordError.TOO_SHORT)
-            }
-
-            newPassword.length > PASSWORD_LENGTH_MAX -> {
-                refuse(UpdateUserError.PasswordError.TOO_LONG)
-            }
-
-            currentPassword == null || !verifyPassword(currentPassword, currentHash) -> {
-                refuse(UpdateUserError.PasswordError.INCORRECT)
-            }
-
-            queries.updatePassword(userId, body.displayName, currentHash, hashPassword(newPassword), currentSession) -> {
-                sessionStorage.evictUser(userId)
-                UpdateUserResult.Updated
-            }
-
+        val newError = newPasswordError(newPassword)
+        if (user.authSource == AuthSource.OIDC || currentHash == null) return refuse(UpdateUserError.PasswordError.NO_PASSWORD)
+        if (newError != null) return refuse(newError)
+        // Someone who found an open session must not be able to guess the password.
+        loginThrottle.startPasswordChange(userId)?.let { return UpdateUserResult.TooManyAttempts(it) }
+        if (currentPassword == null || !withContext(Dispatchers.Default) { verifyPassword(currentPassword, currentHash) }) {
+            return refuse(UpdateUserError.PasswordError.INCORRECT)
+        }
+        loginThrottle.succeedPasswordChange(userId)
+        val newHash = withContext(Dispatchers.Default) { hashPassword(newPassword) }
+        return if (queries.updatePassword(userId, body.displayName, currentHash, newHash, currentSession)) {
+            sessionStorage.notifyEnded()
+            UpdateUserResult.Updated
+        } else {
             // Another request changed the password first.
-            else -> {
-                refuse(UpdateUserError.PasswordError.INCORRECT)
-            }
+            refuse(UpdateUserError.PasswordError.INCORRECT)
         }
     }
 
-    /** Ends [sessionId] when the password of [loginUser] changed or they were deleted during their login. */
-    suspend fun endOutdatedLogin(
-        sessionId: SessionId,
-        loginUser: User,
-    ) {
-        val user = queries.fetchUser(loginUser.id)
-        if (user == null || user.passwordHash != loginUser.passwordHash) sessionStorage.invalidate(sessionId.value)
-    }
+    private fun newPasswordError(password: String): UpdateUserError.PasswordError? =
+        when {
+            password.isBlank() || password.length < PASSWORD_LENGTH_MIN -> UpdateUserError.PasswordError.TOO_SHORT
+            password.length > PASSWORD_LENGTH_MAX -> UpdateUserError.PasswordError.TOO_LONG
+            else -> null
+        }
 
-    suspend fun verifyPairingSecret(
+    /** The login of the user who approved the pairing, null when it isn't valid any more. */
+    suspend fun redeemPairing(
         pairingCode: String,
         secret: String,
-    ): CreateSessionResponse? {
-        val pairingMessage = pairingCodes.remove(pairingCode)
-        val pairingSecret = (pairingMessage as? PairingMessage.Authorized)?.secret
-        return if (pairingSecret == secret) {
-            val user = queries.fetchUser(UserId(pairingMessage.userId)) ?: return null
-            val permissions = queries.fetchPermissions(checkNotNull(user.id))
-            CreateSessionResponse.Success(user.toPublic(), permissions)
-        } else {
-            null
-        }
-    }
+    ): UserLogin? = pairingCodes.redeem(pairingCode, secret)?.takeIf { sessionStorage.find(it.sessionId) != null }?.login
 
-    suspend fun createSession(
+    /**
+     * Unknown users, users without a password and wrong passwords get the same answer.
+     *
+     * @param sessionId of the device that sends it, needed to approve another device.
+     */
+    suspend fun login(
         body: CreateSessionBody,
-        parent: UserSession?,
-    ): CreateSessionResponse? {
+        sessionId: SessionId?,
+        clientAddress: ClientAddress,
+    ): LoginResult {
         if (body.username.run { isBlank() || length !in USERNAME_LENGTH_MIN..USERNAME_LENGTH_MAX }) {
-            return CreateSessionResponse.Error(
-                CreateSessionResponse.UsernameError.INVALID,
-            )
+            return refuseLogin(CreateSessionResponse.Error(CreateSessionResponse.UsernameError.INVALID))
         }
 
         val username = body.username.lowercase()
-        if (pairingCodes[body.password] != null) {
-            val session =
-                parent ?: return CreateSessionResponse.Error(
-                    CreateSessionResponse.UsernameError.INVALID,
-                )
-
-            val user = queries.fetchUserByUsername(username) ?: return null
-            return if (session.userId == user.id) {
-                pairingCodes.authorize(body.password, session.userId)
-                CreateSessionResponse.Success(user.toPublic(), session.permissions)
-            } else {
-                pairingCodes.fail(body.password)
-                CreateSessionResponse.Error(
-                    passwordError = CreateSessionResponse.PasswordError.INCORRECT,
-                )
-            }
-        }
+        if (pairingCodes[body.password] != null) return approvePairing(body.password, username, sessionId)
 
         if (body.password.run { isBlank() || length !in PASSWORD_LENGTH_MIN..PASSWORD_LENGTH_MAX }) {
-            return CreateSessionResponse.Error(
-                passwordError = CreateSessionResponse.PasswordError.INVALID,
-            )
+            return refuseLogin(CreateSessionResponse.Error(passwordError = CreateSessionResponse.PasswordError.INVALID))
         }
 
+        loginThrottle.start(username, clientAddress)?.let { wait ->
+            return refuseLogin(
+                CreateSessionResponse.Error(
+                    passwordError = CreateSessionResponse.PasswordError.INCORRECT,
+                    retryAfterSeconds = wait.inWholeSeconds.toInt() + 1,
+                ),
+            )
+        }
         val user = queries.fetchUserByUsername(username)
-            ?: return CreateSessionResponse.Error(
-                usernameError = CreateSessionResponse.UsernameError.NOT_FOUND,
-            )
-        val permissions = queries.fetchPermissions(checkNotNull(user.id)).toSet()
-
-        if (user.authSource == AuthSource.OIDC) {
-            return CreateSessionResponse.Error(
-                reason = CreateSessionResponse.ErrorReason.OidcRequired,
+        val passwordHash = user?.passwordHash?.takeIf { user.authSource != AuthSource.OIDC }
+        val isCorrect = withContext(Dispatchers.Default) { verifyPassword(body.password, passwordHash ?: NO_PASSWORD_HASH) }
+        if (user == null || passwordHash == null || !isCorrect) {
+            return refuseLogin(CreateSessionResponse.Error(passwordError = CreateSessionResponse.PasswordError.INCORRECT))
+        }
+        loginThrottle.succeed(username, clientAddress)
+        if (user.disabled == true) {
+            return refuseLogin(
+                CreateSessionResponse.Error(
+                    // Older apps don't know the reason.
+                    passwordError = CreateSessionResponse.PasswordError.INCORRECT,
+                    isDisabled = true,
+                ),
             )
         }
+        return LoginResult.Success(UserLogin(user, queries.fetchPermissions(user.id)))
+    }
 
-        return if (verifyPassword(body.password, checkNotNull(user.passwordHash))) {
-            CreateSessionResponse.Success(user.toPublic(), permissions)
-        } else {
-            CreateSessionResponse.Error(
-                passwordError = CreateSessionResponse.PasswordError.INCORRECT,
-            )
+    private fun refuseLogin(error: CreateSessionResponse.Error) = LoginResult.Refused(error)
+
+    private suspend fun approvePairing(
+        code: String,
+        username: String,
+        sessionId: SessionId?,
+    ): LoginResult {
+        val session = sessionId?.let { sessionStorage.find(it) }
+            ?: return refuseLogin(CreateSessionResponse.Error(CreateSessionResponse.UsernameError.INVALID))
+        val user = queries.fetchUser(session.userId)
+        if (user == null || user.username != username) {
+            pairingCodes.fail(code)
+            return refuseLogin(CreateSessionResponse.Error(passwordError = CreateSessionResponse.PasswordError.INCORRECT))
         }
+        val login = UserLogin(user, session.permissions)
+        pairingCodes.authorize(code, PairingApproval(login, sessionId))
+        return LoginResult.Paired(login)
     }
 
     fun hashPassword(password: String): String {

@@ -51,6 +51,10 @@ sealed class CreateSessionResponse {
         val usernameError: UsernameError? = null,
         val passwordError: PasswordError? = null,
         val reason: ErrorReason? = null,
+        /** Set after too many failed logins, the password wasn't checked. */
+        val retryAfterSeconds: Int? = null,
+        /** The password was right, but an administrator disabled the account. */
+        val isDisabled: Boolean = false,
     ) : CreateSessionResponse()
 
     @Serializable

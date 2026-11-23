@@ -39,7 +39,7 @@ data class SettingsSectionDef(
 val SETTINGS_SECTIONS = listOf(
     SettingsSectionDef("server", "Server", "bi-hdd-network"),
     SettingsSectionDef("library", "Libraries", "bi-folder"),
-    SettingsSectionDef("profiles", "Profiles", "bi-person"),
+    SettingsSectionDef("profiles", "Account & users", "bi-person"),
     SettingsSectionDef("downloads", "Downloads", "bi-cloud-arrow-down"),
     SettingsSectionDef("playback", "Playback", "bi-play-circle"),
     SettingsSectionDef("network", "Network", "bi-wifi"),

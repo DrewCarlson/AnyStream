@@ -18,14 +18,21 @@
 package anystream.screens.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import anystream.LocalAnyStreamClient
 import anystream.models.LibraryId
+import anystream.models.Permission
 import anystream.screens.admin.ActivityRoutes
 import anystream.screens.settings.library.LibrariesScreen
 import anystream.screens.settings.library.MediaLinkListScreen
+import anystream.screens.settings.sections.AccountSection
 import anystream.screens.settings.sections.DownloadsSection
 import anystream.screens.settings.sections.PlaybackSection
 import anystream.screens.settings.sections.ServerSection
 import app.softwork.routingcompose.RouteBuilder
+import org.jetbrains.compose.web.dom.Div
 
 @Composable
 fun RouteBuilder.SettingsScreen(subscreen: String) {
@@ -44,10 +51,8 @@ fun RouteBuilder.SettingsScreen(subscreen: String) {
             }
 
             "profiles" -> {
-                SettingsSection(
-                    title = "Household profiles",
-                    subtitle = "Manage users, invites, and permissions.",
-                ) { UserManagerScreen() }
+                AccountSection()
+                UserManager()
             }
 
             "downloads" -> {
@@ -62,5 +67,19 @@ fun RouteBuilder.SettingsScreen(subscreen: String) {
                 SettingsPlaceholder(subscreen)
             }
         }
+    }
+}
+
+@Composable
+private fun UserManager() {
+    val client = LocalAnyStreamClient.current
+    val permissions by remember { client.user.permissions }.collectAsState(null)
+    val user = remember { client.user.authedUser() } ?: return
+    if (Permission.Global !in permissions.orEmpty()) return
+    Div({ classes("mt-5") }) {
+        SettingsSection(
+            title = "Users",
+            subtitle = "Change what users may do, and invite new ones.",
+        ) { UserManagerScreen(user.id) }
     }
 }

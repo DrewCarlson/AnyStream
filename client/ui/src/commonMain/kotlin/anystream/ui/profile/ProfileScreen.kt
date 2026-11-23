@@ -82,6 +82,11 @@ fun ProfileScreen(
         }
 
         ProfileOption(
+            label = "Account",
+            icon = Res.drawable.ic_curved_password,
+            onClick = model.onAccountClicked,
+        )
+        ProfileOption(
             label = "Playback",
             icon = Res.drawable.ic_curved_settings,
             onClick = model.onPlaybackSettingsClicked,

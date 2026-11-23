@@ -43,6 +43,16 @@ the names of its chapters, if the server has them. Media keys, headphones and th
 Browsers can install AnyStream like an app, with its own window and icon: use **Install** in the address bar of Chrome or
 Edge, or **Add to Home Screen** in the share menu of Safari. Chrome and Edge only offer it with HTTPS or on `localhost`.
 
+## Your Account
+
+Open **Settings > Account & users** in the web client, or **Profile > Account** in the apps, to:
+
+- See the devices you are signed in with, and when they were used. An open app or browser tab counts as used.
+  Sign out a lost device, or all others at once. It stops playing and has to sign in again.
+- Change your password, which signs out all other devices.
+
+Devices that signed in before the server remembered them get their name the next time they are used.
+
 ## Android
 
 An Android client is available that provides a native experience for phones, tablets, and Google TV devices.
@@ -55,7 +65,7 @@ AnyStream supports device pairing to simplify signing in on devices where typing
 1. Open the AnyStream app on the device you want to pair.
 2. A pairing QR code will be displayed on screen.
 3. On a device where you are already signed in, scan the QR code and approve the new device.
-4. The new device will be signed in automatically.
+4. The new device will be signed in automatically, with the permissions of the device that approved it.
 
 ## Desktop
 

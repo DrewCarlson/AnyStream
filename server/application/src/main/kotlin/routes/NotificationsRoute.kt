@@ -32,7 +32,7 @@ import anystream.models.api.NotificationScope
 import anystream.service.stats.ServerLogNotifier
 import anystream.service.stats.ServerStatsNotifier
 import anystream.service.stream.PlaybackSessionsNotifier
-import anystream.util.extractUserSession
+import anystream.util.withUserSession
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -40,8 +40,6 @@ import dev.zacsweers.metro.binding
 import io.ktor.server.routing.Route
 import io.ktor.server.websocket.DefaultWebSocketServerSession
 import io.ktor.server.websocket.webSocket
-import io.ktor.websocket.CloseReason
-import io.ktor.websocket.close
 import io.ktor.websocket.send
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
@@ -100,12 +98,8 @@ class NotificationsRoute(
 internal suspend fun DefaultWebSocketServerSession.serveNotifications(
     bus: NotificationBus,
     processingItems: suspend () -> List<MetadataId>,
-) {
+) = withUserSession { session ->
     val json = Json { ignoreUnknownKeys = true }
-    val session = extractUserSession() ?: run {
-        close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Authentication required"))
-        return
-    }
     val pending = NotificationBatchBuffer()
     val mutex = Mutex()
 

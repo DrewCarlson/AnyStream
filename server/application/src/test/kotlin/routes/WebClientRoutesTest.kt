@@ -34,6 +34,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
+import kotlin.io.path.Path
 
 class WebClientRoutesTest :
     FunSpec({
@@ -65,6 +66,18 @@ class WebClientRoutesTest :
                     client.get(icon).bodyAsBytes() shouldBe publicFiles.resolve(icon.removePrefix("/")).readBytes()
                 }
                 client.get("/media/some-id").bodyAsText() shouldBe "<title>app</title>"
+            }
+        }
+
+        test("the web client in the jar is used without a folder") {
+            listOf(null, Path("does-not-exist")).forEach { path ->
+                testApplication {
+                    application { installWebClientRoutes(AnyStreamConfig(web = AnyStreamConfig.WebConfig(path = path))) }
+
+                    listOf("/", "/index.html", "/media/some-id").forEach {
+                        client.get(it).bodyAsText() shouldBe "<title>app from the jar</title>\n"
+                    }
+                }
             }
         }
     })

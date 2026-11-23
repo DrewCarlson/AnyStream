@@ -50,6 +50,8 @@ class AnyStreamConfig(
     // Not part of the generated file, where it would hide later changes of the environment variable.
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val transcoding: TranscodingConfig = TranscodingConfig(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val network: NetworkConfig = NetworkConfig(),
     @Serializable(DatabaseUrlSerializer::class)
     @SerialName("database_url")
     val databaseUrl: String = env("DATABASE_URL")
@@ -144,7 +146,26 @@ class AnyStreamConfig(
         @SerialName("hardware_encoding")
         val hardwareEncoding: Boolean = env("HARDWARE_ENCODING")?.trim()?.lowercase() !in setOf("false", "off", "no", "0"),
     )
+
+    @Poko
+    @Serializable
+    class NetworkConfig(
+        /** The addresses and networks of reverse proxies, whose forwarded headers are believed. */
+        @SerialName("trusted_proxies")
+        val trustedProxies: List<String> = env("TRUSTED_PROXIES")?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)
+            ?: PRIVATE_NETWORKS,
+    )
 }
+
+/** Proxies usually run on the same computer, in a container or at home. The internet is never part of it. */
+internal val PRIVATE_NETWORKS = listOf(
+    "127.0.0.0/8",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "::1",
+    "fc00::/7",
+)
 
 private fun findInstalledFfmpeg(): Path? {
     return sequenceOf(

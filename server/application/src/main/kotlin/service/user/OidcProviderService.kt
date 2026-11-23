@@ -19,6 +19,7 @@ package anystream.service.user
 
 import anystream.config.AnyStreamConfig
 import anystream.di.ServerScope
+import anystream.util.TrustedProxies
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.ktor.client.HttpClient
@@ -31,8 +32,6 @@ import io.ktor.http.isSuccess
 import io.ktor.http.takeFrom
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.OAuthServerSettings
-import io.ktor.server.plugins.origin
-import io.ktor.server.request.ApplicationRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -48,6 +47,7 @@ import org.slf4j.LoggerFactory
 class OidcProviderService(
     private val config: AnyStreamConfig,
     private val http: HttpClient,
+    private val trustedProxies: TrustedProxies,
     scope: CoroutineScope,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
@@ -84,9 +84,9 @@ class OidcProviderService(
     fun serverUrl(call: ApplicationCall): String {
         val baseUrl = config.baseUrl?.trimEnd('/')
         return when {
-            baseUrl == null -> call.request.baseUrl()
+            baseUrl == null -> trustedProxies.serverUrl(call)
             "://" in baseUrl -> baseUrl
-            else -> "${call.request.origin.scheme}://$baseUrl"
+            else -> "${trustedProxies.serverUrl(call).substringBefore("://")}://$baseUrl"
         }
     }
 
@@ -145,17 +145,5 @@ class OidcProviderService(
             .get(userInfoUrl) {
                 header("Authorization", "Bearer $accessToken")
             }.body<JsonObject>()
-    }
-
-    private fun ApplicationRequest.baseUrl(): String {
-        val point = origin
-        val scheme = point.scheme
-        val host = point.serverHost
-        val port = point.serverPort
-        return if ((scheme == "http" && port == 80) || (scheme == "https" && port == 443)) {
-            "$scheme://$host"
-        } else {
-            "$scheme://$host:$port"
-        }
     }
 }

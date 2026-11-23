@@ -22,11 +22,13 @@ import anystream.data.UserSession
 import anystream.db.*
 import anystream.models.MediaKind
 import anystream.models.Permission
+import anystream.models.SessionId
 import anystream.modules.installStatusPages
 import anystream.routes.installWebClientRoutes
 import anystream.service.stats.TrafficMeter
 import anystream.util.SqlSessionStorage
 import anystream.util.WebsocketAuthorization
+import anystream.util.clientDevice
 import anystream.util.headerOrQuery
 import dev.zacsweers.metro.createGraphFactory
 import io.ktor.http.*
@@ -45,7 +47,6 @@ import io.ktor.server.plugins.conditionalheaders.*
 import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.plugins.cors.routing.*
 import io.ktor.server.plugins.defaultheaders.*
-import io.ktor.server.plugins.forwardedheaders.*
 import io.ktor.server.plugins.partialcontent.*
 import io.ktor.server.response.*
 import io.ktor.server.sessions.*
@@ -172,10 +173,6 @@ fun Application.module(serverGraph: ServerGraph) {
     install(AutoHeadResponse)
     install(ConditionalHeaders)
     install(PartialContent)
-    if (config.baseUrl == null) {
-        install(ForwardedHeaders)
-        install(XForwardedHeaders)
-    }
     install(Compression) {
         gzip {
             priority = 1.0
@@ -218,10 +215,14 @@ fun Application.module(serverGraph: ServerGraph) {
         contentConverter = KotlinxWebsocketSerializationConverter(json)
     }
 
+    val sessionStorage = serverGraph.sessionStorage
     install(Authentication) {
         session<UserSession> {
             challenge { call.respond(Unauthorized) }
-            validate { it }
+            validate { session ->
+                sessionId<UserSession>()?.let { sessionStorage.markSeen(SessionId(it), clientDevice()) }
+                session
+            }
         }
         if (config.oidc.enable && config.oidc.provider != null) {
             oauth(config.oidc.provider.name) {
@@ -231,17 +232,15 @@ fun Application.module(serverGraph: ServerGraph) {
             }
         }
     }
-    val sessionStorage = serverGraph.sessionStorage
     install(Sessions) {
         headerOrQuery(UserSession.KEY, sessionStorage, SqlSessionStorage.Serializer) {
-            sessionStorage.newId()
+            error("Sessions are only created by the session storage")
         }
     }
     install(WebsocketAuthorization) {
-        try {
-            extractUserSession(sessionStorage::readSession)
-        } catch (_: NoSuchElementException) {
-        }
+        extractUserSession { sessionStorage.find(SessionId(it)) }
+        awaitSessionEnd { sessionStorage.awaitEnd(SessionId(it)) }
+        markSeen { sessionStorage.markSeen(SessionId(it), device = null) }
     }
     install(PermissionAuthorization) {
         global(Permission.Global)

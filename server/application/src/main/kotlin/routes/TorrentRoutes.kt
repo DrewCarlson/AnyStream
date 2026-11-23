@@ -23,7 +23,7 @@ import anystream.di.ServerScope
 import anystream.json
 import anystream.models.Permission
 import anystream.torrent.search.TorrentDescription2
-import anystream.util.extractUserSession
+import anystream.util.withUserSession
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -220,35 +220,35 @@ class TorrentRoutes(
     }
 
     @OptIn(DelicateCoroutinesApi::class)
-    private suspend fun DefaultWebSocketServerSession.observeTorrents() {
-        val session = checkNotNull(extractUserSession())
-        check(Permission.check(Permission.ManageTorrents, session.permissions))
-        qbtClient
-            .observeMainData()
-            .takeWhile { !outgoing.isClosedForSend }
-            .collect { data ->
-                val changed = data.torrents.keys
-                val removed = data.torrentsRemoved
-                if (changed.isNotEmpty() || removed.isNotEmpty()) {
-                    val listText = (changed + removed)
-                        .distinct()
-                        .joinToString(",")
-                    send(Frame.Text(listText))
+    private suspend fun DefaultWebSocketServerSession.observeTorrents() =
+        withUserSession { session ->
+            check(Permission.check(Permission.ManageTorrents, session.permissions))
+            qbtClient
+                .observeMainData()
+                .takeWhile { !outgoing.isClosedForSend }
+                .collect { data ->
+                    val changed = data.torrents.keys
+                    val removed = data.torrentsRemoved
+                    if (changed.isNotEmpty() || removed.isNotEmpty()) {
+                        val listText = (changed + removed)
+                            .distinct()
+                            .joinToString(",")
+                        send(Frame.Text(listText))
+                    }
                 }
-            }
-    }
+        }
 
     @OptIn(DelicateCoroutinesApi::class)
-    private suspend fun DefaultWebSocketServerSession.observeGlobal() {
-        val session = checkNotNull(extractUserSession())
-        check(Permission.check(Permission.ManageTorrents, session.permissions))
-        qbtClient
-            .observeMainData()
-            .takeWhile { !outgoing.isClosedForSend }
-            .collect { data ->
-                outgoing.send(Frame.Text(json.encodeToString(data.serverState)))
-            }
-    }
+    private suspend fun DefaultWebSocketServerSession.observeGlobal() =
+        withUserSession { session ->
+            check(Permission.check(Permission.ManageTorrents, session.permissions))
+            qbtClient
+                .observeMainData()
+                .takeWhile { !outgoing.isClosedForSend }
+                .collect { data ->
+                    outgoing.send(Frame.Text(json.encodeToString(data.serverState)))
+                }
+        }
 
     private val videoExtensions = listOf(".mp4", ".avi", ".mkv")
     private val videoFile = { torrentFile: TorrentFile ->

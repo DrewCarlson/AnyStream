@@ -36,6 +36,8 @@ import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
+import anystream.presentation.account.AccountScreenModel
+import anystream.presentation.account.AccountScreenPresenter
 import anystream.presentation.app.AppUiModel
 import anystream.presentation.app.AppUiPresenter
 import anystream.presentation.app.AppUiProps
@@ -171,6 +173,10 @@ class AppUiPresenterTest :
                 models.awaitModel<AppUiModel>().onNavigateToRoot(Routes.Profile)
                 val profile = models.awaitModel<AppUiModel> { it.screen is ProfileScreenModel }
                 (profile.screen as ProfileScreenModel).serverUrl shouldBe "https://test.local"
+                (profile.screen as ProfileScreenModel).onAccountClicked()
+                val account = models.awaitModel<AppUiModel> { it.screen is AccountScreenModel }
+                account.selectedRoute shouldBe Routes.Profile
+                account.goBack()
                 (profile.screen as ProfileScreenModel).onPlaybackSettingsClicked()
                 val settings = models.awaitModel<AppUiModel> { it.screen is PlaybackSettingsScreenModel }
                 settings.selectedRoute shouldBe Routes.Profile
@@ -399,6 +405,7 @@ private fun appUiPresenter(
 ): AppUiPresenter {
     return AppUiPresenter(
         client = client,
+        accountScreenPresenter = AccountScreenPresenter(client),
         homeScreenPresenter = HomeScreenPresenter(client),
         libraryScreenPresenter = LibraryScreenPresenter(client),
         authScreenPresenter = AuthScreenPresenter(

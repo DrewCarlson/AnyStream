@@ -17,7 +17,8 @@
  */
 package anystream.service.user
 
-import anystream.models.UserId
+import anystream.data.UserLogin
+import anystream.models.SessionId
 import anystream.models.api.PairingMessage
 import anystream.util.secureRandom
 import java.util.UUID
@@ -27,33 +28,55 @@ import kotlin.time.TimeSource
 private const val PAIRING_SECRET_BYTES = 28
 private val PAIRING_TIMEOUT = 60.seconds
 
+/** @param sessionId of the device that approved the [login], it must not have been signed out until it is used. */
+class PairingApproval(
+    val login: UserLogin,
+    val sessionId: SessionId,
+)
+
 /** The codes of devices waiting to be paired, and of paired devices that didn't create their session yet. */
 class PairingCodes(
     timeSource: TimeSource = TimeSource.Monotonic,
 ) {
-    private val codes = ExpiringMap<PairingMessage>(PAIRING_TIMEOUT, timeSource)
+    private class Entry(
+        val message: PairingMessage,
+        val approval: PairingApproval? = null,
+    )
+
+    private val codes = ExpiringMap<Entry>(PAIRING_TIMEOUT, timeSource)
 
     fun start(): String {
         val code = UUID.randomUUID().toString().lowercase()
-        codes.put(code, PairingMessage.Idle)
+        codes.put(code, Entry(PairingMessage.Idle))
         return code
     }
 
-    operator fun get(code: String): PairingMessage? = codes[code]
+    operator fun get(code: String): PairingMessage? = codes[code]?.message
 
     fun authorize(
         code: String,
-        userId: UserId,
-    ) = codes.put(
-        code,
-        PairingMessage.Authorized(
+        approval: PairingApproval,
+    ) {
+        val message = PairingMessage.Authorized(
             pairingCode = code,
             secret = secureRandom.nextBytes(PAIRING_SECRET_BYTES).toHexString(),
-            userId = userId.value,
-        ),
-    )
+            userId = approval.login.user.id.value,
+        )
+        codes.put(code, Entry(message, approval))
+    }
 
-    fun fail(code: String) = codes.put(code, PairingMessage.Failed)
+    fun fail(code: String) = codes.put(code, Entry(PairingMessage.Failed))
 
-    fun remove(code: String): PairingMessage? = codes.remove(code)
+    /** A code can only be used once, also with a wrong [secret]. */
+    fun redeem(
+        code: String,
+        secret: String,
+    ): PairingApproval? {
+        val entry = codes.remove(code) ?: return null
+        return entry.approval?.takeIf { (entry.message as? PairingMessage.Authorized)?.secret == secret }
+    }
+
+    fun remove(code: String) {
+        codes.remove(code)
+    }
 }

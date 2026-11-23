@@ -37,7 +37,8 @@ sealed class Permission {
     data object ConfigureSystem : Permission()
 
     companion object {
-        val all: Set<Permission> = setOf(Global, ViewCollection, ManageCollection, ManageTorrents, ConfigureSystem)
+        // Lazy, an object that is loaded before this class would be missing.
+        val all: Set<Permission> by lazy { setOf(Global, ViewCollection, ManageCollection, ManageTorrents, ConfigureSystem) }
 
         fun check(
             permission: Permission,

@@ -26,12 +26,16 @@ import anystream.models.UpdateUserError
 import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.AuthProviderType
+import anystream.models.api.ChangeUserError
 import anystream.models.api.CreateOidcSessionBody
 import anystream.models.api.CreateSessionBody
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.CreateUserBody
 import anystream.models.api.CreateUserResponse
+import anystream.models.api.ManagedUser
 import anystream.models.api.PairingMessage
+import anystream.models.api.ResetPasswordBody
+import anystream.models.api.UserDevice
 import io.ktor.client.call.body
 import io.ktor.client.plugins.websocket.receiveDeserialized
 import io.ktor.client.plugins.websocket.wss
@@ -42,7 +46,9 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode.Companion.Conflict
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
@@ -115,7 +121,64 @@ class UserApiClient(
         return core.http.get("/api/users").bodyOrThrow()
     }
 
-    /** Returns why the server refused the new password, or null when the user was updated. */
+    suspend fun getManagedUsers(): List<ManagedUser> = core.http.get("/api/users/admin").bodyOrThrow()
+
+    /** Returns why the server refused the change, or null when it was made. */
+    suspend fun changePermissions(
+        userId: UserId,
+        permissions: Set<Permission>,
+    ): ChangeUserError? =
+        core.http
+            .put("/api/users/${userId.value}/permissions") {
+                contentType(ContentType.Application.Json)
+                setBody(permissions)
+            }.changeUserError()
+
+    /** Returns why the server refused the change, or null when it was made. */
+    suspend fun changeDisabled(
+        userId: UserId,
+        isDisabled: Boolean,
+    ): ChangeUserError? =
+        core.http
+            .put("/api/users/${userId.value}/disabled") {
+                contentType(ContentType.Application.Json)
+                setBody(isDisabled)
+            }.changeUserError()
+
+    /** Returns why the server refused the change, or null when it was made. */
+    suspend fun resetPassword(
+        userId: UserId,
+        password: String,
+    ): ChangeUserError? =
+        core.http
+            .post("/api/users/${userId.value}/password") {
+                contentType(ContentType.Application.Json)
+                setBody(ResetPasswordBody(password))
+            }.changeUserError()
+
+    private suspend fun HttpResponse.changeUserError(): ChangeUserError? {
+        if (status == Conflict) return body()
+        orThrow()
+        return null
+    }
+
+    /** The devices the user is signed in with. */
+    suspend fun getDevices(): List<UserDevice> = core.http.get("/api/users/session/list").bodyOrThrow()
+
+    /** @param id of a [UserDevice], which can have been signed out already. */
+    suspend fun signOutDevice(id: String) {
+        val response = core.http.delete("/api/users/session/list/$id")
+        if (response.status != NotFound) response.orThrow()
+    }
+
+    suspend fun signOutOtherDevices() {
+        core.http.post("/api/users/session/revoke-others").orThrow()
+    }
+
+    /**
+     * Returns why the server refused the new password, or null when the user was updated.
+     * It fails with [io.ktor.http.HttpStatusCode.TooManyRequests] after too many wrong passwords.
+     */
     suspend fun updateUser(
         userId: UserId,
         displayName: String,

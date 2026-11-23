@@ -24,27 +24,28 @@ import io.ktor.server.routing.*
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.exists
 
+/** Where the build puts the web client into the jar. */
+private const val WEB_CLIENT_RESOURCES = "anystream-client-web"
+
 fun Application.installWebClientRoutes(config: AnyStreamConfig) {
     if (!config.web.enable) {
         log.debug("Web client disabled, this instance will serve the API only.")
         return
     }
-    if (
-        config.web.path?.exists() == false &&
-        javaClass.classLoader.getResource("anystream-client-web") != null
-    ) {
+    val webPath = config.web.path?.takeIf { it.exists() }
+    if (webPath != null) {
+        log.debug("This instance will serve the web client from '{}'.", webPath)
+        routing {
+            singlePageApplication {
+                filesPath = webPath.absolutePathString()
+            }
+        }
+    } else if (javaClass.classLoader.getResource("$WEB_CLIENT_RESOURCES/index.html") != null) {
         log.debug("This instance will serve the web client from jar resources.")
         routing {
             singlePageApplication {
-                filesPath = "anystream-client-web"
+                filesPath = WEB_CLIENT_RESOURCES
                 useResources = true
-            }
-        }
-    } else if (config.web.path?.exists() == true) {
-        log.debug("This instance will serve the web client from '{}'.", config.web.path)
-        routing {
-            singlePageApplication {
-                filesPath = config.web.path.absolutePathString()
             }
         }
     } else {

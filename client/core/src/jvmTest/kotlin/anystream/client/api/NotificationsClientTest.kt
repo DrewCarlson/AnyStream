@@ -25,7 +25,10 @@ import anystream.models.api.Notification
 import anystream.models.api.NotificationBatch
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.install
+import io.ktor.server.response.respond
+import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import io.ktor.server.websocket.webSocket
@@ -82,6 +85,31 @@ class NotificationsClientTest :
                         tokens.receive() shouldBe "second"
                         client.processing.first { MetadataId("second") in it }
                     }
+                } finally {
+                    client.close()
+                    core.http.close()
+                    core.scope.cancel()
+                }
+            }
+        }
+        test("a device that was signed out forgets its session") {
+            testApplication {
+                application {
+                    install(ServerWebSockets)
+                    routing {
+                        webSocket("/api/ws/notifications") {
+                            incoming.receive()
+                            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "You were signed out"))
+                        }
+                        get("/api/users/session") { call.respond(HttpStatusCode.Unauthorized) }
+                    }
+                }
+                val session = SessionManager(InMemoryDataStore()).apply { writeToken("token") }
+                val core = AnyStreamApiCore("http://localhost", createClient { install(ClientWebSockets) }, session)
+                val client = NotificationsClient(core)
+                try {
+                    client.start()
+                    withTimeout(10_000) { session.tokenFlow.first { it == null } }
                 } finally {
                     client.close()
                     core.http.close()

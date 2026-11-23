@@ -18,7 +18,7 @@
 package anystream.service.user
 
 import anystream.config.AnyStreamConfig
-import anystream.data.UserSession
+import anystream.data.UserLogin
 import anystream.db.DeleteUserResult
 import anystream.db.InviteCodeDao
 import anystream.db.SessionsDao
@@ -31,12 +31,16 @@ import anystream.models.Permission
 import anystream.models.UpdateUserBody
 import anystream.models.UpdateUserError
 import anystream.models.User
+import anystream.models.api.ChangeUserError
+import anystream.models.api.CreateUserBody
+import anystream.models.api.CreateUserResponse
 import anystream.util.SqlSessionStorage
-import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.jooq.DSLContext
 
 private const val ADMINS = "anystream-admin"
@@ -46,7 +50,7 @@ class UserServiceOidcTest :
     FunSpec({
         val db: DSLContext by bindTestDatabase()
         val dao by bindForTest({ UserDao(db) })
-        val sessions by bindForTest({ SqlSessionStorage(db, SessionsDao(db)) })
+        val sessions by bindForTest({ SqlSessionStorage(SessionsDao(db), CoroutineScope(Dispatchers.Default)) })
 
         fun service(linkByUsername: Boolean = false) =
             UserService(
@@ -65,6 +69,7 @@ class UserServiceOidcTest :
                     ),
                 ),
                 sessionStorage = sessions,
+                loginThrottle = LoginThrottle(),
             )
 
         fun identity(
@@ -97,8 +102,8 @@ class UserServiceOidcTest :
                 .loginWithOidc(identity("owner-id", "Owner", VIEWERS))
                 .shouldBeInstanceOf<OidcLoginResult.Success>()
 
-            result.session.userId shouldBe owner.id
-            result.session.permissions shouldBe setOf(Permission.ViewCollection)
+            result.login.user.id shouldBe owner.id
+            result.login.permissions shouldBe setOf(Permission.ViewCollection)
             dao.fetchUser(owner.id).shouldNotBeNull().authSource shouldBe AuthSource.BOTH
             dao.fetchPermissions(owner.id) shouldBe setOf(Permission.Global)
         }
@@ -122,7 +127,7 @@ class UserServiceOidcTest :
 
             first.isNewUser shouldBe true
             second.isNewUser shouldBe false
-            second.session.userId shouldBe first.session.userId
+            second.login.user.id shouldBe first.login.user.id
             dao.countUsers() shouldBe 1
         }
 
@@ -132,7 +137,7 @@ class UserServiceOidcTest :
             service()
                 .loginWithOidc(identity("subject", "legacy", ADMINS))
                 .shouldBeInstanceOf<OidcLoginResult.Success>()
-                .session.userId shouldBe user.id
+                .login.user.id shouldBe user.id
             service().loginWithOidc(identity("other", "legacy", ADMINS)).shouldBeInstanceOf<OidcLoginResult.Denied>()
         }
 
@@ -141,35 +146,126 @@ class UserServiceOidcTest :
             val admin = service
                 .loginWithOidc(identity("subject", "admin", ADMINS))
                 .shouldBeInstanceOf<OidcLoginResult.Success>()
-                .session
-            val old = sessions.newId()
-            sessions.write(old, SqlSessionStorage.Serializer.serialize(admin))
+                .login
+            val old = sessions.create(admin, null).shouldNotBeNull()
 
             service.loginWithOidc(identity("subject", "admin", ADMINS))
-            sessions.readSession(old) shouldBe admin
+            sessions.find(old).shouldNotBeNull().permissions shouldBe admin.permissions
 
             val viewer = service
                 .loginWithOidc(identity("subject", "admin", VIEWERS))
                 .shouldBeInstanceOf<OidcLoginResult.Success>()
-                .session
+                .login
             viewer.permissions shouldBe setOf(Permission.ViewCollection)
-            dao.fetchPermissions(admin.userId) shouldBe setOf(Permission.ViewCollection)
-            shouldThrow<NoSuchElementException> { sessions.readSession(old) }
+            dao.fetchPermissions(admin.user.id) shouldBe setOf(Permission.ViewCollection)
+            sessions.find(old) shouldBe null
         }
 
         test("a user removed from all groups is denied and their sessions end") {
             val service = service()
-            val admin: UserSession = service
+            val admin = service
                 .loginWithOidc(identity("subject", "admin", ADMINS))
                 .shouldBeInstanceOf<OidcLoginResult.Success>()
-                .session
-            val old = sessions.newId()
-            sessions.write(old, SqlSessionStorage.Serializer.serialize(admin))
+                .login
+            val old = sessions.create(admin, null).shouldNotBeNull()
 
             service.loginWithOidc(identity("subject", "admin")).shouldBeInstanceOf<OidcLoginResult.Denied>()
 
-            dao.fetchPermissions(admin.userId) shouldBe emptySet()
-            shouldThrow<NoSuchElementException> { sessions.readSession(old) }
+            dao.fetchPermissions(admin.user.id) shouldBe emptySet()
+            sessions.find(old) shouldBe null
+        }
+
+        test("an administrator from before identities were stored loses everything when removed from all groups") {
+            val service = service(linkByUsername = true)
+            val user = insertUser("legacy", AuthSource.OIDC)
+            val linked = insertUser("linked", AuthSource.BOTH, Permission.ViewCollection)
+            val local = insertUser("local", AuthSource.INTERNAL)
+            val linkedSession = sessions.create(UserLogin(linked, setOf(Permission.Global)), null).shouldNotBeNull()
+            val session = sessions.create(UserLogin(user, setOf(Permission.Global)), null).shouldNotBeNull()
+            service.createInviteCode(user.id, setOf(Permission.Global)).shouldNotBeNull()
+
+            service.loginWithOidc(identity("legacy-id", "Legacy")).shouldBeInstanceOf<OidcLoginResult.Denied>()
+            service.loginWithOidc(identity("linked-id", "linked")).shouldBeInstanceOf<OidcLoginResult.Denied>()
+            service.loginWithOidc(identity("local-id", "local")).shouldBeInstanceOf<OidcLoginResult.Denied>()
+            service.loginWithOidc(identity("nameless", null)).shouldBeInstanceOf<OidcLoginResult.Denied>()
+
+            dao.fetchPermissions(user.id) shouldBe emptySet()
+            sessions.find(session) shouldBe null
+            sessions.find(linkedSession) shouldBe null
+            service.getInvites(null) shouldBe emptyList()
+            // Never used the provider.
+            dao.fetchPermissions(local.id) shouldBe setOf(Permission.Global)
+        }
+
+        test("a linked viewer can sign in on two devices at the same time") {
+            insertUser("linked", AuthSource.INTERNAL, Permission.ViewCollection)
+            val service = service(linkByUsername = true)
+
+            suspend fun login() =
+                service.loginWithOidc(identity("subject", "linked", VIEWERS)).shouldBeInstanceOf<OidcLoginResult.Success>().login
+            repeat(2) {
+                val (first, second) = List(2) { login() }
+
+                sessions.create(first, null).shouldNotBeNull()
+                sessions.create(second, null).shouldNotBeNull()
+            }
+        }
+
+        test("a former administrator can't come back with their invite") {
+            val service = service()
+
+            suspend fun login(group: String) = service.loginWithOidc(identity("subject", "admin", group))
+            listOf(VIEWERS, "none").forEach { group ->
+                val admin = login(ADMINS).shouldBeInstanceOf<OidcLoginResult.Success>().login
+                val invite = service.createInviteCode(admin.user.id, setOf(Permission.Global)).shouldNotBeNull()
+                login(ADMINS)
+                service.getInvites(null).map { it.secret } shouldBe listOf(invite.secret)
+
+                login(group)
+
+                service.getInvites(null) shouldBe emptyList()
+                service
+                    .createUser(CreateUserBody("backdoor", "password", invite.secret))
+                    .shouldBeInstanceOf<CreateUserResponse.Error>()
+            }
+        }
+
+        test("a linked account is no administrator any more when the provider says so") {
+            val user = insertUser("linked", AuthSource.INTERNAL, Permission.ViewCollection)
+            val service = service(linkByUsername = true)
+
+            suspend fun login(group: String) = service.loginWithOidc(identity("subject", "linked", group))
+            listOf(VIEWERS, "none").forEach { group ->
+                val viewer = sessions.create(login(VIEWERS).shouldBeInstanceOf<OidcLoginResult.Success>().login, null).shouldNotBeNull()
+                val login = login(ADMINS).shouldBeInstanceOf<OidcLoginResult.Success>().login
+                val admin = sessions.create(login, null).shouldNotBeNull()
+                service.createInviteCode(user.id, setOf(Permission.Global)).shouldNotBeNull()
+
+                login(group)
+
+                sessions.find(admin) shouldBe null
+                sessions.create(login, null) shouldBe null
+                service.getInvites(null) shouldBe emptyList()
+                // What they can do with their password stays.
+                sessions.find(viewer).shouldNotBeNull().permissions shouldBe setOf(Permission.ViewCollection)
+                dao.fetchPermissions(user.id) shouldBe setOf(Permission.ViewCollection)
+            }
+        }
+
+        test("a linked account keeps the administrator permission it has in AnyStream") {
+            val user = insertUser("linked", AuthSource.INTERNAL)
+            val service = service(linkByUsername = true)
+            val login = service
+                .loginWithOidc(identity("subject", "linked", ADMINS))
+                .shouldBeInstanceOf<OidcLoginResult.Success>()
+                .login
+            val session = sessions.create(login, null).shouldNotBeNull()
+            service.createInviteCode(user.id, setOf(Permission.Global)).shouldNotBeNull()
+
+            service.loginWithOidc(identity("subject", "linked")).shouldBeInstanceOf<OidcLoginResult.Denied>()
+
+            sessions.find(session).shouldNotBeNull()
+            service.getInvites(null).size shouldBe 1
         }
 
         test("an account without a password refuses a new one") {
@@ -188,6 +284,63 @@ class UserServiceOidcTest :
             insertUser("other", AuthSource.OIDC)
 
             service().deleteUser(admin.id) shouldBe DeleteUserResult.DELETED
+        }
+
+        test("permissions chosen by an administrator replace the groups for both kinds of login") {
+            val admin = insertUser("admin", AuthSource.INTERNAL)
+            val owner = insertUser("owner", AuthSource.INTERNAL, Permission.ViewCollection)
+            val service = service(linkByUsername = true)
+
+            suspend fun permissions() =
+                service
+                    .loginWithOidc(identity("owner-id", "owner", ADMINS))
+                    .shouldBeInstanceOf<OidcLoginResult.Success>()
+                    .login.permissions
+            permissions() shouldBe setOf(Permission.Global)
+
+            suspend fun isManaged() = service.getManagedUsers().single { it.user.id == owner.id }.arePermissionsManaged
+            isManaged() shouldBe false
+            service.changePermissions(owner.id, setOf(Permission.ViewCollection), admin.id) shouldBe ManageUserResult.Changed
+            isManaged() shouldBe true
+            permissions() shouldBe setOf(Permission.ViewCollection)
+
+            val chosen = setOf(Permission.ViewCollection, Permission.ManageCollection)
+            service.changePermissions(owner.id, chosen, admin.id) shouldBe ManageUserResult.Changed
+
+            permissions() shouldBe chosen
+            dao.fetchPermissions(owner.id) shouldBe chosen
+        }
+
+        test("the provider decides about accounts without a password") {
+            val admin = insertUser("admin", AuthSource.INTERNAL)
+            val viewer = insertUser("viewer", AuthSource.OIDC, Permission.ViewCollection)
+            val refused = ManageUserResult.Refused(ChangeUserError.Reason.MANAGED_BY_PROVIDER)
+
+            service().changePermissions(viewer.id, setOf(Permission.Global), admin.id) shouldBe refused
+            service().resetPassword(viewer.id, "new-password", admin.id) shouldBe refused
+            dao.fetchUser(viewer.id) shouldBe viewer
+        }
+
+        test("a disabled user can't use the provider to get in") {
+            val admin = insertUser("admin", AuthSource.INTERNAL)
+            val linked = insertUser("linked", AuthSource.OIDC)
+            insertUser("local", AuthSource.INTERNAL)
+            val service = service(linkByUsername = true)
+            val pending = service
+                .loginWithOidc(identity("linked-id", "linked", ADMINS))
+                .shouldBeInstanceOf<OidcLoginResult.Success>()
+                .login
+
+            dao.fetchUsers().filter { it.id != admin.id }.forEach {
+                service.changeDisabled(it.id, true, admin.id) shouldBe ManageUserResult.Changed
+            }
+
+            sessions.create(pending, null) shouldBe null
+            service.loginWithOidc(identity("linked-id", "linked", ADMINS)).shouldBeInstanceOf<OidcLoginResult.Denied>()
+            service.loginWithOidc(identity("local-id", "local", ADMINS)).shouldBeInstanceOf<OidcLoginResult.Denied>()
+            service.changeDisabled(linked.id, false, admin.id) shouldBe ManageUserResult.Changed
+            sessions.create(pending, null) shouldBe null
+            service.loginWithOidc(identity("linked-id", "linked", ADMINS)).shouldBeInstanceOf<OidcLoginResult.Success>()
         }
 
         test("the first user must be an admin") {

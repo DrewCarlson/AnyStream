@@ -18,35 +18,52 @@
 package anystream.service.user
 
 import anystream.config.AnyStreamConfig
-import anystream.data.UserSession
+import anystream.data.UserLogin
 import anystream.db.*
 import anystream.models.*
 import anystream.models.api.*
+import anystream.util.ClientAddress
+import anystream.util.ClientDevice
 import anystream.util.ObjectId
 import anystream.util.SqlSessionStorage
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import org.jooq.DSLContext
 import kotlin.test.*
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class UserServiceTest :
     FunSpec({
         val db: DSLContext by bindTestDatabase()
         lateinit var dao: UserDao
         lateinit var inviteDao: InviteCodeDao
+        lateinit var sessionStorage: SqlSessionStorage
         lateinit var userService: UserService
 
         beforeTest {
             dao = UserDao(db)
             inviteDao = InviteCodeDao(db)
+            sessionStorage = SqlSessionStorage(SessionsDao(db), CoroutineScope(Dispatchers.Default))
             userService = UserService(
                 queries = dao,
                 inviteCodeDao = inviteDao,
                 config = AnyStreamConfig(),
-                sessionStorage = SqlSessionStorage(db, SessionsDao(db)),
+                sessionStorage = sessionStorage,
+                loginThrottle = LoginThrottle(),
             )
         }
 
@@ -106,11 +123,12 @@ class UserServiceTest :
                 authSource = AuthSource.INTERNAL,
             )
             dao.insertUser(existingUser, emptySet())
+            inviteDao.createInviteCode("test", emptySet(), existingUser.id)
 
             val body = CreateUserBody(
                 username = existingUser.username,
                 password = "123456",
-                inviteCode = null,
+                inviteCode = "test",
             )
 
             val response = userService.createUser(body)
@@ -181,38 +199,64 @@ class UserServiceTest :
             assertIs<CreateUserResponse.Success>(response, "Expected success response but was $response")
         }
 
-        test("delete user invalidates cached sessions") {
-            val sessionStorage = SqlSessionStorage(db, SessionsDao(db))
-            userService = UserService(
-                queries = dao,
-                inviteCodeDao = inviteDao,
-                config = AnyStreamConfig(),
-                sessionStorage = sessionStorage,
-            )
-            val user = dao.insertUser(createUserObject(), emptySet()).shouldNotBeNull()
-            val session = UserSession(user.id, setOf(Permission.Global))
-            val sessionId = sessionStorage.newId()
-            sessionStorage.write(sessionId, SqlSessionStorage.Serializer.serialize(session))
-            sessionStorage.readSession(sessionId).userId shouldBe user.id
+        suspend fun login(user: User): SessionId? = sessionStorage.create(UserLogin(user, emptySet()), null)
+
+        test("deleting a user ends their sessions") {
+            val user = dao.insertUser(createUserObject(), emptySet())
+            val session = login(user).shouldNotBeNull()
+            sessionStorage.find(session).shouldNotBeNull().userId shouldBe user.id
 
             userService.deleteUser(user.id) shouldBe DeleteUserResult.DELETED
 
-            shouldThrow<NoSuchElementException> { sessionStorage.read(sessionId) }
+            sessionStorage.find(session) shouldBe null
+        }
+
+        test("an open socket doesn't keep a session from getting the name of its device") {
+            val user = dao.insertUser(createUserObject(), emptySet())
+            val session = login(user).shouldNotBeNull()
+
+            sessionStorage.markSeen(session, device = null)
+            sessionStorage.markSeen(session, ClientDevice("TV", "Android"))
+
+            eventually(5.seconds) {
+                sessionStorage.fetchSessions(user.id).single().run { deviceName to client } shouldBe ("TV" to "Android")
+            }
         }
 
         test("a response doesn't bring back a session that ended meanwhile") {
-            val sessionStorage = SqlSessionStorage(db, SessionsDao(db))
             val user = dao.insertUser(createUserObject(), emptySet())
-            val session = SqlSessionStorage.Serializer.serialize(UserSession(user.id, emptySet()))
-            val id = sessionStorage.newId()
-            sessionStorage.write(id, session)
-            sessionStorage.write(id, session)
-            sessionStorage.read(id) shouldBe session
+            val id = login(user).shouldNotBeNull().value
+            val session = sessionStorage.read(id)
 
             sessionStorage.invalidate(id)
             sessionStorage.write(id, session)
 
             shouldThrow<NoSuchElementException> { sessionStorage.read(id) }
+        }
+
+        test("waiting for the end of a session notices all ways to end it") {
+            val user = dao.insertUser(createUserObject(0), emptySet())
+            val admin = dao.insertUser(createUserObject(1), setOf(Permission.Global))
+            val current = login(user).shouldNotBeNull()
+            val endings = listOf<suspend (SessionId) -> Unit>(
+                { sessionStorage.invalidate(it.value) },
+                { id -> sessionStorage.endSession(user.id, sessionStorage.fetchSessions(user.id).single { it.id == id }.publicId) },
+                { sessionStorage.endOthers(user.id, current) },
+                { userService.resetPassword(user.id, "new-password", admin.id) shouldBe ManageUserResult.Changed },
+                { userService.changePermissions(user.id, setOf(Permission.ViewCollection), admin.id) shouldBe ManageUserResult.Changed },
+                { userService.changeDisabled(user.id, true, admin.id) shouldBe ManageUserResult.Changed },
+            )
+            endings.forEach { end ->
+                val session = login(dao.fetchUser(user.id).shouldNotBeNull()).shouldNotBeNull()
+                coroutineScope {
+                    val ended = async { sessionStorage.awaitEnd(session) }
+                    delay(50.milliseconds)
+                    ended.isActive shouldBe true
+                    end(session)
+                    withTimeout(5.seconds) { ended.await() }
+                }
+            }
+            withTimeout(5.seconds) { sessionStorage.awaitEnd(SessionId("unknown")) }
         }
 
         test("the last administrator who can log in is kept while OIDC is off") {
@@ -235,23 +279,152 @@ class UserServiceTest :
             userService.deleteUser(admin.id) shouldBe DeleteUserResult.LAST_ADMIN
         }
 
-        test("a login ends when the password changed or the user was deleted meanwhile") {
-            val sessionStorage = SqlSessionStorage(db, SessionsDao(db))
-            userService = UserService(dao, inviteDao, AnyStreamConfig(), sessionStorage)
-            val user = dao.insertUser(createUserObject(), emptySet())
+        test("a login that began before a change of the account gets no session") {
+            val user = dao.insertUser(createUserObject(0), emptySet())
+            val admin = dao.insertUser(createUserObject(1), setOf(Permission.Global))
+            login(user).shouldNotBeNull()
+            dao
+                .fetchUser(user.id)
+                .shouldNotBeNull()
+                .lastLoginAt
+                .shouldNotBeNull()
 
-            suspend fun login(): String {
-                val id = sessionStorage.newId()
-                sessionStorage.write(id, SqlSessionStorage.Serializer.serialize(UserSession(user.id, emptySet())))
-                userService.endOutdatedLogin(SessionId(id), user)
-                return id
+            var before = user
+
+            suspend fun shouldRefuse(change: suspend () -> Unit) {
+                before = dao.fetchUser(user.id).shouldNotBeNull()
+                change()
+                login(before) shouldBe null
+            }
+            shouldRefuse { dao.updatePassword(user.id, "Name", checkNotNull(user.passwordHash), "new-hash", null) shouldBe true }
+            shouldRefuse { userService.resetPassword(user.id, "new-password", admin.id) shouldBe ManageUserResult.Changed }
+            shouldRefuse { userService.changePermissions(user.id, Permission.all, admin.id) shouldBe ManageUserResult.Changed }
+            shouldRefuse { userService.changeDisabled(user.id, true, admin.id) shouldBe ManageUserResult.Changed }
+            // Not even with what is known about the user now.
+            login(dao.fetchUser(user.id).shouldNotBeNull()) shouldBe null
+            userService.changeDisabled(user.id, false, admin.id) shouldBe ManageUserResult.Changed
+            login(before) shouldBe null
+            login(dao.fetchUser(user.id).shouldNotBeNull()).shouldNotBeNull()
+            shouldRefuse { dao.deleteUser(user.id) shouldBe DeleteUserResult.DELETED }
+        }
+
+        test("changes by administrators keep one who can log in") {
+            val admin = dao.insertUser(createUserObject(0), setOf(Permission.Global))
+            val oidcAdmin = dao.insertUser(
+                createUserObject(1).copy(passwordHash = null, authSource = AuthSource.OIDC),
+                setOf(Permission.Global),
+            )
+            val disabledAdmin = dao.insertUser(createUserObject(2), setOf(Permission.Global))
+            userService.changeDisabled(disabledAdmin.id, true, admin.id) shouldBe ManageUserResult.Changed
+
+            // OIDC is off, so nobody else can log in.
+            val refused = ManageUserResult.Refused(ChangeUserError.Reason.LAST_ADMIN)
+            userService.changeDisabled(admin.id, true, oidcAdmin.id) shouldBe refused
+            userService.changePermissions(admin.id, setOf(Permission.ViewCollection), oidcAdmin.id) shouldBe refused
+            userService.deleteUser(admin.id) shouldBe DeleteUserResult.LAST_ADMIN
+            dao.fetchPermissions(admin.id) shouldBe setOf(Permission.Global)
+        }
+
+        test("a former administrator can't come back with their own invite") {
+            val admin = dao.insertUser(createUserObject(0), setOf(Permission.Global))
+            listOf(
+                suspend { user: User -> userService.changeDisabled(user.id, true, admin.id) },
+                suspend { user: User -> userService.changePermissions(user.id, setOf(Permission.ViewCollection), admin.id) },
+            ).forEachIndexed { i, change ->
+                val other = dao.insertUser(createUserObject(i + 1), setOf(Permission.Global))
+                val invite = userService.createInviteCode(other.id, setOf(Permission.Global)).shouldNotBeNull()
+
+                change(other) shouldBe ManageUserResult.Changed
+
+                val response = userService.createUser(CreateUserBody("backdoor$i", "password", invite.secret))
+                assertIs<CreateUserResponse.Error>(response)
+                assertIs<CreateUserResponse.ErrorReason.SignupDisabled>(response.reason)
+            }
+        }
+
+        test("an invite expires, unless it is from before they did") {
+            val admin = dao.insertUser(createUserObject(), setOf(Permission.Global))
+            val permissions = setOf(Permission.ViewCollection)
+            val now = Clock.System.now()
+            inviteDao.createInviteCode("expired", permissions, admin.id, now - 1.seconds)
+            inviteDao.createInviteCode("old", permissions, admin.id)
+            val invite = userService.createInviteCode(admin.id, permissions).shouldNotBeNull()
+            checkNotNull(invite.expiresAt) shouldBeGreaterThan now + 6.days
+
+            val refused = userService.createUser(CreateUserBody("expired", "password", "expired"))
+            assertIs<CreateUserResponse.Error>(refused)
+            assertIs<CreateUserResponse.ErrorReason.SignupDisabled>(refused.reason)
+            assertIs<CreateUserResponse.Success>(userService.createUser(CreateUserBody("invited", "password", "old")))
+            assertIs<CreateUserResponse.Success>(userService.createUser(CreateUserBody("invited2", "password", invite.secret)))
+        }
+
+        test("a signup without an invite doesn't tell which usernames exist") {
+            dao.insertUser(createUserObject(), setOf(Permission.Global))
+
+            val answers = listOf("test0", "unknown", "x").map { userService.createUser(CreateUserBody(it, "password", null)) }
+
+            answers.distinct() shouldBe listOf(CreateUserResponse.Error(reason = CreateUserResponse.ErrorReason.SignupDisabled))
+        }
+
+        test("only one person becomes the first administrator") {
+            val answers = coroutineScope {
+                List(6) { i -> async { userService.createUser(CreateUserBody("first$i", "password", null)) } }.awaitAll()
             }
 
-            sessionStorage.readSession(login()).userId shouldBe user.id
-            dao.updatePassword(user.id, "Name", checkNotNull(user.passwordHash), "new-hash", null) shouldBe true
-            shouldThrow<NoSuchElementException> { sessionStorage.read(login()) }
-            dao.deleteUser(user.id) shouldBe DeleteUserResult.DELETED
-            shouldThrow<NoSuchElementException> { sessionStorage.read(login()) }
+            answers.filterIsInstance<CreateUserResponse.Success>().size shouldBe 1
+            dao.countUsers() shouldBe 1
+        }
+
+        suspend fun tryLogin(
+            username: String,
+            password: String,
+            address: String = "address",
+        ) = userService.login(CreateSessionBody(username, password), null, ClientAddress(address))
+
+        test("unknown users, users of the provider and wrong passwords get the same answer") {
+            val hash = userService.hashPassword("password")
+            dao.insertUser(createUserObject(0).copy(passwordHash = hash), emptySet())
+            dao.insertUser(createUserObject(1).copy(passwordHash = null, authSource = AuthSource.OIDC), emptySet())
+
+            val answers = listOf("test0", "test1", "unknown").map { name ->
+                assertIs<LoginResult.Refused>(tryLogin(name, "wrong-password")).error
+            }
+
+            answers.distinct() shouldBe listOf(
+                CreateSessionResponse.Error(passwordError = CreateSessionResponse.PasswordError.INCORRECT),
+            )
+            assertIs<LoginResult.Success>(tryLogin("test0", "password"))
+        }
+
+        test("a disabled user learns it only with the right password") {
+            val user = dao.insertUser(createUserObject(0).copy(passwordHash = userService.hashPassword("password")), emptySet())
+            val admin = dao.insertUser(createUserObject(1), setOf(Permission.Global))
+            userService.changeDisabled(user.id, true, admin.id) shouldBe ManageUserResult.Changed
+
+            assertIs<LoginResult.Refused>(tryLogin("test0", "wrong-password")).error.isDisabled shouldBe false
+            assertIs<LoginResult.Refused>(tryLogin("test0", "password")).error.isDisabled shouldBe true
+        }
+
+        test("guessing at the same time doesn't get around the limit, and only locks out the guesser") {
+            dao.insertUser(createUserObject().copy(passwordHash = userService.hashPassword("password")), emptySet())
+
+            val answers = coroutineScope { List(40) { async { tryLogin("TEST0", "wrong-password") } }.awaitAll() }
+
+            answers.count { (it as LoginResult.Refused).error.retryAfterSeconds == null } shouldBe 10
+            assertIs<LoginResult.Refused>(tryLogin("test0", "password")).error.retryAfterSeconds.shouldNotBeNull()
+            assertIs<LoginResult.Success>(tryLogin("test0", "password", address = "other"))
+        }
+
+        test("an open session can't be used to guess the password") {
+            val user = dao.insertUser(createUserObject().copy(passwordHash = userService.hashPassword("password")), emptySet())
+
+            suspend fun update(password: String) = userService.updateUser(user.id, UpdateUserBody("Name", "new-password", password), null)
+
+            // Logins of someone else don't count.
+            repeat(20) { tryLogin("test0", "wrong-password") }
+            repeat(10) { assertIs<UpdateUserResult.Refused>(update("wrong-password")) }
+
+            assertIs<UpdateUserResult.TooManyAttempts>(update("password"))
         }
 
         test("create session username invalid") {
@@ -260,8 +433,7 @@ class UserServiceTest :
                 password = "",
             )
 
-            val result = userService.createSession(body, null)
-            assertIs<CreateSessionResponse.Error>(result)
+            val result = assertIs<LoginResult.Refused>(userService.login(body, null, ClientAddress("address"))).error
             assertEquals(CreateSessionResponse.UsernameError.INVALID, result.usernameError)
         }
 
@@ -271,8 +443,7 @@ class UserServiceTest :
                 password = "",
             )
 
-            val result = userService.createSession(body, null)
-            assertIs<CreateSessionResponse.Error>(result)
+            val result = assertIs<LoginResult.Refused>(userService.login(body, null, ClientAddress("address"))).error
             assertEquals(CreateSessionResponse.PasswordError.INVALID, result.passwordError)
         }
 
@@ -292,10 +463,9 @@ class UserServiceTest :
                 password = "123456",
             )
 
-            val result = userService.createSession(body, null)
-
-            assertIs<CreateSessionResponse.Error>(result)
-            assertEquals(CreateSessionResponse.UsernameError.NOT_FOUND, result.usernameError)
+            val result = assertIs<LoginResult.Refused>(userService.login(body, null, ClientAddress("address"))).error
+            assertNull(result.usernameError)
+            assertEquals(CreateSessionResponse.PasswordError.INCORRECT, result.passwordError)
         }
 
         test("create session password incorrect") {
@@ -314,8 +484,7 @@ class UserServiceTest :
                 password = "1234567",
             )
 
-            val result = userService.createSession(body, null)
-            assertIs<CreateSessionResponse.Error>(result)
+            val result = assertIs<LoginResult.Refused>(userService.login(body, null, ClientAddress("address"))).error
             assertNull(result.usernameError)
             assertEquals(CreateSessionResponse.PasswordError.INCORRECT, result.passwordError)
         }

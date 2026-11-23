@@ -119,5 +119,8 @@ fun createUserObject(index: Int = 0): User {
         createdAt = Clock.System.now(),
         updatedAt = Clock.System.now(),
         authSource = AuthSource.INTERNAL,
+        disabled = false,
+        permissionsManaged = false,
+        loginVersion = 0,
     )
 }

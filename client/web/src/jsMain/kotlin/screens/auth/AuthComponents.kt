@@ -104,7 +104,10 @@ fun AuthDivider(label: String = "OR") {
 
 @Composable
 fun AuthErrorBanner(message: String) {
-    Div({ classes("as-auth-error") }) {
+    Div({
+        classes("as-auth-error")
+        attr("role", "alert")
+    }) {
         I({ classes("bi", "bi-exclamation-triangle") })
         Span({ classes("ms-2") }) { Text(message) }
     }

@@ -17,258 +17,346 @@
  */
 package anystream.screens.settings
 
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.client.AnyStreamClientException
+import anystream.components.LocalToaster
+import anystream.components.ToastLevel
+import anystream.models.AuthSource
 import anystream.models.InviteCode
+import anystream.models.PASSWORD_LENGTH_MAX
+import anystream.models.PASSWORD_LENGTH_MIN
 import anystream.models.Permission
-import anystream.models.UserPublic
+import anystream.models.UserId
+import anystream.models.api.ChangeUserError
+import anystream.models.api.ManagedUser
+import anystream.screens.settings.sections.PasswordField
+import anystream.screens.settings.sections.SettingsButton
+import anystream.util.relativeTimeAgo
+import io.ktor.http.HttpStatusCode
 import kotlinx.browser.document
 import kotlinx.browser.window
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import org.jetbrains.compose.web.attributes.*
+import org.jetbrains.compose.web.attributes.AutoComplete
+import org.jetbrains.compose.web.attributes.InputType
+import org.jetbrains.compose.web.attributes.disabled
+import org.jetbrains.compose.web.attributes.readOnly
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
-import org.w3c.dom.HTMLOptionElement
-import org.w3c.dom.HTMLSelectElement
-import org.w3c.dom.get
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLInputElement
+import kotlin.time.Clock
 
+/** Users and invites, for administrators. */
 @Composable
-fun UserManagerScreen() {
+fun UserManagerScreen(currentUser: UserId) {
     val client = LocalAnyStreamClient.current
-    val users by produceState(emptyList<UserPublic>()) {
-        value = client.user.getUsers()
-    }
-    Div({ classes("d-flex", "flex-column", "pt-2", "ps-2") }) {
-        Div { H3 { Text("Users") } }
-        Div({
-            classes("d-flex", "flex-row", "align-items-center", "pb-2")
-            style {
-                gap(12.px)
-            }
-        }) {
-            Button({
-                classes("btn", "btn-primary")
-                attr("data-bs-toggle", "offcanvas")
-                attr("data-bs-target", "#inviteCodeCanvas")
-                attr("aria-controls", "inviteCodeCanvas")
-            }) {
-                Text("Manage Invites")
-            }
-        }
-        Div({
-            classes("d-flex", "flex-column", "py-1")
-            style {
-                gap(10.px)
-            }
-        }) {
-            users.forEach { user ->
-                UserRow(user)
-            }
-        }
-    }
-    InviteCodeDialog(users)
-}
-
-@Composable
-private fun UserRow(user: UserPublic) {
-    Div({
-        classes("d-flex", "flex-column", "p-3", "rounded")
-        style {
-            backgroundColor(rgba(0, 0, 0, 0.2))
-            width(300.px)
-        }
-    }) {
-        Div { Text(user.displayName) }
-    }
-}
-
-@Composable
-private fun InviteCodeDialog(users: List<UserPublic>) {
-    val client = LocalAnyStreamClient.current
+    val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
-    var inviteCodesState by remember {
-        mutableStateOf<List<InviteCode>>(emptyList())
-    }
-    LaunchedEffect(Unit) { inviteCodesState = client.user.getInvites() }
-    val createInviteCode: (Set<Permission>) -> Unit = { permissions ->
-        scope.launch {
-            inviteCodesState = inviteCodesState + client.user.createInvite(permissions)
-        }
-    }
-    val deleteInviteCode = { inviteCode: InviteCode ->
-        scope.launch { client.user.deleteInvite(inviteCode.secret) }
-        inviteCodesState = inviteCodesState - inviteCode
-    }
-    val inviteCodeMap by derivedStateOf {
-        if (users.isEmpty()) {
-            emptyMap()
-        } else {
-            inviteCodesState.groupBy { inviteCode ->
-                users.firstOrNull { it.id == inviteCode.createdByUserId }
-            }
-        }
-    }
-    Div({
-        id("inviteCodeCanvas")
-        attr("aria-labelledby", "inviteCodeCanvasLabel")
-        classes("offcanvas", "offcanvas-start", "bg-dark", "w-auto")
-        tabIndex(-1)
-    }) {
-        Div({
-            classes("offcanvas-header")
-        }) {
-            H4({
-                id("inviteCodeCanvasLabel")
-                classes("offcanvas-header")
-            }) {
-                Text("Invite Codes")
-            }
-            Button({
-                classes("btn-close", "text-reset")
-                attr("data-bs-dismiss", "offcanvas")
-                attr("aria-label", "Close")
-            })
-        }
-        Div({ classes("d-flex", "flex-column") }) {
-            CreateInviteCodeGroup(createInviteCode)
-            InviteCodeTable(inviteCodeMap, deleteInviteCode)
-        }
-    }
-}
+    var users by remember { mutableStateOf<List<ManagedUser>?>(null) }
+    var invites by remember { mutableStateOf(emptyList<InviteCode>()) }
+    var hasFailed by remember { mutableStateOf(false) }
+    var isBusy by remember { mutableStateOf(false) }
 
-@Composable
-private fun CreateInviteCodeGroup(createInviteCode: (Set<Permission>) -> Unit) {
-    var selectedPermissions by remember {
-        mutableStateOf(setOf<Permission>(Permission.ViewCollection))
-    }
-    Div({
-        classes("input-group", "px-3")
-    }) {
-        Button({
-            classes("btn", "btn-primary")
-            onClick { createInviteCode(selectedPermissions) }
-        }) {
-            I({ classes("bi", "bi-plus") })
-            Text("Create Invite")
+    suspend fun load() {
+        try {
+            invites = client.user.getInvites()
+            users = client.user.getManagedUsers()
+            hasFailed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            hasFailed = true
         }
-        Select({
-            classes("form-select")
-            multiple()
-            attr("aria-label", "Invite code permissions")
-            onChange {
-                (it.nativeEvent.target as? HTMLSelectElement)?.run {
-                    selectedPermissions = List(selectedOptions.length) { i ->
-                        Json.decodeFromString<Permission>((selectedOptions[i] as HTMLOptionElement).value)
-                    }.toSet()
-                }
+    }
+
+    /** Shows what the server has afterwards, also when it refused. The result is whether it was changed. */
+    fun change(
+        done: String,
+        request: suspend () -> ChangeUserError?,
+    ): Deferred<Boolean>? {
+        if (isBusy) return null
+        isBusy = true
+        return scope.async {
+            val isChanged = try {
+                val refused = request()
+                if (refused == null) toaster.show(done, ToastLevel.Success) else toaster.show(refused.reason.message, ToastLevel.Error)
+                refused == null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                val isLastAdmin = (e as? AnyStreamClientException)?.response?.status == HttpStatusCode.Conflict
+                toaster.show(
+                    if (isLastAdmin) ChangeUserError.Reason.LAST_ADMIN.message else "The change could not be saved",
+                    ToastLevel.Error,
+                )
+                false
+            } finally {
+                isBusy = false
             }
-        }) {
-            Permission.all.forEach { permission ->
-                Option(Json.encodeToString(permission), {
-                    if (selectedPermissions.contains(permission)) {
-                        selected()
+            load()
+            isChanged
+        }
+    }
+
+    LaunchedEffect(Unit) { load() }
+
+    if (hasFailed) {
+        P({ attr("role", "alert") }) { Text("The users could not be loaded.") }
+        SettingsButton("Retry") { scope.launch { load() } }
+    }
+    val loaded = users ?: return
+    loaded.forEach { user ->
+        key(user.user.id) {
+            UserRow(
+                user = user,
+                isCurrent = user.user.id == currentUser,
+                isBusy = isBusy,
+                onChangePermissions = {
+                    change("${user.user.displayName} has new permissions") { client.user.changePermissions(user.user.id, it) }
+                },
+                onChangeDisabled = {
+                    change("${user.user.displayName} was ${if (it) "disabled" else "enabled"}") {
+                        client.user.changeDisabled(user.user.id, it)
                     }
-                }) {
-                    Text(permission.toString())
-                }
-            }
+                },
+                onResetPassword = {
+                    change("${user.user.displayName} has a new password") { client.user.resetPassword(user.user.id, it) }
+                },
+                onDelete = {
+                    change("${user.user.displayName} was deleted") {
+                        client.user.deleteUser(user.user.id.value)
+                        null
+                    }
+                },
+            )
+        }
+    }
+
+    SettingsSubheading("Invites")
+    InviteForm(isBusy) { permissions ->
+        change("The invite was created") {
+            client.user.createInvite(permissions)
+            null
+        }
+    }
+    invites.forEach { invite ->
+        key(invite.secret) {
+            InviteRow(
+                invite = invite,
+                creator = loaded.firstOrNull { it.user.id == invite.createdByUserId }?.user?.displayName,
+                isBusy = isBusy,
+                onDelete = {
+                    change("The invite was deleted") {
+                        client.user.deleteInvite(invite.secret)
+                        null
+                    }
+                },
+            )
         }
     }
 }
 
 @Composable
-private fun InviteCodeTable(
-    inviteCodeMap: Map<UserPublic?, List<InviteCode>>,
-    deleteInviteCode: (InviteCode) -> Unit,
+private fun UserRow(
+    user: ManagedUser,
+    isCurrent: Boolean,
+    isBusy: Boolean,
+    onChangePermissions: (Set<Permission>) -> Unit,
+    onChangeDisabled: (Boolean) -> Unit,
+    onResetPassword: (String) -> Deferred<Boolean>?,
+    onDelete: () -> Unit,
 ) {
-    Div({
-        classes("offcanvas-body")
-    }) {
-        Div({
-            classes("table-responsive")
-        }) {
-            Table({
-                classes("table", "table-dark", "table-striped", "table-hover")
-            }) {
-                Thead { InviteCodeHeaderRow() }
-                Tbody {
-                    inviteCodeMap.forEach { (user, inviteCodes) ->
-                        inviteCodes.forEach { inviteCode ->
-                            InviteCodeRow(user, inviteCode, deleteInviteCode)
+    val name = user.user.displayName
+    val isProviderDeciding = user.authSource == AuthSource.BOTH && !user.arePermissionsManaged
+    TagElement<HTMLElement>("details", { classes("border-bottom", "py-3") }) {
+        TagElement<HTMLElement>("summary", { style { property("overflow-wrap", "anywhere") } }) {
+            Text(name)
+            if (isCurrent) Text(" (you)")
+            if (user.isDisabled) Span({ classes("badge", "text-bg-danger", "ms-2") }) { Text("Disabled") }
+            Div({ classes("text-secondary", "small", "ps-3") }) {
+                val lastLogin = user.lastLoginAt?.let { "last login ${relativeTimeAgo(it.toEpochMilliseconds())}" }
+                val permissions =
+                    user.permissions.labels() + if (isProviderDeciding) " with password, or as in the identity provider" else ""
+                Text(listOfNotNull("@${user.user.username}", permissions, lastLogin).joinToString(" · "))
+            }
+        }
+        Div({ classes("ps-3", "pt-3") }) {
+            if (isCurrent) {
+                P { Text("Another administrator can change your permissions or disable your account.") }
+                return@Div
+            }
+            if (user.authSource == AuthSource.OIDC) {
+                P { Text("This user signs in with your identity provider, which decides about the permissions and the password.") }
+            } else {
+                // Start with what the server has after each change.
+                key(user.permissions, user.arePermissionsManaged) {
+                    var permissions by remember { mutableStateOf(user.permissions) }
+                    PermissionChoice("Permissions of $name", permissions) { permissions = it }
+                    if (isProviderDeciding) {
+                        P {
+                            Text(
+                                "These are for signing in with the password. With the identity provider, the groups there decide. " +
+                                    "Save the permissions to use them for both.",
+                            )
                         }
                     }
+                    SettingsButton(
+                        text = "Save permissions",
+                        isEnabled = !isBusy && permissions.isNotEmpty() && (isProviderDeciding || permissions != user.permissions),
+                    ) { onChangePermissions(permissions) }
                 }
+                PasswordReset(name, isBusy, onResetPassword)
+            }
+            Div({
+                classes("d-flex", "flex-wrap", "mt-3")
+                style { gap(10.px) }
+            }) {
+                SettingsButton(
+                    text = if (user.isDisabled) "Enable" else "Disable",
+                    label = "${if (user.isDisabled) "Enable" else "Disable"} $name",
+                    isEnabled = !isBusy,
+                ) { onChangeDisabled(!user.isDisabled) }
+                SettingsButton("Delete", "Delete $name", isEnabled = !isBusy, isDangerous = true) {
+                    if (window.confirm("Delete $name and everything they have watched? This can't be undone.")) onDelete()
+                }
+            }
+            Small({ classes("text-secondary") }) {
+                Text("A change signs $name out everywhere. Disabled users keep their history, but can't sign in.")
             }
         }
     }
 }
 
 @Composable
-private fun InviteCodeHeaderRow() {
-    Tr {
-        Th({ scope(Scope.Col) }) { }
-        Th({ scope(Scope.Col) }) { Text("Creator") }
-        Th({ scope(Scope.Col) }) { Text("Permissions") }
-        Th({ scope(Scope.Col) }) { Text("Link") }
-    }
-}
-
-@Composable
-private fun InviteCodeRow(
-    user: UserPublic?,
-    inviteCode: InviteCode,
-    deleteInviteCode: (InviteCode) -> Unit,
+private fun PasswordReset(
+    name: String,
+    isBusy: Boolean,
+    onResetPassword: (String) -> Deferred<Boolean>?,
 ) {
-    var focusAndCopy: (() -> Unit)? = null
-    Tr {
-        Th({ scope(Scope.Row) }) {
-            Button({
-                classes("btn", "btn-danger", "btn-small")
-                onClick { deleteInviteCode(inviteCode) }
-            }) {
-                I({ classes("bi", "bi-x-circle") })
+    val scope = rememberCoroutineScope()
+    var password by remember { mutableStateOf("") }
+    Div({
+        classes("mt-3")
+        style { maxWidth(420.px) }
+    }) {
+        // Visible, as the administrator has to tell it to the user.
+        PasswordField("New password for $name", password, AutoComplete.off, isVisible = true) { password = it }
+        SettingsButton("Set password", isEnabled = !isBusy && password.length in PASSWORD_LENGTH_MIN..PASSWORD_LENGTH_MAX) {
+            scope.launch {
+                if (onResetPassword(password)?.await() == true) password = ""
             }
         }
-        Td { Text(user?.displayName ?: "<deleted>") }
-        Td {
-            Select({
-                disabled()
-                multiple()
-            }) {
-                inviteCode.permissions.forEach { permission ->
-                    Option(Json.encodeToString(permission)) {
-                        Text(permission.toString())
-                    }
-                }
-            }
+    }
+}
+
+@Composable
+private fun InviteForm(
+    isBusy: Boolean,
+    onCreate: (Set<Permission>) -> Unit,
+) {
+    var permissions by remember { mutableStateOf<Set<Permission>>(setOf(Permission.ViewCollection)) }
+    PermissionChoice("Permissions of the invited user", permissions) { permissions = it }
+    SettingsButton("Create invite", isEnabled = !isBusy && permissions.isNotEmpty()) { onCreate(permissions) }
+}
+
+@Composable
+private fun InviteRow(
+    invite: InviteCode,
+    creator: String?,
+    isBusy: Boolean,
+    onDelete: () -> Unit,
+) {
+    val url = "${window.location.origin}/signup?inviteCode=${invite.secret}"
+    val expiry = invite.expiresAt?.let { expiresAt ->
+        val hours = (expiresAt - Clock.System.now()).inWholeHours
+        when {
+            expiresAt <= Clock.System.now() -> "expired"
+            hours < 48 -> "expires in ${hours + 1} hours"
+            else -> "expires in ${hours / 24} days"
         }
-        Td {
-            val base = "${window.location.protocol}//${window.location.host}"
-            val url = "$base/signup?inviteCode=${inviteCode.secret}"
+    } ?: "doesn't expire"
+    val toaster = LocalToaster.current
+    var field by remember { mutableStateOf<HTMLInputElement?>(null) }
+    Div({ classes("border-bottom", "py-3") }) {
+        Div({
+            classes("d-flex", "flex-wrap", "align-items-center")
+            style { gap(10.px) }
+        }) {
             Input(InputType.Text) {
                 value(url)
-                classes("visually-hidden")
-                onInput { it.nativeEvent.preventDefault() }
-                ref { el ->
-                    focusAndCopy = {
-                        el.focus()
-                        el.select()
-                        document.execCommand("copy")
-                    }
-                    onDispose {
-                        focusAndCopy = null
-                    }
+                readOnly()
+                classes("form-control", "w-auto", "flex-grow-1")
+                attr("aria-label", "Link of the invite")
+                ref {
+                    field = it
+                    onDispose { field = null }
                 }
             }
-            Button({
-                classes("btn", "btn-info", "btn-small")
-                onClick { focusAndCopy?.invoke() }
-            }) {
-                I({ classes("bi", "bi-clipboard") })
+            // Servers without HTTPS don't get the newer clipboard API.
+            SettingsButton("Copy link") {
+                field?.select()
+                if (document.execCommand("copy")) toaster.show("The link was copied", ToastLevel.Success)
+            }
+            SettingsButton("Delete", "Delete the invite", isEnabled = !isBusy, isDangerous = true, onClick = onDelete)
+        }
+        Small({ classes("text-secondary") }) {
+            Text(listOf(invite.permissions.labels(), "by ${creator ?: "a deleted user"}", expiry).joinToString(" · "))
+        }
+    }
+}
+
+@Composable
+private fun PermissionChoice(
+    title: String,
+    selected: Set<Permission>,
+    onChange: (Set<Permission>) -> Unit,
+) {
+    Fieldset({ classes("mb-2") }) {
+        Legend({ classes("fs-6") }) { Text(title) }
+        Permission.all.forEach { permission ->
+            Label(attrs = { classes("form-check") }) {
+                CheckboxInput(checked = permission in selected) {
+                    classes("form-check-input")
+                    // Administrators may do everything.
+                    if (permission != Permission.Global && Permission.Global in selected) disabled()
+                    onChange { onChange(if (it.value) selected + permission else selected - permission) }
+                }
+                Text(permission.label)
             }
         }
     }
 }
+
+private fun Set<Permission>.labels(): String =
+    when {
+        Permission.Global in this -> Permission.Global.label
+        isEmpty() -> "No permissions"
+        else -> Permission.all.filter(::contains).joinToString { it.label }
+    }
+
+private val Permission.label: String
+    get() = when (this) {
+        Permission.Global -> "Administrator"
+        Permission.ViewCollection -> "Watch"
+        Permission.ManageCollection -> "Manage libraries"
+        Permission.ManageTorrents -> "Manage downloads"
+        Permission.ConfigureSystem -> "Configure the server"
+    }
+
+private val ChangeUserError.Reason.message: String
+    get() = when (this) {
+        ChangeUserError.Reason.LAST_ADMIN -> "The last administrator who can sign in must stay one"
+        ChangeUserError.Reason.OWN_ACCOUNT -> "Another administrator has to change your account"
+        ChangeUserError.Reason.MANAGED_BY_PROVIDER -> "The identity provider decides about this user"
+    }

@@ -214,6 +214,9 @@ internal class FakeServer(
     val missing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap
         .newKeySet()
 
+    /** Statuses of paths that also have a body. */
+    val statuses = java.util.concurrent.ConcurrentHashMap<String, HttpStatusCode>()
+
     val requests = java.util.concurrent.CopyOnWriteArrayList<HttpRequestData>()
 
     /** Of the last [client]. */
@@ -237,7 +240,7 @@ internal class FakeServer(
                 status = when {
                     request.url.encodedPath in missing -> HttpStatusCode.NotFound
                     body == null -> HttpStatusCode.InternalServerError
-                    else -> HttpStatusCode.OK
+                    else -> statuses[request.url.encodedPath] ?: HttpStatusCode.OK
                 },
                 headers = headersOf("Content-Type", contentTypes[request.url.encodedPath] ?: "application/json"),
             )

@@ -17,7 +17,7 @@
  */
 package anystream.service.user
 
-import anystream.data.UserSession
+import anystream.data.UserLogin
 import anystream.util.secureRandom
 import java.net.URI
 import kotlin.time.Duration.Companion.minutes
@@ -38,7 +38,7 @@ data class OidcIdentity(
 
 sealed class OidcLoginResult {
     data class Success(
-        val session: UserSession,
+        val login: UserLogin,
         val isNewUser: Boolean,
     ) : OidcLoginResult()
 
@@ -56,7 +56,7 @@ class OidcLoginStore(
     timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     private val pending = ExpiringMap<PendingOidcLogin>(LOGIN_TIMEOUT, timeSource)
-    private val completed = ExpiringMap<UserSession>(LOGIN_CODE_TIMEOUT, timeSource)
+    private val completed = ExpiringMap<UserLogin>(LOGIN_CODE_TIMEOUT, timeSource)
 
     fun start(
         state: String,
@@ -65,13 +65,13 @@ class OidcLoginStore(
 
     fun finish(state: String): PendingOidcLogin? = pending.remove(state)
 
-    fun createCode(session: UserSession): String {
+    fun createCode(login: UserLogin): String {
         val code = secureRandom.nextBytes(LOGIN_CODE_BYTES).toHexString()
-        completed.put(code, session)
+        completed.put(code, login)
         return code
     }
 
-    fun redeemCode(code: String): UserSession? = completed.remove(code)
+    fun redeemCode(code: String): UserLogin? = completed.remove(code)
 }
 
 /** Allows pages of this server, the mobile app callback and loopback addresses. */
