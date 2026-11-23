@@ -31,6 +31,7 @@ import anystream.models.Episode
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.api.UpNext
+import anystream.presentation.player.NextEpisodeOffer
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.Dispatchers
@@ -70,8 +71,10 @@ private class Prompt(
     isBlocked: Boolean = false,
     isInPictureInPicture: Boolean = false,
     mediaLinkId: MediaLinkId = PLAYED_LINK,
+    startsNext: Boolean = true,
 ) {
     var starts = 0
+    private val nextOffer = NextEpisodeOffer()
     private val playerHandle = StubPlayerHandle(position).apply {
         stateFlow.value = state
         playWhenReadyFlow.value = playWhenReady
@@ -86,6 +89,8 @@ private class Prompt(
                     playerHandle = playerHandle,
                     mediaLinkId = mediaLinkId,
                     next = next,
+                    nextOffer = nextOffer,
+                    startsNext = startsNext,
                     isBlocked = isBlocked,
                     isInPictureInPicture = isInPictureInPicture,
                     areControlsVisible = true,
@@ -111,6 +116,8 @@ class PlayerPromptTest :
                     Prompt(playWhenReady = false),
                     Prompt(lifecycleState = Lifecycle.State.CREATED),
                     Prompt(isBlocked = true),
+                    // The sleep timer is about to pause.
+                    Prompt(startsNext = false),
                     // It still reports the end of the previous episode.
                     Prompt(mediaLinkId = MediaLinkId("3")),
                 )
@@ -129,7 +136,7 @@ class PlayerPromptTest :
                     renderUntil(13.seconds)
                     watched.starts shouldBe 1
                     inSmallWindow.starts shouldBe 1
-                    others.map { it.starts } shouldBe listOf(0, 0, 0, 0, 0)
+                    others.map { it.starts } shouldBe listOf(0, 0, 0, 0, 0, 0)
                 } finally {
                     all.forEach { it.scene.close() }
                 }

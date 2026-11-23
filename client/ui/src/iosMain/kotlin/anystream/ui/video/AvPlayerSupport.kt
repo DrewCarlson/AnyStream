@@ -100,11 +100,19 @@ internal class EndDetector {
     /** Stays true until the position changes, also when the player is paused there. */
     var hasEnded = false
         private set
+    private var endPosition: Duration? = null
 
     /** Has to be called when the player reports the end. */
     fun onEnd(isSeeking: Boolean) {
         // Otherwise it belongs to the old position.
         if (!isSeeking) hasEnded = true
+    }
+
+    /** Has to be called regularly, the buttons of the small window seek without telling. */
+    fun onPosition(position: Duration) {
+        if (!hasEnded) return
+        val end = endPosition ?: position.also { endPosition = it }
+        if (position < end - 1.seconds) reset()
     }
 
     fun staysAtEnd(
@@ -114,6 +122,7 @@ internal class EndDetector {
 
     fun reset() {
         hasEnded = false
+        endPosition = null
     }
 }
 
@@ -156,7 +165,7 @@ internal class InterruptionHandler {
         return true.takeIf { continues }
     }
 
-    /** The user left the app, so it doesn't continue by itself anymore. */
+    /** It doesn't continue by itself anymore. */
     fun cancel() {
         isWaiting = false
     }

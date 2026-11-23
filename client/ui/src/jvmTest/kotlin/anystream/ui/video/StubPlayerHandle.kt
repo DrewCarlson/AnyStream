@@ -53,8 +53,11 @@ internal class StubPlayerHandle(
     override val tracksFlow = MutableStateFlow(PlayerTracks.State())
     override val cuesFlow = MutableStateFlow(emptyList<SubtitleCue>())
     override val qualitiesFlow = MutableStateFlow(PlayerHandle.Qualities())
+    override val nightModeFlow = MutableStateFlow<Boolean?>(null)
     override val markersFlow = MutableStateFlow(emptyList<MediaMarker>())
     override val previewsFlow = MutableStateFlow<SeekPreviews?>(null)
+    override val speedFlow = MutableStateFlow(1f)
+    override val isInBackground = MutableStateFlow(false)
     override val isInPictureInPicture = MutableStateFlow(false)
 
     override fun selectAudioTrack(index: Int) {
@@ -69,9 +72,27 @@ internal class StubPlayerHandle(
         calls += "quality $quality"
     }
 
-    override fun setNowPlaying(nowPlaying: PlayerHandle.NowPlaying?) = Unit
+    override fun setNightMode(isOn: Boolean) {
+        calls += "night mode $isOn"
+    }
 
-    override fun loadMediaLink(mediaLinkId: MediaLinkId) = Unit
+    override fun setSpeed(speed: Float) {
+        speedFlow.value = speed
+    }
+
+    var nowPlaying: PlayerHandle.NowPlaying? = null
+        private set
+
+    override fun setNowPlaying(nowPlaying: PlayerHandle.NowPlaying?) {
+        this.nowPlaying = nowPlaying
+    }
+
+    override fun loadMediaLink(mediaLinkId: MediaLinkId) {
+        calls += "load ${mediaLinkId.value}"
+        stateFlow.value = PlayerHandle.State.READY
+        playWhenReadyFlow.value = true
+        mediaLinkIdFlow.value = mediaLinkId
+    }
 
     override fun retry() {
         calls += "retry"

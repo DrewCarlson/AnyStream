@@ -26,6 +26,8 @@ data class ClientCapabilities(
     val hls: List<PlayableFormat> = emptyList(),
     /** Whether the player plays [PlaybackSource.audioTrack] of an original file, instead of picking one itself. */
     val selectsAudioTrack: Boolean = false,
+    /** How many channels can be heard on the connected speakers or headphones, null counts as stereo. */
+    val outputChannels: Int? = null,
 )
 
 /** The container, video and audio have to match within the same entry. */

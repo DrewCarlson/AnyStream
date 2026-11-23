@@ -145,6 +145,19 @@ class TelevisionTest :
             }
         }
 
+        test("a title that was just watched is in sight at the start of its row") {
+            val watching = homeModel.sections.first()
+            val card = watching.cards.first()
+            val cards = List(8) { card.copy(metadataId = MetadataId("row$it"), title = "Row $it") }
+            var model by mutableStateOf(homeModel.copy(sections = listOf(watching.copy(cards = cards))))
+            ScreenFixture(isTelevision = false) { HomeScreen(model, {}, {}, {}, emptyFlow()) }.use { screen ->
+                val start = screen.boundsOf(screen.names.first { it.startsWith("Row 0") }).left
+                model = homeModel.copy(sections = listOf(watching.copy(cards = listOf(cards[1], cards[0]) + cards.drop(2))))
+                screen.advance(1.seconds)
+                screen.boundsOf(screen.names.first { it.startsWith("Row 1") }).left shouldBe start
+            }
+        }
+
         test("a removed title leaves the focus on the screen") {
             var model by mutableStateOf(homeModel)
             ScreenFixture { HomeScreen(model, {}, {}, {}, emptyFlow()) }.use { screen ->

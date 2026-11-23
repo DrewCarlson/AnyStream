@@ -190,8 +190,20 @@ private val capabilities = MainScope().async(start = CoroutineStart.LAZY) {
 
 private var answersDecodingInfo = true
 
-/** What this browser plays with video.js. It is only asked once per page. */
-suspend fun videoJsCapabilities(): ClientCapabilities = capabilities.await()
+/** What this browser plays with video.js. Only the speakers are asked for every time, as they can change. */
+suspend fun videoJsCapabilities(): ClientCapabilities = capabilities.await().copy(outputChannels = findOutputChannels())
+
+/** Null when the browser doesn't tell. */
+private fun findOutputChannels(): Int? =
+    try {
+        val context = js("new (window.AudioContext || window.webkitAudioContext)()")
+        val channels = context.destination.maxChannelCount.unsafeCast<Int?>()
+        // Browsers only allow a few at the same time.
+        context.close()
+        channels
+    } catch (_: Throwable) {
+        null
+    }
 
 private suspend fun detectCapabilities(): ClientCapabilities =
     coroutineScope {

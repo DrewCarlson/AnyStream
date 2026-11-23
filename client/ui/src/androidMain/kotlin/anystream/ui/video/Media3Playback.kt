@@ -46,18 +46,26 @@ internal fun Tracks.canPlay(source: PlaybackSource): Boolean {
     val isOldServer = source.method == null
     val needsVideo = if (isOldServer) containsType(C.TRACK_TYPE_VIDEO) else source.hasVideo
     val needsAudio = if (isOldServer) containsType(C.TRACK_TYPE_AUDIO) else source.hasAudio
-    return (!needsVideo || isPlayed(C.TRACK_TYPE_VIDEO)) && (!needsAudio || playsAudio)
+    // It isn't selected while only the sound plays.
+    val canPlayVideo = groups.any { it.type == C.TRACK_TYPE_VIDEO && it.canPlay }
+    return (!needsVideo || canPlayVideo) && (!needsAudio || playsAudio)
 }
 
 private fun Tracks.isPlayed(type: @C.TrackType Int): Boolean = groups.any { it.type == type && it.isPlayed }
 
 @get:OptIn(UnstableApi::class)
 private val Tracks.Group.isPlayed: Boolean
-    get() = (0 until length).any { track ->
-        // Many decoders play more than they list, but not the Dolby Vision profiles they don't know.
-        val canExceed = getTrackFormat(track).sampleMimeType != MimeTypes.VIDEO_DOLBY_VISION
-        isTrackSelected(track) && isTrackSupported(track, canExceed)
-    }
+    get() = (0 until length).any { isTrackSelected(it) && canPlay(it) }
+
+private val Tracks.Group.canPlay: Boolean
+    get() = (0 until length).any(::canPlay)
+
+@OptIn(UnstableApi::class)
+private fun Tracks.Group.canPlay(track: Int): Boolean {
+    // Many decoders play more than they list, but not the Dolby Vision profiles they don't know.
+    val canExceed = getTrackFormat(track).sampleMimeType != MimeTypes.VIDEO_DOLBY_VISION
+    return isTrackSupported(track, canExceed)
+}
 
 /** Whether the format is the problem, not the network. */
 @get:OptIn(UnstableApi::class)

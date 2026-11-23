@@ -317,9 +317,11 @@ class FFmpegSegmentEncoder(
                     // Copied audio would start at the keyframe before the seek position.
                     if (!isVideoCopied) addArguments("-copypriorss:a", "0")
                 } else {
+                    val audioOutput = plan.audioOutput
                     setCodec(StreamType.AUDIO, "aac")
-                    addArguments("-b:a", "128000")
-                    addArguments("-ac:a", "2")
+                    addArguments("-b:a", audioOutput.bitrate.toString())
+                    addArguments("-ac:a", audioOutput.channels.toString())
+                    if (audioOutput.filters.isNotEmpty()) addArguments("-af", audioOutput.filters.joinToString(","))
                 }
             }
             if (start == ZERO && !isVideoCopied) {

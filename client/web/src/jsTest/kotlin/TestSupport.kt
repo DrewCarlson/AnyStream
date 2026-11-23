@@ -35,16 +35,30 @@ import app.softwork.routingcompose.Router
 import app.softwork.routingcompose.route
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpProtocolVersion
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import io.ktor.util.date.GMTDate
+import io.ktor.websocket.Frame
+import io.ktor.websocket.WebSocketExtension
+import io.ktor.websocket.WebSocketSession
 import kotlinx.browser.window
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.await
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.asList
+import kotlin.coroutines.CoroutineContext
 import kotlin.js.Promise
+import kotlin.js.json
 
 /** Compose and the browser need a few frames to settle. */
 internal suspend fun settle(milliseconds: Int = 200) {
@@ -84,6 +98,9 @@ internal class FakeServer {
     val requests = mutableListOf<String>()
     var refused = emptySet<String>()
     var beforeChange: suspend () -> Unit = {}
+
+    /** Answers the playback sessions. */
+    var onPlayback: (suspend FakeSocket.() -> Unit)? = null
     private val data = mutableMapOf<String, String>()
     private val dataStore = object : SessionDataStore {
         override fun read(key: String): String? = data[key]
@@ -106,6 +123,8 @@ internal class FakeServer {
             MockEngine { request ->
                 val path = request.url.encodedPath
                 requests += "${request.method.value} $path"
+                val onPlayback = onPlayback
+                if (onPlayback != null && path.startsWith("/api/ws/stream/")) return@MockEngine connect(onPlayback)
                 if (request.method != HttpMethod.Get) beforeChange()
                 val body = if (request.method == HttpMethod.Get) bodies[path] else "".takeIf { path !in refused }
                 respond(
@@ -120,6 +139,49 @@ internal class FakeServer {
             writeUser(UserPublic(UserId("user"), "user", "User"))
         },
         dataStore = dataStore,
+    )
+}
+
+/** A connection as the client sees it. */
+internal class FakeSocket(
+    override val coroutineContext: CoroutineContext,
+) : WebSocketSession {
+    override val incoming = Channel<Frame>(Channel.UNLIMITED)
+    override val outgoing = Channel<Frame>(Channel.UNLIMITED)
+    override val extensions: List<WebSocketExtension<*>> = emptyList()
+    override var masking = false
+    override var maxFrameSize = Long.MAX_VALUE
+
+    override suspend fun flush() = Unit
+
+    @Deprecated("Use cancel() instead.", ReplaceWith("cancel()", "kotlinx.coroutines.cancel"), DeprecationLevel.ERROR)
+    override fun terminate() = Unit
+}
+
+private fun MockRequestHandleScope.connect(onOpen: suspend FakeSocket.() -> Unit): HttpResponseData {
+    val context = Job() + Dispatchers.Default
+    val socket = FakeSocket(context)
+    CoroutineScope(context).launch { socket.onOpen() }
+    return HttpResponseData(
+        statusCode = HttpStatusCode.SwitchingProtocols,
+        requestTime = GMTDate(),
+        headers = headersOf(),
+        version = HttpProtocolVersion.HTTP_1_1,
+        body = socket,
+        callContext = context,
+    )
+}
+
+/** For everything that starts playback, the answers are cached for the whole page. */
+internal fun answerLikeSafari() {
+    val decodingInfo = { configuration: dynamic ->
+        val contentType = (configuration.video ?: configuration.audio).contentType as String
+        Promise.resolve(json("supported" to ("avc3" !in contentType), "smooth" to true))
+    }
+    js("Object").defineProperty(
+        js("navigator"),
+        "mediaCapabilities",
+        json("value" to json("decodingInfo" to decodingInfo), "configurable" to true),
     )
 }
 

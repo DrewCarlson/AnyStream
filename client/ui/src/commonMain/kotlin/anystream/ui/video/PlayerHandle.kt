@@ -87,6 +87,18 @@ interface PlayerHandle {
     /** Continue with at most this quality, or the original. It is used for everything played on this device. */
     fun selectQuality(quality: VideoQuality?)
 
+    /** Whether quiet speech is louder and loud effects are quieter. Null when it can't be changed. */
+    val nightModeFlow: StateFlow<Boolean?>
+
+    /** Continue with changed or original sound. It is used for everything played on this device. */
+    fun setNightMode(isOn: Boolean)
+
+    /** 1 is normal. */
+    val speedFlow: StateFlow<Float>
+
+    /** It is kept for everything that this player plays. Some outputs can only play at the normal speed, which is reported then. */
+    fun setSpeed(speed: Float)
+
     /** Parts of the current media, in the order of their start. */
     val markersFlow: StateFlow<List<MediaMarker>>
 
@@ -95,6 +107,9 @@ interface PlayerHandle {
 
     /** Only the picture and subtitles are drawn while it is true. */
     val isInPictureInPicture: StateFlow<Boolean>
+
+    /** It keeps playing for an app that isn't visible, where the UI may not be updated. */
+    val isInBackground: StateFlow<Boolean>
 
     fun setNowPlaying(nowPlaying: NowPlaying?)
 

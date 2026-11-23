@@ -21,6 +21,9 @@ import anystream.client.PlayerTracks
 import anystream.models.PlaybackSource
 import anystream.models.SubtitleTrack
 import anystream.models.VideoQuality
+import anystream.presentation.player.PLAYBACK_SPEEDS
+import anystream.presentation.player.SleepTime
+import anystream.presentation.player.SleepTimer
 import kotlinx.browser.document
 import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.Element
@@ -40,20 +43,32 @@ class TracksMenuTest {
         originalQuality = VideoQuality(2160, 60_000_000),
     )
     private val chosen = mutableListOf<VideoQuality?>()
+    private val nightModes = mutableListOf<Boolean>()
     private val chosenSubtitles = mutableListOf<String?>()
+    private val chosenSpeeds = mutableListOf<Float>()
+    private val chosenSleepTimes = mutableListOf<SleepTime?>()
 
     private fun render(
         source: PlaybackSource,
         tracks: PlayerTracks.State = PlayerTracks.State(),
+        isNightModeOn: Boolean? = null,
+        speed: Float = 1f,
+        sleep: SleepTimer.State? = null,
     ): Element {
         val root = document.createElement("div")
         renderComposable(root) {
             TracksMenu(
                 tracks = tracks,
                 quality = QualityState(source),
+                isNightModeOn = isNightModeOn,
+                speed = speed,
+                sleep = sleep,
                 onSelectAudio = {},
                 onSelectSubtitles = { chosenSubtitles += it },
                 onSelectQuality = { chosen += it },
+                onNightModeChange = { nightModes += it },
+                onSelectSpeed = { chosenSpeeds += it },
+                onSelectSleep = { chosenSleepTimes += it },
             )
         }
         return root
@@ -93,6 +108,36 @@ class TracksMenuTest {
         supported.click()
         assertEquals("English", supported.textContent)
         assertEquals(listOf<String?>("image"), chosenSubtitles)
+    }
+
+    @Test
+    fun turnsNightModeOnAndOff() {
+        fun checkbox(isOn: Boolean?) = render(source, isNightModeOn = isOn).querySelector("[role=checkbox]") as HTMLElement?
+        assertEquals(null, checkbox(null))
+        listOf(true, false).forEach { isOn ->
+            val button = checkbox(isOn)
+            assertEquals(isOn.toString(), button?.getAttribute("aria-checked"))
+            button?.click()
+        }
+        assertEquals(listOf(false, true), nightModes)
+    }
+
+    @Test
+    fun offersTheSpeedAndTheSleepTimer() {
+        val menu = render(source, speed = 1.5f, sleep = SleepTimer.State(SleepTime.MINUTES_30, minutesLeft = 12))
+        assertEquals(
+            listOf("1.5×", "30 minutesPauses in 12 min"),
+            menu.querySelectorAll(":not([aria-label=Quality]) > [aria-checked=true]").asList().map { it.textContent },
+        )
+        menu.querySelectorAll("[aria-label=Speed] button").asList().forEach { (it as HTMLElement).click() }
+        assertEquals(PLAYBACK_SPEEDS.map { it.first }, chosenSpeeds)
+        menu.querySelectorAll("[aria-label='Sleep timer'] button").asList().forEach { (it as HTMLElement).click() }
+        assertEquals(listOf(null) + SleepTime.entries, chosenSleepTimes)
+    }
+
+    @Test
+    fun hidesTracksThatAreUnknown() {
+        assertEquals(null, render(source).querySelector("[aria-label=Audio]"))
     }
 
     @Test

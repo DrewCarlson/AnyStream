@@ -169,6 +169,9 @@ internal suspend fun findMedia3Capabilities(context: Context): ClientCapabilitie
             isAudioSupported = { mimeType, channels ->
                 isAudioSupported(context, audioCapabilities, mimeType, channels)
             },
+        ).copy(
+            // Some devices fail to tell, which must not hide what they can play.
+            outputChannels = runCatching { findOutputChannels(context) }.getOrNull(),
         )
     }
 

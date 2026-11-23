@@ -25,6 +25,7 @@ import anystream.client.SeekPreviews
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
 import anystream.libs.*
+import anystream.models.AudioMode
 import anystream.models.MediaItem
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
@@ -41,6 +42,8 @@ import anystream.playerStartOver
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.NextEpisodeOffer
 import anystream.presentation.player.SkipOffer
+import anystream.presentation.player.SleepTime
+import anystream.presentation.player.SleepTimer
 import anystream.presentation.player.findAdjacentEpisodes
 import anystream.presentation.player.findFinalCredits
 import anystream.util.BrowserMediaSession
@@ -57,6 +60,7 @@ import kotlinx.browser.window
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
@@ -104,6 +108,12 @@ private fun HTMLVideoElement.hasSound(): Boolean {
     }.unsafeCast<Boolean>()
 }
 
+/** Loading another source goes back to the default speed. */
+private fun HTMLVideoElement.setSpeed(speed: Float) {
+    defaultPlaybackRate = speed.toDouble()
+    playbackRate = speed.toDouble()
+}
+
 /** Calls [onFrame] once a frame is shown. Older browsers only tell if there is a picture. */
 private fun HTMLVideoElement.awaitFrame(onFrame: () -> Unit) {
     val element = asDynamic()
@@ -122,10 +132,23 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
         // Otherwise coming back to it with the previous or next episode would make the player small.
         if (miniMediaLinkId != mediaLinkId) miniMediaLinkId = null
     }
+    // Kept for the next episode, but not for something else.
+    var speed by remember { mutableStateOf(1f) }
+    var speedMediaLinkId by remember { mutableStateOf(mediaLinkId) }
+    LaunchedEffect(mediaLinkId) {
+        if (speedMediaLinkId == mediaLinkId) return@LaunchedEffect
+        speedMediaLinkId = mediaLinkId
+        speed = 1f
+    }
+    // After the sleep timer nothing plays until the user wants it.
+    val isAsleep = remember { mutableStateOf(false) }
+    val timerScope = rememberCoroutineScope()
+    val sleepTimer = remember { SleepTimer(timerScope, onSleep = { isAsleep.value = true }) }
     val startOver = playerStartOver.collectAsState().value?.takeIf { it.mediaLinkId == mediaLinkId }
     DisposableEffect(mediaLinkId) {
         onDispose { playerStartOver.update { it?.takeIf { request -> request.mediaLinkId != mediaLinkId } } }
     }
+    LaunchedEffect(mediaLinkId, startOver) { isAsleep.value = false }
     // Kept for all episodes and attempts, because the browser leaves fullscreen when the element is removed.
     PlayerContainer(isInMiniMode) { container, isFullscreen, setFullscreen ->
         key(mediaLinkId, startOver) {
@@ -138,6 +161,8 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
             val scope = rememberCoroutineScope()
             val tracks = remember { PlayerTracks(client.stream, scope) }
             var quality by remember { mutableStateOf(QualityState()) }
+            // It can be turned off before the server has told what is possible, as starting can fail because of it.
+            var isNightModeOn by remember { mutableStateOf(true.takeIf { client.playbackPreferences.isNightModeOn }) }
             val restart = { position: Duration?, token: String? ->
                 resumePosition = position ?: resumePosition
                 lastToken = token ?: lastToken
@@ -164,16 +189,24 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                     tracks = tracks,
                     quality = quality,
                     onQualityChange = { quality = it },
-                    playWhenReady = playWhenReady,
+                    isNightModeOn = isNightModeOn,
+                    onNightModeChange = { isNightModeOn = it },
+                    playWhenReady = playWhenReady && !isAsleep.value,
+                    speed = speed,
+                    onSpeedChange = { speed = it },
+                    sleepTimer = sleepTimer,
+                    isAsleep = isAsleep,
                     nextEpisodeOffer = nextEpisodeOffer,
                     skipOffer = skipOffer,
                     lastSubtitles = lastSubtitles,
                     onPlayEpisode = { episode ->
                         if (isInMiniMode) miniMediaLinkId = episode.mediaLinkId
+                        speedMediaLinkId = episode.mediaLinkId
                         playerMediaLinkId.value = episode.mediaLinkId
                     },
                     onRetry = { position, token ->
                         attempts = PlaybackAttempts()
+                        isAsleep.value = false
                         playWhenReady = true
                         restart(position, token)
                     },
@@ -183,6 +216,8 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                     },
                     onChoiceChange = { newAttempts, position, token, isPlaying ->
                         attempts = newAttempts
+                        // It only plays after the sleep timer when it has failed and the user chooses something else.
+                        if (isPlaying) isAsleep.value = false
                         playWhenReady = isPlaying
                         restart(position, token)
                     },
@@ -255,7 +290,13 @@ private fun Player(
     tracks: PlayerTracks,
     quality: QualityState,
     onQualityChange: (QualityState) -> Unit,
+    isNightModeOn: Boolean?,
+    onNightModeChange: (Boolean?) -> Unit,
     playWhenReady: Boolean,
+    speed: Float,
+    onSpeedChange: (Float) -> Unit,
+    sleepTimer: SleepTimer,
+    isAsleep: MutableState<Boolean>,
     nextEpisodeOffer: NextEpisodeOffer,
     skipOffer: SkipOffer,
     lastSubtitles: MutableState<String?>,
@@ -335,8 +376,15 @@ private fun Player(
         }
     }
     val trackState by tracks.state.collectAsState()
+    val currentSpeed by rememberUpdatedState(speed)
+    val sleep by sleepTimer.state.collectAsState()
+    // Nothing is composed in the background, where the sound continues.
+    LaunchedEffect(Unit) {
+        launch { snapshotFlow { isAsleep.value }.collect { if (it) player?.pause() } }
+        combine(snapshotFlow { hasEnded }, sleepTimer.state) { ended, _ -> ended }.collect { if (it) sleepTimer.onEnded() }
+    }
     val cues by remember {
-        tracks.visibleCues(snapshotFlow { lastPosition ?: ZERO }, snapshotFlow { playerIsPlaying })
+        tracks.visibleCues(snapshotFlow { lastPosition ?: ZERO }, snapshotFlow { playerIsPlaying }, snapshotFlow { currentSpeed })
     }.collectAsState(emptyList())
     DisposableEffect(Unit) { onDispose { tracks.end() } }
     LaunchedEffect(Unit) {
@@ -392,6 +440,7 @@ private fun Player(
             failedMethod = attempts.failedMethod,
             tracks = tracks.choice,
             quality = client.playbackPreferences.maxQuality,
+            audioMode = AudioMode.NIGHT.takeIf { client.playbackPreferences.isNightModeOn },
         )
         sessionHandle = session
         launch {
@@ -410,6 +459,7 @@ private fun Player(
             if (attempts.begin(newSource, startPosition)) {
                 tracks.begin(mediaLinkId, session.token, newSource) { lastPosition ?: startPosition }
                 onQualityChange(QualityState(newSource))
+                onNightModeChange(newSource.isNightModeOn)
                 check = PlaybackCheck(newSource)
                 source = newSource
                 attempts.awaitStartTimeout(snapshotFlow { playerIsPlaying && isVisible && !hasStarted })
@@ -539,6 +589,7 @@ private fun Player(
                     true
                 }
                 element.onplay = {
+                    isAsleep.value = false
                     playerIsPlaying = true
                     hasEnded = false
                     true
@@ -571,6 +622,10 @@ private fun Player(
                 }
             }
         }) {
+            DisposableEffect(speed) {
+                scopeElement.setSpeed(speed)
+                onDispose { }
+            }
             LaunchedEffect(source, player) {
                 source?.also { source ->
                     player?.src(source.toVjsSource())
@@ -583,7 +638,7 @@ private fun Player(
     val restartWith = { newAttempts: PlaybackAttempts ->
         sessionHandle?.close()
         // Nothing was paused by the user when it didn't start or has failed.
-        val isPlaying = if (source == null) playWhenReady else player?.paused() == false || errorMessage != null
+        val isPlaying = errorMessage != null || if (source == null) playWhenReady else player?.paused() == false
         onChoiceChange(newAttempts, seeker.target ?: lastPosition, sessionHandle?.token, isPlaying)
     }
     val selectSubtitles = { id: String? -> if (tracks.chooseSubtitles(id)) restartWith(attempts.forNewVideo()) }
@@ -595,7 +650,6 @@ private fun Player(
         delay(HINT_TIME)
         hint = null
     }
-    val hasChoice = (trackState.hasChoice || quality.hasChoice) && !isInMiniMode
     val onShortcut = { shortcut: PlayerShortcut ->
         when (shortcut) {
             PlayerShortcut.TogglePlayback -> {
@@ -679,6 +733,7 @@ private fun Player(
         episodes = episodes,
         position = lastPosition ?: ZERO,
         duration = duration,
+        speed = speed,
         isPlaying = playerIsPlaying,
         seeker = seeker,
         onPlay = { if (errorMessage == null) player?.play() },
@@ -692,6 +747,9 @@ private fun Player(
             TracksMenu(
                 tracks = trackState,
                 quality = quality,
+                isNightModeOn = isNightModeOn,
+                speed = speed,
+                sleep = sleep,
                 onSelectAudio = { if (tracks.chooseAudio(it)) restartWith(attempts.forNewAudio()) },
                 onSelectSubtitles = { selectSubtitles(it) },
                 onSelectQuality = { selected ->
@@ -701,6 +759,13 @@ private fun Player(
                         restartWith(attempts.forNewVideo())
                     }
                 },
+                onNightModeChange = { isOn ->
+                    client.playbackPreferences.isNightModeOn = isOn
+                    onNightModeChange(isOn)
+                    restartWith(attempts.forNewVideo())
+                },
+                onSelectSpeed = onSpeedChange,
+                onSelectSleep = sleepTimer::choose,
             )
         }
         PlayerTopBar(
@@ -731,7 +796,8 @@ private fun Player(
         PlayerErrorPanel(
             message = message,
             isInMiniMode = isInMiniMode,
-            onChooseTracks = { isChoosingTracks = true }.takeIf { hasChoice },
+            onChooseTracks = { isChoosingTracks = true }
+                .takeIf { (trackState.hasChoice || quality.hasChoice || isNightModeOn != null) && !isInMiniMode },
             onRetry = { onRetry(lastPosition, sessionHandle?.token) },
             onClose = { playerMediaLinkId.value = null },
         )
@@ -742,7 +808,7 @@ private fun Player(
         NextEpisodePrompt(
             offer = nextEpisodeOffer,
             next = next,
-            canCountDown = hasEnded && isVisible,
+            canCountDown = hasEnded && isVisible && !isAsleep.value && sleep?.time != SleepTime.END,
             isInMiniMode = isInMiniMode,
             onPlay = { onPlayEpisode(next) },
         )
@@ -771,7 +837,7 @@ private fun Player(
             onPlayEpisode = onPlayEpisode,
             onEnterMiniMode = { onMiniModeChange(true) },
             isChoosingTracks = isChoosingTracks,
-            onToggleTracks = { isChoosingTracks = !isChoosingTracks }.takeIf { hasChoice },
+            onToggleTracks = { isChoosingTracks = !isChoosingTracks }.takeUnless { isInMiniMode },
             seekBar = seekBar.takeUnless { isInMiniMode },
         )
     }
@@ -836,6 +902,7 @@ private fun NowPlaying(
     episodes: AdjacentEpisodes,
     position: Duration,
     duration: Duration,
+    speed: Float,
     isPlaying: Boolean,
     seeker: PlayerSeeker,
     onPlay: () -> Unit,
@@ -874,7 +941,7 @@ private fun NowPlaying(
             artworkUrl = client.images.buildImageUrl("poster", mediaItem.rootMetadataId ?: mediaItem.mediaId, 300),
         )
     }
-    LaunchedEffect(position.inWholeSeconds, duration, isPlaying) { session.setProgress(position, duration, isPlaying) }
+    LaunchedEffect(position.inWholeSeconds, duration, speed, isPlaying) { session.setProgress(position, duration, speed, isPlaying) }
 }
 
 @Composable

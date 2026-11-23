@@ -25,8 +25,8 @@ import kotlin.time.Duration.Companion.seconds
 
 private val REQUIRED_TIME = 2.seconds
 
-/** Progress is reported at least once per second, larger steps are seeks. */
-private val MAX_STEP = 1500.milliseconds
+/** Progress is reported at least once per second, also at twice the speed. Larger steps are seeks. */
+private val MAX_STEP = 2500.milliseconds
 
 /** Browsers keep playing without a word when they can't decode one of the tracks, this finds out. */
 internal class PlaybackCheck(

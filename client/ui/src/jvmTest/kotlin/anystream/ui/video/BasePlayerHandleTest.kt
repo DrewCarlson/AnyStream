@@ -23,6 +23,7 @@ import anystream.client.PlayerTracks.SubtitleStatus
 import anystream.client.SessionDataStore
 import anystream.client.SessionManager
 import anystream.client.json
+import anystream.models.AudioMode
 import anystream.models.AudioTrack
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
@@ -121,6 +122,12 @@ private class FakePlayerHandle(
         opened.send(source.method to startPosition)
     }
 
+    val appliedSpeeds = Channel<Float>(Channel.UNLIMITED)
+
+    override fun applySpeed(speed: Float) {
+        appliedSpeeds.trySend(speed)
+    }
+
     override fun stopMedia() = Unit
 
     override fun play() = emitPlayWhenReady(true)
@@ -140,6 +147,10 @@ private class FakePlayerHandle(
     fun interrupt() = emitInterrupted(true)
 
     fun end() = emitState(PlayerHandle.State.ENDED)
+
+    fun start() = emitState(PlayerHandle.State.READY)
+
+    fun checkAgain() = checkPlaybackAgain()
 
     suspend fun awaitError() = stateFlow.first { it == PlayerHandle.State.ERROR }
 }
@@ -192,7 +203,7 @@ class BasePlayerHandleTest :
                         val subtitle = request.tracks?.subtitleTrack.takeIf { id -> SUBTITLES.any { it.id == id } }
                         val burnedSubtitle = subtitle.takeIf { it == "image" && request.burnsSubtitles }
                         val method = if (request.failedMethod == null &&
-                            quality == null && burnedSubtitle == null
+                            quality == null && burnedSubtitle == null && request.audioMode == null
                         ) {
                             PlaybackMethod.DIRECT
                         } else {
@@ -222,6 +233,8 @@ class BasePlayerHandleTest :
                                 qualities = qualities,
                                 quality = quality,
                                 originalQuality = ORIGINAL_QUALITY.takeIf { qualities.isNotEmpty() },
+                                audioModes = setOf(AudioMode.NIGHT),
+                                audioMode = request.audioMode,
                                 previewsUrl = "/previews/$id",
                                 markers = MARKERS.takeIf { id == "link" }.orEmpty(),
                             ),
@@ -343,6 +356,33 @@ class BasePlayerHandleTest :
             }
         }
 
+        fun TestPlayer.endInBackground() {
+            player.reportDuration(1.hours)
+            player.confirm()
+            player.seekTo(1.hours)
+            player.end()
+            player.checkAgain()
+        }
+
+        test("a file that ended in the background stays at its end") {
+            withPlayer {
+                endInBackground()
+                // Longer than the timeout
+                delay(22.seconds)
+                player.opened.tryReceive().isFailure shouldBe true
+                player.stateFlow.value shouldBe PlayerHandle.State.ENDED
+            }
+        }
+
+        test("the picture of a file that ended in the background is checked when it is played again") {
+            withPlayer {
+                endInBackground()
+                player.playOrReplay()
+                player.start()
+                player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to ZERO)
+            }
+        }
+
         test("a file that starts just after the timeout keeps playing") {
             withPlayer {
                 val isChecked = CompletableDeferred<Unit>()
@@ -395,6 +435,20 @@ class BasePlayerHandleTest :
                 requests.receive().replaces shouldBe null
                 player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
                 player.playWhenReadyFlow.value shouldBe true
+            }
+        }
+
+        test("the speed is kept for the next episode") {
+            withPlayer {
+                player.speedFlow.value shouldBe 1f
+                player.setSpeed(1.5f)
+                player.appliedSpeeds.receive() shouldBe 1.5f
+                player.failWith(isUnplayable = true)
+                player.opened.receive()
+                player.speedFlow.value shouldBe 1.5f
+                player.loadMediaLink(MediaLinkId("next"))
+                player.opened.receive()
+                player.speedFlow.value shouldBe 1.5f
             }
         }
 
@@ -521,6 +575,39 @@ class BasePlayerHandleTest :
                 }
                 player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to SAVED_POSITION)
                 player.errorMessageFlow.value shouldBe null
+            }
+        }
+
+        test("night mode continues at the same position and is remembered") {
+            withPlayer {
+                player.nightModeFlow.value shouldBe false
+                player.pause()
+                player.seekTo(6.minutes)
+                player.setNightMode(false)
+                player.setNightMode(true)
+                requests.receive().run {
+                    audioMode shouldBe AudioMode.NIGHT
+                    failedMethod shouldBe null
+                    replaces shouldBe "token-DIRECT"
+                }
+                player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to 6.minutes)
+                player.nightModeFlow.value shouldBe true
+                player.playWhenReadyFlow.value shouldBe false
+                preferences.isNightModeOn shouldBe true
+
+                player.loadMediaLink(MediaLinkId("other"))
+                requests.receive().audioMode shouldBe AudioMode.NIGHT
+                player.opened.receive()
+                // The original was never tried, so it isn't blamed.
+                player.failWith(isUnplayable = true)
+                player.awaitError()
+                player.setNightMode(false)
+                requests.receive().run {
+                    audioMode shouldBe null
+                    failedMethod shouldBe null
+                }
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
+                preferences.isNightModeOn shouldBe false
             }
         }
 

@@ -25,6 +25,10 @@ import anystream.client.toSpans
 import anystream.models.PlaybackSource
 import anystream.models.SubtitleCue
 import anystream.models.VideoQuality
+import anystream.presentation.player.PLAYBACK_SPEEDS
+import anystream.presentation.player.SleepTime
+import anystream.presentation.player.SleepTimer
+import anystream.presentation.player.detail
 import kotlinx.browser.document
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.css.*
@@ -37,6 +41,8 @@ private const val OUTLINE = "0 0 4px #000, 1px 1px 2px #000, -1px -1px 2px #000,
 
 /** Below this the bars around a wide video start, on upright screens. */
 private const val BAR_HEIGHT = "max(0px, (100vh - 56.25vw) / 2)"
+
+private val LIST_WIDTH = 240.px
 
 /** Draws [cues] over the picture, [isRaised] keeps them above the controls. */
 @Composable
@@ -96,14 +102,24 @@ data class QualityState(
     val hasChoice: Boolean get() = options.isNotEmpty()
 }
 
-/** Lets the user choose the audio, the subtitles and the quality. */
+/**
+ * Lets the user choose the audio, the subtitles, the sound, the quality, the speed and when to pause.
+ *
+ * @param isNightModeOn null when it can't be changed.
+ */
 @Composable
 fun TracksMenu(
     tracks: PlayerTracks.State,
     quality: QualityState,
+    isNightModeOn: Boolean?,
+    speed: Float,
+    sleep: SleepTimer.State?,
     onSelectAudio: (index: Int) -> Unit,
     onSelectSubtitles: (id: String?) -> Unit,
     onSelectQuality: (VideoQuality?) -> Unit,
+    onNightModeChange: (Boolean) -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+    onSelectSleep: (SleepTime?) -> Unit,
 ) {
     Div({
         classes("position-absolute", "end-0", "d-flex", "flex-wrap", "rounded", "text-white", "overflow-auto", "m-3", "p-2")
@@ -121,28 +137,42 @@ fun TracksMenu(
             fontSize(14.px)
         }
     }) {
-        TrackList("Audio") {
-            if (tracks.audio.isEmpty()) TrackButton("No audio", isSelected = true) {}
-            tracks.audio.forEach { track ->
-                TrackButton(track.label, isSelected = track.index == tracks.audioTrack) { onSelectAudio(track.index) }
+        // Unknown while it loads and for older servers.
+        val hasTracks = tracks.audio.isNotEmpty() || tracks.subtitles.isNotEmpty()
+        if (hasTracks || isNightModeOn != null) {
+            Div({
+                classes("d-flex", "flex-column", "flex-grow-1")
+                style { flexBasis(LIST_WIDTH) }
+            }) {
+                if (hasTracks) {
+                    TrackList("Audio") {
+                        if (tracks.audio.isEmpty()) TrackButton("No audio", isSelected = true) {}
+                        tracks.audio.forEach { track ->
+                            TrackButton(track.label, isSelected = track.index == tracks.audioTrack) { onSelectAudio(track.index) }
+                        }
+                    }
+                }
+                if (isNightModeOn != null) NightMode(isNightModeOn, onNightModeChange)
             }
         }
-        TrackList("Subtitles") {
-            TrackButton("Off", isSelected = tracks.subtitleTrack == null) { onSelectSubtitles(null) }
-            tracks.subtitles.forEach { track ->
-                val isSelected = track.id == tracks.subtitleTrack
-                TrackButton(
-                    label = track.label,
-                    isSelected = isSelected,
-                    detail = when {
-                        !tracks.canShow(track) -> "Image subtitles are not supported yet"
-                        !isSelected -> null
-                        tracks.subtitleStatus == SubtitleStatus.LOADING -> "Loading…"
-                        tracks.subtitleStatus == SubtitleStatus.FAILED -> "Could not be loaded, select it to try again"
-                        else -> null
-                    },
-                    isEnabled = tracks.canShow(track),
-                ) { onSelectSubtitles(track.id) }
+        if (hasTracks) {
+            TrackList("Subtitles") {
+                TrackButton("Off", isSelected = tracks.subtitleTrack == null) { onSelectSubtitles(null) }
+                tracks.subtitles.forEach { track ->
+                    val isSelected = track.id == tracks.subtitleTrack
+                    TrackButton(
+                        label = track.label,
+                        isSelected = isSelected,
+                        detail = when {
+                            !tracks.canShow(track) -> "Image subtitles are not supported yet"
+                            !isSelected -> null
+                            tracks.subtitleStatus == SubtitleStatus.LOADING -> "Loading…"
+                            tracks.subtitleStatus == SubtitleStatus.FAILED -> "Could not be loaded, select it to try again"
+                            else -> null
+                        },
+                        isEnabled = tracks.canShow(track),
+                    ) { onSelectSubtitles(track.id) }
+                }
             }
         }
         if (quality.hasChoice) {
@@ -155,7 +185,28 @@ fun TracksMenu(
                 }
             }
         }
+        TrackList("Speed") {
+            PLAYBACK_SPEEDS.forEach { (value, label) ->
+                TrackButton(label, isSelected = value == speed) { onSelectSpeed(value) }
+            }
+        }
+        TrackList("Sleep timer") {
+            TrackButton("Off", isSelected = sleep == null) { onSelectSleep(null) }
+            SleepTime.entries.forEach { time ->
+                val isSelected = time == sleep?.time
+                TrackButton(time.label, isSelected, detail = sleep?.detail.takeIf { isSelected }) { onSelectSleep(time) }
+            }
+        }
     }
+}
+
+@Composable
+private fun NightMode(
+    isOn: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Div({ classes("fw-bold", "p-2") }) { Text("Sound") }
+    TrackButton("Night mode", isSelected = isOn, detail = "Louder speech, quieter effects", role = "checkbox") { onChange(!isOn) }
 }
 
 @Composable
@@ -178,7 +229,7 @@ private fun TrackList(
             val index = buttons.indexOfFirst { it == document.activeElement }
             (buttons.getOrNull(index + step) as? HTMLElement)?.focus()
         }
-        style { flexBasis(240.px) }
+        style { flexBasis(LIST_WIDTH) }
     }) {
         Div({ classes("fw-bold", "p-2") }) { Text(title) }
         content()
@@ -191,11 +242,12 @@ private fun TrackButton(
     isSelected: Boolean,
     detail: String? = null,
     isEnabled: Boolean = true,
+    role: String = "radio",
     onClick: () -> Unit,
 ) {
     Button({
         classes("btn", "btn-sm", "text-white", "text-start", "d-flex", "border-0")
-        attr("role", "radio")
+        attr("role", role)
         attr("aria-checked", isSelected.toString())
         if (!isEnabled) disabled()
         style { gap(8.px) }

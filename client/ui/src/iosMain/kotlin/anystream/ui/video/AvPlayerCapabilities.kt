@@ -25,6 +25,10 @@ import anystream.models.VideoFormat
 import anystream.models.VideoLimit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import platform.AVFAudio.AVAudioSession
+import platform.AVFAudio.AVAudioSessionPortDescription
+import platform.AVFAudio.currentRoute
+import platform.AVFAudio.maximumOutputNumberOfChannels
 import platform.AVFoundation.AVURLAsset
 import platform.CoreMedia.kCMVideoCodecType_AV1
 import platform.CoreMedia.kCMVideoCodecType_DolbyVisionHEVC
@@ -51,8 +55,15 @@ internal suspend fun findAvPlayerCapabilities(): ClientCapabilities =
             isPlayable = { AVURLAsset.isPlayableExtendedMIMEType("video/mp4; codecs=\"$it\"") },
             hasAv1Decoder = VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1),
             hasDolbyVisionDecoder = VTIsHardwareDecodeSupported(kCMVideoCodecType_DolbyVisionHEVC),
-        )
+        ).copy(outputChannels = findOutputChannels())
     }
+
+/** Headphones with spatial audio have two channels, but make surround sound audible. */
+private fun findOutputChannels(): Int {
+    val session = AVAudioSession.sharedInstance()
+    val isSpatial = session.currentRoute.outputs.any { (it as AVAudioSessionPortDescription).spatialAudioEnabled }
+    return if (isSpatial) 6 else session.maximumOutputNumberOfChannels.toInt()
+}
 
 /**
  * AVPlayer also accepts formats that it plays without picture or sound,

@@ -40,7 +40,7 @@ internal actual fun PlatformVideoPlayer(
     val factory = remember(avPlayerHandle) {
         {
             object : UIView(cValue { CGRectZero }) {
-                private val playerLayer = AVPlayerLayer.playerLayerWithPlayer(avPlayerHandle.player)
+                private val playerLayer = avPlayerHandle.playerLayer
 
                 init {
                     backgroundColor = blackColor

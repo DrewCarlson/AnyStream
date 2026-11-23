@@ -17,15 +17,14 @@
  */
 package anystream.util
 
+import anystream.answerLikeSafari
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.promise
-import kotlin.js.Promise
-import kotlin.js.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class VideoJsCapabilitiesTest {
-    // The answers are cached for the whole page, so there can only be one test.
+    // The answers are cached for the whole page, so every test that asks has to get the same ones.
     @Test
     fun reportsOnlyTheLabelsThatPlay() =
         MainScope().promise {
@@ -35,16 +34,4 @@ class VideoJsCapabilitiesTest {
             assertEquals(listOf<Set<String>?>(setOf("avc1")), tags["h264" to 8])
             assertEquals(listOf<Set<String>?>(setOf("avc1")), tags["h264" to 10])
         }
-
-    private fun answerLikeSafari() {
-        val decodingInfo = { configuration: dynamic ->
-            val contentType = (configuration.video ?: configuration.audio).contentType as String
-            Promise.resolve(json("supported" to ("avc3" !in contentType), "smooth" to true))
-        }
-        js("Object").defineProperty(
-            js("navigator"),
-            "mediaCapabilities",
-            json("value" to json("decodingInfo" to decodingInfo)),
-        )
-    }
 }

@@ -26,10 +26,10 @@ import androidx.compose.ui.platform.LocalContext
 @Composable
 internal actual fun isTelevision(): Boolean {
     val packageManager = LocalContext.current.packageManager
-    return remember(packageManager) {
-        packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
-            packageManager.hasSystemFeature("amazon.hardware.fire_tv")
-    }
+    return remember(packageManager) { packageManager.isTelevision }
 }
 
 internal actual val KeyEvent.isCanceled: Boolean get() = nativeKeyEvent.isCanceled
+
+internal val PackageManager.isTelevision: Boolean
+    get() = hasSystemFeature(PackageManager.FEATURE_LEANBACK) || hasSystemFeature("amazon.hardware.fire_tv")

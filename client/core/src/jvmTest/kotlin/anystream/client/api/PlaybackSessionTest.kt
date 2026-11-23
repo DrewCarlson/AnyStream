@@ -20,6 +20,7 @@ package anystream.client.api
 import anystream.client.SessionManager
 import anystream.client.json
 import anystream.models.AudioFormat
+import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -193,6 +194,7 @@ class PlaybackSessionTest :
                 replaces = "previous",
                 failedMethod = PlaybackMethod.HLS_COPY,
                 quality = VideoQuality(720, 4_000_000),
+                audioMode = AudioMode.NIGHT,
             ) { handle, _ ->
                 requests.receive() shouldBe
                     PlaybackRequest(
@@ -202,6 +204,7 @@ class PlaybackSessionTest :
                         replaces = "previous",
                         failedMethod = PlaybackMethod.HLS_COPY,
                         quality = VideoQuality(720, 4_000_000),
+                        audioMode = AudioMode.NIGHT,
                         burnsSubtitles = true,
                     )
                 handle.initialPlaybackState.await()
@@ -319,6 +322,7 @@ private suspend fun withSession(
     replaces: String? = null,
     failedMethod: PlaybackMethod? = null,
     quality: VideoQuality? = null,
+    audioMode: AudioMode? = null,
     block: suspend (PlaybackSessionHandle, CoroutineScope) -> Unit,
 ) = testApplication {
     application {
@@ -343,6 +347,7 @@ private suspend fun withSession(
                 replaces = replaces,
                 failedMethod = failedMethod,
                 quality = quality,
+                audioMode = audioMode,
             )
             block(handle, scope)
         }

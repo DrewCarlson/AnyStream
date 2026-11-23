@@ -105,7 +105,7 @@ fun PlayerTopBar(
 
 /**
  * @param duration zero while it is unknown.
- * @param onToggleTracks null when there is nothing to choose.
+ * @param onToggleTracks null in the small player.
  * @param seekBar above the controls in the large player.
  */
 @Composable

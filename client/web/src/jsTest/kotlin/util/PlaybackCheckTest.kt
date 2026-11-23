@@ -42,6 +42,14 @@ class PlaybackCheckTest {
         assertEquals(true, check.play(602..602))
     }
 
+    /** Browsers report the progress only once per second then. */
+    @Test
+    fun confirmsAtTwiceTheSpeedInTheBackground() {
+        val check = PlaybackCheck(source)
+        check.play(0..0, isVisible = false)
+        assertEquals(true, check.play(2..2, isVisible = false))
+    }
+
     @Test
     fun failsWithoutPictureOrSound() {
         assertEquals(false, PlaybackCheck(source).play(0..2, hasPicture = false))

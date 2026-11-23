@@ -36,7 +36,8 @@ private const val OFFER_SHARE = 0.03
 @Stable
 class NextEpisodeOffer {
     private var isNearEnd by mutableStateOf(false)
-    private var isDismissed by mutableStateOf(false)
+    var isDismissed by mutableStateOf(false)
+        private set
 
     val isVisible: Boolean get() = isNearEnd && !isDismissed
 

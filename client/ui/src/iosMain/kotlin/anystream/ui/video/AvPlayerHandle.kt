@@ -20,11 +20,14 @@ package anystream.ui.video
 import anystream.client.AnyStreamClient
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
+import anystream.ui.util.findSupportedLeaveActions
 import kotlinx.cinterop.readValue
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.AVFoundation.*
@@ -51,6 +54,15 @@ class AvPlayerHandle(
         appliesMediaSelectionCriteriaAutomatically = false
     }
 
+    /** Shows the picture, it is moved into the view that is on the screen. */
+    val playerLayer: AVPlayerLayer = AVPlayerLayer.playerLayerWithPlayer(player)
+
+    override val isInPictureInPicture = MutableStateFlow(false)
+    override val isInBackground = MutableStateFlow(false)
+
+    /** The settings can't be opened while the player exists. */
+    internal val leaveAction = client.playbackPreferences.findLeaveAction(findSupportedLeaveActions())
+
     private val system = AvPlayerSystem(this, scope)
 
     private var updateStateJob: Job? = null
@@ -69,10 +81,17 @@ class AvPlayerHandle(
 
     private fun startPlayer() {
         system.activateAudio()
-        player.play()
+        // Also starts it.
+        player.rate = speedFlow.value
     }
 
     override fun pause() {
+        system.cancelResume()
+        pauseForInterruption()
+    }
+
+    /** The system tells when it can continue. */
+    internal fun pauseForInterruption() {
         emitPlayWhenReady(false)
         player.pause()
     }
@@ -92,6 +111,12 @@ class AvPlayerHandle(
 
     override fun skipTime(time: Duration) {
         seekTo((progressFlow.value + time).coerceAtLeast(ZERO))
+    }
+
+    override fun applySpeed(speed: Float) {
+        // It would start a paused player.
+        if (player.rate != 0f) player.rate = speed
+        system.updatePosition()
     }
 
     override fun setNowPlaying(nowPlaying: PlayerHandle.NowPlaying?) = system.setNowPlaying(nowPlaying)
@@ -141,7 +166,12 @@ class AvPlayerHandle(
                 fail(isUnplayable = error is NSError && error.isUnplayable())
             }
             try {
-                launch { confirmWhenPlaying(source, item) }
+                launch {
+                    while (!confirmWhenPlaying(source, item)) {
+                        isInBackground.first { !it }
+                        checkPlaybackAgain()
+                    }
+                }
                 updateState(item)
             } finally {
                 center.removeObserver(endObserver)
@@ -165,11 +195,15 @@ class AvPlayerHandle(
         }
     }
 
-    /** AVPlayer reports no error when it plays without picture or sound. */
+    /**
+     * AVPlayer reports no error when it plays without picture or sound.
+     *
+     * @return false when the picture could not be checked in the background.
+     */
     private suspend fun confirmWhenPlaying(
         source: PlaybackSource,
         item: AVPlayerItem,
-    ) {
+    ): Boolean {
         val videoOutput = AVPlayerItemVideoOutput(pixelBufferAttributes = null)
         item.addOutput(videoOutput)
         try {
@@ -186,13 +220,17 @@ class AvPlayerHandle(
                 val hasPicture = !source.hasVideo ||
                     player.externalPlaybackActive ||
                     videoOutput.hasNewPixelBufferForItemTime(item.currentTime())
-                if (hasPicture && source.canPlay(item.playerTracks())) return confirmPlayback()
+                if ((hasPicture || isInBackground.value) && source.canPlay(item.playerTracks())) {
+                    confirmPlayback()
+                    return hasPicture
+                }
             }
         } finally {
             item.removeOutput(videoOutput)
         }
         println("[player] playback has no picture or no sound")
         fail(isUnplayable = true)
+        return true
     }
 
     private fun AVPlayerItem.playerTracks() =
@@ -215,12 +253,17 @@ class AvPlayerHandle(
             // The duration is not a number until it is known.
             val duration = CMTimeGetSeconds(item.duration).takeIf(Double::isFinite)?.seconds
             // The old position is reported until a seek completes.
-            if (pendingSeek == null) progress?.let(::emitProgress)
+            if (pendingSeek == null && progress != null) {
+                end.onPosition(progress)
+                emitProgress(progress)
+            }
             duration?.let(::emitDuration)
             emitBufferProgress(item.currentBufferedProgress() ?: ZERO)
             val isStopped = player.timeControlStatus == AVPlayerTimeControlStatusPaused
             // The user can start it again, it doesn't continue by itself.
             if (systemPause.update(isStopped, playWhenReadyFlow.value && !end.hasEnded && pendingSeek == null)) emitPlayWhenReady(false)
+            // The small window has its own button, which doesn't know the speed.
+            if (isInPictureInPicture.value && !isStopped && !playWhenReadyFlow.value) play()
             emitState(
                 when {
                     player.timeControlStatus == AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate -> {

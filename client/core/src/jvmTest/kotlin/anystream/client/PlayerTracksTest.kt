@@ -51,6 +51,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 class PlayerTracksTest :
     FunSpec({
@@ -83,7 +84,13 @@ class PlayerTracksTest :
             suspend fun awaitStatus(status: SubtitleStatus) = tracks.state.first { it.subtitleStatus == status }
 
             suspend fun currentCues() =
-                tracks.visibleCues(MutableStateFlow(1.seconds), MutableStateFlow(false)).first().map(SubtitleCue::text)
+                tracks
+                    .visibleCues(
+                        MutableStateFlow(1.seconds),
+                        MutableStateFlow(false),
+                        MutableStateFlow(1f),
+                    ).first()
+                    .map(SubtitleCue::text)
         }
 
         suspend fun withTracks(block: suspend Fixture.() -> Unit) {
@@ -294,12 +301,29 @@ class PlayerTracksTest :
                 begin(source)
                 awaitStatus(SubtitleStatus.READY)
                 tracks
-                    .visibleCues(MutableStateFlow(900.milliseconds), MutableStateFlow(true))
+                    .visibleCues(MutableStateFlow(900.milliseconds), MutableStateFlow(true), MutableStateFlow(1f))
                     .take(2)
                     .toList()
                     .map { it.size } shouldBe listOf(0, 1)
-                val paused = tracks.visibleCues(MutableStateFlow(900.milliseconds), MutableStateFlow(false))
+                val paused = tracks.visibleCues(MutableStateFlow(900.milliseconds), MutableStateFlow(false), MutableStateFlow(1f))
                 withTimeoutOrNull(500.milliseconds) { paused.first { it.isNotEmpty() } } shouldBe null
+            }
+        }
+
+        test("cues follow the speed between the reported positions") {
+            withTracks {
+                begin(source)
+                awaitStatus(SubtitleStatus.READY)
+
+                // Behind the next position at the normal speed, which would show it then.
+                suspend fun awaitCue(speed: Float) =
+                    measureTime {
+                        tracks
+                            .visibleCues(MutableStateFlow(400.milliseconds), MutableStateFlow(true), MutableStateFlow(speed))
+                            .first { it.isNotEmpty() }
+                    }
+                (awaitCue(speed = 2f) in 290.milliseconds..450.milliseconds) shouldBe true
+                withTimeoutOrNull(700.milliseconds) { awaitCue(speed = 1f) } shouldBe null
             }
         }
     })

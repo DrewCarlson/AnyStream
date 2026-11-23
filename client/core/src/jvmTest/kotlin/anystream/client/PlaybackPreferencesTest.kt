@@ -39,6 +39,25 @@ class PlaybackPreferencesTest :
             store.read("MAX_QUALITY") shouldBe null
         }
 
+        test("night mode is kept until it is turned off") {
+            preferences.isNightModeOn shouldBe false
+            preferences.isNightModeOn = true
+            PlaybackPreferences(store).isNightModeOn shouldBe true
+            preferences.isNightModeOn = false
+            preferences.isNightModeOn shouldBe false
+        }
+
+        test("leaving the app does what was chosen, if the device can") {
+            preferences.leaveAction shouldBe LeaveAction.PICTURE_IN_PICTURE
+            preferences.leaveAction = LeaveAction.SOUND
+            PlaybackPreferences(store).leaveAction shouldBe LeaveAction.SOUND
+            preferences.findLeaveAction(LeaveAction.entries) shouldBe LeaveAction.SOUND
+            preferences.findLeaveAction(emptyList()) shouldBe LeaveAction.PAUSE
+
+            store.write("LEAVE_ACTION", "RADIO")
+            preferences.leaveAction shouldBe LeaveAction.PICTURE_IN_PICTURE
+        }
+
         test("an unreadable value means the original quality") {
             listOf("", "720p", "{\"height\":", "null", "[]", "{\"height\":720}").forEach { value ->
                 store.write("MAX_QUALITY", value)

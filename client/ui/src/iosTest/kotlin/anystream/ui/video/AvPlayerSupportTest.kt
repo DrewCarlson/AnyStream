@@ -126,6 +126,12 @@ class AvPlayerSupportTest {
         assertFalse(end.staysAtEnd(50.seconds, duration = 60.seconds))
         end.reset()
         assertFalse(end.hasEnded)
+        // The small window seeks without telling, the last position isn't always exactly the end
+        end.onEnd(isSeeking = false)
+        listOf(59.8, 60.0, 59.9).forEach { end.onPosition(it.seconds) }
+        assertTrue(end.hasEnded)
+        end.onPosition(45.seconds)
+        assertFalse(end.hasEnded)
         // Reported late, while it already goes back
         end.onEnd(isSeeking = true)
         assertFalse(end.hasEnded)

@@ -57,16 +57,21 @@ import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.toMediaItem
 import anystream.presentation.player.AdjacentEpisodes
+import anystream.presentation.player.NextEpisodeOffer
+import anystream.presentation.player.SleepTime
+import anystream.presentation.player.SleepTimer
 import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.player.findAdjacentEpisodes
 import anystream.ui.LocalAppGraph
 import anystream.ui.util.EnableFullscreen
-import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.PLAYER_CONTROLS_VISIBILITY
+import anystream.ui.util.asImageProvider
 import anystream.ui.util.isScreenReaderOn
 import anystream.ui.util.isTelevision
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
 /** After seeking with a key. */
 private const val POSITION_VISIBILITY = 2 * 1000L
@@ -86,45 +91,33 @@ internal fun VideoPlayer(
     val appGraph = LocalAppGraph.current
     // Scoped to this screen so leaving it disposes the player, but config changes do not.
     val viewModelStoreOwner = rememberViewModelStoreOwner()
-    val playerViewModel = viewModel(viewModelStoreOwner) { PlayerViewModel(playerHandle = appGraph.playerHandle()) }
+    val playerViewModel = viewModel(viewModelStoreOwner) {
+        val client = appGraph.client
+        val images = client.asImageProvider()
+        PlayerViewModel(
+            playerHandle = appGraph.playerHandle(),
+            loadMedia = client::loadPlayedMedia,
+            findArtworkUrl = { images.url("poster", it.rootMetadataId ?: it.mediaId, ARTWORK_WIDTH) },
+        )
+    }
     val playerHandle = playerViewModel.playerHandle
-    val metadata by produceState<MediaLookupResponse?>(null, model.mediaLinkId) {
-        value = null
-        value = fetchMetadata(appGraph.client, model.mediaLinkId)
-    }
-    val item = remember(metadata) { metadata?.toPlayedItem() }
-    val episodes by produceState(AdjacentEpisodes(), metadata) {
-        value = AdjacentEpisodes()
-        value = appGraph.client.library.findAdjacentEpisodes(metadata)
-    }
 
+    SideEffect { playerViewModel.onPlayEpisode = model.onPlayEpisode }
     LaunchedEffect(model.mediaLinkId) {
-        playerHandle.loadMediaLink(model.mediaLinkId)
+        playerViewModel.load(model.mediaLinkId)
     }
 
-    val imageProvider = LocalImageProvider.current
-    val currentOnPlayEpisode by rememberUpdatedState(model.onPlayEpisode)
-    LaunchedEffect(playerHandle, item, episodes) {
-        val nowPlaying = item?.let {
-            PlayerHandle.NowPlaying(
-                title = it.contentTitle,
-                subtitle = it.subtitles.joinToString(" · ").ifEmpty { null },
-                artworkUrl = imageProvider.url("poster", it.rootMetadataId ?: it.mediaId, ARTWORK_WIDTH),
-                onPrevious = episodes.previous?.let { episode -> { currentOnPlayEpisode(episode.mediaLinkId) } },
-                onNext = episodes.next?.let { episode -> { currentOnPlayEpisode(episode.mediaLinkId) } },
-            )
-        }
-        playerHandle.setNowPlaying(nowPlaying)
-    }
-
+    val media = playerViewModel.media
     PlayerScreen(
         playerHandle = playerHandle,
         mediaLinkId = model.mediaLinkId,
-        title = item?.let { listOf(it.contentTitle) + it.subtitles }?.joinToString(" · "),
-        episodes = episodes,
+        title = media.item?.let { listOf(it.contentTitle) + it.subtitles }?.joinToString(" · "),
+        episodes = media.episodes,
         onClose = model.onClose,
-        onPlayEpisode = model.onPlayEpisode,
+        onPlayEpisode = playerViewModel::playEpisode,
         modifier = modifier,
+        sleepTimer = playerViewModel.sleepTimer,
+        nextOffer = playerViewModel.nextOffer,
     ) {
         PlatformVideoPlayer(playerHandle = playerHandle, modifier = Modifier.fillMaxSize())
     }
@@ -139,6 +132,8 @@ internal fun PlayerScreen(
     episodes: AdjacentEpisodes,
     onClose: () -> Unit,
     onPlayEpisode: (MediaLinkId) -> Unit,
+    sleepTimer: SleepTimer,
+    nextOffer: NextEpisodeOffer,
     modifier: Modifier = Modifier,
     isTelevision: Boolean = isTelevision(),
     isScreenReaderOn: Boolean = isScreenReaderOn(),
@@ -155,7 +150,9 @@ internal fun PlayerScreen(
     val keySeek = remember(mediaLinkId) { KeySeek() }
     val tracks by playerHandle.tracksFlow.collectAsState()
     val qualities by playerHandle.qualitiesFlow.collectAsState()
-    val hasOptions = tracks.hasChoice || qualities.options.isNotEmpty()
+    val isNightModeOn by playerHandle.nightModeFlow.collectAsState()
+    val speed by playerHandle.speedFlow.collectAsState()
+    val sleep by sleepTimer.state.collectAsState()
     val cues by playerHandle.cuesFlow.collectAsState()
     val isPlaying by playerHandle.playWhenReadyFlow.collectAsState()
     val playerState by playerHandle.stateFlow.collectAsState()
@@ -382,8 +379,8 @@ internal fun PlayerScreen(
                     onClick = playerHandle::retry,
                     modifier = Modifier.focusRequester(retryFocus).focusBorder(ButtonDefaults.shape),
                 ) { Text("Retry", color = Color.White) }
-                // Another audio track or a lower quality can work.
-                if (hasOptions) {
+                // Another audio track, a lower quality or the original sound can work.
+                if (tracks.hasChoice || qualities.options.isNotEmpty() || isNightModeOn != null) {
                     OutlinedButton(onClick = { isChoosingTracks = true }, modifier = Modifier.focusBorder(ButtonDefaults.shape)) {
                         Text(PLAYBACK_OPTIONS, color = Color.White)
                     }
@@ -394,11 +391,13 @@ internal fun PlayerScreen(
             }
         }
 
-        key(mediaLinkId) {
+        key(mediaLinkId, nextOffer) {
             PlayerPrompt(
                 playerHandle = playerHandle,
                 mediaLinkId = mediaLinkId,
                 next = episodes.next,
+                nextOffer = nextOffer,
+                startsNext = sleep?.time != SleepTime.END,
                 // No panel is shown there, and it must not keep the next episode from starting.
                 isBlocked = hasPanel && !isInPictureInPicture,
                 isInPictureInPicture = isInPictureInPicture,
@@ -418,7 +417,7 @@ internal fun PlayerScreen(
             title = title,
             isVisible = controls == Controls.ALL,
             isTelevision = isTelevision,
-            onShowOptions = { isChoosingTracks = true }.takeIf { hasOptions },
+            onShowOptions = { isChoosingTracks = true },
             onClose = onClose,
             modifier = Modifier.align(Alignment.TopCenter),
         )
@@ -462,10 +461,16 @@ internal fun PlayerScreen(
             TracksPanel(
                 tracks = tracks,
                 qualities = qualities,
+                isNightModeOn = isNightModeOn,
+                speed = speed,
+                sleep = sleep,
                 takesFocus = usesKeys,
                 onSelectAudio = playerHandle::selectAudioTrack,
                 onSelectSubtitles = playerHandle::selectSubtitleTrack,
                 onSelectQuality = playerHandle::selectQuality,
+                onNightModeChange = playerHandle::setNightMode,
+                onSelectSpeed = playerHandle::setSpeed,
+                onSelectSleep = sleepTimer::choose,
                 onClose = { closeOptions() },
             )
         }
@@ -475,10 +480,14 @@ internal fun PlayerScreen(
 private val PlayerHandle.State.isActive: Boolean
     get() = this == PlayerHandle.State.BUFFERING || this == PlayerHandle.State.READY
 
-private suspend fun fetchMetadata(
-    client: AnyStreamClient,
-    mediaLinkId: MediaLinkId,
-): MediaLookupResponse? = fetchOrNull { client.library.findMediaLink(mediaLinkId).metadata }
+private fun AnyStreamClient.loadPlayedMedia(mediaLinkId: MediaLinkId): Flow<PlayedMedia> =
+    flow {
+        val metadata = fetchOrNull { library.findMediaLink(mediaLinkId).metadata }
+        val media = PlayedMedia(metadata?.toPlayedItem())
+        emit(media)
+        // Needs more requests with older servers.
+        emit(media.copy(episodes = library.findAdjacentEpisodes(metadata)))
+    }
 
 /** Playback works without these details. */
 private suspend fun <T> fetchOrNull(fetch: suspend () -> T): T? {
@@ -497,8 +506,6 @@ private fun MediaLookupResponse.toPlayedItem(): MediaItem? =
         is EpisodeResponse -> toMediaItem(concise = true)
         else -> null
     }
-
-private val MediaItem.subtitles: List<String> get() = listOfNotNull(subtitle1, subtitle2)
 
 @Composable
 private fun PlayerPanel(

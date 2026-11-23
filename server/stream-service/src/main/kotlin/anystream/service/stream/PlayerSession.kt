@@ -17,6 +17,7 @@
  */
 package anystream.service.stream
 
+import anystream.models.AudioMode
 import anystream.models.MediaMarker
 import anystream.models.MetadataId
 import anystream.models.PlaybackMethod
@@ -46,6 +47,7 @@ class PlayerSession internal constructor(
     val hasVideo: Boolean,
     val hasAudio: Boolean,
     val audioTrack: Int?,
+    val audioMode: AudioMode?,
     val tracks: SessionTracks,
     val qualities: SessionQualities,
     internal val mediaFile: MediaFile,

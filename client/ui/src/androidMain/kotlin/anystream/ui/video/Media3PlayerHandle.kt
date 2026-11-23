@@ -17,7 +17,9 @@
  */
 package anystream.ui.video
 
+import android.app.PendingIntent
 import android.content.Context
+import android.os.PowerManager
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
@@ -28,6 +30,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -38,14 +41,19 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.session.MediaSession
 import anystream.client.AnyStreamClient
+import anystream.client.LeaveAction
 import anystream.models.ClientCapabilities
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
+import anystream.ui.util.findSupportedLeaveActions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlin.time.Duration
@@ -67,8 +75,17 @@ private val audioAttributes = AudioAttributes
     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
     .build()
 
+/** Opens the app from the notification, with the player that is still there. */
+private fun findAppIntent(context: Context): PendingIntent? =
+    context.packageManager
+        .getLaunchIntentForPackage(context.packageName)
+        ?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE) }
+
 /** Like the buttons of the player. */
 private const val SYSTEM_SKIP_MS = 10_000L
+
+/** For the next video while the screen is off. */
+private const val MAX_LOADING_MS = 60_000L
 
 @OptIn(UnstableApi::class)
 class Media3PlayerHandle(
@@ -80,20 +97,38 @@ class Media3PlayerHandle(
         .setTrackSelector(DefaultTrackSelector(context, trackSelectionParameters))
         .setAudioAttributes(audioAttributes, true)
         .setHandleAudioBecomingNoisy(true)
+        // Only the sound plays while the screen is off.
+        .setWakeMode(C.WAKE_MODE_NETWORK)
         .setSeekBackIncrementMs(SYSTEM_SKIP_MS)
         .setSeekForwardIncrementMs(SYSTEM_SKIP_MS)
         // A long call is no error.
         .setStuckSuppressedDetectionTimeoutMs(Int.MAX_VALUE)
         .build()
 
+    /** The settings can't be opened while the player exists. */
+    internal val leaveAction = client.playbackPreferences.findLeaveAction(context.findSupportedLeaveActions())
+
     override val isInPictureInPicture = MutableStateFlow(false)
+    override val isInBackground = MutableStateFlow(false)
+
+    internal var metadata: MediaMetadata = MediaMetadata.EMPTY
+        private set
 
     private val sessionPlayer = SessionPlayer(this)
 
     // The IDs of all sessions in the process have to differ, and two players can exist for a moment.
-    private val mediaSession = MediaSession.Builder(context, sessionPlayer).setId(UUID.randomUUID().toString()).build()
+    private val mediaSession = MediaSession
+        .Builder(context, sessionPlayer)
+        .setId(UUID.randomUUID().toString())
+        .apply { findAppIntent(context)?.let(::setSessionActivity) }
+        .build()
 
-    private var metadata = MediaMetadata.EMPTY
+    private val serviceConnection = if (leaveAction == LeaveAction.SOUND) PlaybackService.connect(context, mediaSession) else null
+
+    private val loadingLock = context
+        .getSystemService(PowerManager::class.java)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "anystream:loading")
+        .apply { setReferenceCounted(false) }
 
     private var updateStateJob: Job? = null
 
@@ -103,6 +138,10 @@ class Media3PlayerHandle(
 
     init {
         player.addListener(PlayerListener())
+        isLoadingInBackground
+            .onEach { if (it) loadingLock.acquire(MAX_LOADING_MS) else loadingLock.release() }
+            .launchIn(scope)
+        combine(stateFlow, playWhenReadyFlow) { _, _ -> sessionPlayer.update() }.launchIn(scope)
     }
 
     private inner class PlayerListener : Player.Listener {
@@ -133,6 +172,11 @@ class Media3PlayerHandle(
             reason: Int,
         ) {
             emitPlayWhenReady(playWhenReady)
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            // Undone for sound that a receiver decodes.
+            emitSpeed(playbackParameters.speed)
         }
 
         override fun onPlaybackSuppressionReasonChanged(reason: Int) {
@@ -194,7 +238,8 @@ class Media3PlayerHandle(
 
     private fun confirmIfPlaying() {
         val source = source ?: return
-        val showsVideo = hasRenderedFrame || !source.hasVideo
+        // The picture is checked once the user is back.
+        val showsVideo = hasRenderedFrame || !source.hasVideo || isInBackground.value
         if (player.playbackState == Player.STATE_READY && playsExpectedTracks && showsVideo) confirmPlayback()
     }
 
@@ -220,20 +265,32 @@ class Media3PlayerHandle(
         emitProgress(position)
     }
 
-    /** Pauses once the player can't be seen anymore, and the system can't start it again until then. */
+    /**
+     * Once the player can't be seen anymore it continues without the picture, if the user wants that.
+     * Otherwise it pauses, and the system can't start it again until then.
+     */
     internal fun setVisible(isVisible: Boolean) {
-        sessionPlayer.isEnabled = isVisible
-        if (!isVisible) pause()
+        val playsSound = !isVisible && leaveAction == LeaveAction.SOUND && source?.hasAudio != false
+        isInBackground.value = playsSound
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, playsSound)
+            .build()
+        if (isVisible && source?.hasVideo == true && !hasRenderedFrame) checkPlaybackAgain()
+        sessionPlayer.isEnabled = isVisible || playsSound
+        if (!isVisible && !playsSound) pause()
     }
 
+    override fun applySpeed(speed: Float) = player.setPlaybackSpeed(speed)
+
     override fun setNowPlaying(nowPlaying: PlayerHandle.NowPlaying?) {
-        sessionPlayer.nowPlaying = nowPlaying
         metadata = MediaMetadata
             .Builder()
             .setTitle(nowPlaying?.title)
             .setArtist(nowPlaying?.subtitle)
             .setArtworkUri(nowPlaying?.artworkUrl?.toUri())
             .build()
+        sessionPlayer.nowPlaying = nowPlaying
         val mediaItem = player.currentMediaItem ?: return
         if (mediaItem.mediaMetadata != metadata) {
             player.replaceMediaItem(0, mediaItem.buildUpon().setMediaMetadata(metadata).build())
@@ -274,12 +331,15 @@ class Media3PlayerHandle(
         updateStateJob?.cancel()
         source = null
         player.stop()
-        player.clearMediaItems()
+        // Without any media the service leaves the foreground, and can't return to it from the background.
+        if (!isInBackground.value) player.clearMediaItems()
     }
 
     override fun dispose() {
         super.dispose()
+        serviceConnection?.let { PlaybackService.disconnect(mediaSession, it) }
         mediaSession.release()
         player.release()
+        loadingLock.release()
     }
 }

@@ -23,6 +23,7 @@ import anystream.client.PlayerTracks
 import anystream.client.SeekPreviews
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
+import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
@@ -67,8 +68,10 @@ abstract class BasePlayerHandle(
     private val _playWhenReadyFlow = MutableStateFlow(true)
     private val isInterruptedFlow = MutableStateFlow(false)
     private val _stateFlow = MutableStateFlow(PlayerHandle.State.IDLE)
+    private val _speedFlow = MutableStateFlow(1f)
     private val _errorMessageFlow = MutableStateFlow<String?>(null)
     private val _qualitiesFlow = MutableStateFlow(PlayerHandle.Qualities())
+    private val _nightModeFlow = MutableStateFlow(initialNightMode())
     private val _markersFlow = MutableStateFlow(emptyList<MediaMarker>())
     private val _previewsFlow = MutableStateFlow<SeekPreviews?>(null)
 
@@ -78,6 +81,7 @@ abstract class BasePlayerHandle(
     final override val bufferProgressFlow: StateFlow<Duration> = _bufferProgressFlow.asStateFlow()
     final override val playWhenReadyFlow: StateFlow<Boolean> = _playWhenReadyFlow.asStateFlow()
     final override val stateFlow: StateFlow<PlayerHandle.State> = _stateFlow.asStateFlow()
+    final override val speedFlow: StateFlow<Float> = _speedFlow.asStateFlow()
     final override val errorMessageFlow: StateFlow<String?> = _errorMessageFlow.asStateFlow()
 
     final override val progressPercentFlow: StateFlow<Float> =
@@ -99,6 +103,7 @@ abstract class BasePlayerHandle(
         }.stateIn(scope, SharingStarted.Eagerly, 0f)
 
     final override val qualitiesFlow: StateFlow<PlayerHandle.Qualities> = _qualitiesFlow.asStateFlow()
+    final override val nightModeFlow: StateFlow<Boolean?> = _nightModeFlow.asStateFlow()
     final override val markersFlow: StateFlow<List<MediaMarker>> = _markersFlow.asStateFlow()
     final override val previewsFlow: StateFlow<SeekPreviews?> = _previewsFlow.asStateFlow()
 
@@ -112,6 +117,7 @@ abstract class BasePlayerHandle(
             .visibleCues(
                 positions = progressFlow,
                 isAdvancing = combine(canAdvanceFlow, stateFlow) { canAdvance, state -> canAdvance && state == PlayerHandle.State.READY },
+                speeds = speedFlow,
             ).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     override val canSkipBackward: StateFlow<Boolean> =
@@ -136,6 +142,9 @@ abstract class BasePlayerHandle(
         startPosition: Duration,
     )
 
+    /** Has to be kept for sources that are opened later. */
+    protected abstract fun applySpeed(speed: Float)
+
     /** Stop playing and drop the current media, the player must stay usable. */
     protected abstract fun stopMedia()
 
@@ -147,6 +156,7 @@ abstract class BasePlayerHandle(
             attempts = PlaybackAttempts()
             tracks.reset()
             _qualitiesFlow.value = PlayerHandle.Qualities()
+            _nightModeFlow.value = initialNightMode()
             _markersFlow.value = emptyList()
             previewsJob?.cancel()
             _previewsFlow.value = null
@@ -180,7 +190,20 @@ abstract class BasePlayerHandle(
         }
     }
 
+    final override fun setSpeed(speed: Float) {
+        emitSpeed(speed)
+        applySpeed(speed)
+    }
+
     override val isInPictureInPicture: StateFlow<Boolean> = MutableStateFlow(false)
+
+    override val isInBackground: StateFlow<Boolean> = MutableStateFlow(false)
+
+    /** Nothing is heard then, so the system would suspend the app before the next video starts. */
+    internal val isLoadingInBackground: Flow<Boolean>
+        get() = combine(isInBackground, playWhenReadyFlow, stateFlow) { isInBackground, playWhenReady, state ->
+            isInBackground && playWhenReady && (state == PlayerHandle.State.BUFFERING || state == PlayerHandle.State.ENDED)
+        }.distinctUntilChanged()
 
     override fun setNowPlaying(nowPlaying: PlayerHandle.NowPlaying?) = Unit
 
@@ -193,6 +216,19 @@ abstract class BasePlayerHandle(
             restartSession(mediaLinkId, attempts.forNewVideo())
         }
     }
+
+    final override fun setNightMode(isOn: Boolean) {
+        scope.launch {
+            val mediaLinkId = _mediaLinkIdFlow.value ?: return@launch
+            if (isOn == _nightModeFlow.value) return@launch
+            client.playbackPreferences.isNightModeOn = isOn
+            _nightModeFlow.value = isOn
+            restartSession(mediaLinkId, attempts.forNewVideo())
+        }
+    }
+
+    /** It can be turned off before the server has told what is possible, as starting can fail because of it. */
+    private fun initialNightMode(): Boolean? = true.takeIf { client.playbackPreferences.isNightModeOn }
 
     /** Continue the current media at the same position. */
     private fun restartSession(
@@ -223,6 +259,7 @@ abstract class BasePlayerHandle(
             failedMethod = attempts.failedMethod,
             tracks = tracks.choice,
             quality = client.playbackPreferences.maxQuality,
+            audioMode = AudioMode.NIGHT.takeIf { client.playbackPreferences.isNightModeOn },
         )
         session = newSession
         sessionJob = scope.launch {
@@ -241,12 +278,16 @@ abstract class BasePlayerHandle(
                 emitProgress(startPosition)
                 val source = newSession.source.await()
                 _qualitiesFlow.value = PlayerHandle.Qualities(source.qualities, source.quality, source.originalQuality)
+                _nightModeFlow.value = source.isNightModeOn
                 _markersFlow.value = source.markers
                 source.previewsUrl?.let(::showPreviews)
                 if (!attempts.begin(source, startPosition)) return@launch fail(PLAYBACK_FAILED)
                 tracks.begin(mediaLinkId, newSession.token, source) { progressFlow.value }
                 launch {
-                    attempts.awaitStartTimeout(canAdvanceFlow)
+                    // At the end nothing plays until the user starts it again.
+                    attempts.awaitStartTimeout(
+                        combine(canAdvanceFlow, stateFlow) { canAdvance, state -> canAdvance && state != PlayerHandle.State.ENDED },
+                    )
                     endAttempt(isUnplayable = true, isTimeout = true)
                 }
                 openMedia(source, startPosition)
@@ -285,6 +326,9 @@ abstract class BasePlayerHandle(
      * original files are given up without it. Can be called more than once and from any thread.
      */
     protected fun confirmPlayback() = attempts.confirm()
+
+    /** Has to be called when the user is back after playback was confirmed in the background without a picture. */
+    protected fun checkPlaybackAgain() = attempts.checkAgain(progressFlow.value)
 
     /**
      * End playback and show [message] until the user retries or closes the player.
@@ -379,6 +423,10 @@ abstract class BasePlayerHandle(
 
     protected fun emitPlayWhenReady(playWhenReady: Boolean) {
         _playWhenReadyFlow.update { playWhenReady }
+    }
+
+    protected fun emitSpeed(speed: Float) {
+        _speedFlow.update { speed }
     }
 
     /** While it is true, nothing plays although [playWhenReadyFlow] stays true, for example during a call. */

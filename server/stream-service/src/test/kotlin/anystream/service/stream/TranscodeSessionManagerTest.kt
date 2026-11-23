@@ -135,6 +135,8 @@ class TranscodeSessionManagerTest :
         ): suspend () -> Unit =
             {
                 val manager = TranscodeSessionManager(encoder)
+                // Otherwise the result depends on the disk of this computer.
+                manager.getFreeSpace = { Long.MAX_VALUE }
                 try {
                     withTimeout(20.seconds) { manager.block(encoder) }
                 } finally {
@@ -159,8 +161,9 @@ class TranscodeSessionManagerTest :
             encoder: FakeEncoder,
             last: Int,
             streamPlan: StreamPlan = plan,
+            position: Duration = ZERO,
         ) = coroutineScope {
-            launch { start(streamPlan = streamPlan) }
+            launch { start(position, streamPlan = streamPlan) }
             eventually(5.seconds) { encoder.runs.single().writeUntil(last) }
             eventually(5.seconds) { getSession(sessionId)?.lastTranscodedSegment shouldBe last }
         }
@@ -565,9 +568,17 @@ class TranscodeSessionManagerTest :
 
         test("a segment missing at the end of the file is not waited for") {
             withManager { encoder ->
-                startUntil(encoder, plan.lastSegment - 2)
-                encoder.runs.single().finish()
-                segment(plan.lastSegment).shouldBeNull()
+                // From the beginning it would be too far ahead of the player, which stops the conversion.
+                startUntil(encoder, plan.lastSegment - 2, position = plan.segmentStarts[plan.lastSegment - 4])
+                coroutineScope {
+                    val waiting = async { segment(plan.lastSegment) }
+                    // It is converted again when the first run was over before the request.
+                    eventually(5.seconds) {
+                        encoder.runs.forEach { it.finish() }
+                        waiting.isCompleted shouldBe true
+                    }
+                    waiting.await().shouldBeNull()
+                }
                 getFailure(sessionId).shouldBeNull()
             }()
         }

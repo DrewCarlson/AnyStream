@@ -18,6 +18,7 @@
 package anystream.service.stream
 
 import anystream.models.AudioFormat
+import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
 import anystream.models.DynamicRange
 import anystream.models.PlayableFormat
@@ -214,6 +215,26 @@ class PlaybackChoiceTest :
                 ClientCapabilities(hls = listOf(PlayableFormat(setOf("ts"), listOf(h264), codecs.map { AudioFormat(it) })))
             check(info(video, atmos), PlaybackMethod.HLS_PARTIAL, AUDIO_CODEC, capabilities = clientWith("eac3"))
             check(info(video, atmos), PlaybackMethod.HLS_COPY, capabilities = clientWith("eac3", "eac3_joc"))
+        }
+
+        test("night mode changes only the audio") {
+            fun choose(
+                info: MediaInfo,
+                failed: PlaybackMethod? = null,
+            ) = choosePlayback(info, client, failed, audioMode = AudioMode.NIGHT)
+
+            choose(info(video, audio)).run {
+                method() shouldBe PlaybackMethod.HLS_PARTIAL
+                copyVideo shouldBe true
+                reasons shouldBe setOf(AUDIO_MODE)
+            }
+            choose(info(video, audio.copy(codec = "dts"))).reasons shouldBe setOf(AUDIO_MODE, AUDIO_CODEC)
+            choose(info(video, null)).run {
+                method() shouldBe PlaybackMethod.DIRECT
+                reasons shouldBe emptySet()
+            }
+            choose(info(null, audio)).method() shouldBe PlaybackMethod.HLS_PARTIAL
+            choose(info(video, audio), PlaybackMethod.HLS_PARTIAL).method() shouldBe PlaybackMethod.HLS_FULL
         }
 
         test("a failed method is not chosen again") {

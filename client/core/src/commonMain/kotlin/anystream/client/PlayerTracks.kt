@@ -183,17 +183,24 @@ class PlayerTracks(
         return false
     }
 
-    /** What to show, also between the reported [positions] while [isAdvancing]. */
+    /**
+     * What to show, also between the reported [positions] while [isAdvancing].
+     *
+     * @param speeds how much faster than normal the positions advance.
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun visibleCues(
         positions: Flow<Duration>,
         isAdvancing: Flow<Boolean>,
-    ): Flow<List<SubtitleCue>> =
-        combine(cues, positions, isAdvancing.distinctUntilChanged(), ::Triple)
-            .transformLatest { (cues, position, isAdvancing) ->
+        speeds: Flow<Float>,
+    ): Flow<List<SubtitleCue>> {
+        // Zero while nothing advances.
+        val currentSpeed = combine(isAdvancing, speeds) { advances, speed -> if (advances) speed.toDouble() else 0.0 }
+        return combine(cues, positions, currentSpeed.distinctUntilChanged(), ::Triple)
+            .transformLatest { (cues, position, speed) ->
                 emit(cues.filter { position in it.start..<it.end })
-                if (!isAdvancing) return@transformLatest
-                val end = position + POSITION_INTERVAL
+                if (speed <= 0) return@transformLatest
+                val end = position + POSITION_INTERVAL * speed
                 val changes = cues
                     .flatMap { listOf(it.start, it.end) }
                     .filter { it > position && it < end }
@@ -201,11 +208,12 @@ class PlayerTracks(
                     .sorted()
                 var current = position
                 changes.forEach { change ->
-                    delay(change - current)
+                    delay((change - current) / speed)
                     current = change
                     emit(cues.filter { change in it.start..<it.end })
                 }
             }.distinctUntilChanged()
+    }
 
     private fun remember() {
         val session = session ?: return

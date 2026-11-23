@@ -72,7 +72,7 @@ internal fun PlayerTopBar(
     title: String?,
     isVisible: Boolean,
     isTelevision: Boolean,
-    onShowOptions: (() -> Unit)?,
+    onShowOptions: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -107,14 +107,12 @@ internal fun PlayerTopBar(
                 modifier = Modifier.weight(1f),
             )
 
-            onShowOptions?.let {
-                PlayerButton(
-                    icon = rememberVectorPainter(Icons.Rounded.Settings),
-                    name = PLAYBACK_OPTIONS,
-                    onClick = it,
-                    iconSize = 32.dp,
-                )
-            }
+            PlayerButton(
+                icon = rememberVectorPainter(Icons.Rounded.Settings),
+                name = PLAYBACK_OPTIONS,
+                onClick = onShowOptions,
+                iconSize = 32.dp,
+            )
 
             PlayerButton(
                 icon = rememberVectorPainter(Icons.Rounded.Close),

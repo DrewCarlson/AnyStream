@@ -17,6 +17,8 @@
  */
 package anystream.ui.video
 
+import anystream.client.LeaveAction
+import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,12 +34,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.AVFAudio.*
 import platform.AVFoundation.externalPlaybackActive
+import platform.AVKit.AVPictureInPictureController
+import platform.AVKit.AVPictureInPictureControllerDelegateProtocol
 import platform.Foundation.*
 import platform.MediaPlayer.*
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 import platform.UIKit.UIApplicationState
+import platform.UIKit.UIApplicationWillEnterForegroundNotification
+import platform.UIKit.UIBackgroundTaskInvalid
 import platform.UIKit.UIImage
+import platform.darwin.NSObject
 import platform.darwin.NSObjectProtocol
 import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.ZERO
@@ -63,10 +70,23 @@ internal class AvPlayerSystem(
     private val commandTargets = mutableListOf<Pair<MPRemoteCommand, Any?>>()
     private val observers = mutableListOf<NSObjectProtocol>()
 
+    private val isAppVisible: Boolean
+        get() = UIApplication.sharedApplication.applicationState != UIApplicationState.UIApplicationStateBackground
+
     // AirPlay continues on the other device.
-    private val canPlay: Boolean
-        get() = handle.player.externalPlaybackActive ||
-            UIApplication.sharedApplication.applicationState != UIApplicationState.UIApplicationStateBackground
+    private val canPlay: Boolean get() = handle.player.externalPlaybackActive || handle.isInBackground.value || isAppVisible
+
+    // Only keeps a weak reference.
+    private val pictureInPictureDelegate = PictureInPictureDelegate(::onSmallWindow)
+    private val pictureInPicture = handle.leaveAction
+        .takeIf { it == LeaveAction.PICTURE_IN_PICTURE }
+        ?.let { AVPictureInPictureController(playerLayer = handle.playerLayer) }
+        ?.apply {
+            delegate = pictureInPictureDelegate
+            canStartPictureInPictureAutomaticallyFromInline = true
+        }
+
+    private var loadingTask = UIBackgroundTaskInvalid
 
     /** At the end [PlayerHandle.playWhenReadyFlow] is still true. */
     private val isPlaying: Boolean
@@ -80,12 +100,49 @@ internal class AvPlayerSystem(
             // Headphones were disconnected.
             if (reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) handle.pause()
         }
-        observe(UIApplicationDidEnterBackgroundNotification) {
-            interruptions.cancel()
-            if (!canPlay) handle.pause()
+        observe(UIApplicationDidEnterBackgroundNotification) { leave() }
+        observe(UIApplicationWillEnterForegroundNotification) {
+            handle.isInBackground.value = false
+            handle.playerLayer.player = handle.player
+            pictureInPicture?.stopPictureInPicture()
         }
+        keepLoading()
         addCommands()
         showNowPlaying()
+    }
+
+    /** Nobody sees the player anymore, except in the small window. */
+    private fun leave() {
+        val continues = handle.leaveAction == LeaveAction.SOUND || handle.isInPictureInPicture.value
+        handle.isInBackground.value = continues
+        // The system pauses players that show a picture.
+        if (handle.leaveAction == LeaveAction.SOUND) handle.playerLayer.player = null
+        if (!continues) cancelResume()
+        if (!canPlay) handle.pause()
+    }
+
+    private fun onSmallWindow(isOpen: Boolean) {
+        handle.isInPictureInPicture.value = isOpen
+        if (isAppVisible) return
+        leave()
+        // It opens only for a playing video, but that can be after it was paused for leaving the app.
+        if (isOpen) handle.play()
+    }
+
+    private fun keepLoading() {
+        handle.isLoadingInBackground
+            .onEach { isLoading ->
+                endLoadingTask()
+                if (isLoading) {
+                    loadingTask = UIApplication.sharedApplication.beginBackgroundTaskWithExpirationHandler(::endLoadingTask)
+                }
+            }.launchIn(scope)
+    }
+
+    private fun endLoadingTask() {
+        if (loadingTask == UIBackgroundTaskInvalid) return
+        UIApplication.sharedApplication.endBackgroundTask(loadingTask)
+        loadingTask = UIBackgroundTaskInvalid
     }
 
     private fun observe(
@@ -97,12 +154,15 @@ internal class AvPlayerSystem(
         }
     }
 
+    /** Paused for another reason, so it doesn't continue by itself when an interruption ends. */
+    fun cancelResume() = interruptions.cancel()
+
     private fun onInterruption(info: Map<Any?, *>) {
         val type = (info[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.unsignedLongValue ?: return
         val options = (info[AVAudioSessionInterruptionOptionKey] as? NSNumber)?.unsignedLongValue ?: 0uL
         when (interruptions.onInterruption(type, options, isPlaying)) {
             true -> if (canPlay) handle.play()
-            false -> handle.pause()
+            false -> handle.pauseForInterruption()
             null -> Unit
         }
     }
@@ -173,7 +233,8 @@ internal class AvPlayerSystem(
                 put(MPNowPlayingInfoPropertyMediaType, MPNowPlayingInfoMediaTypeVideo)
                 put(MPMediaItemPropertyTitle, media.title)
                 put(MPNowPlayingInfoPropertyElapsedPlaybackTime, handle.progressFlow.value.toDouble(SECONDS))
-                put(MPNowPlayingInfoPropertyPlaybackRate, if (isAdvancing) 1.0 else 0.0)
+                put(MPNowPlayingInfoPropertyPlaybackRate, if (isAdvancing) handle.speedFlow.value.toDouble() else 0.0)
+                put(MPNowPlayingInfoPropertyDefaultPlaybackRate, handle.speedFlow.value.toDouble())
                 val duration = handle.durationFlow.value
                 if (duration > ZERO) put(MPMediaItemPropertyPlaybackDuration, duration.toDouble(SECONDS))
                 media.subtitle?.let { put(MPMediaItemPropertyArtist, it) }
@@ -196,6 +257,8 @@ internal class AvPlayerSystem(
     }
 
     fun release() {
+        pictureInPicture?.stopPictureInPicture()
+        endLoadingTask()
         observers.forEach(NSNotificationCenter.defaultCenter::removeObserver)
         commandTargets.forEach { (command, target) -> command.removeTarget(target) }
         if (activeSystem !== this) return
@@ -204,6 +267,33 @@ internal class AvPlayerSystem(
         // Music that was playing before continues.
         AVAudioSession.sharedInstance().setActive(false, AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, null)
     }
+}
+
+private class PictureInPictureDelegate(
+    private val onChange: (isOpen: Boolean) -> Unit,
+) : NSObject(),
+    AVPictureInPictureControllerDelegateProtocol {
+    override fun pictureInPictureControllerWillStartPictureInPicture(pictureInPictureController: AVPictureInPictureController) =
+        onChange(true)
+
+    @ObjCSignatureOverride
+    override fun pictureInPictureController(
+        pictureInPictureController: AVPictureInPictureController,
+        failedToStartPictureInPictureWithError: NSError,
+    ) {
+        println("[player] the small window can't be opened: $failedToStartPictureInPictureWithError")
+        onChange(false)
+    }
+
+    override fun pictureInPictureControllerDidStopPictureInPicture(pictureInPictureController: AVPictureInPictureController) =
+        onChange(false)
+
+    /** The player is still on the screen of the app. */
+    @ObjCSignatureOverride
+    override fun pictureInPictureController(
+        pictureInPictureController: AVPictureInPictureController,
+        restoreUserInterfaceForPictureInPictureStopWithCompletionHandler: (Boolean) -> Unit,
+    ) = restoreUserInterfaceForPictureInPictureStopWithCompletionHandler(true)
 }
 
 /** The controls work without a picture. */

@@ -20,6 +20,7 @@ package anystream.ui.video
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.Futures
@@ -46,14 +47,38 @@ internal class SessionPlayer(
             invalidateState()
         }
 
+    /** Has to be called when the state of [handle] changes, only changes of its player are noticed. */
+    fun update() = invalidateState()
+
     override fun getState(): State {
-        val state = super.getState()
+        val state = super.getState().let { if (isLoadingFirstMedia()) it.withPlaceholder() else it }
         val allowed = findSessionCommands(isEnabled, nowPlaying)
         val commands = Player.Commands
             .Builder()
             .apply { allowed.filter { state.availableCommands.contains(it) || it in EPISODE_COMMANDS }.forEach(::add) }
             .build()
         return state.buildUpon().setAvailableCommands(commands).build()
+    }
+
+    private fun isLoadingFirstMedia() = handle.stateFlow.value == PlayerHandle.State.BUFFERING && handle.player.mediaItemCount == 0
+
+    /** The service can only move to the foreground with something to play, and only while the app is visible. */
+    private fun State.withPlaceholder(): State {
+        val item = MediaItem.Builder().setMediaMetadata(handle.metadata).build()
+        return buildUpon()
+            .setPlaylist(
+                listOf(
+                    MediaItemData
+                        .Builder("loading")
+                        .setMediaItem(item)
+                        .setIsPlaceholder(true)
+                        .build(),
+                ),
+            ).setPlaybackState(Player.STATE_BUFFERING)
+            .setPlayWhenReady(handle.playWhenReadyFlow.value, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            // Of the previous attempt
+            .setPlayerError(null)
+            .build()
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {

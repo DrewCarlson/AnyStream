@@ -81,6 +81,8 @@ import kotlin.time.Duration
  * Offers to skip an intro, recap or credits, or [next] at the end of what [playerHandle] plays, which starts
  * unless the user objects. It has to be created again for everything that is played.
  *
+ * @param nextOffer belongs to what is played, like the prompt.
+ * @param startsNext whether [next] may start by itself.
  * @param isBlocked while something else needs the attention of the user.
  * @param onSkip has to seek to this position.
  * @param isTelevision then it takes the focus, unless the user is somewhere in the controls.
@@ -90,6 +92,8 @@ internal fun PlayerPrompt(
     playerHandle: PlayerHandle,
     mediaLinkId: MediaLinkId,
     next: UpNext?,
+    nextOffer: NextEpisodeOffer,
+    startsNext: Boolean,
     isBlocked: Boolean,
     isInPictureInPicture: Boolean,
     areControlsVisible: Boolean,
@@ -99,7 +103,6 @@ internal fun PlayerPrompt(
     onPlayNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val nextOffer = remember { NextEpisodeOffer() }
     val skipOffer = remember { SkipOffer() }
     val currentNext by rememberUpdatedState(next)
     val currentAreControlsVisible by rememberUpdatedState(areControlsVisible)
@@ -121,7 +124,7 @@ internal fun PlayerPrompt(
     val isInForeground = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     val offered = next?.takeIf { nextOffer.isVisible && !isBlocked }
     val skipped = skipOffer.marker?.takeIf { offered == null && !isBlocked }
-    val isCountingDown = offered != null && playerState == PlayerHandle.State.ENDED && isPlaying && isInForeground
+    val isCountingDown = offered != null && startsNext && playerState == PlayerHandle.State.ENDED && isPlaying && isInForeground
     val currentOnPlay by rememberUpdatedState(onPlayNext)
     LaunchedEffect(isCountingDown) {
         if (isCountingDown) {

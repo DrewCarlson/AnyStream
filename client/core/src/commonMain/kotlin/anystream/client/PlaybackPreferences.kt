@@ -20,6 +20,8 @@ package anystream.client
 import anystream.models.VideoQuality
 
 private const val MAX_QUALITY_KEY = "MAX_QUALITY"
+private const val NIGHT_MODE_KEY = "NIGHT_MODE"
+private const val LEAVE_ACTION_KEY = "LEAVE_ACTION"
 
 private val MAX_QUALITIES = listOf(
     VideoQuality(2160, 20_000_000),
@@ -30,7 +32,10 @@ private val MAX_QUALITIES = listOf(
     VideoQuality(360, 700_000),
 )
 
-/** What the user prefers on this device, as networks and screens differ. */
+/** What happens to a playing video when the user leaves the app. */
+enum class LeaveAction { PICTURE_IN_PICTURE, SOUND, PAUSE }
+
+/** What the user prefers on this device, as networks, screens and rooms differ. */
 class PlaybackPreferences(
     private val dataStore: SessionDataStore,
 ) {
@@ -50,6 +55,19 @@ class PlaybackPreferences(
                 dataStore.write(MAX_QUALITY_KEY, json.encodeToString(value))
             }
         }
+
+    var isNightModeOn: Boolean
+        get() = dataStore.read(NIGHT_MODE_KEY).toBoolean()
+        set(value) = dataStore.write(NIGHT_MODE_KEY, value.toString())
+
+    var leaveAction: LeaveAction
+        get() = dataStore.read(LEAVE_ACTION_KEY).let { value ->
+            LeaveAction.entries.find { it.name == value } ?: LeaveAction.PICTURE_IN_PICTURE
+        }
+        set(value) = dataStore.write(LEAVE_ACTION_KEY, value.name)
+
+    /** Pauses when this device can't do what was chosen. */
+    fun findLeaveAction(supported: List<LeaveAction>): LeaveAction = leaveAction.takeIf(supported::contains) ?: LeaveAction.PAUSE
 }
 
 /** Best first. [stored] can be another one, as the player offers what fits the file. */

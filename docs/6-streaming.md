@@ -14,7 +14,7 @@ file and uses the first method that fits:
 2. **Direct Stream** -- The video and audio are kept but repackaged as HLS, for example because a browser can't
    open the file's container.
 3. **Partial Transcode** -- Either the video or the audio is transcoded, the other one is kept.
-4. **Full Transcode** -- Both are transcoded, to H.264 video and stereo AAC audio.
+4. **Full Transcode** -- Both are transcoded, to H.264 video and AAC audio in [stereo or 5.1](#surround-sound).
 
 Players sometimes report a format they can't play after all. When a player shows no picture, has no sound or
 reports an error, it continues with the next method at the same position.
@@ -37,17 +37,17 @@ reported last is the one that is remembered.
 
 Media plays in its original quality unless you choose less in the options of the player. The choice is a maximum:
 smaller files still play unchanged, and nothing is made larger. It is remembered on the device you chose it on, so
-your phone can use less than your TV. In the web app it can also be set in **Settings > Playback**.
+your phone can use less than your TV. It can also be set in **Settings > Playback** of the web app and in
+**Profile > Playback** of the other apps.
 
 A lower quality is always transcoded, which needs more from the server than the original. HDR video that has to be
 converted for a device is delivered in 1080p, unless you choose 4K.
 
 ## Audio and Subtitles
 
-Choose another audio track or subtitles with the subtitle button in the player. Your choice is remembered for the
-movie or the whole show. For everything else, set your languages in **Settings > Playback** of the web app: which
-audio you prefer, and whether subtitles are shown never, only for foreign parts, when the audio is in another
-language, or always.
+Choose another audio track or subtitles in the options of the player. Your choice is remembered for the movie or the
+whole show. For everything else, set your languages in **Settings > Playback** or **Profile > Playback**: which audio you
+prefer, and whether subtitles are shown never, only for foreign parts, when the audio is in another language, or always.
 
 These subtitles can be shown:
 
@@ -77,6 +77,27 @@ Because of this, text subtitles in any of your languages are preferred. Without 
 themselves when your settings ask for full subtitles. Those for foreign parts are only used when the video is
 transcoded anyway. One that you choose yourself is remembered like all others, but other episodes use text if they have
 it in the same language.
+
+## Surround Sound
+
+Audio that your device can't play, such as DTS or TrueHD on most devices, is transcoded:
+
+- **To 5.1** when your device tells that it can be heard: Android devices that are connected to a receiver by HDMI or
+  USB, iOS devices and browsers with surround speakers, and headphones with spatial audio in the Android and iOS apps.
+- **To stereo** everywhere else. Speech is louder than in usual stereo mixes, compared to music and effects.
+
+With a [quality](#quality) below 3 Mbps audio is always transcoded to stereo. A television that forwards the sound to a
+receiver over ARC usually only accepts stereo from apps, unless it can play the original audio. The same goes for a
+television that accepts surround sound only as Dolby Digital: transcoded audio is stereo there. What is connected is
+checked when playback starts, so start again after you connected something else.
+
+### Night Mode
+
+Turn on **Night mode** in the options of the player to watch at a low volume: quiet speech gets louder and loud effects
+get quieter. It is remembered on the device until you turn it off.
+
+The audio is always transcoded then, while the video is kept if possible. Formats that can't be repackaged, such as VP9
+and AV1, are transcoded too.
 
 ## Supported Codecs
 
@@ -158,8 +179,9 @@ AnyStream tracks your playback position so you can resume where you left off. Pl
 and the media is marked as watched. TV shows then continue with the next episode.
 
 Near the end of an episode the player offers the next one that has a file, and starts it 10 seconds after the end
-unless you dismiss it. Nothing starts by itself while the player is paused or in the background. The buttons next to
-the playback controls skip to the previous and next episode.
+unless you dismiss it. Nothing starts by itself while the player is paused or in the background, except when you let phones
+[continue in the background](#playing-on-phones-and-tablets). The buttons next to the playback controls skip to the
+previous and next episode.
 
 ## Pictures While Seeking
 
@@ -185,19 +207,36 @@ a part, and whenever the controls are visible. Nothing is skipped by itself.
 Chapters at unusual positions are ignored, like an intro in the second half. When nothing follows the credits of an
 episode, the next episode is offered instead.
 
+## Speed and Sleep Timer
+
+The options of the player have a **speed** from half to double, which keeps the pitch of voices. It is kept for the
+next episode, everything else starts at the normal speed. Transcoding has to be faster for a higher speed, too. A receiver
+that decodes the sound itself only plays at the normal speed.
+
+The **sleep timer** pauses the player after 15 to 60 minutes or at the end of the video, and no other episode starts then.
+It keeps running when one episode follows the other, and is gone when you close the player.
+
 ## Playing on Phones and Tablets
 
 The Android and iOS apps share the sound with your other apps:
 
 - Starting a video pauses music, and starting music in another app pauses the video.
-- Calls and alarms pause the video. It continues afterwards if the app is still open.
+- Calls and alarms pause the video. It continues afterwards if the app is still open, unless it was
+  paused in the meantime, for example by the sleep timer.
 - Disconnecting headphones pauses the video.
 - The buttons of headphones control the player, and so do the lock screen and the Control Center on iOS. Skipping to
   the next or previous episode works there too.
 
-Leaving the app or turning off the screen pauses the video, and it stays paused until you start it again. On Android 8
-and newer, except on TVs, the video continues in a small window instead when you leave the app while it plays. Closing
-the window pauses it, and the next episode starts there too. If you don't want the window, turn off picture-in-picture for AnyStream in the settings of Android.
+Choose what happens to a playing video when you leave the app in **Profile > Playback > When leaving the app**:
+
+- **Continue in a small window** is the default on Android 8 and newer and on iPhones. Closing the window or turning off
+  the screen pauses the video. On iPhones, text subtitles are not visible in the window.
+- **Continue with the sound only** also works while the screen is off, with controls in the notifications and on the lock
+  screen. The picture returns when you open the app again.
+- **Pause** keeps it paused until you start it again.
+
+With the first two the next episode starts as well. With the sound only it starts at once, as nobody could dismiss it.
+TVs always pause when you leave the app.
 
 ## Active Sessions
 

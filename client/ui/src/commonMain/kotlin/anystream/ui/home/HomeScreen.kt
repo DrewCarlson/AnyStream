@@ -21,6 +21,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -210,8 +211,17 @@ private fun CardSection(
         // A button between the rows would be in the way of a remote control.
         onCtaClick = onLibraryClick.takeUnless { isTelevision },
     )
+    val listState = rememberLazyListState()
+    val firstId = section.cards.firstOrNull()?.metadataId
+    var shownFirstId by remember { mutableStateOf(firstId) }
+    SideEffect {
+        // The row follows the card at its start, which would leave a new first card out of sight.
+        if (shownFirstId != firstId && listState.firstVisibleItemIndex == 0) listState.requestScrollToItem(0)
+        shownFirstId = firstId
+    }
     LazyRow(
         modifier = Modifier.focusRestorer(),
+        state = listState,
         horizontalArrangement = Arrangement.spacedBy(if (isWide) 16.dp else 12.dp),
         contentPadding = PaddingValues(start = 16.dp, end = screenEndMargin),
     ) {

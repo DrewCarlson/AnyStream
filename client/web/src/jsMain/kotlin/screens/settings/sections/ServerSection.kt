@@ -259,6 +259,7 @@ internal fun reasonsLabel(reasons: Set<PlaybackReason>): String =
                 PlaybackReason.AUDIO_PROFILE -> "audio profile"
                 PlaybackReason.AUDIO_CHANNELS -> "audio channels"
                 PlaybackReason.AUDIO_TRACK -> "chosen audio track"
+                PlaybackReason.AUDIO_MODE -> "night mode"
                 PlaybackReason.KEYFRAMES -> "too few keyframes"
                 PlaybackReason.QUALITY -> "quality chosen by the user"
                 PlaybackReason.SUBTITLES -> "image subtitles"

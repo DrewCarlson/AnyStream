@@ -60,6 +60,7 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+        UIBackgroundModes: [audio]
         UIUserInterfaceStyle: Dark
         UIViewControllerBasedStatusBarAppearance: true
         #UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

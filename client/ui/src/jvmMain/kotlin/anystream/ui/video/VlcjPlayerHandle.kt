@@ -122,6 +122,10 @@ class VlcjPlayerHandle(
         }
     }
 
+    override fun applySpeed(speed: Float) {
+        mediaPlayer.controls().setRate(speed)
+    }
+
     override suspend fun capabilities() = vlcjCapabilities()
 
     override suspend fun openMedia(
@@ -138,6 +142,7 @@ class VlcjPlayerHandle(
             audioTrack?.let { ":audio-track=$it" },
         )
         check(mediaPlayer.media().prepare(source.url, *options.toTypedArray()))
+        applySpeed(speedFlow.value)
         tracksJob = scope.launch { awaitTracks(source, audioTrack) }
         if (playWhenReadyFlow.value) {
             mediaPlayer.controls().play()

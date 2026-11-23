@@ -1,0 +1,153 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.screens
+
+import androidx.compose.runtime.Composition
+import anystream.FakeApp
+import anystream.FakeRouter
+import anystream.FakeServer
+import anystream.all
+import anystream.answerLikeSafari
+import anystream.client.json
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.PlaybackMethod
+import anystream.models.PlaybackSource
+import anystream.models.PlaybackState
+import anystream.models.PlaybackStateId
+import anystream.models.UserId
+import anystream.models.VideoQuality
+import anystream.settle
+import anystream.waitUntil
+import io.ktor.websocket.Frame
+import kotlinx.browser.document
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.TestResult
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLMediaElement
+import org.w3c.dom.events.Event
+import kotlin.js.Promise
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
+
+class PlayerScreenTest {
+    private val root = document.createElement("div").also { document.body!!.appendChild(it) }
+    private val server = FakeServer()
+    private val mediaPrototype = js("HTMLMediaElement.prototype")
+    private val originalPlay = mediaPrototype.play
+    private var plays = 0
+    private var composition: Composition? = null
+
+    private val state = PlaybackState(
+        id = PlaybackStateId("token"),
+        mediaLinkId = MediaLinkId("link"),
+        metadataId = MetadataId("movie"),
+        userId = UserId("user"),
+        position = ZERO,
+        runtime = 1.hours,
+        createdAt = Instant.fromEpochSeconds(0),
+        updatedAt = Instant.fromEpochSeconds(0),
+    )
+    private val source = PlaybackSource(
+        url = "/video.mp4",
+        mimeType = "video/mp4",
+        method = PlaybackMethod.DIRECT,
+        qualities = listOf(VideoQuality(720, 3_000_000)),
+    )
+
+    @BeforeTest
+    fun prepareBrowser() {
+        answerLikeSafari()
+        mediaPrototype.play = {
+            plays += 1
+            Promise.resolve(Unit)
+        }
+    }
+
+    @AfterTest
+    fun cleanUp() {
+        composition?.dispose()
+        mediaPrototype.play = originalPlay
+        root.remove()
+    }
+
+    private fun buttons(text: String): List<HTMLElement> = root.all("button").filter { text in it.textContent.orEmpty() }
+
+    private suspend fun click(text: String) {
+        waitUntil { buttons(text).isNotEmpty() }
+        buttons(text).first().click()
+    }
+
+    private suspend fun openOptions() {
+        waitUntil { document.getElementById(PLAYER_MENU_BUTTON) != null }
+        (document.getElementById(PLAYER_MENU_BUTTON) as HTMLElement).click()
+    }
+
+    /** The sleep timer pauses the video, then the server can't be reached for a moment. */
+    private fun checkPlaysAfter(action: suspend () -> Unit): TestResult =
+        runTest {
+            val failure = CompletableDeferred<Unit>()
+            server.onPlayback = {
+                val reply = json.encodeToJsonElement(state).jsonObject + ("source" to json.encodeToJsonElement(source))
+                incoming.send(Frame.Text(JsonObject(reply).toString()))
+                if (failure.isActive) {
+                    failure.await()
+                    incoming.close()
+                }
+            }
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) { PlayerScreen(MediaLinkId("link")) }
+            }
+            waitUntil { plays > 0 }
+            openOptions()
+            click("At the end of the video")
+            val video = root.querySelector("video") as HTMLMediaElement
+            js("Object").defineProperty(video, "ended", js("({ value: true })"))
+            video.dispatchEvent(Event("pause"))
+            // The timer is off again.
+            waitUntil { root.all("[aria-label='Sleep timer'] [aria-checked=true]").singleOrNull()?.textContent == "Off" }
+            openOptions()
+            failure.complete(Unit)
+            waitUntil { buttons("Retry").isNotEmpty() }
+
+            plays = 0
+            action()
+            settle(500)
+            assertEquals(1, plays)
+        }
+
+    @Test
+    fun playsAgainAfterTheSleepTimerAndAnError() = checkPlaysAfter { click("Retry") }
+
+    @Test
+    fun playsWithAnotherQualityAfterTheSleepTimerAndAnError() =
+        checkPlaysAfter {
+            click(PLAYER_MENU)
+            click("720p")
+        }
+}

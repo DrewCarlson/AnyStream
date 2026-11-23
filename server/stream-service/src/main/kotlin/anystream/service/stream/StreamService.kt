@@ -196,6 +196,7 @@ class StreamService(
                 hasVideo = info.video != null,
                 hasAudio = info.audio != null,
                 audioTrack = info.audio?.position,
+                audioMode = request.audioMode.takeIf { info.audio != null },
                 tracks = tracks,
                 qualities = qualities,
                 mediaFile = MediaFile(file, info, titleId),
@@ -240,7 +241,15 @@ class StreamService(
     ): StreamPlan? {
         val capabilities = request.toCapabilities()
         val burned = subtitle?.takeIf { it.isImage }?.let { mediaFileProbe.findImageSubtitle(file, info, it) }
-        if (choosePlayback(info, capabilities, request.failedMethod, quality, burnsSubtitle = burned != null).isDirect) return null
+        val choice = choosePlayback(
+            info = info,
+            capabilities = capabilities,
+            failedMethod = request.failedMethod,
+            quality = quality,
+            burnsSubtitle = burned != null,
+            audioMode = request.audioMode,
+        )
+        if (choice.isDirect) return null
         return createStreamPlan(
             info = info,
             capabilities = capabilities,
@@ -249,6 +258,7 @@ class StreamService(
             quality = quality,
             ceiling = request.quality?.bitrate,
             subtitle = burned,
+            audioMode = request.audioMode,
         ) {
             mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
         }

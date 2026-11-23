@@ -48,9 +48,18 @@ data class PlaybackSource(
     val quality: VideoQuality? = null,
     /** Null when the size or bandwidth of the file isn't known. */
     val originalQuality: VideoQuality? = null,
+    /** What can be chosen instead of the original sound, empty for older servers and without audio. */
+    @Serializable(with = AudioModesSerializer::class)
+    val audioModes: Set<AudioMode> = emptySet(),
+    /** One of [audioModes], null for the original sound. */
+    @Serializable(with = AudioModeSerializer::class)
+    val audioMode: AudioMode? = null,
     /** Pictures for seeking in the BIF format, null when there are none. */
     val previewsUrl: String? = null,
     /** In the order of their start, empty for older servers. */
     @Serializable(with = MediaMarkersSerializer::class)
     val markers: List<MediaMarker> = emptyList(),
-)
+) {
+    /** Null when it can't be changed. */
+    val isNightModeOn: Boolean? get() = if (AudioMode.NIGHT in audioModes) audioMode == AudioMode.NIGHT else null
+}

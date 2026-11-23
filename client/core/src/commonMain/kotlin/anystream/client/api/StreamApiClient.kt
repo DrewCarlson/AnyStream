@@ -19,6 +19,7 @@ package anystream.client.api
 
 import anystream.client.SeekPreviews
 import anystream.client.json
+import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
 import anystream.models.PlaybackMethod
@@ -120,6 +121,7 @@ class StreamApiClient(
         failedMethod: PlaybackMethod? = null,
         tracks: TrackChoice? = null,
         quality: VideoQuality? = null,
+        audioMode: AudioMode? = null,
     ): PlaybackSessionHandle {
         val initialState = CompletableDeferred<PlaybackState>()
         val source = CompletableDeferred<PlaybackSource>()
@@ -135,7 +137,7 @@ class StreamApiClient(
                 if (!initialState.isCompleted) connection.cancel()
             }
             try {
-                val request = createRequest(capabilities(), replaces, failedMethod, tracks, quality)
+                val request = createRequest(capabilities(), replaces, failedMethod, tracks, quality, audioMode)
                 core.http.wss(path = "/api/ws/stream/${mediaLinkId.value}/state") {
                     send(core.sessionManager.fetchToken()!!)
                     sendSerialized(request)
@@ -189,6 +191,7 @@ class StreamApiClient(
         failedMethod: PlaybackMethod?,
         tracks: TrackChoice?,
         quality: VideoQuality?,
+        audioMode: AudioMode?,
     ) = PlaybackRequest(
         supportedVideoCodecs = capabilities.hls
             .flatMap { it.video }
@@ -204,6 +207,7 @@ class StreamApiClient(
         tracks = tracks,
         quality = quality,
         burnsSubtitles = true,
+        audioMode = audioMode,
     )
 
     private fun PlaybackSource.withAbsoluteUrls(): PlaybackSource {

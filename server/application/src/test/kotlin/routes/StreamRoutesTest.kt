@@ -22,6 +22,7 @@ import anystream.db.TitleTracks
 import anystream.jobs.PreviewStore
 import anystream.json
 import anystream.models.AudioFormat
+import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
@@ -383,6 +384,7 @@ class StreamRoutesTest :
                             SUBTITLES[1],
                         ),
                         subtitleTrack = "embedded-1",
+                        audioModes = setOf(AudioMode.NIGHT),
                         markers = listOf(MediaMarker(MediaMarkerType.CREDITS, 8.seconds, 12.seconds, "Credits")),
                     )
                 source.url shouldBe "/api/stream/link/hls/playlist.m3u8?token=${reply.getValue("id").jsonPrimitive.content}"
@@ -431,6 +433,15 @@ class StreamRoutesTest :
                     source.qualities.map { it.height } shouldBe heights
                     source.quality shouldBe chosen
                     source.originalQuality shouldBe VideoQuality(1080, 9_000_000)
+                }
+            }
+        }
+
+        test("a player knows how the sound is changed") {
+            mapOf("NIGHT" to AudioMode.NIGHT, "KARAOKE" to null).forEach { (name, expected) ->
+                withSocket(startMessage = """{"audioMode":"$name"}""") { _, socket ->
+                    val reply = json.parseToJsonElement((socket.incoming.receive() as Frame.Text).readText()).jsonObject
+                    json.decodeFromJsonElement<PlaybackSource>(reply.getValue("source")).audioMode shouldBe expected
                 }
             }
         }

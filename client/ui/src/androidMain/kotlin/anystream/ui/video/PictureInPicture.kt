@@ -19,7 +19,6 @@ package anystream.ui.video
 
 import android.app.Activity
 import android.app.PictureInPictureParams
-import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.os.Build
 import android.util.Rational
@@ -35,7 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.core.app.PictureInPictureModeChangedInfo
 import androidx.core.util.Consumer
-import anystream.ui.util.isTelevision
+import anystream.client.LeaveAction
 import kotlin.math.roundToInt
 
 /** The system allows up to 2.39:1 in both directions. */
@@ -55,9 +54,7 @@ internal fun PictureInPicture(
     bounds: Rect?,
 ) {
     val activity = LocalActivity.current as? ComponentActivity ?: return
-    // The home button of a TV ends watching.
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isTelevision()) return
-    if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || playerHandle.leaveAction != LeaveAction.PICTURE_IN_PICTURE) return
 
     val playWhenReady by playerHandle.playWhenReadyFlow.collectAsState()
     val state by playerHandle.stateFlow.collectAsState()

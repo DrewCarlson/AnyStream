@@ -17,6 +17,7 @@
  */
 package anystream.client
 
+import anystream.models.AudioMode
 import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
 import anystream.models.PlaybackSource
@@ -37,6 +38,20 @@ class PlaybackSourceTest :
             val source = json.decodeFromString<PlaybackSource>("""{"url":"/video","mimeType":"video/mp4"}""")
             source.previewsUrl.shouldBeNull()
             source.markers.shouldBeEmpty()
+            source.isNightModeOn.shouldBeNull()
+        }
+
+        test("night mode is only known when the server offers it") {
+            val source = PlaybackSource("/video", "video/mp4", audioModes = setOf(AudioMode.NIGHT))
+            source.isNightModeOn shouldBe false
+            val changed = source.copy(audioMode = AudioMode.NIGHT)
+            changed.isNightModeOn shouldBe true
+            val text = json.encodeToString(changed)
+            json.decodeFromString<PlaybackSource>(text) shouldBe changed
+            json.decodeFromString<PlaybackSource>(text.replace("NIGHT", "KARAOKE")).run {
+                audioModes.shouldBeEmpty()
+                audioMode.shouldBeNull()
+            }
         }
 
         test("markers survive the transport") {

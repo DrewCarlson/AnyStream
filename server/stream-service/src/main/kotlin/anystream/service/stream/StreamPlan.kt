@@ -17,12 +17,14 @@
  */
 package anystream.service.stream
 
+import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.TranscodeDecision
 import anystream.models.VideoLimit
 import anystream.models.VideoQuality
+import anystream.service.stream.encoding.AudioOutput
 import anystream.service.stream.encoding.ImageSubtitle
 import anystream.service.stream.encoding.usefulBitrate
 import kotlin.time.Duration
@@ -51,6 +53,8 @@ data class StreamPlan(
     val maxBitrate: Int? = null,
     /** Drawn into the video, which is encoded then. */
     val subtitle: ImageSubtitle? = null,
+    /** How the audio is encoded unless it is copied. */
+    val audioOutput: AudioOutput = AudioOutput(),
 ) {
     val runtime: Duration get() = info.runtime
     val isFmp4: Boolean = copyVideo && info.video?.codec == "hevc"
@@ -85,6 +89,7 @@ data class StreamPlan(
  * @param quality less than the original.
  * @param ceiling for the bitrate without a [quality], the original can fit and still need more once it is encoded.
  * @param subtitle to draw into the video.
+ * @param audioMode changes the audio.
  * @param findKeyframes only called when the client can play the video as it is.
  */
 internal suspend fun createStreamPlan(
@@ -95,16 +100,19 @@ internal suspend fun createStreamPlan(
     quality: VideoQuality? = null,
     ceiling: Int? = null,
     subtitle: ImageSubtitle? = null,
+    audioMode: AudioMode? = null,
     findKeyframes: suspend () -> List<Duration>?,
 ): StreamPlan {
-    val preferred = choosePlayback(info, capabilities, failedMethod, quality, burnsSubtitle = subtitle != null)
+    fun choose(allowVideoCopy: Boolean) =
+        choosePlayback(info, capabilities, failedMethod, quality, ceiling, allowVideoCopy, subtitle != null, audioMode)
+    val preferred = choose(allowVideoCopy = true)
     val copiedSegments = when {
         info.video == null || !preferred.copyVideo -> null
         else -> findKeyframes()?.let { planCopiedSegments(it, info.runtime, info.video.start) }
     }
     val choice = when {
         info.video == null || !preferred.copyVideo || copiedSegments != null -> preferred
-        else -> choosePlayback(info, capabilities, failedMethod, quality, allowVideoCopy = false)
+        else -> choose(allowVideoCopy = false)
     }
     val plan = StreamPlan(
         info = info,
@@ -122,6 +130,7 @@ internal suspend fun createStreamPlan(
             }
         },
         subtitle = subtitle,
+        audioOutput = choice.audioOutput,
     )
     return if (plan.isHeaderInSegment && !plan.hasAudioInEverySegment()) {
         plan.copy(copyAudio = false, reasons = plan.reasons + PlaybackReason.AUDIO_CODEC)

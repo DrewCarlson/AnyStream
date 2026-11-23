@@ -18,6 +18,7 @@
 package anystream.service.stream
 
 import anystream.models.AudioFormat
+import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
 import anystream.models.PlayableFormat
@@ -172,6 +173,7 @@ class SegmentTimingTest :
         suspend fun checkSegments(
             file: Path,
             capabilities: ClientCapabilities = client,
+            audioMode: AudioMode? = null,
             seekTo: List<Duration> = listOf(ZERO, 24.seconds, 8.seconds),
             /** Null when some segments have no audio. */
             audioTolerance: Double? = 0.3,
@@ -180,7 +182,9 @@ class SegmentTimingTest :
         ): StreamPlan {
             val outputDir = dir.resolve("100% out")
             val info = probe.probeFile(file).shouldNotBeNull()
-            val plan = createStreamPlan(info, capabilities, 6.seconds) { probe.findKeyframes(file, info, 6.seconds) }
+            val plan = createStreamPlan(info, capabilities, 6.seconds, audioMode = audioMode) {
+                probe.findKeyframes(file, info, 6.seconds)
+            }
             seekTo.forEach { position ->
                 val manager = TranscodeSessionManager(createSegmentEncoder(VideoEncoder.SOFTWARE))
                 val sessionId = PlaybackSessionId("session")
@@ -294,6 +298,27 @@ class SegmentTimingTest :
             val plan = checkSegments(file)
             plan.copyVideo shouldBe true
             plan.copyAudio shouldBe false
+        }
+
+        test("converted audio with 6 channels and in night mode") {
+            val surround = arrayOf("-af", "pan=5.1(side)|c0=c0|c1=c0|c2=c0|c3=c0|c4=c0|c5=c0", "-c:a", "ac3")
+            val receiver = client.copy(outputChannels = 6)
+            val hevc = arrayOf("-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none:keyint=100")
+            listOf("h264" to arrayOf("-c:v", "libx264", "-g", "120"), "hevc" to hevc).forEach { (name, video) ->
+                val file = createFile("surround-$name.mkv", *video, *surround)
+                listOf(client to 2, receiver to 6).forEach { (capabilities, channels) ->
+                    listOf(null, AudioMode.NIGHT).forEach { mode ->
+                        checkSegments(file, capabilities, mode).run {
+                            copyVideo shouldBe true
+                            copyAudio shouldBe false
+                            audioOutput.channels shouldBe channels
+                        }
+                    }
+                }
+            }
+            // The filters also have to work next to those of the video.
+            val recording = createFile("surround.ts", "-c:v", "libx264", "-g", "120", *surround)
+            checkSegments(recording, receiver, AudioMode.NIGHT).method shouldBe PlaybackMethod.HLS_FULL
         }
 
         test("mpeg-ts files are converted") {
@@ -547,7 +572,7 @@ class SegmentTimingTest :
             run("$FFMPEG_DIR/ffmpeg", "-y", "-loglevel", "error", "-display_rotation", "90", "-i", "$source", "-c", "copy", "$file")
             val seekTo = listOf(ZERO, 7.seconds)
             checkSegments(file, seekTo = seekTo, expectedVideo = Triple(360, 640, 25)).copyVideo shouldBe false
-            checkSegments(file, clientLimitedTo(VideoLimit(320, 180, 30)), seekTo, expectedVideo = Triple(180, 320, 25))
+            checkSegments(file, clientLimitedTo(VideoLimit(320, 180, 30)), seekTo = seekTo, expectedVideo = Triple(180, 320, 25))
         }
 
         test("interlaced video is deinterlaced when it is encoded") {

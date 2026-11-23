@@ -70,8 +70,14 @@ class Media3PlaybackTest {
         assertFalse(tracks(audio).canPlay(hls))
         assertTrue(tracks(video).canPlay(hls.copy(hasAudio = false)))
         assertTrue(tracks(audio).canPlay(hls.copy(hasVideo = false)))
-        assertFalse(tracks(group(MimeTypes.VIDEO_H265, isSelected = false), audio).canPlay(hls))
         assertFalse(tracks(group(MimeTypes.VIDEO_H265, C.FORMAT_UNSUPPORTED_SUBTYPE), audio).canPlay(hls))
+    }
+
+    @Test
+    fun `needs a playable picture that isn't selected while only the sound plays`() {
+        assertTrue(tracks(group(MimeTypes.VIDEO_H265, isSelected = false), audio).canPlay(hls))
+        assertFalse(tracks(group(MimeTypes.VIDEO_H265, C.FORMAT_UNSUPPORTED_SUBTYPE, isSelected = false), audio).canPlay(hls))
+        assertFalse(tracks(video, otherAudio).canPlay(hls))
     }
 
     @Test

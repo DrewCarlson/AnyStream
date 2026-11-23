@@ -17,14 +17,7 @@
  */
 package anystream.models
 
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.SetSerializer
-import kotlinx.serialization.builtins.nullable
-import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.descriptors.SerialDescriptor
-import kotlinx.serialization.encoding.Decoder
-import kotlinx.serialization.encoding.Encoder
 
 /** One player that is streaming a file, a user can have several for the same file. */
 @Serializable
@@ -75,6 +68,9 @@ enum class PlaybackReason {
     /** The player would pick another audio track. */
     AUDIO_TRACK,
 
+    /** The user chose an [AudioMode], which changes the sound. */
+    AUDIO_MODE,
+
     /** The video can't be cut into segments without encoding it. */
     KEYFRAMES,
 
@@ -89,33 +85,7 @@ enum class PlaybackReason {
 }
 
 /** Newer servers can send methods that are not known here. */
-internal object PlaybackMethodSerializer : KSerializer<PlaybackMethod?> {
-    private val delegate = String.serializer().nullable
-    override val descriptor: SerialDescriptor = delegate.descriptor
-
-    override fun serialize(
-        encoder: Encoder,
-        value: PlaybackMethod?,
-    ) = delegate.serialize(encoder, value?.name)
-
-    override fun deserialize(decoder: Decoder): PlaybackMethod? {
-        val name = delegate.deserialize(decoder)
-        return PlaybackMethod.entries.firstOrNull { it.name == name }
-    }
-}
+internal object PlaybackMethodSerializer : TolerantEnumSerializer<PlaybackMethod>(PlaybackMethod.entries)
 
 /** Newer servers can send reasons that are not known here. */
-internal object PlaybackReasonsSerializer : KSerializer<Set<PlaybackReason>> {
-    private val delegate = SetSerializer(String.serializer())
-    override val descriptor: SerialDescriptor = delegate.descriptor
-
-    override fun serialize(
-        encoder: Encoder,
-        value: Set<PlaybackReason>,
-    ) = delegate.serialize(encoder, value.mapTo(mutableSetOf(), PlaybackReason::name))
-
-    override fun deserialize(decoder: Decoder): Set<PlaybackReason> {
-        val names = delegate.deserialize(decoder)
-        return PlaybackReason.entries.filterTo(mutableSetOf()) { it.name in names }
-    }
-}
+internal object PlaybackReasonsSerializer : TolerantEnumSetSerializer<PlaybackReason>(PlaybackReason.entries)

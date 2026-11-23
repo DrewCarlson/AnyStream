@@ -275,6 +275,8 @@ class StreamRoutes(
             qualities = qualities.available,
             quality = qualities.chosen,
             originalQuality = qualities.original,
+            audioModes = if (hasAudio) AudioMode.entries.toSet() else emptySet(),
+            audioMode = audioMode,
             previewsUrl = "/api/image/previews/${state.mediaLinkId}".takeIf { hasPreviews() },
             markers = markers,
         )

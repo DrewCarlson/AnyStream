@@ -53,10 +53,10 @@ class BrowserMediaSessionTest {
     @Test
     fun onlyReportsValidPositions() {
         val session = BrowserMediaSession(browser)
-        session.setProgress(1.minutes, ZERO, isPlaying = true)
+        session.setProgress(1.minutes, ZERO, speed = 1f, isPlaying = true)
         assertEquals(emptyList(), positions)
         assertEquals("playing", browser.playbackState)
-        session.setProgress(3.minutes, 2.minutes, isPlaying = false)
+        session.setProgress(3.minutes, 2.minutes, speed = 1f, isPlaying = false)
         assertEquals(listOf(120.0 to 120.0), positions)
         assertEquals("paused", browser.playbackState)
     }
@@ -65,7 +65,7 @@ class BrowserMediaSessionTest {
     fun worksWithoutAMediaSession() {
         val session = BrowserMediaSession(undefined)
         session.setHandler("play") {}
-        session.setProgress(ZERO, 1.minutes, isPlaying = true)
+        session.setProgress(ZERO, 1.minutes, speed = 1f, isPlaying = true)
         session.clear()
     }
 }

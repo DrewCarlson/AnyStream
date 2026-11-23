@@ -28,10 +28,12 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -47,6 +49,10 @@ import anystream.models.MetadataId
 import anystream.models.VideoQuality
 import anystream.models.api.UpNext
 import anystream.presentation.player.AdjacentEpisodes
+import anystream.presentation.player.NextEpisodeOffer
+import anystream.presentation.player.PLAYBACK_SPEEDS
+import anystream.presentation.player.SleepTime
+import anystream.presentation.player.SleepTimer
 import anystream.ui.theme.AppTheme
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
@@ -55,6 +61,8 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlin.time.Duration
@@ -101,6 +109,9 @@ internal class PlayerScreenFixture(
     var closes = 0
     val playedEpisodes = mutableListOf<MediaLinkId>()
     private val scheduler = TestCoroutineScheduler()
+    private val timerScope = CoroutineScope(StandardTestDispatcher(scheduler))
+    val sleepTimer = SleepTimer(timerScope, onSleep = player::pause)
+    private val nextOffer = NextEpisodeOffer()
     private val lifecycleOwner = object : LifecycleOwner {
         override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
     }
@@ -114,6 +125,8 @@ internal class PlayerScreenFixture(
                     episodes = episodes,
                     onClose = { closes++ },
                     onPlayEpisode = { playedEpisodes += it },
+                    sleepTimer = sleepTimer,
+                    nextOffer = nextOffer,
                     isTelevision = isTelevision,
                     isScreenReaderOn = isScreenReaderOn,
                 ) { Box(Modifier.fillMaxSize()) }
@@ -181,7 +194,10 @@ internal class PlayerScreenFixture(
 
     fun boundsOf(name: String): Rect = nodes.first { it.name == name }.boundsInRoot
 
-    override fun close() = scene.close()
+    override fun close() {
+        timerScope.cancel()
+        scene.close()
+    }
 }
 
 class PlayerScreenTest :
@@ -311,6 +327,58 @@ class PlayerScreenTest :
                 screen.closes shouldBe 0
                 screen.press(Key.Back)
                 screen.closes shouldBe 1
+            }
+        }
+
+        test("night mode is a choice of its own") {
+            PlayerScreenFixture().use { screen ->
+                screen.player.nightModeFlow.value = false
+                screen.advance(100.milliseconds)
+                screen.click(screen.boundsOf(PLAYBACK_OPTIONS).center)
+                screen.advance(1.seconds)
+
+                fun row() = screen.nodes.single { it.config.getOrNull(SemanticsProperties.Role) == Role.Checkbox }
+                row().config[SemanticsProperties.ToggleableState] shouldBe ToggleableState.Off
+                (row().boundsInRoot.height >= 48f) shouldBe true
+                screen.click(row().boundsInRoot.center)
+                screen.player.calls shouldBe listOf("night mode true")
+                screen.player.nightModeFlow.value = true
+                screen.advance(100.milliseconds)
+                row().config[SemanticsProperties.ToggleableState] shouldBe ToggleableState.On
+            }
+        }
+
+        test("night mode can be turned off with a remote control before the tracks are known") {
+            PlayerScreenFixture(isTelevision = true, width = 960, height = 540).use { screen ->
+                screen.player.nightModeFlow.value = true
+                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
+                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.press(Key.DirectionCenter)
+                screen.advance(500.milliseconds)
+                // The options start at the speed
+                repeat(PLAYBACK_SPEEDS.indexOfFirst { it.first == 1f } + 1) { screen.press(Key.DirectionUp) }
+                screen.press(Key.DirectionCenter)
+                screen.player.calls shouldBe listOf("night mode false")
+            }
+        }
+
+        test("the options keep the focus when the tracks arrive or change with the episode") {
+            PlayerScreenFixture(isTelevision = true, width = 960, height = 540).use { screen ->
+                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
+                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.press(Key.DirectionCenter)
+                screen.advance(500.milliseconds)
+                screen.focused shouldBe "Normal"
+
+                val tracks = PlayerTracks.State(audio = listOf(AudioTrack(0, "aac"), AudioTrack(1, "ac3")), audioTrack = 1)
+                screen.player.tracksFlow.value = tracks
+                screen.advance(200.milliseconds)
+                screen.press(Key.DirectionUp, Key.DirectionCenter)
+                screen.player.calls shouldBe listOf("audio 0")
+
+                screen.player.tracksFlow.value = PlayerTracks.State()
+                screen.advance(200.milliseconds)
+                screen.focused shouldBe "Normal"
             }
         }
 
@@ -477,6 +545,7 @@ class PlayerScreenTest :
 
         test("moving the mouse doesn't move the focus in the options") {
             PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.player.tracksFlow.value = PlayerTracks.State(audio = listOf(AudioTrack(0, "aac")), audioTrack = 0)
                 screen.player.qualitiesFlow.value = PlayerHandle.Qualities(listOf(VideoQuality(720, 4_000_000)))
                 screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
                 repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
@@ -560,6 +629,38 @@ class PlayerScreenTest :
                 screen.playedEpisodes.shouldBeEmpty()
                 screen.advance(2.seconds)
                 screen.playedEpisodes shouldBe listOf(MediaLinkId("3"))
+            }
+        }
+
+        test("the speed and the sleep timer can be chosen before the tracks are known") {
+            PlayerScreenFixture(isTelevision = true, width = 960, height = 540).use { screen ->
+                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
+                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.press(Key.DirectionCenter)
+                screen.advance(500.milliseconds)
+                screen.names shouldNotContain "Audio"
+                screen.press(Key.DirectionDown, Key.DirectionCenter)
+                screen.player.speedFlow.value shouldBe 1.25f
+                screen.press(Key.DirectionDown, Key.DirectionDown, Key.DirectionDown)
+                screen.press(Key.DirectionDown, Key.DirectionDown, Key.DirectionCenter)
+                screen.sleepTimer.state.value
+                    ?.time shouldBe SleepTime.MINUTES_15
+                screen.advance(100.milliseconds)
+                val texts = screen.nodes.flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+                texts.map { it.text } shouldContain "Pauses in 15 min"
+            }
+        }
+
+        test("the sleep timer pauses the player, also while the next episode is about to start") {
+            PlayerScreenFixture().use { screen ->
+                screen.sleepTimer.choose(SleepTime.MINUTES_15)
+                screen.advance(14.minutes + 55.seconds)
+                screen.player.seekTo(40.minutes)
+                screen.player.stateFlow.value = PlayerHandle.State.ENDED
+                screen.advance(30.seconds)
+                screen.player.playWhenReadyFlow.value shouldBe false
+                screen.playedEpisodes.shouldBeEmpty()
+                screen.names shouldContain PLAY_NEXT
             }
         }
 

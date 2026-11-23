@@ -44,7 +44,7 @@ private val DIRECT_START_TIMEOUT = 20.seconds
  */
 class PlaybackAttempts private constructor(
     failedMethod: PlaybackMethod?,
-    /** What failed in the original quality, without a subtitle in the video. */
+    /** What failed in the original quality and sound, without a subtitle in the video. */
     private var failedOriginal: PlaybackMethod?,
 ) {
     constructor() : this(null, null)
@@ -79,8 +79,8 @@ class PlaybackAttempts private constructor(
     fun forNewAudio() = PlaybackAttempts(failedMethod, failedOriginal)
 
     /**
-     * For another quality or subtitle. What failed in a lower quality or with a subtitle in
-     * the video says nothing about the original, which may never have been tried.
+     * For another quality, subtitle or night mode. What failed in a lower quality, with a subtitle in the video
+     * or with changed sound says nothing about the original, which may never have been tried.
      */
     fun forNewVideo() = PlaybackAttempts(failedOriginal, failedOriginal)
 
@@ -105,6 +105,16 @@ class PlaybackAttempts private constructor(
         confirmed.value = true
     }
 
+    /**
+     * Has to be called once the picture can be seen, if [confirm] was called without it. The player has to confirm
+     * it again, and otherwise the next attempt continues at [position].
+     */
+    fun checkAgain(position: Duration) {
+        if (!isConfirmed) return
+        startPosition = position
+        confirmed.value = false
+    }
+
     /** The user chose [position], the next attempt continues there even if this one never plays. */
     fun seekTo(position: Duration) {
         startPosition = position
@@ -123,7 +133,7 @@ class PlaybackAttempts private constructor(
         } else {
             fallbacks += 1
             failedMethod = source?.method
-            if (source?.quality == null && source?.burnedSubtitle == null) failedOriginal = failedMethod
+            if (source?.run { quality == null && burnedSubtitle == null && audioMode == null } == true) failedOriginal = failedMethod
         }
         source = null
         // A player that never worked may still have reported some progress.

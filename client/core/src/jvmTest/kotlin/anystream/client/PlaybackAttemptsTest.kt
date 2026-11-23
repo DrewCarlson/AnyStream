@@ -17,6 +17,7 @@
  */
 package anystream.client
 
+import anystream.models.AudioMode
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackMethod.DIRECT
 import anystream.models.PlaybackMethod.HLS_COPY
@@ -136,6 +137,14 @@ class PlaybackAttemptsTest :
             attempts.forNewVideo().failedMethod shouldBe null
         }
 
+        test("what fails in night mode says nothing about the original") {
+            val attempts = PlaybackAttempts()
+            attempts.begin(PlaybackSource("url", "video/mp4", HLS_PARTIAL, audioMode = AudioMode.NIGHT), start)
+            attempts.next(ZERO)
+            attempts.failedMethod shouldBe HLS_PARTIAL
+            attempts.forNewVideo().failedMethod shouldBe null
+        }
+
         test("an original file has to start within 20 seconds of wanting to play").config(coroutineTestScope = true) {
             val attempts = PlaybackAttempts()
             val wantsToPlay = MutableStateFlow(true)
@@ -155,6 +164,31 @@ class PlaybackAttemptsTest :
             delay(2.seconds)
             hasTimedOut shouldBe true
             timeout.join()
+        }
+
+        test("what was confirmed without a picture is checked again").config(coroutineTestScope = true) {
+            val attempts = PlaybackAttempts()
+            attempts.begin(DIRECT)
+            val timeout = launch { attempts.awaitStartTimeout(MutableStateFlow(true)) }
+            delay(10.seconds)
+            attempts.confirm()
+            delay(1.hours)
+            attempts.checkAgain(30.minutes)
+            delay(19.seconds)
+            attempts.isConfirmed shouldBe false
+            timeout.isActive shouldBe true
+            delay(2.seconds)
+            timeout.isActive shouldBe false
+            // The user has missed what played since.
+            attempts.next(31.minutes) shouldBe 30.minutes
+            attempts.failedMethod shouldBe DIRECT
+        }
+
+        test("a check that isn't needed keeps the start position") {
+            val attempts = PlaybackAttempts()
+            attempts.begin(DIRECT)
+            attempts.checkAgain(30.minutes)
+            attempts.next(ZERO) shouldBe start
         }
 
         test("confirmed files and HLS have no start timeout").config(coroutineTestScope = true) {

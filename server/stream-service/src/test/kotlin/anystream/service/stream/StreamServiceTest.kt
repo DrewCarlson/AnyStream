@@ -19,6 +19,7 @@ package anystream.service.stream
 
 import anystream.db.TitleTracks
 import anystream.models.AudioFormat
+import anystream.models.AudioMode
 import anystream.models.AudioTrack
 import anystream.models.ClientCapabilities
 import anystream.models.Descriptor
@@ -624,6 +625,27 @@ class StreamServiceTest :
             // The original fits, but this player can't play it.
             service.start(PlaybackRequest(quality = VideoQuality(2160, 40_000_000))).qualities.chosen shouldBe null
             encoder.runs.map { it.job.plan.maxBitrate } shouldBe listOf(3_000_000, 8_000_000)
+            service.stopAll()
+        }
+
+        test("night mode is not the original file") {
+            val file = tempfile(suffix = ".mkv").apply { writeText("movie") }
+            val encoder = FakeEncoder()
+            val service = serviceFor(encoder, FakeQueries(createMediaLink(file.path)))
+            val formats = listOf(PlayableFormat(setOf("mkv", "ts"), audio = listOf(AudioFormat("aac"))))
+            val request = PlaybackRequest(capabilities = ClientCapabilities(formats, formats))
+            service.start(request.copy(audioMode = AudioMode.NIGHT)).run {
+                method shouldBe PlaybackMethod.HLS_FULL
+                reasons shouldBe setOf(PlaybackReason.AUDIO_MODE)
+                audioMode shouldBe AudioMode.NIGHT
+            }
+            encoder.runs
+                .single()
+                .job.plan.audioOutput.filters.size shouldBe 2
+            service.start(request).run {
+                method shouldBe PlaybackMethod.DIRECT
+                audioMode shouldBe null
+            }
             service.stopAll()
         }
 

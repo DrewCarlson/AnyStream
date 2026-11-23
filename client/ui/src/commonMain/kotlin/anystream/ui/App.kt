@@ -64,6 +64,7 @@ import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.DevicePairingScannerScreen
 import anystream.ui.profile.ProfileScreen
 import anystream.ui.search.SearchScreen
+import anystream.ui.settings.LeaveActionRow
 import anystream.ui.settings.MaxQualityRow
 import anystream.ui.settings.PlaybackSettingsScreen
 import anystream.ui.theme.AppTheme
@@ -339,7 +340,10 @@ private fun DisplayScreenModel(
                     .padding(padding)
                     .consumeWindowInsets(padding),
                 onBackClick = { appUiModel.goBack() },
-                deviceSettings = { MaxQualityRow() },
+                deviceSettings = {
+                    MaxQualityRow()
+                    LeaveActionRow()
+                },
             )
         }
 

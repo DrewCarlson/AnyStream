@@ -17,16 +17,111 @@
  */
 package anystream.ui.video
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import anystream.models.MediaItem
+import anystream.models.MediaLinkId
+import anystream.presentation.player.AdjacentEpisodes
+import anystream.presentation.player.NextEpisodeOffer
+import anystream.presentation.player.SleepTimer
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+
+/** Everything is unknown until it is loaded, or can't be. */
+internal data class PlayedMedia(
+    val item: MediaItem? = null,
+    val episodes: AdjacentEpisodes = AdjacentEpisodes(),
+)
 
 /**
  * Hold [PlayerHandle]s in a [ViewModel] to bind them to
  * the current route, managing cleanup and config changes.
+ *
+ * It also decides what is played next while the app isn't visible, as nothing is composed then.
  */
 internal class PlayerViewModel(
     val playerHandle: PlayerHandle,
+    private val loadMedia: (MediaLinkId) -> Flow<PlayedMedia>,
+    private val findArtworkUrl: (MediaItem) -> String?,
 ) : ViewModel() {
+    val sleepTimer = SleepTimer(viewModelScope, onSleep = playerHandle::pause)
+
+    var media by mutableStateOf(PlayedMedia())
+        private set
+
+    var nextOffer by mutableStateOf(NextEpisodeOffer())
+        private set
+
+    /** Tells the navigation which episode has started. */
+    var onPlayEpisode: (MediaLinkId) -> Unit = {}
+
+    private var mediaLinkId: MediaLinkId? = null
+    private var mediaJob: Job? = null
+
+    init {
+        combine(
+            playerHandle.stateFlow,
+            playerHandle.mediaLinkIdFlow,
+            playerHandle.isInBackground,
+            sleepTimer.state,
+        ) { _, _, _, _ -> }
+            .onEach { if (hasEnded()) onEnded() }
+            .launchIn(viewModelScope)
+    }
+
+    /** The player reports the end of the previous episode until the next one is loading. */
+    private fun hasEnded(): Boolean =
+        playerHandle.stateFlow.value == PlayerHandle.State.ENDED && playerHandle.mediaLinkIdFlow.value == mediaLinkId
+
+    private fun onEnded() {
+        sleepTimer.onEnded()
+        // Otherwise the user sees the offer and can object.
+        if (!playerHandle.isInBackground.value || !playerHandle.playWhenReadyFlow.value || nextOffer.isDismissed) return
+        media.episodes.next?.let { playEpisode(it.mediaLinkId) }
+    }
+
+    fun load(mediaLinkId: MediaLinkId) {
+        if (mediaLinkId == this.mediaLinkId) return
+        this.mediaLinkId = mediaLinkId
+        nextOffer = NextEpisodeOffer()
+        show(PlayedMedia())
+        playerHandle.loadMediaLink(mediaLinkId)
+        mediaJob?.cancel()
+        mediaJob = viewModelScope.launch { loadMedia(mediaLinkId).collect(::show) }
+    }
+
+    /** Doesn't wait for the navigation, which only changes what is played while the app is visible. */
+    fun playEpisode(mediaLinkId: MediaLinkId) {
+        load(mediaLinkId)
+        onPlayEpisode(mediaLinkId)
+    }
+
+    private fun show(media: PlayedMedia) {
+        this.media = media
+        val nowPlaying = media.item?.let { item ->
+            PlayerHandle.NowPlaying(
+                title = item.contentTitle,
+                subtitle = item.subtitles.joinToString(" · ").ifEmpty { null },
+                artworkUrl = findArtworkUrl(item),
+                onPrevious = media.episodes.previous?.let { { playEpisode(it.mediaLinkId) } },
+                onNext = media.episodes.next?.let { { playEpisode(it.mediaLinkId) } },
+            )
+        }
+        playerHandle.setNowPlaying(nowPlaying)
+        // The video can be shorter than it took to load this.
+        if (hasEnded()) onEnded()
+    }
+
     override fun onCleared() {
         playerHandle.dispose()
     }
 }
+
+internal val MediaItem.subtitles: List<String> get() = listOfNotNull(subtitle1, subtitle2)

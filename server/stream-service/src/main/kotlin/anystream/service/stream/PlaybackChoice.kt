@@ -18,6 +18,7 @@
 package anystream.service.stream
 
 import anystream.models.AudioFormat
+import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
 import anystream.models.DynamicRange
 import anystream.models.PlayableFormat
@@ -26,6 +27,8 @@ import anystream.models.PlaybackReason
 import anystream.models.VideoFormat
 import anystream.models.VideoLimit
 import anystream.models.VideoQuality
+import anystream.service.stream.encoding.AudioOutput
+import anystream.service.stream.encoding.chooseAudioOutput
 import anystream.service.stream.encoding.holds
 import kotlin.math.max
 import kotlin.math.min
@@ -38,9 +41,6 @@ private val HLS_CONTAINERS = mapOf("h264" to "ts", "hevc" to "fmp4")
 
 /** Audio that can be copied into the HLS segments of every client that supports the codec. */
 private val COPYABLE_AUDIO = setOf("aac", "ac3", "eac3", "eac3_joc")
-
-/** What the encoder uses, copying less never needs more bandwidth. */
-private const val ENCODED_AUDIO_BITRATE = 128_000
 
 /** ffprobe doesn't know the level of these. */
 private val CODECS_WITHOUT_LEVEL = setOf("vp8", "vp9")
@@ -60,6 +60,8 @@ internal data class PlaybackChoice(
     val copyAudio: Boolean,
     /** What the encoded video has to fit into, null when it isn't encoded. */
     val encodeLimit: VideoLimit?,
+    /** How the audio is encoded unless it is copied. */
+    val audioOutput: AudioOutput,
     /** Why the file isn't played as it is. */
     val reasons: Set<PlaybackReason>,
 )
@@ -69,20 +71,42 @@ internal data class PlaybackChoice(
  *
  * @param failedMethod only methods after this one are chosen.
  * @param quality less than the original, which isn't played directly then.
+ * @param ceiling for the bitrate without a [quality], when the original fits.
  * @param allowVideoCopy false when the video can't be cut into segments.
  * @param burnsSubtitle whether a subtitle is drawn into the video, which has to be encoded then.
+ * @param audioMode changes the audio, which has to be encoded then.
  */
 internal fun choosePlayback(
     info: MediaInfo,
     capabilities: ClientCapabilities,
     failedMethod: PlaybackMethod? = null,
     quality: VideoQuality? = null,
+    ceiling: Int? = null,
     allowVideoCopy: Boolean = true,
     burnsSubtitle: Boolean = false,
+    audioMode: AudioMode? = null,
 ): PlaybackChoice {
     val directMismatches = directMismatches(info, capabilities)
-    if (failedMethod == null && quality == null && !burnsSubtitle && directMismatches?.isEmpty() == true) {
-        return PlaybackChoice(isDirect = true, copyVideo = true, copyAudio = true, encodeLimit = null, reasons = emptySet())
+    val changesAudio = audioMode != null && info.audio != null
+    val audioOutput = info.audio?.let { audio ->
+        chooseAudioOutput(
+            audio = audio,
+            capabilities = capabilities,
+            mode = audioMode,
+            maxBitrate = quality?.bitrate ?: ceiling,
+            isLastResort = failedMethod != null && failedMethod >= PlaybackMethod.HLS_PARTIAL,
+        )
+    } ?: AudioOutput()
+    val isOriginalWanted = quality == null && !burnsSubtitle && !changesAudio
+    if (failedMethod == null && isOriginalWanted && directMismatches?.isEmpty() == true) {
+        return PlaybackChoice(
+            isDirect = true,
+            copyVideo = true,
+            copyAudio = true,
+            encodeLimit = null,
+            audioOutput = audioOutput,
+            reasons = emptySet(),
+        )
     }
 
     val canCopy = failedMethod == null || failedMethod < PlaybackMethod.HLS_COPY
@@ -94,16 +118,17 @@ internal fun choosePlayback(
     val copyVideo = info.video == null || (canCopy && videoMismatches.isEmpty() && info.video.fits(quality))
     val audioMismatches = info.audio
         ?.let { hlsMismatches(it, capabilities.hls, info.video.takeIf { copyVideo }) }
-        .orEmpty()
+        .orEmpty() + setOfNotNull(PlaybackReason.AUDIO_MODE.takeIf { changesAudio })
     return PlaybackChoice(
         isDirect = false,
         copyVideo = copyVideo,
-        copyAudio = info.audio == null || (canCopy && audioMismatches.isEmpty() && info.audio.fits(quality)),
+        copyAudio = info.audio == null || (canCopy && audioMismatches.isEmpty() && info.audio.fits(quality, audioOutput)),
         encodeLimit = info.video?.takeUnless { copyVideo }?.let { video ->
             // Colors are converted by the processor, which is too slow for larger video on most servers.
             val most = quality ?: FULL_HD.takeIf { video.dynamicRange != DynamicRange.SDR }
             chooseEncodeLimit(video, capabilities.hls).within(most)
         },
+        audioOutput = audioOutput,
         reasons = directMismatches.orEmpty() + videoMismatches + audioMismatches +
             setOfNotNull(quality?.let { PlaybackReason.QUALITY }, failedMethod?.let { PlaybackReason.PLAYER_FAILED }),
     )
@@ -112,8 +137,11 @@ internal fun choosePlayback(
 private fun MediaInfo.VideoTrack.fits(quality: VideoQuality?): Boolean =
     quality == null || (quality.holds(this) && bitrate != null && bitrate <= quality.bitrate)
 
-private fun MediaInfo.AudioTrack.fits(quality: VideoQuality?): Boolean =
-    quality == null || (bitrate != null && bitrate <= max(ENCODED_AUDIO_BITRATE, (quality.bitrate * COPIED_AUDIO_SHARE).toInt()))
+/** Copying less than [output] needs never uses more bandwidth. */
+private fun MediaInfo.AudioTrack.fits(
+    quality: VideoQuality?,
+    output: AudioOutput,
+): Boolean = quality == null || (bitrate != null && bitrate <= max(output.bitrate, (quality.bitrate * COPIED_AUDIO_SHARE).toInt()))
 
 /** Null when the client doesn't play original files. */
 private fun directMismatches(

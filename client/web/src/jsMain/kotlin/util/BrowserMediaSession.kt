@@ -61,6 +61,7 @@ class BrowserMediaSession(
     fun setProgress(
         position: Duration,
         duration: Duration,
+        speed: Float,
         isPlaying: Boolean,
     ) = attempt {
         session.playbackState = if (isPlaying) "playing" else "paused"
@@ -69,6 +70,7 @@ class BrowserMediaSession(
                 unsafeJso<dynamic> {
                     this.duration = duration.toDouble(SECONDS)
                     this.position = position.coerceIn(ZERO, duration).toDouble(SECONDS)
+                    playbackRate = speed
                 },
             )
         }
