@@ -25,13 +25,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import anystream.ui.util.LocalKeyFocus
 
+/** Not on TVs, every remote control has one. */
 @Composable
 internal fun BackButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
+    if (LocalKeyFocus.current.isTelevision) return
     IconButton(onClick = onClick, modifier = modifier) {
         Icon(
             Icons.AutoMirrored.Filled.ArrowBack,

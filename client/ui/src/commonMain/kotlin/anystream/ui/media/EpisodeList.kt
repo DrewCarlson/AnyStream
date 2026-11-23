@@ -44,6 +44,9 @@ import anystream.ui.components.WatchedProgress
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_play
 import anystream.ui.util.LocalImageProvider
+import anystream.ui.util.focusInside
+import anystream.ui.util.keepsFocus
+import anystream.ui.util.screenEndMargin
 import coil3.compose.AsyncImage
 import org.jetbrains.compose.resources.painterResource
 
@@ -62,8 +65,10 @@ internal fun EpisodeRow(
     val onToggleWatched = onWatchedChange?.takeIf { item.mediaLinkId != null || item.isWatched }
     Column(
         modifier = modifier
+            .keepsFocus()
+            .focusInside()
             .clickable(onClickLabel = "Open details", onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(start = 16.dp, top = 6.dp, end = screenEndMargin, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(if (isWide) 20.dp else 12.dp)) {
@@ -183,7 +188,7 @@ internal fun EpisodeNeighbors(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.padding(horizontal = 16.dp),
+        modifier = modifier.padding(start = 16.dp, end = screenEndMargin),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         NeighborCard("Previous episode", previous, TextAlign.Start, onEpisodeClick, Modifier.weight(1f))
@@ -207,7 +212,7 @@ private fun NeighborCard(
         onClick = { onEpisodeClick(episode) },
         shape = RoundedCornerShape(6.dp),
         color = CardColor,
-        modifier = modifier,
+        modifier = modifier.keepsFocus(),
     ) {
         Column(Modifier.padding(12.dp)) {
             Text(

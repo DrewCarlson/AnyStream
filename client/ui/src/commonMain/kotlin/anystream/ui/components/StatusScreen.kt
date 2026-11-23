@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import anystream.ui.util.keepsFocus
 
 /** Shows a spinner, or [message] with an optional button for error and empty states. */
 @Composable
@@ -57,7 +58,7 @@ internal fun StatusScreen(
             )
         }
         if (onRetry != null) {
-            Button(onClick = onRetry) {
+            Button(onClick = onRetry, modifier = Modifier.keepsFocus(isFirst = true)) {
                 Text(actionLabel, color = Color.White)
             }
         }

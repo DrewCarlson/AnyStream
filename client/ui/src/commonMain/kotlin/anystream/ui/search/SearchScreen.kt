@@ -61,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -91,8 +92,12 @@ import anystream.ui.components.MessageBar
 import anystream.ui.components.PersonImage
 import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.components.StatusScreen
+import anystream.ui.components.TextFieldKeys
 import anystream.ui.components.WatchedOverlay
 import anystream.ui.util.LocalImageProvider
+import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.focusInside
+import anystream.ui.util.keepsFocus
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
@@ -196,47 +201,56 @@ private fun SearchField(
     var fieldValue by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
+    val keyFocus = LocalKeyFocus.current
     LaunchedEffect(Unit) {
         // When coming back to results the keyboard would only cover them.
         if (query.isEmpty()) focusRequester.requestFocus()
     }
-    OutlinedTextField(
-        value = fieldValue,
-        onValueChange = {
-            fieldValue = it
-            onQueryChange(it.text)
-        },
-        label = { Text("Search your library") },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-        trailingIcon = {
-            if (fieldValue.text.isNotEmpty()) {
-                IconButton(
-                    onClick = {
-                        fieldValue = TextFieldValue()
-                        onQueryChange("")
-                        focusRequester.requestFocus()
-                    },
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+    TextFieldKeys { keys, isReadOnly ->
+        OutlinedTextField(
+            value = fieldValue,
+            readOnly = isReadOnly,
+            onValueChange = {
+                fieldValue = it
+                onQueryChange(it.text)
+            },
+            label = { Text("Search your library") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = {
+                if (fieldValue.text.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            fieldValue = TextFieldValue()
+                            onQueryChange("")
+                            focusRequester.requestFocus()
+                        },
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Clear search")
+                    }
                 }
-            }
-        },
-        keyboardOptions = KeyboardOptions(
-            autoCorrectEnabled = false,
-            imeAction = ImeAction.Search,
-        ),
-        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-        singleLine = true,
-        shape = RoundedCornerShape(12.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = MaterialTheme.colorScheme.onBackground,
-            unfocusedBorderColor = Color.Transparent,
-            unfocusedContainerColor = Color(0xFF1F222A),
-            focusedLabelColor = SecondaryLabelColor,
-            unfocusedLabelColor = SecondaryLabelColor,
-        ),
-        modifier = modifier.focusRequester(focusRequester),
-    )
+            },
+            keyboardOptions = KeyboardOptions(
+                autoCorrectEnabled = false,
+                imeAction = ImeAction.Search,
+            ),
+            keyboardActions = KeyboardActions(
+                onSearch = {
+                    // A remote control continues with the results.
+                    if (!keyFocus.isShown || !focusManager.moveFocus(FocusDirection.Down)) focusManager.clearFocus()
+                },
+            ),
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = MaterialTheme.colorScheme.onBackground,
+                unfocusedBorderColor = Color.Transparent,
+                unfocusedContainerColor = Color(0xFF1F222A),
+                focusedLabelColor = SecondaryLabelColor,
+                unfocusedLabelColor = SecondaryLabelColor,
+            ),
+            modifier = modifier.keepsFocus(isFirst = true).focusRequester(focusRequester).then(keys),
+        )
+    }
 }
 
 @Composable
@@ -303,6 +317,7 @@ private fun PersonRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .keepsFocus()
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClickLabel = "Show titles", role = Role.Button, onClick = onClick)
             .padding(8.dp),
@@ -330,6 +345,8 @@ private fun ResultRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .keepsFocus()
+            .focusInside()
             .clip(RoundedCornerShape(8.dp))
             .combinedClickable(
                 onClickLabel = "Open details",

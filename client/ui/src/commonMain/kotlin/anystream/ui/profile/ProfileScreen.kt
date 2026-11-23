@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.ui.components.isQrScannerSupported
 import anystream.ui.generated.resources.*
+import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.keepsFocus
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 
@@ -85,13 +87,14 @@ fun ProfileScreen(
             label = "Account",
             icon = Res.drawable.ic_curved_password,
             onClick = model.onAccountClicked,
+            isFirst = true,
         )
         ProfileOption(
             label = "Playback",
             icon = Res.drawable.ic_curved_settings,
             onClick = model.onPlaybackSettingsClicked,
         )
-        if (isQrScannerSupported()) {
+        if (isQrScannerSupported() && !LocalKeyFocus.current.isTelevision) {
             ProfileOption(
                 label = "Pair Device",
                 icon = Res.drawable.ic_curved_scan,
@@ -112,9 +115,11 @@ private fun ProfileOption(
     icon: DrawableResource,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isFirst: Boolean = false,
 ) {
     Row(
         modifier = modifier
+            .keepsFocus(isFirst)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 24.dp)
             .fillMaxWidth(),

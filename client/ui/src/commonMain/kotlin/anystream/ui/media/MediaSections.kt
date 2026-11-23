@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -57,6 +58,10 @@ import anystream.presentation.media.PersonModel
 import anystream.presentation.media.TitleListModel
 import anystream.ui.components.PersonImage
 import anystream.ui.components.PosterCard
+import anystream.ui.util.focusHighlight
+import anystream.ui.util.keepsFocus
+import anystream.ui.util.screenEndMargin
+import anystream.ui.util.scrollsWithKeys
 
 private val PersonImageSize = 104.dp
 
@@ -86,7 +91,8 @@ private fun <T> SectionRow(
         SectionTitle(title)
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = screenEndMargin),
+            modifier = Modifier.focusRestorer(),
         ) {
             items(items, key = key) { buildItem(it) }
         }
@@ -138,6 +144,7 @@ internal fun PeopleRow(
     SectionRow("Cast & Crew", people, key = { it.person.id.value }, modifier) { (person, role) ->
         Column(
             modifier = Modifier
+                .focusHighlight()
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(onClickLabel = "Show titles", role = Role.Button) { onPersonClick(person.id) }
                 .padding(4.dp)
@@ -172,7 +179,7 @@ internal fun InformationSection(
     information: List<Pair<String, String>>,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.scrollsWithKeys(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle("Details")
         information.forEach { (label, value) ->
             Column(Modifier.padding(horizontal = 16.dp).semantics(mergeDescendants = true) {}) {
@@ -193,7 +200,7 @@ internal fun FilesSection(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle(if (files.size == 1) "File" else "Files")
         files.forEach { file ->
-            FileCard(file, onPlayClick = { onPlayClick(file.id) }, Modifier.padding(horizontal = 16.dp))
+            FileCard(file, onPlayClick = { onPlayClick(file.id) }, Modifier.padding(start = 16.dp, end = screenEndMargin))
         }
     }
 }
@@ -213,6 +220,7 @@ private fun FileCard(
     ) {
         Row(
             modifier = Modifier
+                .keepsFocus()
                 .clickable(onClickLabel = if (isExpanded) "Hide details" else "Show details", role = Role.Button) {
                     isExpanded = !isExpanded
                 }.semantics { stateDescription = if (isExpanded) "Expanded" else "Collapsed" }

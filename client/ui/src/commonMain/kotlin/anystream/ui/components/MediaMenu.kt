@@ -50,6 +50,8 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
+import anystream.ui.util.menuKeys
+import anystream.ui.util.takesFocus
 
 @Composable
 internal fun BottomSheet(
@@ -58,6 +60,7 @@ internal fun BottomSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = Modifier.menuKeys(),
         // Half of it would hide some of the choices.
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Color(0xFF1F222A),
@@ -105,15 +108,19 @@ internal fun MediaMenu(
                 )
             }
         }
-        card.actions.forEach { action ->
-            MenuRow(action) {
-                onDismiss()
-                when (action) {
-                    is MediaCardAction.Play -> onPlayClick(action.mediaLinkId)
-                    is MediaCardAction.Open -> onMetadataClick(action.metadataId)
-                    is MediaCardAction.Change -> onChange(action)
-                }
-            }
+        card.actions.forEachIndexed { index, action ->
+            MenuRow(
+                action = action,
+                onClick = {
+                    onDismiss()
+                    when (action) {
+                        is MediaCardAction.Play -> onPlayClick(action.mediaLinkId)
+                        is MediaCardAction.Open -> onMetadataClick(action.metadataId)
+                        is MediaCardAction.Change -> onChange(action)
+                    }
+                },
+                modifier = Modifier.takesFocus(index == 0),
+            )
         }
     }
 }
@@ -122,9 +129,10 @@ internal fun MediaMenu(
 private fun MenuRow(
     action: MediaCardAction,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = 52.dp)

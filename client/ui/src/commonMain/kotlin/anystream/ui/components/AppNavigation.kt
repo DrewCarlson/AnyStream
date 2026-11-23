@@ -17,11 +17,13 @@
  */
 package anystream.ui.components
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
@@ -30,11 +32,18 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import anystream.routing.Routes
 import anystream.ui.generated.resources.*
+import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.TV_MARGIN
 import org.jetbrains.compose.resources.painterResource
 
 private val TABS = listOf(
@@ -84,16 +93,40 @@ internal fun SideNavigation(
     onRouteChange: (Routes) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val keyFocus = LocalKeyFocus.current
+    val isTelevision = keyFocus.isTelevision
+    val selectedTab = remember { FocusRequester() }
     NavigationRail(
         // The keyboard covers the tabs, there isn't enough space above it on phones.
         windowInsets = WindowInsets.systemBars
             .union(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
-        modifier = modifier.fillMaxHeight(),
+        modifier = modifier
+            .fillMaxHeight()
+            .padding(start = if (isTelevision) TV_MARGIN else 0.dp, top = if (isTelevision) TV_MARGIN else 0.dp)
+            .focusProperties {
+                onEnter = {
+                    if (requestedFocusDirection.isVertical) {
+                        // The tabs are next to the screen, not below or above anything on it.
+                        cancelFocusChange()
+                    } else if (TABS.any { (route) -> route == selectedRoute }) {
+                        selectedTab.requestFocus()
+                    }
+                }
+                onExit = {
+                    when {
+                        requestedFocusDirection.isVertical -> cancelFocusChange()
+
+                        // Back to where the user came from.
+                        requestedFocusDirection == FocusDirection.Right -> keyFocus.screen?.restore()
+                    }
+                }
+            }.focusGroup(),
     ) {
         TABS.forEach { (route, label) ->
             NavigationRailItem(
                 selected = selectedRoute == route,
+                modifier = if (selectedRoute == route) Modifier.focusRequester(selectedTab) else Modifier,
                 label = { Text(label) },
                 icon = { TabIcon(route, isSelected = selectedRoute == route) },
                 colors = NavigationRailItemDefaults.colors(
@@ -108,6 +141,8 @@ internal fun SideNavigation(
         }
     }
 }
+
+private val FocusDirection.isVertical: Boolean get() = this == FocusDirection.Up || this == FocusDirection.Down
 
 @Composable
 private fun TabIcon(

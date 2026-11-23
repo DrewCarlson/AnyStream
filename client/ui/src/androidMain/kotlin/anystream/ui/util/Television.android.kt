@@ -20,6 +20,7 @@ package anystream.ui.util
 import android.content.pm.PackageManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.platform.LocalContext
 
 @Composable
@@ -30,3 +31,5 @@ internal actual fun isTelevision(): Boolean {
             packageManager.hasSystemFeature("amazon.hardware.fire_tv")
     }
 }
+
+internal actual val KeyEvent.isCanceled: Boolean get() = nativeKeyEvent.isCanceled

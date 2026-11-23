@@ -57,8 +57,13 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
+import io.ktor.http.Headers
+import io.ktor.http.HttpProtocolVersion
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import io.ktor.util.date.GMTDate
+import io.ktor.websocket.WebSocketSession
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -210,6 +215,9 @@ internal class FakeServer(
 
     val contentTypes = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    /** By path, called for every connection. */
+    val sockets = java.util.concurrent.ConcurrentHashMap<String, () -> WebSocketSession>()
+
     /** Paths that are answered with 404. */
     val missing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap
         .newKeySet()
@@ -234,6 +242,17 @@ internal class FakeServer(
         }
         val engine = MockEngine { request ->
             requests += request
+            sockets[request.url.encodedPath]?.let { connect ->
+                val session = connect()
+                return@MockEngine HttpResponseData(
+                    statusCode = HttpStatusCode.SwitchingProtocols,
+                    requestTime = GMTDate(),
+                    headers = Headers.Empty,
+                    version = HttpProtocolVersion.HTTP_1_1,
+                    body = session,
+                    callContext = session.coroutineContext,
+                )
+            }
             val body = bodies[request.url.encodedPath]
             respond(
                 content = body?.invoke().orEmpty(),

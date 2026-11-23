@@ -64,6 +64,10 @@ import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_play
 import anystream.ui.generated.resources.tmdb_small
 import anystream.ui.util.LocalImageProvider
+import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.focusHighlight
+import anystream.ui.util.keepsFocus
+import anystream.ui.util.screenEndMargin
 import coil3.compose.AsyncImage
 import org.jetbrains.compose.resources.painterResource
 
@@ -89,7 +93,19 @@ internal fun MediaHeader(
             modifier = Modifier
                 .contentWidth()
                 .padding(WindowInsets.statusBars.asPaddingValues())
-                .padding(top = if (isWide) 160.dp else 144.dp, start = 16.dp, end = 16.dp, bottom = if (isWide) 12.dp else 0.dp),
+                .padding(
+                    top = when {
+                        // The play button has to be in sight.
+                        LocalKeyFocus.current.isTelevision -> 64.dp
+
+                        isWide -> 160.dp
+
+                        else -> 144.dp
+                    },
+                    start = 16.dp,
+                    end = screenEndMargin,
+                    bottom = if (isWide) 12.dp else 0.dp,
+                ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Row(
@@ -219,7 +235,7 @@ private fun TitleText(
         style = style,
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
-        modifier = if (onClick == null) modifier else modifier.clickable(onClickLabel = "Open details", onClick = onClick),
+        modifier = if (onClick == null) modifier else modifier.keepsFocus().clickable(onClickLabel = "Open details", onClick = onClick),
     )
 }
 
@@ -250,7 +266,7 @@ private fun MediaActions(
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            model.onStartOver?.let { ActionButton("Start over", Icons.Default.Replay, it) }
+            model.onStartOver?.let { ActionButton("Start over", Icons.Default.Replay, it, isFirst = play == null) }
             val isWatched = model.isWatched
             val onSetWatched = model.onSetWatched
             if (isWatched != null && onSetWatched != null) {
@@ -258,6 +274,7 @@ private fun MediaActions(
                     text = if (isWatched) "Watched" else "Mark as watched",
                     icon = if (isWatched) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
                     onClick = { onSetWatched(details.mediaId, !isWatched) },
+                    isFirst = play == null && model.onStartOver == null,
                     modifier = Modifier.semantics {
                         if (isWatched) stateDescription = "Activate to mark as unwatched"
                     },
@@ -280,7 +297,7 @@ private fun PlayButton(
         Button(
             onClick = { onPlayClick(play.mediaLinkId) },
             colors = ButtonDefaults.buttonColors(contentColor = Color.White),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).focusHighlight(isFirst = true),
         ) {
             Icon(
                 painter = painterResource(Res.drawable.ic_play),
@@ -306,12 +323,13 @@ private fun ActionButton(
     icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isFirst: Boolean = false,
 ) {
     FilledTonalButton(
         onClick = onClick,
         colors = ButtonDefaults.filledTonalButtonColors(containerColor = CardColor, contentColor = Color.White),
         contentPadding = PaddingValues(horizontal = 14.dp),
-        modifier = modifier,
+        modifier = modifier.focusHighlight(isFirst),
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
         Text(text = text, modifier = Modifier.padding(start = 6.dp))
@@ -330,7 +348,7 @@ private fun FileMenu(
         TextButton(
             onClick = { isOpen = true },
             contentPadding = PaddingValues(),
-            modifier = Modifier.semantics { stateDescription = "Choose the version to play" },
+            modifier = Modifier.keepsFocus().semantics { stateDescription = "Choose the version to play" },
         ) {
             Text(
                 text = files.firstOrNull { it.id == selected }?.label.orEmpty(),

@@ -93,6 +93,7 @@ fun AuthLayout(
 fun AuthPairingPane(
     code: String?,
     expired: Boolean = false,
+    failed: Boolean = false,
     onRestart: () -> Unit = {},
 ) {
     Div({ classes("as-auth-pair-eyebrow") }) { Text("Pair with mobile") }
@@ -109,7 +110,7 @@ fun AuthPairingPane(
         } else {
             QRCodeImage(code) { classes("as-auth-qr-canvas") }
         }
-        if (expired) {
+        if (expired || failed) {
             Div({
                 classes("as-auth-qr-overlay")
                 onClick { onRestart() }
@@ -130,11 +131,12 @@ fun AuthPairingPane(
     Div({ classes("as-auth-pair-status") }) {
         Span({
             classes("as-auth-pair-dot")
-            if (expired) classes("expired")
+            if (expired || failed) classes("expired")
         })
         Text(
             when {
                 expired -> "Pairing session expired"
+                failed -> "No code could be loaded, check the connection to the server"
                 code != null -> "Waiting for device…"
                 else -> "Generating pairing code…"
             },

@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -41,15 +43,16 @@ internal fun PrimaryButton(
     isLoading: Boolean = false,
 ) {
     Button(
-        onClick = onClick,
+        // Disabled it would lose the focus.
+        onClick = { if (!isLoading) onClick() },
         shape = CircleShape,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
-        enabled = enabled && !isLoading,
+        enabled = enabled,
         colors = ButtonDefaults.buttonColors(
             contentColor = MaterialTheme.colorScheme.onBackground,
-            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isLoading) 1f else 0.4f),
+            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
         ),
-        modifier = modifier,
+        modifier = modifier.semantics { if (isLoading) disabled() },
     ) {
         AnimatedContent(targetState = isLoading) { targetState ->
             when (targetState) {

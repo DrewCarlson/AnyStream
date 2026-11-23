@@ -57,19 +57,34 @@ Devices that signed in before the server remembered them get their name the next
 
 An Android client is available that provides a native experience for phones, tablets, and Google TV devices.
 
+### Google TV
+
+The app starts from the row of apps on your TV and is used with the arrows and **OK** of the remote control. The selected
+title is slightly larger and has a border. Hold **OK** on a title for more options, such as marking it as watched.
+**Right** leads to the buttons of an episode or a search result, and **Left** back to it. Text fields only open the
+keyboard when you press **OK**.
+
+When you go back, the title you came from is still selected.
+
 ### Device Pairing
 
 AnyStream supports device pairing to simplify signing in on devices where typing credentials is inconvenient
 (such as a TV). To pair a device:
 
-1. Open the AnyStream app on the device you want to pair.
-2. A pairing QR code will be displayed on screen.
-3. On a device where you are already signed in, scan the QR code and approve the new device.
+1. Open the AnyStream app on the device you want to pair and enter the address of your server.
+2. A pairing QR code appears beside the form. This needs a TV, a tablet or a large window.
+3. On a phone where you are already signed in, open **Profile**, choose **Pair Device** and scan the code.
 4. The new device will be signed in automatically, with the permissions of the device that approved it.
+
+Codes are only valid for a short time. Select **New code** when yours has expired, or **Try again** when none could be loaded,
+for example because a proxy in front of the server doesn't forward WebSockets.
 
 ## Desktop
 
 An experimental desktop client is available for macOS, Windows, and Linux using a native UI.
+
+All screens can be used with the keyboard: the arrows or **Tab** move the selection, **Enter** opens it, and holding
+**Enter** on a title shows more options.
 
 ## Player Controls
 

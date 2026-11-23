@@ -20,18 +20,30 @@ package anystream.ui.home
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import anystream.models.*
 import anystream.presentation.home.*
 import anystream.presentation.media.MediaCardModel
 import anystream.ui.components.*
+import anystream.ui.components.POSTER_ASPECT_RATIO
+import anystream.ui.media.CardColor
+import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.focusHighlight
+import anystream.ui.util.screenEndMargin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
@@ -95,6 +107,7 @@ private fun HomeScreenContent(
     modifier: Modifier = Modifier,
 ) {
     val scrollState = rememberScrollState()
+    val isTelevision = LocalKeyFocus.current.isTelevision
     LaunchedEffect(scrollToTopRequests) {
         // Touching the screen cancels the scrolling, but not listening for the next request.
         scrollToTopRequests.collect { launch { scrollState.animateScrollTo(0) } }
@@ -125,22 +138,31 @@ private fun HomeScreenContent(
                     Spacer(Modifier.height(statusBarHeight))
                 } else {
                     val pagerState = rememberPagerState { populars.size }
+                    var isFocused by remember { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
                             .height(carouselHeight)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .onFocusChanged { isFocused = it.hasFocus },
                     ) {
-                        MediaCarousel(pagerState = pagerState, movies = populars, onClick = onMetadataClick)
+                        MediaCarousel(
+                            pagerState = pagerState,
+                            movies = populars,
+                            onClick = onMetadataClick,
+                            isFirst = model.sections.isEmpty(),
+                        )
                         PagerIndicator(count = populars.size, currentPage = pagerState.currentPage)
                     }
-                    CarouselAutoPlayHandler(pagerState, populars.size)
+                    // A remote control would open another movie than the one that was chosen.
+                    CarouselAutoPlayHandler(pagerState, populars.size, isEnabled = !isFocused && !isTelevision)
                 }
 
-                model.sections.forEach { section ->
+                model.sections.forEachIndexed { index, section ->
                     key(section.title) {
                         CardSection(
                             section = section,
                             isWide = isWide,
+                            isFirst = index == 0,
                             onMetadataClick = onMetadataClick,
                             onPlayClick = onPlayClick,
                             onViewLibraryClick = onViewLibraryClick,
@@ -171,28 +193,36 @@ private fun HomeScreenContent(
 private fun CardSection(
     section: HomeSection,
     isWide: Boolean,
+    isFirst: Boolean,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onViewLibraryClick: (LibraryId) -> Unit,
     onMenuClick: (MediaCardModel) -> Unit,
 ) {
     val library = section.library
+    val libraryLabel = if (library?.mediaKind == MediaKind.TV) "All Shows" else "All Movies"
+    val onLibraryClick = library?.let { { onViewLibraryClick(it.id) } }
+    val isTelevision = LocalKeyFocus.current.isTelevision
+    val cardWidth = if (isWide) 150.dp else PosterCardWidth
     SectionHeader(
         title = section.title,
-        ctaText = if (library?.mediaKind == MediaKind.TV) "All Shows" else "All Movies",
-        onCtaClick = library?.let { { onViewLibraryClick(it.id) } },
+        ctaText = libraryLabel,
+        // A button between the rows would be in the way of a remote control.
+        onCtaClick = onLibraryClick.takeUnless { isTelevision },
     )
     LazyRow(
+        modifier = Modifier.focusRestorer(),
         horizontalArrangement = Arrangement.spacedBy(if (isWide) 16.dp else 12.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = screenEndMargin),
     ) {
-        items(section.cards, key = { it.metadataId.value }) { card ->
+        itemsIndexed(section.cards, key = { _, card -> card.metadataId.value }) { index, card ->
             if (section.isWatching) {
                 WatchingCard(
                     card = card,
                     onPlayClick = onPlayClick,
                     onMenuClick = { onMenuClick(card) },
                     width = if (isWide) 280.dp else 220.dp,
+                    isFirst = isFirst && index == 0,
                     modifier = Modifier.animateItem(),
                 )
             } else {
@@ -201,13 +231,36 @@ private fun CardSection(
                     mediaId = card.metadataId,
                     onClick = { onMetadataClick(card.metadataId) },
                     onPlayClick = card.mediaLinkId?.let { { onPlayClick(it) } },
-                    width = if (isWide) 150.dp else PosterCardWidth,
+                    width = cardWidth,
+                    isFirst = isFirst && index == 0,
                     subtitle = card.subtitle,
                     state = card.state,
                     onMenuClick = { onMenuClick(card) }.takeIf { card.actions.isNotEmpty() },
                     modifier = Modifier.animateItem(),
                 )
             }
+        }
+        if (isTelevision && onLibraryClick != null) {
+            item(key = "library") { LibraryCard(libraryLabel, onLibraryClick, Modifier.width(cardWidth)) }
+        }
+    }
+}
+
+/** The end of a row on TVs. */
+@Composable
+private fun LibraryCard(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(6.dp),
+        color = CardColor,
+        modifier = modifier.aspectRatio(POSTER_ASPECT_RATIO).focusHighlight(),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         }
     }
 }

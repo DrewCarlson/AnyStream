@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.ui.util.ComposePlatform
+import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.composePlatform
 
 /** Content that is loaded again by pulling it down on touch devices. */
@@ -104,4 +106,7 @@ internal fun MessageBar(
 
 /** What lists leave free at their end, so they can scroll behind the navigation bar. */
 @Composable
-internal fun navigationBarHeight(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+internal fun navigationBarHeight(): Dp {
+    val margin = if (LocalKeyFocus.current.isTelevision) TV_MARGIN else 0.dp
+    return WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + margin
+}

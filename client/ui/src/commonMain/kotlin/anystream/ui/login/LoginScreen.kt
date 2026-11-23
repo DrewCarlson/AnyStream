@@ -42,6 +42,7 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentType
@@ -55,17 +56,24 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.message
 import anystream.ui.components.PrimaryButton
 import anystream.ui.components.QrCodeImage
+import anystream.ui.components.TextFieldKeys
 import anystream.ui.generated.resources.*
 import anystream.ui.generated.resources.Res
+import anystream.ui.generated.resources.ic_curved_scan
 import anystream.ui.generated.resources.ic_discovery
 import anystream.ui.generated.resources.ic_message
 import anystream.ui.generated.resources.logo_login
+import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.TV_MARGIN
+import anystream.ui.util.TV_SIDE_MARGIN
+import anystream.ui.util.keepsFocus
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 
@@ -75,97 +83,87 @@ internal fun LoginScreen(
     onSignupClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val isLargeScreen = remember(constraints) {
-            maxWidth >= 840.dp && maxHeight >= 600.dp
+    val focusManager = LocalFocusManager.current
+    val isTelevision = LocalKeyFocus.current.isTelevision
+    // Not the space of this screen, which the keyboard makes smaller.
+    val window = LocalWindowInfo.current.containerDpSize
+    val isTall = window.height >= 600.dp
+    Row(
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures {
+                    focusManager.clearFocus(force = true)
+                }
+            }.padding(
+                horizontal = if (isTelevision) TV_SIDE_MARGIN else 24.dp,
+                vertical = if (isTelevision) TV_MARGIN else 0.dp,
+            ),
+        horizontalArrangement = Arrangement.spacedBy(48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (model.supportsPairing && window.width >= 840.dp && window.height >= 480.dp) {
+            PairingPanel(model, codeSize = if (isTall) 300.dp else 220.dp, modifier = Modifier.weight(1f))
         }
-
-        val focusManager = LocalFocusManager.current
-        if (isLargeScreen) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTapGestures {
-                            focusManager.clearFocus(force = true)
-                        }
-                    }.padding(vertical = 16.dp, horizontal = 24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // Left: QR code pairing panel
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    QrCodePairingPanel(pairingCode = model.pairingCode)
-                }
-                // Right: Login form
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Image(
-                        painter = painterResource(Res.drawable.logo_login),
-                        contentDescription = null,
-                        modifier = Modifier.size(120.dp),
-                    )
-                    Text(
-                        text = "Login to Your Account",
-                        style = MaterialTheme.typography.displaySmall,
-                        modifier = Modifier.padding(vertical = 16.dp),
-                        textAlign = TextAlign.Center,
-                    )
-                    FormBody(model, onSignupClick)
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTapGestures {
-                            focusManager.clearFocus(force = true)
-                        }
-                    }.verticalScroll(rememberScrollState())
-                    .padding(vertical = 16.dp, horizontal = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Spacer(Modifier.weight(1f))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            if (isTall) {
                 Image(
                     painter = painterResource(Res.drawable.logo_login),
                     contentDescription = null,
                     modifier = Modifier.size(120.dp),
                 )
-                Text(
-                    text = "Login to Your Account",
-                    style = MaterialTheme.typography.displaySmall,
-                    modifier = Modifier.padding(vertical = 16.dp),
-                    textAlign = TextAlign.Center,
-                )
-                FormBody(model, onSignupClick)
-                Spacer(Modifier.weight(1f))
             }
+            Text(
+                text = "Login to Your Account",
+                style = MaterialTheme.typography.run { if (isTall) displaySmall else headlineMedium },
+                modifier = Modifier.padding(vertical = 16.dp),
+                textAlign = TextAlign.Center,
+            )
+            FormBody(model, onSignupClick)
         }
     }
 }
 
+/** A code for another device that is already signed in. */
 @Composable
-private fun QrCodePairingPanel(pairingCode: String?) {
+private fun PairingPanel(
+    model: LoginScreenModel,
+    codeSize: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val pairingCode = model.pairingCode
+    // There is only a code once the server is known.
+    val needsServer = model.serverUrl.isBlank() || model.isServerUrlInvalid
+    val canRestart = model.isServerUrlValid && !model.isInputLocked
+    val hasFailed = model.pairingFailed && canRestart
+    val hasExpired = model.pairingExpired && canRestart
+    // The button stays while another code is loaded, as it has the focus.
+    var isRestarting by remember(pairingCode, canRestart) { mutableStateOf(false) }
     Column(
+        modifier = modifier.verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (pairingCode == null) {
+        if (pairingCode != null && !model.isInputLocked) {
+            QrCodeImage(
+                content = pairingCode,
+                modifier = Modifier
+                    .size(codeSize)
+                    .background(Color.White, RoundedCornerShape(16.dp))
+                    .padding(12.dp),
+            )
+        } else {
             Box(
                 modifier = Modifier
-                    .size(300.dp)
+                    .size(codeSize)
                     .border(
                         width = 1.dp,
                         color = MaterialTheme.colorScheme.outlineVariant,
@@ -173,23 +171,54 @@ private fun QrCodePairingPanel(pairingCode: String?) {
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator()
+                when {
+                    needsServer -> Icon(
+                        painter = painterResource(Res.drawable.ic_curved_scan),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(64.dp),
+                    )
+
+                    hasExpired || hasFailed || isRestarting -> PrimaryButton(
+                        text = if (hasExpired) "New code" else "Try again",
+                        onClick = {
+                            isRestarting = true
+                            model.onRestartPairing()
+                        },
+                        modifier = Modifier.keepsFocus(),
+                        isLoading = !hasExpired && !hasFailed,
+                    )
+
+                    else -> CircularProgressIndicator()
+                }
             }
-        } else {
-            QrCodeImage(
-                content = pairingCode,
-                modifier = Modifier
-                    .size(300.dp)
-                    .background(Color.White, RoundedCornerShape(16.dp))
-                    .padding(12.dp),
+        }
+        Column(
+            modifier = Modifier.widthIn(max = 320.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = when {
+                    hasExpired -> "The code has expired"
+                    hasFailed -> "No code could be loaded"
+                    else -> "Scan to sign in"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = when {
+                    needsServer -> "Enter the address of your server to get a code."
+                    hasExpired -> "Codes are only valid for a short time."
+                    hasFailed -> "Check the connection to the server."
+                    else -> "Open AnyStream on a phone where you are signed in and choose Profile, then Pair Device."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
         }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = "Scan to sign in",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
     }
 }
 
@@ -219,12 +248,16 @@ internal fun FormBody(
             showSuccess = model.isServerUrlValid,
             isError = model.isServerUrlInvalid,
             readOnly = model.isInputLocked,
+            isFirst = true,
         )
 
         Spacer(Modifier.height(24.dp))
 
         if (model.hasInternalAuth) {
             InternalAuthForm(model)
+        } else {
+            // The server can also refuse a scanned code.
+            ErrorText(model.loginError?.message)
         }
 
         val oidcProviderName = model.oidcProviderName
@@ -346,7 +379,7 @@ private fun ColumnScope.InternalAuthForm(model: LoginScreenModel) {
     Spacer(Modifier.height(24.dp))
     PrimaryButton(
         text = "Sign In",
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).keepsFocus(),
         isLoading = model.state.isAuthenticating,
         onClick = model.onSubmitLogin,
     )
@@ -408,52 +441,59 @@ internal fun OutlineTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardActions: KeyboardActions = KeyboardActions(),
     showSuccess: Boolean = false,
+    isFirst: Boolean = false,
 ) {
-    OutlinedTextField(
-        value = textFieldValue,
-        // A label stays readable for screen readers once the field has text, a placeholder does not.
-        label = {
-            Text(
-                text = label,
+    TextFieldKeys { keys, isReadOnly ->
+        OutlinedTextField(
+            value = textFieldValue,
+            // A label stays readable for screen readers once the field has text, a placeholder does not.
+            label = {
+                Text(
+                    text = label,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            onValueChange = onValueChange,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                letterSpacing = 0.2.sp,
                 fontWeight = FontWeight.SemiBold,
-            )
-        },
-        onValueChange = onValueChange,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(
-            letterSpacing = 0.2.sp,
-            fontWeight = FontWeight.SemiBold,
-        ),
-        readOnly = readOnly,
-        keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions,
-        leadingIcon = {
-            leadingIcon?.let {
-                Icon(painterResource(it), contentDescription = null)
-            }
-        },
-        visualTransformation = visualTransformation,
-        modifier = Modifier.fillMaxWidth().then(modifier),
-        shape = RoundedCornerShape(12.dp),
-        singleLine = true,
-        isError = isError,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = if (showSuccess) {
-                Color.Green
-            } else {
-                MaterialTheme.colorScheme.onBackground
+            ),
+            readOnly = readOnly || isReadOnly,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            leadingIcon = {
+                leadingIcon?.let {
+                    Icon(painterResource(it), contentDescription = null)
+                }
             },
-            unfocusedBorderColor = if (showSuccess) {
-                Color.Green
-            } else {
-                Color.Transparent
-            },
-            errorContainerColor = Color(0x14E21221),
-            unfocusedContainerColor = Color(0xFF1F222A),
-            focusedLabelColor = Color(0xFF9E9E9E),
-            unfocusedLabelColor = Color(0xFF9E9E9E),
-            focusedTextColor = MaterialTheme.colorScheme.onBackground,
-            unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
-            errorLeadingIconColor = MaterialTheme.colorScheme.error,
-        ),
-    )
+            visualTransformation = visualTransformation,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(modifier)
+                .keepsFocus(isFirst)
+                .then(keys),
+            shape = RoundedCornerShape(12.dp),
+            singleLine = true,
+            isError = isError,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = if (showSuccess && !LocalKeyFocus.current.isShown) {
+                    Color.Green
+                } else {
+                    MaterialTheme.colorScheme.onBackground
+                },
+                unfocusedBorderColor = if (showSuccess) {
+                    Color.Green
+                } else {
+                    Color.Transparent
+                },
+                errorContainerColor = Color(0x14E21221),
+                unfocusedContainerColor = Color(0xFF1F222A),
+                focusedLabelColor = Color(0xFF9E9E9E),
+                unfocusedLabelColor = Color(0xFF9E9E9E),
+                focusedTextColor = MaterialTheme.colorScheme.onBackground,
+                unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
+                errorLeadingIconColor = MaterialTheme.colorScheme.error,
+            ),
+        )
+    }
 }

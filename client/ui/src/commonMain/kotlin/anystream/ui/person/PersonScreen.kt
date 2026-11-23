@@ -29,7 +29,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,8 +84,8 @@ private fun PersonTitles(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp + navigationBarHeight()),
         ) {
             item(key = "person", span = { GridItemSpan(maxLineSpan) }) { PersonHeader(model) }
-            titles("Movies", model.movies, model.userStates, onMediaClick)
-            titles("Shows", model.tvShows, model.userStates, onMediaClick)
+            titles("Movies", model.movies, model.userStates, isFirst = true, onMediaClick)
+            titles("Shows", model.tvShows, model.userStates, isFirst = model.movies.isEmpty(), onMediaClick)
         }
     }
 }
@@ -121,6 +121,7 @@ private fun LazyGridScope.titles(
     name: String,
     titles: List<PersonTitleModel>,
     userStates: Map<MetadataId, UserMediaState>,
+    isFirst: Boolean,
     onMediaClick: (metadataId: MetadataId) -> Unit,
 ) {
     if (titles.isEmpty()) return
@@ -131,7 +132,7 @@ private fun LazyGridScope.titles(
             modifier = Modifier.semantics { heading() },
         )
     }
-    items(titles, key = { it.title.id.value }) { (title, role) ->
+    itemsIndexed(titles, key = { _, (title) -> title.id.value }) { index, (title, role) ->
         Column {
             PosterCard(
                 title = title.name,
@@ -140,6 +141,7 @@ private fun LazyGridScope.titles(
                 onPlayClick = null,
                 subtitle = title.year,
                 state = userStates[title.id],
+                isFirst = isFirst && index == 0,
             )
             if (role.isNotEmpty()) {
                 Text(

@@ -34,6 +34,7 @@ import kotlinx.coroutines.delay
 internal fun CarouselAutoPlayHandler(
     pagerState: PagerState,
     carouselSize: Int,
+    isEnabled: Boolean,
 ) {
     var pageKey by remember { mutableIntStateOf(0) }
 
@@ -44,8 +45,8 @@ internal fun CarouselAutoPlayHandler(
         if (effectFlow.value is DragInteraction.Stop) pageKey++
     }
 
-    LaunchedEffect(pageKey, carouselSize) {
-        if (carouselSize == 0) return@LaunchedEffect
+    LaunchedEffect(pageKey, carouselSize, isEnabled) {
+        if (carouselSize == 0 || !isEnabled) return@LaunchedEffect
         delay(5000)
         val newPage = (pagerState.currentPage + 1) % carouselSize
         pagerState.animateScrollToPage(

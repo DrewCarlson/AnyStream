@@ -37,6 +37,7 @@ import anystream.models.MetadataId
 import anystream.models.Movie
 import anystream.ui.theme.AppTheme
 import anystream.ui.util.LocalImageProvider
+import anystream.ui.util.keepsFocus
 import coil3.compose.AsyncImage
 
 @Composable
@@ -44,12 +45,14 @@ internal fun MediaCarousel(
     pagerState: PagerState,
     movies: List<Movie>,
     onClick: (MetadataId) -> Unit,
+    isFirst: Boolean = false,
 ) {
     HorizontalPager(pagerState, modifier = Modifier.fillMaxSize()) { page ->
         val movie = movies[page]
         Box(
             Modifier
                 .fillMaxSize()
+                .keepsFocus(isFirst && page == pagerState.currentPage)
                 .clickable(onClickLabel = "Open details") { onClick(movie.id) },
         ) {
             AsyncImage(

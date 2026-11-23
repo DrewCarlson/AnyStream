@@ -34,6 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -72,10 +75,12 @@ internal fun SignupScreen(
     val focusManager = LocalFocusManager.current
     // Leaving would hide that the server still creates the account.
     val goBack = { if (!model.isInputLocked) onBackClick() }
+    val form = remember { FocusRequester() }
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .focusRequester(form)
                 .pointerInput(Unit) {
                     detectTapGestures {
                         focusManager.clearFocus(force = true)
@@ -100,7 +105,7 @@ internal fun SignupScreen(
         }
         BackButton(
             onClick = goBack,
-            modifier = Modifier.padding(4.dp),
+            modifier = Modifier.padding(4.dp).focusProperties { down = form },
         )
     }
 }
@@ -129,6 +134,7 @@ private fun SignupForm(
             readOnly = model.isInputLocked,
             showSuccess = model.isServerUrlValid,
             keyboardType = KeyboardType.Uri,
+            isFirst = true,
         )
         SignupField(
             value = model.username,
@@ -197,6 +203,7 @@ private fun ColumnScope.SignupField(
     imeAction: ImeAction = ImeAction.Next,
     onDone: () -> Unit = {},
     visualTransformation: VisualTransformation = VisualTransformation.None,
+    isFirst: Boolean = false,
 ) {
     var fieldValue by remember { mutableStateOf(TextFieldValue(value)) }
     val focusManager = LocalFocusManager.current
@@ -218,6 +225,7 @@ private fun ColumnScope.SignupField(
         showSuccess = showSuccess,
         isError = error != null,
         readOnly = readOnly,
+        isFirst = isFirst,
         modifier = if (autofill == null) {
             Modifier
         } else {

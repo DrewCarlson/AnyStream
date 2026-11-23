@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,14 +61,21 @@ import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.description
 import anystream.ui.theme.AppTheme
 import anystream.ui.util.LocalImageProvider
+import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.focusHighlight
 import anystream.ui.util.pointerMover
 
 internal val PosterCardWidth = 120.dp
+internal const val POSTER_ASPECT_RATIO = .664f
 
 private val cardShape = RoundedCornerShape(6.dp)
 internal val scrimColor = Color(0xB3000000)
 
-/** With an unspecified [width] it is as wide as [modifier] or the parent allows. */
+/**
+ * With an unspecified [width] it is as wide as [modifier] or the parent allows.
+ *
+ * @param isFirst whether the focus starts here on its screen.
+ */
 @Composable
 internal fun PosterCard(
     title: String?,
@@ -76,11 +84,12 @@ internal fun PosterCard(
     onPlayClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onClickLabel: String = "Open details",
-    aspectRatio: Float = .664f,
+    aspectRatio: Float = POSTER_ASPECT_RATIO,
     width: Dp = PosterCardWidth,
     subtitle: String? = null,
     state: UserMediaState? = null,
     onMenuClick: (() -> Unit)? = null,
+    isFirst: Boolean = false,
 ) {
     var showPlayButtonOverlay by remember { mutableStateOf(false) }
 
@@ -92,6 +101,7 @@ internal fun PosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspectRatio)
+                .then(if (onClick == null) Modifier else Modifier.focusHighlight(isFirst))
                 .shadow(elevation = 8.dp, cardShape)
                 .clip(cardShape)
                 .cardClickable(title, subtitle, state, onClick, onClickLabel, onMenuClick)
@@ -140,6 +150,7 @@ internal fun WatchingCard(
     onMenuClick: () -> Unit,
     width: Dp,
     modifier: Modifier = Modifier,
+    isFirst: Boolean = false,
 ) {
     val remaining = card.remaining
         ?.asFriendlyString()
@@ -153,6 +164,7 @@ internal fun WatchingCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
+                .focusHighlight(isFirst)
                 .shadow(elevation = 8.dp, cardShape)
                 .clip(cardShape)
                 .cardClickable(
@@ -221,6 +233,8 @@ private fun Modifier.cardClickable(
         }
     }
     return combinedClickable(
+        interactionSource = null,
+        indication = ripple(focusRingShape = cardShape),
         onClickLabel = onClickLabel,
         role = Role.Button,
         onLongClickLabel = "More options".takeIf { onMenuClick != null },
@@ -267,12 +281,14 @@ private fun CardCaption(
     }
 }
 
+/** Not on TVs, where holding OK opens the menu and every button is another stop for the remote control. */
 @Composable
 internal fun MenuButton(
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalKeyFocus.current.isTelevision) return
     Icon(
         imageVector = Icons.Default.MoreVert,
         contentDescription = "More options for $title",

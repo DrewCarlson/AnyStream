@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import anystream.presentation.welcome.WelcomeScreenModel
 import anystream.ui.components.PrimaryButton
+import anystream.ui.util.keepsFocus
 
 @Composable
 internal fun WelcomeScreen(model: WelcomeScreenModel) {
@@ -89,7 +90,7 @@ internal fun WelcomeScreen(model: WelcomeScreenModel) {
 
                 PrimaryButton(
                     text = "Get Started",
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().keepsFocus(isFirst = true),
                     onClick = model.onCtaClicked,
                 )
             }

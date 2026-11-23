@@ -32,6 +32,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +50,10 @@ import anystream.presentation.model.MenuOptionModel
 import anystream.ui.components.BackButton
 import anystream.ui.components.StatusScreen
 import anystream.ui.components.navigationBarHeight
+import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.TV_MARGIN
+import anystream.ui.util.keepsFocus
+import anystream.ui.util.screenEndMargin
 import kotlinx.coroutines.launch
 
 /** From this width on, the actions and the summary move next to the poster. */
@@ -152,8 +159,9 @@ private fun MediaDetails(
         val isWide = maxWidth >= WideLayoutWidth
         val hasSideColumn = maxWidth >= SideColumnLayoutWidth && (details.information.isNotEmpty() || details.files.isNotEmpty())
         val contentModifier = Modifier.contentWidth()
+        val list = remember { FocusRequester() }
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().focusRequester(list),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp),
             contentPadding = PaddingValues(bottom = 24.dp + navigationBarHeight()),
@@ -169,7 +177,7 @@ private fun MediaDetails(
             }
 
             if (!isWide && details.hasSummary) {
-                item(key = "summary") { MediaSummary(details, contentModifier.padding(horizontal = 16.dp)) }
+                item(key = "summary") { MediaSummary(details, contentModifier.padding(start = 16.dp, end = screenEndMargin)) }
             }
 
             if (model.response is SeasonResponse) {
@@ -192,11 +200,19 @@ private fun MediaDetails(
 
         val buttonModifier = Modifier
             .padding(WindowInsets.statusBars.asPaddingValues())
-            .padding(4.dp)
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f), CircleShape)
-        BackButton(onClick = onBackClick, modifier = buttonModifier)
+            .padding(if (LocalKeyFocus.current.isTelevision) TV_MARGIN else 4.dp)
+            .focusProperties { down = list }
+        val background = Modifier.background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f), CircleShape)
+        BackButton(onClick = onBackClick, modifier = buttonModifier.then(background))
         if (model.menuOptions.isNotEmpty()) {
-            OptionsMenu(model.menuOptions, Modifier.align(Alignment.TopEnd).then(buttonModifier))
+            OptionsMenu(
+                model.menuOptions,
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .then(buttonModifier)
+                    .padding(end = screenEndMargin - 16.dp)
+                    .then(background),
+            )
         }
         SnackbarHost(snackbarState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
@@ -328,6 +344,7 @@ internal fun ExpandableText(overview: String) {
         modifier = Modifier
             .padding(vertical = 12.dp)
             .widthIn(max = 800.dp)
+            .keepsFocus()
             .clickable(onClickLabel = if (isExpanded) "Show less" else "Show more") { isExpanded = !isExpanded }
             .animateContentSize(tween(150)),
         style = MaterialTheme.typography.bodyLarge,

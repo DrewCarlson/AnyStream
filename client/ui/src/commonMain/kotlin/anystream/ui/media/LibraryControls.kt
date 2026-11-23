@@ -17,6 +17,7 @@
  */
 package anystream.ui.media
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,9 +40,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
@@ -60,6 +65,8 @@ import anystream.presentation.library.label
 import anystream.presentation.library.sorts
 import anystream.presentation.library.withoutFilters
 import anystream.ui.components.BottomSheet
+import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.takesFocus
 
 /** Shows how the library is sorted and filtered, and opens a sheet to change it. */
 @Composable
@@ -73,6 +80,8 @@ internal fun LibraryControls(
     var isSheetOpen by rememberSaveable { mutableStateOf(false) }
     Row(
         modifier = modifier
+            .focusRestorer()
+            .focusGroup()
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -125,6 +134,8 @@ private fun LibrarySheet(
     val query = model.query
     val isUsuallyDescending = LibraryQuery(query.sort).isDescending
     val onQueryChange = model.onQueryChange
+    val keyFocus = LocalKeyFocus.current
+    val doneButton = remember { FocusRequester() }
     Column(
         modifier = Modifier.padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -133,6 +144,7 @@ private fun LibrarySheet(
             title = "Sort by",
             options = model.library.sorts().map { it to it.label },
             selected = query.sort,
+            takesFocus = true,
             onSelect = { onQueryChange(query.copy(sort = it, descending = null)) },
         )
         ChoiceGroup(
@@ -168,12 +180,16 @@ private fun LibrarySheet(
         Row {
             TextButton(
                 enabled = query.filterCount > 0,
-                onClick = { onQueryChange(query.withoutFilters()) },
+                onClick = {
+                    // Disabled this button loses the focus.
+                    if (keyFocus.isShown) doneButton.requestFocus()
+                    onQueryChange(query.withoutFilters())
+                },
             ) {
                 Text("Clear filters")
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDone) {
+            TextButton(onClick = onDone, modifier = Modifier.focusRequester(doneButton)) {
                 Text(
                     if (model.loadedQuery == query) "Show ${model.library.countLabel(model.total)}" else "Show",
                 )
@@ -205,6 +221,7 @@ private fun <T> ChoiceGroup(
     options: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
+    takesFocus: Boolean = false,
 ) {
     Column {
         Text(
@@ -214,7 +231,12 @@ private fun <T> ChoiceGroup(
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { (value, label) ->
-                ChoiceChip(label, isSelected = value == selected, onClick = { onSelect(value) })
+                ChoiceChip(
+                    label = label,
+                    isSelected = value == selected,
+                    onClick = { onSelect(value) },
+                    modifier = Modifier.takesFocus(takesFocus && value == selected),
+                )
             }
         }
     }
@@ -239,6 +261,7 @@ private fun ChoiceChip(
     label: String,
     isSelected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     trailingIcon: ImageVector? = null,
     description: String? = null,
@@ -246,6 +269,7 @@ private fun ChoiceChip(
     FilterChip(
         selected = isSelected,
         onClick = onClick,
+        modifier = modifier,
         label = {
             Text(
                 text = label,

@@ -22,10 +22,14 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <uses-feature
+        android:name="android.hardware.camera.autofocus"
+        android:required="false" />
+
     <application
         android:name=".App"
         android:allowBackup="false"
-        android:banner="@drawable/as_logo"
+        android:banner="@drawable/tv_banner"
         android:fullBackupContent="false"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"

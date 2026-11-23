@@ -28,6 +28,8 @@ data class LoginScreenModel(
     val supportsPairing: Boolean = false,
     val pairingCode: String? = null,
     val pairingExpired: Boolean = false,
+    /** No code could be loaded at all. */
+    val pairingFailed: Boolean = false,
     val state: State = State.IDLE,
     val serverValidation: ServerValidation = ServerValidation.VALIDATING,
     val loginError: CreateSessionResponse.Error? = null,

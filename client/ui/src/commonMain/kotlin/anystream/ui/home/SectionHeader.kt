@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import anystream.ui.util.screenEndMargin
 
 @Composable
 internal fun SectionHeader(
@@ -44,7 +45,7 @@ internal fun SectionHeader(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(start = 16.dp, end = screenEndMargin)
             .padding(top = 4.dp),
     ) {
         RowTitle(text = title, modifier = Modifier.weight(1f))

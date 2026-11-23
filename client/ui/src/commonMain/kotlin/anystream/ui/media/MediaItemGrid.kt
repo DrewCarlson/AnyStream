@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -86,13 +86,14 @@ internal fun MediaItemGrid(
             horizontalArrangement = Arrangement.spacedBy(if (isWide) 16.dp else 12.dp),
             contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 8.dp + navigationBarHeight()),
         ) {
-            items(model.cards, key = { it.metadataId.value }) { card ->
+            itemsIndexed(model.cards, key = { _, card -> card.metadataId.value }) { index, card ->
                 PosterCard(
                     title = card.title,
                     mediaId = card.metadataId,
                     onClick = { onMediaClick(card.metadataId) },
                     onPlayClick = card.mediaLinkId?.let { { onPlayMediaClick(it) } },
                     width = Dp.Unspecified,
+                    isFirst = index == 0,
                     subtitle = card.subtitle,
                     state = card.state,
                     onMenuClick = { onMenuClick(card) }.takeIf { card.actions.isNotEmpty() },

@@ -35,6 +35,7 @@ internal fun MaxQualityRow() {
         options = remember { maxQualityOptions(maxQuality) },
         selected = maxQuality,
         isEnabled = true,
+        isFirst = true,
         onSelect = {
             preferences.maxQuality = it
             maxQuality = it

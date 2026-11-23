@@ -42,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
@@ -64,6 +66,9 @@ import anystream.ui.generated.resources.ic_lock
 import anystream.ui.login.OutlineTextField
 import anystream.ui.settings.SettingsHeading
 import anystream.ui.settings.ToggleRow
+import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.keepsFocus
+import anystream.ui.util.scrollsWithKeys
 import kotlin.time.Clock
 
 @Composable
@@ -93,16 +98,19 @@ internal fun AccountScreen(
 private fun ColumnScope.DeviceList(model: AccountScreenModel) {
     val devices = model.devices
     if (devices == null && !model.hasFailedToLoad) Message("Loading…")
-    devices.orEmpty().forEach { device ->
-        DeviceRow(device, onSignOut = { model.onSignOutDevice(device) })
+    devices.orEmpty().forEachIndexed { index, device ->
+        DeviceRow(device, onSignOut = { model.onSignOutDevice(device) }, isFirst = index == 0)
     }
     if (model.hasFailedToLoad) {
         Message("Couldn't load your devices.", isError = true)
-        TextButton(onClick = model.onRetry, modifier = Modifier.padding(horizontal = 4.dp)) { Text("Retry") }
+        TextButton(
+            onClick = model.onRetry,
+            modifier = Modifier.padding(horizontal = 4.dp).keepsFocus(isFirst = devices == null),
+        ) { Text("Retry") }
     }
     if (model.hasFailedToSignOut) Message("The device could not be signed out.", isError = true)
     if (devices.orEmpty().any { !it.isCurrent }) {
-        TextButton(onClick = model.onSignOutOthers, modifier = Modifier.padding(horizontal = 4.dp)) {
+        TextButton(onClick = model.onSignOutOthers, modifier = Modifier.padding(horizontal = 4.dp).keepsFocus()) {
             Text("Sign out all other devices")
         }
     }
@@ -112,6 +120,7 @@ private fun ColumnScope.DeviceList(model: AccountScreenModel) {
 private fun DeviceRow(
     device: UserDevice,
     onSignOut: () -> Unit,
+    isFirst: Boolean,
 ) {
     Row(
         modifier = Modifier
@@ -120,7 +129,7 @@ private fun DeviceRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+        Column(modifier = Modifier.weight(1f).scrollsWithKeys(isFirst).semantics(mergeDescendants = true) {}) {
             Text(device.title, style = MaterialTheme.typography.titleMedium)
             Text(
                 text = device.details(Clock.System.now()),
@@ -150,7 +159,15 @@ private fun ColumnScope.PasswordForm(model: AccountScreenModel) {
         }
     }
     val canSubmit = currentPassword.text.isNotEmpty() && newPassword.text.isNotEmpty()
-    val submit = { if (canSubmit) model.onChangePassword(currentPassword.text, newPassword.text) }
+    val keyFocus = LocalKeyFocus.current
+    val lastOption = remember { FocusRequester() }
+    val submit = {
+        if (canSubmit) {
+            // The result is shown above the button, which is disabled once the fields are empty.
+            if (keyFocus.isShown) lastOption.requestFocus()
+            model.onChangePassword(currentPassword.text, newPassword.text)
+        }
+    }
 
     Column(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -169,6 +186,7 @@ private fun ColumnScope.PasswordForm(model: AccountScreenModel) {
         isChecked = isVisible,
         isEnabled = true,
         onCheckedChange = { isVisible = it },
+        modifier = Modifier.focusRequester(lastOption),
     )
     if (result != null) Message(result.message, isError = !result.isChanged)
     PrimaryButton(
@@ -176,7 +194,7 @@ private fun ColumnScope.PasswordForm(model: AccountScreenModel) {
         onClick = submit,
         enabled = canSubmit,
         isLoading = model.isChangingPassword,
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        modifier = Modifier.fillMaxWidth().padding(16.dp).keepsFocus(),
     )
 }
 

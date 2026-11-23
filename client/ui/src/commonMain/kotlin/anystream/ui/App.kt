@@ -20,6 +20,7 @@
 package anystream.ui
 
 import androidx.compose.animation.*
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -66,8 +67,13 @@ import anystream.ui.search.SearchScreen
 import anystream.ui.settings.MaxQualityRow
 import anystream.ui.settings.PlaybackSettingsScreen
 import anystream.ui.theme.AppTheme
+import anystream.ui.util.KeyNavigation
 import anystream.ui.util.LocalImageProvider
+import anystream.ui.util.RememberFocus
+import anystream.ui.util.TV_MARGIN
+import anystream.ui.util.TV_SIDE_MARGIN
 import anystream.ui.util.asImageProvider
+import anystream.ui.util.isTelevision
 import anystream.ui.video.VideoPlayer
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeProgressive
@@ -98,6 +104,7 @@ fun App(
     ReceiveNotifications(client)
     val hazeState = remember { HazeState() }
     val scrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    val isTelevision = isTelevision()
     val isWide = LocalWindowInfo.current.containerDpSize.width >= WideWindowWidth
     val hasNavigationRail = isWide && appUiModel.showNavigationRail
     // The navigation rail already keeps its side free.
@@ -120,13 +127,14 @@ fun App(
         AppTheme {
             // The style takes its tint from the theme.
             val blurStyle = HazeMaterials.ultraThin()
-            Row(modifier = modifier.fillMaxSize()) {
+            KeyNavigation(isEnabled = appUiModel.screen !is VideoPlayerModel, modifier = modifier.fillMaxSize()) {
                 if (hasNavigationRail) {
                     SideNavigation(selectedRoute = appUiModel.selectedRoute, onRouteChange = onTabClick)
                 }
                 Scaffold(
                     modifier = Modifier
                         .weight(1f)
+                        .focusGroup()
                         .consumeWindowInsets(WindowInsets.statusBars),
                     contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Vertical),
                     topBar = {
@@ -173,7 +181,13 @@ fun App(
                             )
                         }
                     },
-                ) { padding ->
+                ) { insets ->
+                    // Only images may be where a TV cuts off the picture.
+                    val padding = PaddingValues(
+                        top = insets.calculateTopPadding() + if (isTelevision) TV_MARGIN else 0.dp,
+                        bottom = insets.calculateBottomPadding() + if (isTelevision) TV_MARGIN else 0.dp,
+                    )
+                    val hasEndMargin = appUiModel.screen is HomeScreenModel || appUiModel.screen is MediaScreenModel
                     Box(
                         modifier = Modifier
                             .then(
@@ -185,10 +199,11 @@ fun App(
 
                                     else -> Modifier.hazeSource(hazeState).windowInsetsPadding(sideInsets)
                                 },
-                            ).fillMaxSize(),
+                            ).padding(end = if (isTelevision && hasNavigationRail && !hasEndMargin) TV_SIDE_MARGIN - 16.dp else 0.dp)
+                            .fillMaxSize(),
                     ) {
                         KeepScreenStates(appUiModel) {
-                            DisplayScreenModel(appUiModel, padding, scrollToTopRequests)
+                            RememberFocus { DisplayScreenModel(appUiModel, padding, scrollToTopRequests) }
                         }
                     }
                 }

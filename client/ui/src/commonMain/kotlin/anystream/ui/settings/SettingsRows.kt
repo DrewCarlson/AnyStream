@@ -48,6 +48,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import anystream.ui.util.arrowKeys
+import anystream.ui.util.keepsFocus
+import anystream.ui.util.takesFocus
 
 @Composable
 internal fun SettingsHeading(
@@ -73,6 +76,7 @@ internal fun <T> ChoiceRow(
     isEnabled: Boolean,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    isFirst: Boolean = false,
 ) {
     var isChoosing by rememberSaveable { mutableStateOf(false) }
     val selectedIndex = options.indexOfFirst { (value, _) -> value == selected }
@@ -80,7 +84,7 @@ internal fun <T> ChoiceRow(
         label = label,
         description = description,
         isEnabled = isEnabled,
-        modifier = modifier.clickable(
+        modifier = modifier.keepsFocus(isFirst).clickable(
             enabled = isEnabled,
             onClickLabel = "Change",
             role = Role.Button,
@@ -96,6 +100,7 @@ internal fun <T> ChoiceRow(
     if (isChoosing) {
         AlertDialog(
             onDismissRequest = { isChoosing = false },
+            modifier = Modifier.arrowKeys(),
             title = { Text(label) },
             text = {
                 LazyColumn(
@@ -106,6 +111,7 @@ internal fun <T> ChoiceRow(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .takesFocus(value == selected)
                                 .selectable(selected = value == selected, role = Role.RadioButton) {
                                     isChoosing = false
                                     onSelect(value)
@@ -137,6 +143,7 @@ internal fun ToggleRow(
 ) {
     Row(
         modifier = modifier
+            .keepsFocus()
             .toggleable(
                 value = isChecked,
                 enabled = isEnabled,

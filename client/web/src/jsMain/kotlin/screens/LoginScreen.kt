@@ -38,6 +38,7 @@ fun LoginScreen(model: LoginScreenModel) {
                 AuthPairingPane(
                     code = model.pairingCode,
                     expired = model.pairingExpired,
+                    failed = model.pairingFailed,
                     onRestart = model.onRestartPairing,
                 )
             }
@@ -78,6 +79,9 @@ fun LoginScreen(model: LoginScreenModel) {
                     disabled = model.isInputLocked,
                     onClick = model.onSubmitLogin,
                 )
+            } else {
+                // The server can also refuse a scanned code.
+                model.loginError?.let { AuthErrorBanner(it.message) }
             }
 
             val oidcProviderName = model.oidcProviderName

@@ -18,6 +18,9 @@
 package anystream.ui.util
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.input.key.KeyEvent
 
 @Composable
 internal actual fun isTelevision(): Boolean = false
+
+internal actual val KeyEvent.isCanceled: Boolean get() = false

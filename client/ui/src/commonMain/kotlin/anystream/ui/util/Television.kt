@@ -18,7 +18,20 @@
 package anystream.ui.util
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /** Whether the app runs on a TV, where a remote control moves the focus. */
 @Composable
 internal expect fun isTelevision(): Boolean
+
+/** Whether the window lost the focus while the key was held. */
+internal expect val KeyEvent.isCanceled: Boolean
+
+/** What is free at the end of a screen. TVs may cut off the edges, the tabs keep the other side free. */
+internal val screenEndMargin: Dp
+    @Composable get() = if (LocalKeyFocus.current.isTelevision) TV_SIDE_MARGIN else 16.dp
+
+internal val TV_SIDE_MARGIN = 48.dp
+internal val TV_MARGIN = 24.dp

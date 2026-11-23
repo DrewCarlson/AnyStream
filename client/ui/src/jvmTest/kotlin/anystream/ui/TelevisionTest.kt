@@ -1,0 +1,502 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
+import anystream.models.LibraryQuery
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.ServerValidation
+import anystream.models.UserMediaState
+import anystream.models.api.CreateSessionResponse
+import anystream.models.api.SearchResponse
+import anystream.models.api.UserDevice
+import anystream.presentation.account.AccountScreenModel
+import anystream.presentation.account.PasswordResult
+import anystream.presentation.auth.login.LoginScreenModel
+import anystream.presentation.auth.login.message
+import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.home.HomeScreenModel
+import anystream.presentation.library.label
+import anystream.presentation.search.SearchScreenModel
+import anystream.routing.Routes
+import anystream.ui.home.HomeScreen
+import anystream.ui.login.LoginScreen
+import anystream.ui.login.SignupScreen
+import anystream.ui.media.LibraryScreen
+import anystream.ui.media.MediaScreen
+import anystream.ui.profile.AccountScreen
+import anystream.ui.search.SearchScreen
+import io.kotest.assertions.withClue
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldStartWith
+import kotlinx.coroutines.flow.emptyFlow
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+
+private val loginModel = LoginScreenModel(
+    serverUrl = "https://test.local",
+    supportsPairing = true,
+    serverValidation = ServerValidation.VALID,
+    hasInternalAuth = true,
+)
+
+private val loginError = CreateSessionResponse.Error(passwordError = CreateSessionResponse.PasswordError.INVALID)
+
+class TelevisionTest :
+    FunSpec({
+        test("home starts at Continue Watching and moves through its rows") {
+            home().use { screen ->
+                screen.focused shouldStartWith "Watching 1"
+                screen.press(Key.DirectionRight, times = 2)
+                screen.focused shouldStartWith "Watching 3"
+                screen.press(Key.DirectionDown)
+                screen.focused shouldStartWith "Film"
+                screen.press(Key.DirectionRight)
+                screen.press(Key.DirectionUp)
+                // Where the row was left.
+                screen.focused shouldStartWith "Watching 3"
+                screen.press(Key.DirectionUp)
+                screen.focused shouldStartWith "Movie 1"
+            }
+        }
+
+        test("home starts at the first row that exists") {
+            home(homeModel.copy(sections = homeModel.sections.drop(1))).use { it.focused shouldStartWith "Film 1" }
+            home(homeModel.copy(sections = emptyList())).use { it.focused shouldStartWith "Movie 1" }
+        }
+
+        test("the pictures on home only change by themselves for a mouse") {
+            fun ScreenFixture.isSlideVisible(name: String) =
+                names.any { it.startsWith(name) } && boundsOf(name).let { it.width > 0 && it.left < 200 }
+
+            home().use { screen ->
+                screen.advance(20.seconds)
+                screen.isSlideVisible("Movie 1").shouldBeTrue()
+            }
+            home(isTelevision = false).use { screen ->
+                screen.advance(20.seconds)
+                screen.isSlideVisible("Movie 1") shouldBe false
+            }
+        }
+
+        test("the tabs are next to the screen") {
+            home().use { screen ->
+                screen.press(Key.DirectionRight, times = 2)
+                screen.press(Key.DirectionDown)
+                screen.press(Key.DirectionLeft, times = 4)
+                screen.focused shouldBe "Home"
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Search"
+                screen.press(Key.DirectionCenter)
+                screen.tabs shouldBe listOf(Routes.Search)
+                screen.press(Key.DirectionRight)
+                screen.focused shouldStartWith "Film 1"
+                screen.press(Key.DirectionDown, times = 5)
+                screen.focused shouldStartWith "Show"
+            }
+        }
+
+        test("returning to a screen continues where it was left") {
+            ScreenFixture(
+                screens = mapOf(
+                    "home" to { HomeScreen(homeModel, {}, {}, {}, emptyFlow()) },
+                    "movie" to { MediaScreen(movieModel, {}, {}, {}, {}) },
+                ),
+            ).use { screen ->
+                screen.press(Key.DirectionDown, times = 2)
+                screen.press(Key.DirectionRight, times = 7)
+                screen.focused shouldStartWith "Show 8"
+                screen.open("movie")
+                screen.focused shouldBe "Resume"
+                screen.press(Key.DirectionDown, times = 2)
+                screen.open("home")
+                screen.focused shouldStartWith "Show 8"
+            }
+        }
+
+        test("a removed title leaves the focus on the screen") {
+            var model by mutableStateOf(homeModel)
+            ScreenFixture { HomeScreen(model, {}, {}, {}, emptyFlow()) }.use { screen ->
+                screen.press(Key.DirectionRight)
+                val watching = homeModel.sections.first()
+                model =
+                    homeModel.copy(
+                        sections = listOf(watching.copy(cards = watching.cards - watching.cards[1])) + homeModel.sections.drop(1),
+                    )
+                screen.advance(1.seconds)
+                screen.focused shouldStartWith "Watching"
+
+                model = homeModel.copy(sections = homeModel.sections.drop(1))
+                screen.advance(1.seconds)
+                screen.focused shouldStartWith "Film"
+            }
+        }
+
+        test("details starts at the play button and reaches everything below") {
+            var played: MediaLinkId? = null
+            ScreenFixture { MediaScreen(movieModel, { played = it }, {}, {}, {}) }.use { screen ->
+                screen.focused shouldBe "Resume"
+                val play = screen.boundsOf("Resume")
+                (play.top >= 27 && play.bottom <= 513).shouldBeTrue()
+                screen.press(Key.DirectionCenter)
+                played shouldBe MediaLinkId("file")
+
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Mark as watched"
+                screen.press(Key.DirectionLeft)
+                screen.focused shouldBe "Start over"
+                screen.press(Key.DirectionDown)
+                screen.focused shouldStartWith "Actor"
+                screen.press(Key.DirectionDown)
+                screen.focused shouldStartWith "Related"
+                screen.press(Key.DirectionDown, times = 2)
+                screen.boundsOf("Details").top.toInt() shouldBeGreaterThan 0
+                (screen.boundsOf("Details").bottom < 540).shouldBeTrue()
+                screen.press(Key.DirectionUp, times = 4)
+                screen.focused shouldBe "Resume"
+            }
+        }
+
+        test("details of a title without a file start at another button") {
+            ScreenFixture { MediaScreen(movieModel.copy(play = null, onStartOver = null), {}, {}, {}, {}) }.use {
+                it.focused shouldBe "Mark as watched"
+            }
+        }
+
+        test("the buttons of an episode are reached to the right") {
+            var played: MediaLinkId? = null
+            ScreenFixture { MediaScreen(seasonModel, { played = it }, {}, {}, {}) }.use { screen ->
+                screen.focused shouldBe "Play"
+                screen.press(Key.DirectionDown, times = 2)
+                screen.focused shouldBe "1. Episode name 1"
+                screen.press(Key.DirectionRight)
+                screen.press(Key.DirectionCenter)
+                played shouldBe MediaLinkId("e1")
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Episode 1 watched"
+                screen.press(Key.DirectionLeft)
+                screen.focused shouldBe "1. Episode name 1"
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "2. Episode name 2"
+            }
+        }
+
+        test("holding OK opens the menu of a title and closing it returns there") {
+            var opened: MetadataId? = null
+            ScreenFixture { LibraryScreen(libraryModel, { opened = it }, {}, {}) }.use { screen ->
+                screen.press(Key.DirectionDown)
+                screen.focused shouldStartWith "Film 6"
+                screen.press(Key.DirectionCenter, holdFor = 1.seconds)
+                screen.focused shouldBe "Play"
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Mark as watched"
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldStartWith "Film 6"
+                opened shouldBe null
+                screen.press(Key.DirectionCenter)
+                opened shouldBe MetadataId("Film 6")
+            }
+        }
+
+        test("a menu ignores the held OK when Android cancels it for the screen behind") {
+            var played: MediaLinkId? = null
+            ScreenFixture { LibraryScreen(libraryModel, {}, { played = it }, {}) }.use { screen ->
+                screen.press(Key.DirectionDown)
+                screen.hold(Key.DirectionCenter, 1.seconds)
+                screen.focused shouldBe "Play"
+                screen.keyFocus.onOk(KeyEventType.KeyUp, isCanceled = true)
+                screen.press(Key.DirectionCenter, holdFor = 200.milliseconds)
+                played shouldBe null
+                screen.focused shouldBe "Play"
+                screen.press(Key.DirectionCenter)
+                played shouldBe MediaLinkId("Film 6")
+            }
+        }
+
+        test("back is left to the app") {
+            val screens = mapOf<String, @Composable () -> Unit>(
+                "home" to { HomeScreen(homeModel, {}, {}, {}, emptyFlow()) },
+                "movie" to { MediaScreen(movieModel, {}, {}, {}, {}) },
+                "library" to { LibraryScreen(libraryModel, {}, {}, {}) },
+                "search" to { SearchScreen(SearchScreenModel(), {}, {}, {}, emptyFlow()) },
+                "login" to { LoginScreen(loginModel, {}) },
+                "signup" to { SignupScreen(SignupScreenModel(), {}) },
+                "account" to { AccountScreen(AccountScreenModel(), {}) },
+            )
+            listOf(true, false).forEach { isTelevision ->
+                ScreenFixture(isTelevision = isTelevision, screens = screens).use { screen ->
+                    screens.keys.forEach { name ->
+                        screen.open(name)
+                        screen.press(Key.DirectionDown)
+                        val focused = screen.focused
+                        withClue("$name, $focused, $isTelevision") {
+                            repeat(3) { screen.isUsed(Key.Back) shouldBe false }
+                            screen.focused shouldBe focused
+                        }
+                    }
+                }
+            }
+        }
+
+        test("the arrows choose how a library is sorted and filtered") {
+            var query by mutableStateOf(LibraryQuery())
+            ScreenFixture(isTelevision = false) {
+                LibraryScreen(libraryModel.copy(query = query, onQueryChange = { query = it }), {}, {}, {})
+            }.use { screen ->
+                screen.press(Key.DirectionDown)
+                screen.press(Key.DirectionUp)
+                screen.focused shouldStartWith "Sorted by"
+                screen.press(Key.Enter)
+                screen.names shouldContain "Clear filters"
+                screen.focused shouldBe query.sort.label
+                screen.press(Key.DirectionDown, times = 2)
+                screen.focused shouldBe "All"
+                screen.press(Key.DirectionRight)
+                screen.press(Key.Enter)
+                query.watched shouldBe false
+                screen.focused shouldBe "Unwatched"
+                screen.press(Key.DirectionDown, times = 2)
+                screen.focused shouldBe "Clear filters"
+                screen.press(Key.Enter)
+                query.watched shouldBe null
+                screen.focused shouldBe "Show 60 movies"
+                screen.press(Key.DirectionUp)
+                screen.focused shouldBe "1990s"
+            }
+        }
+
+        test("search waits for OK before it takes text") {
+            var model by mutableStateOf(SearchScreenModel())
+            ScreenFixture { SearchScreen(model, {}, {}, {}, emptyFlow()) }.use { screen ->
+                fun isWritable() = screen.focusedNode?.config?.getOrNull(SemanticsActions.SetText) != null
+
+                screen.focused shouldBe "Search your library"
+                isWritable() shouldBe false
+                screen.press(Key.DirectionCenter)
+                isWritable() shouldBe true
+
+                val movies = (1..4).map { movie("$it") }
+                val states = movies.associate { it.id to UserMediaState() }
+                model = SearchScreenModel("movie", SearchScreenModel.State.Loaded(SearchResponse(movies, userStates = states)))
+                screen.advance(1.seconds)
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Movie 1"
+                screen.press(Key.DirectionCenter, holdFor = 1.seconds)
+                screen.focused shouldBe "Mark as watched"
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "Movie 1"
+
+                screen.press(Key.DirectionUp)
+                screen.focused shouldBe "Search your library"
+                isWritable() shouldBe false
+            }
+        }
+
+        test("login asks for the address first and then shows the code beside the form") {
+            var model by mutableStateOf(LoginScreenModel(supportsPairing = true))
+            login { model }.use { screen ->
+                screen.focused shouldBe "Server URL"
+                screen.names shouldContain "Enter the address of your server to get a code."
+
+                model = loginModel.copy(pairingCode = "code")
+                // The code is drawn in the background.
+                repeat(50) {
+                    screen.advance(20.milliseconds)
+                    Thread.sleep(10)
+                }
+                screen.names shouldContain "Scan to sign in"
+                val address = screen.boundsOf("Server URL")
+                (screen.boundsOf("Scan to sign in").right < address.left).shouldBeTrue()
+                listOf("Username", "Password", "Sign In", "Create an account").forEach { name ->
+                    (screen.boundsOf(name).bottom <= 540 - 24).shouldBeTrue()
+                }
+            }
+        }
+
+        test("an expired code can be replaced with the remote") {
+            var restarts = 0
+            login { loginModel.copy(pairingExpired = true, onRestartPairing = { restarts++ }) }.use { screen ->
+                screen.names shouldContain "The code has expired"
+                screen.press(Key.DirectionLeft)
+                screen.focused shouldBe "New code"
+                screen.press(Key.DirectionCenter)
+                restarts shouldBe 1
+                screen.press(Key.DirectionRight)
+                screen.press(Key.DirectionDown, times = 5)
+                screen.focused shouldBe "Create an account"
+            }
+        }
+
+        test("the focus stays on the button while the login is checked") {
+            var model by mutableStateOf(loginModel)
+            var logins = 0
+            login { model.copy(onSubmitLogin = { logins++ }) }.use { screen ->
+                screen.press(Key.DirectionDown, times = 3)
+                screen.focused shouldBe "Sign In"
+                screen.press(Key.DirectionCenter)
+                model = loginModel.copy(state = LoginScreenModel.State.AUTHENTICATING)
+                screen.advance(1.seconds)
+                screen.focusedNode!!.config.contains(SemanticsProperties.Disabled) shouldBe true
+                screen.press(Key.DirectionCenter)
+                logins shouldBe 1
+                model = loginModel.copy(loginError = loginError)
+                screen.advance(1.seconds)
+                screen.focused shouldBe "Sign In"
+                screen.focusedNode!!.config.contains(SemanticsProperties.Disabled) shouldBe false
+            }
+        }
+
+        listOf(
+            "Try again" to loginModel.copy(pairingFailed = true),
+            "New code" to loginModel.copy(pairingExpired = true),
+        ).forEach { (button, stopped) ->
+            test("the focus stays on \"$button\" while a code is loaded, also when that fails") {
+                var model by mutableStateOf(stopped)
+                var restarts = 0
+                login { model.copy(onRestartPairing = { restarts++ }) }.use { screen ->
+                    screen.press(Key.DirectionLeft)
+                    screen.focused shouldBe button
+                    repeat(2) { attempt ->
+                        screen.press(Key.DirectionCenter)
+                        model = loginModel
+                        screen.advance(1.seconds)
+                        screen.focusedNode!!.config.contains(SemanticsProperties.Disabled) shouldBe true
+                        screen.press(Key.DirectionCenter)
+                        restarts shouldBe attempt + 1
+                        model = loginModel.copy(pairingFailed = true)
+                        screen.advance(1.seconds)
+                        screen.focused shouldBe "Try again"
+                    }
+
+                    screen.press(Key.DirectionCenter)
+                    model = loginModel.copy(pairingCode = "code")
+                    screen.advance(1.seconds)
+                    screen.names shouldNotContain "Try again"
+                    model = loginModel
+                    screen.advance(1.seconds)
+                    screen.names shouldNotContain "Try again"
+                }
+            }
+        }
+
+        test("login tells when no code could be loaded") {
+            var restarts = 0
+            login { loginModel.copy(pairingFailed = true, onRestartPairing = { restarts++ }) }.use { screen ->
+                screen.names shouldContain "No code could be loaded"
+                screen.names shouldNotContain "The code has expired"
+                screen.press(Key.DirectionLeft)
+                screen.focused shouldBe "Try again"
+                screen.press(Key.DirectionCenter)
+                restarts shouldBe 1
+            }
+        }
+
+        test("a refused code is explained once, with and without a password form") {
+            listOf(true, false).forEach { hasInternalAuth ->
+                login { loginModel.copy(pairingExpired = true, loginError = loginError, hasInternalAuth = hasInternalAuth) }.use { screen ->
+                    screen.names.count { it == loginError.message } shouldBe 1
+                }
+            }
+        }
+
+        test("the account screen starts at the first device and shows the result of a new password") {
+            val devices = (1..3).map { number ->
+                UserDevice(id = "$number", name = "Device $number", signedInAt = Instant.fromEpochSeconds(0), isCurrent = number == 1)
+            }
+            var signedOut: UserDevice? = null
+            var model by mutableStateOf(AccountScreenModel())
+            ScreenFixture { AccountScreen(model, {}) }.use { screen ->
+                model = AccountScreenModel(
+                    devices = devices,
+                    onSignOutDevice = { signedOut = it },
+                    onChangePassword = { _, _ -> model = model.copy(isChangingPassword = true) },
+                )
+                screen.advance(1.seconds)
+                screen.focused shouldBe "Device 1"
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Device 2"
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Sign out Device 2"
+                screen.press(Key.DirectionCenter)
+                signedOut shouldBe devices[1]
+                screen.press(Key.DirectionLeft)
+                screen.press(Key.DirectionDown, times = 2)
+                screen.focused shouldBe "Sign out all other devices"
+
+                listOf("Current password", "New password").forEach { field ->
+                    screen.press(Key.DirectionDown)
+                    screen.focused shouldBe field
+                    screen.press(Key.DirectionCenter)
+                    screen.focusedNode!!.config[SemanticsActions.SetText].action!!(AnnotatedString("password"))
+                    screen.advance(100.milliseconds)
+                }
+                screen.press(Key.DirectionDown, times = 2)
+                screen.focused shouldBe "Change password"
+                screen.press(Key.DirectionCenter)
+                model.isChangingPassword shouldBe true
+                model = model.copy(isChangingPassword = false, passwordResult = PasswordResult("It is wrong."))
+                screen.advance(1.seconds)
+                screen.focused shouldBe "Show passwords"
+                screen.boundsOf("It is wrong.").run { (height > 0 && bottom <= 540).shouldBeTrue() }
+            }
+        }
+
+        test("a keyboard starts at the same place, a mouse has no focus") {
+            home(isTelevision = false).use { screen ->
+                screen.focused shouldBe null
+                screen.press(Key.DirectionDown)
+                screen.focused shouldStartWith "Watching 1"
+                screen.press(Key.DirectionRight)
+                screen.focused shouldStartWith "Watching 2"
+            }
+        }
+
+        test("a keyboard reaches the back button and returns from it") {
+            ScreenFixture(isTelevision = false, hasTabs = false) { SignupScreen(SignupScreenModel(), {}) }.use { screen ->
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Server URL"
+                screen.press(Key.DirectionUp)
+                screen.focused shouldBe "Return to previous screen"
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Server URL"
+            }
+        }
+    })
+
+private fun home(
+    model: HomeScreenModel.Loaded = homeModel,
+    isTelevision: Boolean = true,
+) = ScreenFixture(isTelevision) { HomeScreen(model, {}, {}, {}, emptyFlow()) }
+
+private fun login(model: () -> LoginScreenModel) = ScreenFixture(hasTabs = false) { LoginScreen(model(), {}) }
