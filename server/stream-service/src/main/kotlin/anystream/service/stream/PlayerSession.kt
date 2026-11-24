@@ -66,7 +66,7 @@ class PlayerSession internal constructor(
         internal set
 
     /** Chapters and what can be skipped. */
-    val markers: List<MediaMarker> get() = mediaFile.info.run { createMarkers(chapters, runtime) }
+    val markers: List<MediaMarker> get() = mediaFile.run { createMarkers(info.chapters, info.runtime, detectedMarkers) }
 
     val mediaPath: Path get() = mediaFile.path
 
@@ -93,6 +93,7 @@ internal class MediaFile(
     val info: MediaInfo,
     /** The movie or show it belongs to. */
     val titleId: MetadataId,
+    val detectedMarkers: List<MediaMarker>,
 )
 
 /** A media file that is played as it is. */

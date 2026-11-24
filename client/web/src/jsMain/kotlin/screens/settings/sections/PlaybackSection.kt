@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.client.SkipMode
 import anystream.client.maxQualityOptions
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
@@ -80,6 +81,7 @@ fun PlaybackSection() {
         subtitle = "The player remembers the languages you choose for each movie and show, and the quality for this device.",
     ) {
         MaxQualityRow()
+        SkipModeRow()
         val preferences = saved
         if (preferences == null) {
             Div({ classes("mt-3") }) { Text(if (hasFailed) "Your settings could not be loaded." else "Loading…") }
@@ -137,6 +139,22 @@ private fun MaxQualityRow() {
     ) {
         preferences.maxQuality = it
         maxQuality = it
+    }
+}
+
+@Composable
+private fun SkipModeRow() {
+    val preferences = LocalAnyStreamClient.current.playbackPreferences
+    var skipMode by remember { mutableStateOf(preferences.skipMode) }
+    SelectRow(
+        label = "Intros, recaps and credits on this device",
+        description = "What happens when the server knows where they are",
+        options = remember { SkipMode.entries.map { it to it.label } },
+        selected = skipMode,
+        isEnabled = true,
+    ) {
+        preferences.skipMode = it
+        skipMode = it
     }
 }
 

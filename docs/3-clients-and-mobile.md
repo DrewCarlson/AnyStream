@@ -103,8 +103,9 @@ The video continues at the new position shortly after the last key, press **OK**
 the player shows the time and the chapter, with a picture if the server has created them. Lines on the seek bar mark
 the chapters.
 
-When a file has chapters for them, a button skips the intro, the recap or the credits. On a TV it is selected when it
-appears, so **OK** is enough. While a screen reader is on, the controls stay visible.
+A button skips the intro, the recap or the credits when the server [knows where they are](6-streaming.md#skipping-intros-and-credits).
+On a TV it is selected when it appears, so **OK** is enough. In **Settings > Playback** you can choose to skip intros and
+recaps automatically, or to turn the button off. While a screen reader is on, the controls stay visible.
 
 ## iOS / Apple TV
 

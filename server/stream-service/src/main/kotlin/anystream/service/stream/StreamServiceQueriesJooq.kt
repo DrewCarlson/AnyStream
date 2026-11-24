@@ -17,6 +17,7 @@
  */
 package anystream.service.stream
 
+import anystream.db.MarkerDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
@@ -56,6 +57,7 @@ class StreamServiceQueriesJooq(
     private val watchedMediaDao: WatchedMediaDao,
     private val metadataDao: MetadataDao,
     private val mediaLinkDao: MediaLinkDao,
+    private val markerDao: MarkerDao,
     private val trackPreferencesDao: TrackPreferencesDao,
     private val settingsDao: SettingsDao,
 ) : StreamServiceQueries {
@@ -110,6 +112,13 @@ class StreamServiceQueriesJooq(
 
     override suspend fun fetchMediaLinks(metadataId: MetadataId): List<MediaLink> {
         return mediaLinkDao.findByMetadataId(metadataId)
+    }
+
+    override suspend fun fetchDetectedMarkers(
+        mediaLinkId: MediaLinkId,
+        fileVersion: String,
+    ): List<MediaMarker> {
+        return markerDao.findMarkers(mediaLinkId, fileVersion)
     }
 
     override suspend fun fetchTrackPreferences(userId: UserId): TrackPreferences {

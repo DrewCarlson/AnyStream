@@ -64,4 +64,14 @@ class PlaybackPreferencesTest :
                 preferences.maxQuality shouldBe null
             }
         }
+
+        test("a button is shown for intros until something else is chosen") {
+            preferences.skipMode shouldBe SkipMode.BUTTON
+            SkipMode.entries.forEach { mode ->
+                preferences.skipMode = mode
+                PlaybackPreferences(store).skipMode shouldBe mode
+            }
+            store.write("SKIP_MODE", "SOMETHING_NEW")
+            preferences.skipMode shouldBe SkipMode.BUTTON
+        }
     })

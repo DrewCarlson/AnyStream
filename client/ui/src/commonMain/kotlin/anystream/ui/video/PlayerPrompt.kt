@@ -41,8 +41,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -61,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import anystream.client.SkipMode
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarkerType
 import anystream.models.api.UpNext
@@ -74,6 +77,7 @@ import anystream.ui.generated.resources.ic_next
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import kotlin.time.Duration
 
@@ -98,24 +102,40 @@ internal fun PlayerPrompt(
     isInPictureInPicture: Boolean,
     areControlsVisible: Boolean,
     isTelevision: Boolean,
+    skipMode: SkipMode,
     focus: PlayerFocusState,
     onSkip: (Duration) -> Unit,
     onPlayNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val skipOffer = remember { SkipOffer() }
+    var skipOffer by remember { mutableStateOf(SkipOffer()) }
     val currentNext by rememberUpdatedState(next)
     val currentAreControlsVisible by rememberUpdatedState(areControlsVisible)
+    val currentOnSkip by rememberUpdatedState(onSkip)
     LaunchedEffect(playerHandle) {
         // Until then the player reports the end of the previous episode.
         playerHandle.mediaLinkIdFlow.first { it == mediaLinkId }
+        launch {
+            // Nothing is composed in the background, so the next episode starts with this prompt.
+            playerHandle.mediaLinkIdFlow.collect { if (it != mediaLinkId) skipOffer = SkipOffer() }
+        }
         combine(
             combine(playerHandle.progressFlow, playerHandle.durationFlow, playerHandle.stateFlow, ::Triple),
             playerHandle.markersFlow,
             snapshotFlow { (currentNext != null) to currentAreControlsVisible },
         ) { (position, duration, state), markers, (hasNext, areControlsVisible) ->
             nextOffer.update(position, duration, state == PlayerHandle.State.ENDED, markers.findFinalCredits(duration))
-            skipOffer.update(markers, position, duration, areControlsVisible, hasNext)
+            skipOffer
+                .update(
+                    markers = markers,
+                    position = position,
+                    duration = duration,
+                    areControlsVisible = areControlsVisible,
+                    hasNextEpisode = hasNext,
+                    mode = skipMode,
+                    // A player that is still opening the media would ignore the new position.
+                    canSkip = state == PlayerHandle.State.READY,
+                )?.let { currentOnSkip(it.end) }
         }.collect()
     }
     val playerState by playerHandle.stateFlow.collectAsState()
@@ -157,19 +177,25 @@ internal fun PlayerPrompt(
                     .onFocusChanged { focus.onPartFocusChanged(PlayerFocus.SKIP_BUTTON, it.hasFocus) }
                     .focusBorder(ButtonDefaults.shape)
                     .semantics { liveRegion = LiveRegionMode.Polite },
-            ) { Text(skipped.type.skipLabel, color = Color.White) }
+            ) { Text("Skip ${skipped.type.partName}", color = Color.White) }
             if (takesFocus) LaunchedEffect(skipped) { focusRequester.requestFocus() }
+        }
+        val notice = skipOffer.skipped?.takeIf { offered == null && skipped == null && !isBlocked && !isInPictureInPicture }
+        if (notice != null) {
+            Text(
+                text = "Skipped ${notice.type.partName}",
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .background(Color(0xFF181A20).copy(alpha = 0.9f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
     }
 }
 
-private val MediaMarkerType.skipLabel: String
-    get() = when (this) {
-        MediaMarkerType.INTRO -> "Skip intro"
-        MediaMarkerType.RECAP -> "Skip recap"
-        MediaMarkerType.CREDITS -> "Skip credits"
-        MediaMarkerType.CHAPTER -> "Skip chapter"
-    }
+private val MediaMarkerType.partName: String get() = name.lowercase()
 
 @Composable
 private fun NextEpisodeCard(

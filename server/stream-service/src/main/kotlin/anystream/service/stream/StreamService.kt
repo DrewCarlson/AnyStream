@@ -164,6 +164,7 @@ class StreamService(
             subtitle = subtitle,
             subtitleFiles = subtitleFiles.mapKeys { (track) -> track.id },
         )
+        val detectedMarkers = findDetectedMarkers(mediaLinkId, file)
         val method = plan?.method ?: PlaybackMethod.DIRECT
         val reasons = plan?.reasons.orEmpty()
         logger.debug("Playing {} as {}, reasons: {}", file, method, reasons)
@@ -199,7 +200,7 @@ class StreamService(
                 audioMode = request.audioMode.takeIf { info.audio != null },
                 tracks = tracks,
                 qualities = qualities,
-                mediaFile = MediaFile(file, info, titleId),
+                mediaFile = MediaFile(file, info, titleId, detectedMarkers),
                 original = original,
             ).also {
                 it.watchedChange = previous?.watchedChange
@@ -262,6 +263,18 @@ class StreamService(
         ) {
             mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
         }
+    }
+
+    private suspend fun findDetectedMarkers(
+        mediaLinkId: MediaLinkId,
+        file: Path,
+    ): List<MediaMarker> {
+        val version = try {
+            withContext(IO) { file.fileVersion() }
+        } catch (_: IOException) {
+            return emptyList()
+        }
+        return queries.fetchDetectedMarkers(mediaLinkId, version)
     }
 
     /** The subtitles next to the video. */

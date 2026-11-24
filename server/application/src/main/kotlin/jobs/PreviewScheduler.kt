@@ -30,7 +30,6 @@ import anystream.models.MediaLinkId
 import anystream.models.MediaLinkType
 import anystream.models.api.PreviewActivityView
 import anystream.models.filename
-import anystream.service.stream.TranscodeSessionManager
 import anystream.service.stream.fileVersion
 import anystream.service.stream.preview.PreviewException
 import anystream.service.stream.preview.PreviewGenerator
@@ -41,7 +40,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
@@ -52,7 +50,6 @@ import java.nio.file.FileSystem
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 
 private val CHECK_INTERVAL = 15.minutes
 
@@ -65,7 +62,7 @@ class PreviewScheduler(
     private val mediaLinkDao: MediaLinkDao,
     private val libraryDao: LibraryDao,
     private val settings: SettingsDao,
-    private val transcodeSessionManager: TranscodeSessionManager,
+    private val work: BackgroundWork,
     private val lifecycle: LifecyclePublisher,
     private val activity: PreviewActivityTracker,
     private val scanner: MediaFileScanner,
@@ -82,9 +79,6 @@ class PreviewScheduler(
 
     /** Tried again after a restart, others would never get their turn when ffmpeg always runs out of memory. */
     private val interrupted = mutableMapOf<MediaLinkId, String>()
-
-    /** How often to look whether players still need the processor. */
-    internal var encodingPollInterval = 30.seconds
 
     /** Create the pictures of [id] before all others, also when that failed before or is turned off. */
     fun request(id: MediaLinkId) {
@@ -131,9 +125,10 @@ class PreviewScheduler(
             val version = video.readVersion() ?: continue
             if (interrupted[video.id] == version) continue
             if (store.isProcessed(video.id, version)) continue
-            awaitIdleProcessor()
-            if (!settings.getBoolean("previews.enabled", default = true)) return
-            generate(video, version)
+            val isEnabled = work.run {
+                settings.getBoolean("previews.enabled", default = true).also { if (it) generate(video, version) }
+            }
+            if (!isEnabled) return
             if (!wakeUps.isEmpty) return
         }
     }
@@ -162,17 +157,12 @@ class PreviewScheduler(
                     ?.takeIf { it.type == MediaLinkType.LOCAL && it.descriptor == Descriptor.VIDEO }
                 val version = video?.readVersion()
                 if (version != null && !store.hasPreviews(id, version)) {
-                    awaitIdleProcessor()
-                    generate(video, version)
+                    work.run { generate(video, version) }
                 }
             } finally {
                 synchronized(requests) { requests.remove(id) }
             }
         }
-    }
-
-    private suspend fun awaitIdleProcessor() {
-        while (transcodeSessionManager.isEncodingVideo) delay(encodingPollInterval)
     }
 
     private suspend fun generate(

@@ -17,6 +17,7 @@
  */
 package anystream.presentation.player
 
+import anystream.client.SkipMode
 import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
 import anystream.models.MediaMarkerType.CHAPTER
@@ -89,6 +90,69 @@ class SkipOfferTest :
             offer.updateAt(20.0, markers) shouldBe null
             offer.updateAt(50.0, markers) shouldBe INTRO
             offer.updateAt(70.0, markers) shouldBe null
+        }
+
+        test("intros and recaps are skipped once by themselves when the user wants that") {
+            val markers = listOf(marker(RECAP, 0, 40), marker(INTRO, 40, 100), marker(CREDITS, 900, 960))
+            val offer = SkipOffer()
+
+            fun skipAt(
+                position: Int,
+                areControlsVisible: Boolean = false,
+            ) = offer.update(markers, position.seconds, 1000.seconds, areControlsVisible, false, SkipMode.AUTOMATIC)
+            skipAt(0) shouldBe markers[0]
+            offer.marker shouldBe null
+            // The player needs a moment to get there.
+            skipAt(1) shouldBe null
+            offer.marker shouldBe null
+            offer.skipped shouldBe null
+            skipAt(40, areControlsVisible = true) shouldBe markers[1]
+            offer.marker shouldBe null
+            offer.skipped shouldBe markers[0]
+            skipAt(100) shouldBe null
+            offer.skipped shouldBe markers[1]
+            skipAt(105) shouldBe null
+            offer.skipped shouldBe null
+            // The user wants to see it.
+            skipAt(42) shouldBe null
+            offer.marker shouldBe null
+            skipAt(43, areControlsVisible = true) shouldBe null
+            offer.marker shouldBe markers[1]
+            skipAt(900) shouldBe null
+            offer.marker shouldBe markers[2]
+        }
+
+        test("a position in the middle of an intro was chosen by the user") {
+            val offer = SkipOffer()
+            offer.update(intro, 130.seconds, 1000.seconds, false, false, SkipMode.AUTOMATIC) shouldBe null
+        }
+
+        test("it only tells about an intro that was really skipped") {
+            val offer = SkipOffer()
+
+            fun skippedAt(position: Int): MediaMarker? {
+                offer.update(intro, position.seconds, 1000.seconds, false, false, SkipMode.AUTOMATIC)
+                return offer.skipped
+            }
+            // The player still reports the old position.
+            listOf(100, 100, 101).forEach { skippedAt(it) shouldBe null }
+            skippedAt(160) shouldBe intro[1]
+            skippedAt(103) shouldBe null
+            // The user has watched it.
+            listOf(158, 159, 161, 170, 160).forEach { withClue(it) { skippedAt(it) shouldBe null } }
+        }
+
+        test("nothing is skipped by itself up to the end of the video, as the next one would start") {
+            val markers = listOf(marker(RECAP, 100, 1000))
+            val offer = SkipOffer()
+            offer.update(markers, 101.seconds, 1000.seconds, false, false, SkipMode.AUTOMATIC) shouldBe null
+            offer.marker shouldBe markers.single()
+        }
+
+        test("nothing is offered when it is turned off") {
+            val offer = SkipOffer()
+            offer.update(intro, 101.seconds, 1000.seconds, true, false, SkipMode.OFF) shouldBe null
+            offer.marker shouldBe null
         }
 
         test("chapters can't be skipped") {

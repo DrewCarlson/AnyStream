@@ -27,6 +27,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import anystream.client.SkipMode
 import anystream.models.Episode
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -95,6 +96,7 @@ private class Prompt(
                     isInPictureInPicture = isInPictureInPicture,
                     areControlsVisible = true,
                     isTelevision = false,
+                    skipMode = SkipMode.BUTTON,
                     focus = PlayerFocusState(),
                     onSkip = playerHandle::seekByUser,
                     onPlayNext = { starts += 1 },

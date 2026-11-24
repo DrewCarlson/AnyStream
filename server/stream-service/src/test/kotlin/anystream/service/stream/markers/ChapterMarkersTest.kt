@@ -77,6 +77,16 @@ class ChapterMarkersTest :
             findType("Credits", 24.minutes) shouldBe CREDITS
         }
 
+        test("a recap is short and before the story") {
+            findType("Recap", 0.minutes, 2.seconds) shouldBe RECAP
+            findType("Previously on", 0.minutes, 5.minutes) shouldBe RECAP
+            findType("Season Recap", 0.minutes, 5.minutes + 1.seconds) shouldBe null
+            findType("Season Recap", 0.minutes, 40.minutes) shouldBe null
+            findType("Recap", 16.minutes) shouldBe RECAP
+            // The summary of a lesson.
+            findType("Recap", 35.minutes, 5.minutes) shouldBe null
+        }
+
         test("chapters are only listed when there are several") {
             createMarkers(emptyList(), 40.minutes).shouldBeEmpty()
             createMarkers(listOf(Chapter(0.minutes, 40.minutes, "All")), 40.minutes).shouldBeEmpty()
@@ -93,5 +103,14 @@ class ChapterMarkersTest :
                 MediaMarker(CHAPTER, 38.minutes, 40.minutes, "Credits"),
                 MediaMarker(CREDITS, 38.minutes, 40.minutes, "Credits"),
             )
+        }
+
+        test("what was detected is only used without a named chapter") {
+            val opening = listOf(Chapter(1.minutes, 2.minutes, "Opening"))
+            val intro = MediaMarker(INTRO, 3.minutes, 4.minutes)
+            val credits = MediaMarker(CREDITS, 38.minutes, 40.minutes)
+            createMarkers(opening, 40.minutes, listOf(credits, intro)) shouldBe
+                listOf(MediaMarker(INTRO, 1.minutes, 2.minutes, "Opening"), credits)
+            createMarkers(emptyList(), 40.minutes, listOf(credits, intro)) shouldBe listOf(intro, credits)
         }
     })

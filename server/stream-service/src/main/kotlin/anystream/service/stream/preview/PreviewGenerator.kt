@@ -17,14 +17,14 @@
  */
 package anystream.service.stream.preview
 
+import anystream.service.stream.INTERRUPTED_EXIT_CODES
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
 import anystream.service.stream.encoding.ToneMapper
+import anystream.service.stream.probeInBackground
+import anystream.service.stream.runInBackground
 import anystream.util.writeBifFile
 import kotlinx.coroutines.Dispatchers.IO
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.file.Path
@@ -33,13 +33,11 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.extension
 import kotlin.io.path.fileStore
-import kotlin.io.path.isExecutable
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.time.Duration.Companion.seconds
 
 private val INTERVAL = 10.seconds
-private val PROBE_RETRY_DELAY = 3.seconds
 private const val MAX_SIZE = 320
 
 /** From 2 to 31, lower is better. */
@@ -47,15 +45,6 @@ private const val JPEG_QUALITY = 6
 
 /** ffmpeg can't tell a full disk from a broken video. */
 private const val MIN_FREE_SPACE = 200L * 1024 * 1024
-
-/** After SIGINT and SIGTERM ffmpeg ends with 255, others are for signals it can't handle. A crash is caused by the video. */
-private val INTERRUPTED_EXIT_CODES = setOf(255, 130, 137, 143)
-
-/** The other parts of the server and players need the processor more. */
-private val NICE: List<String> = listOf("/usr/bin/nice", "/bin/nice")
-    .firstOrNull { Path.of(it).isExecutable() }
-    ?.let { listOf(it, "-n", "19") }
-    .orEmpty()
 
 /** The video has no usable pictures, trying again doesn't help. */
 class PreviewException(
@@ -92,11 +81,7 @@ class PreviewGenerator(
         mediaFile: Path,
         target: Path,
     ) {
-        val info = probe.probeFile(mediaFile) ?: run {
-            // ffprobe is also ended when the server stops, which cancels this in the meantime.
-            delay(PROBE_RETRY_DELAY)
-            probe.probeFile(mediaFile) ?: throw PreviewException("The file can't be read")
-        }
+        val info = probe.probeInBackground(mediaFile) ?: throw PreviewException("The file can't be read")
         val video = info.video ?: throw PreviewException("The file has no video")
         withContext(IO) {
             val directory = target.resolveSibling("${target.name}.frames")
@@ -136,8 +121,7 @@ class PreviewGenerator(
         ) + ToneMapper.createFilters(video.dynamicRange, directory) +
             // Unlike in video, colors of JPEG files are always stored like this.
             "scale=out_color_matrix=bt601:out_range=pc" + "format=yuvj420p"
-        return NICE +
-            listOf(ffmpeg.toString(), "-nostdin", "-loglevel", "error", "-threads", "2", "-skip_frame", "nokey") +
+        return listOf(ffmpeg.toString(), "-nostdin", "-loglevel", "error", "-threads", "2", "-skip_frame", "nokey") +
             listOf("-i", mediaFile.toString(), "-map", "0:${video.index}", "-vf", filters.joinToString(",")) +
             listOf("-c:v", "mjpeg", "-q:v", "$JPEG_QUALITY", "-threads", "2") +
             listOf("-f", "image2", "${directory.toString().replace("%", "%%")}/%06d.jpg")
@@ -145,18 +129,7 @@ class PreviewGenerator(
 
     private fun fitSize(size: String) = "max(2\\,trunc(min($MAX_SIZE\\,$size)/2)*2)"
 
-    /** The exit code and last line of [command], which ends with the caller. */
+    /** The exit code and last line of [command]. */
     private suspend fun run(command: List<String>): Pair<Int, String?> =
-        coroutineScope {
-            // Not in another context, a cancelled caller wouldn't get the process to stop.
-            val process = ProcessBuilder(command).redirectErrorStream(true).start()
-            try {
-                async(IO) {
-                    val message = process.inputStream.bufferedReader().useLines { it.lastOrNull() }
-                    process.waitFor() to message
-                }.await()
-            } finally {
-                process.destroyForcibly()
-            }
-        }
+        runInBackground(command, ProcessBuilder.Redirect.PIPE) { output -> output.bufferedReader().useLines { it.lastOrNull() } }
 }

@@ -150,13 +150,16 @@ fun Application.module(serverGraph: ServerGraph) {
     }
     // The first player would have to wait for the result otherwise.
     applicationScope.launch { serverGraph.encoderDetector.findEncoders() }
-    val previews = applicationScope.launch(Dispatchers.IO) { serverGraph.previewScheduler.run() }
+    val backgroundWork = applicationScope.launch(Dispatchers.IO) {
+        launch { serverGraph.markerScheduler.run() }
+        launch { serverGraph.previewScheduler.run() }
+    }
     // Raised before requests have ended. Ctrl+C also ends the ffmpeg of the current video, so the next one would start.
-    monitor.subscribe(ApplicationStopPreparing) { previews.cancel() }
+    monitor.subscribe(ApplicationStopPreparing) { backgroundWork.cancel() }
     monitor.subscribe(ApplicationStopping) {
         runBlocking {
             // ffmpeg would outlive the server.
-            withTimeoutOrNull(5.seconds) { previews.cancelAndJoin() }
+            withTimeoutOrNull(5.seconds) { backgroundWork.cancelAndJoin() }
             runCatching { serverGraph.workerSupervisor.stop() }
             runCatching { serverGraph.fileSystemWatcher.stop() }
             runCatching { serverGraph.streamService.stopAll() }

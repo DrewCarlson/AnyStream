@@ -67,6 +67,7 @@ import anystream.ui.search.SearchScreen
 import anystream.ui.settings.LeaveActionRow
 import anystream.ui.settings.MaxQualityRow
 import anystream.ui.settings.PlaybackSettingsScreen
+import anystream.ui.settings.SkipModeRow
 import anystream.ui.theme.AppTheme
 import anystream.ui.util.KeyNavigation
 import anystream.ui.util.LocalImageProvider
@@ -342,6 +343,7 @@ private fun DisplayScreenModel(
                 onBackClick = { appUiModel.goBack() },
                 deviceSettings = {
                     MaxQualityRow()
+                    SkipModeRow()
                     LeaveActionRow()
                 },
             )

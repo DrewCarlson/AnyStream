@@ -1,0 +1,69 @@
+/*
+ * AnyStream
+ * Copyright (C) 2023 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.service.stream
+
+import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import java.io.InputStream
+import java.nio.file.Path
+import kotlin.io.path.isExecutable
+import kotlin.time.Duration.Companion.seconds
+
+/** The other parts of the server and players need the processor more. */
+private val NICE: List<String> = listOf("/usr/bin/nice", "/bin/nice")
+    .firstOrNull { Path.of(it).isExecutable() }
+    ?.let { listOf(it, "-n", "19") }
+    .orEmpty()
+
+/**
+ * What says nothing about the file: 255 after SIGINT and SIGTERM, others for signals that ffmpeg can't handle, and 126
+ * and 127 when it could not be started. A crash is caused by the file, and all others are errors that ffmpeg reports.
+ */
+internal val INTERRUPTED_EXIT_CODES = setOf(126, 127, 130, 137, 143, 255)
+
+private val PROBE_RETRY_DELAY = 3.seconds
+
+/** The exit code of [command] and what [read] made of its output. The process ends with the caller. */
+internal suspend fun <T> runInBackground(
+    command: List<String>,
+    errors: ProcessBuilder.Redirect = ProcessBuilder.Redirect.DISCARD,
+    read: (InputStream) -> T,
+): Pair<Int, T> =
+    coroutineScope {
+        val builder = ProcessBuilder(NICE + command)
+        // Not in another context, a cancelled caller wouldn't get the process to stop.
+        val process = (if (errors == ProcessBuilder.Redirect.PIPE) builder.redirectErrorStream(true) else builder.redirectError(errors))
+            .start()
+        try {
+            async(IO) {
+                val result = process.inputStream.use(read)
+                process.waitFor() to result
+            }.await()
+        } finally {
+            process.destroyForcibly()
+        }
+    }
+
+/** Tries again before a file is called broken: ffprobe is also ended when the server stops, which cancels the caller meanwhile. */
+internal suspend fun MediaFileProbe.probeInBackground(file: Path): MediaInfo? =
+    probeFile(file) ?: run {
+        delay(PROBE_RETRY_DELAY)
+        probeFile(file)
+    }

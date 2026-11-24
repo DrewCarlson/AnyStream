@@ -24,9 +24,13 @@ import anystream.models.MediaMarkerType.INTRO
 import anystream.models.MediaMarkerType.RECAP
 import anystream.service.stream.MediaInfo
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 private val INTRO_LENGTH = 10.seconds..150.seconds
+private val MAX_RECAP = 5.minutes
+
+/** Also of recaps, a later one can be the summary of a lesson. */
 private const val LATEST_INTRO = 0.4
 private const val EARLIEST_CREDITS = 0.6
 
@@ -47,14 +51,19 @@ private fun words(pattern: String) = Regex("(?<!\\p{L})($pattern)(?!\\p{L})", Re
 
 private fun abbreviation(name: String) = Regex("^\\W*$name\\W*\\d*\\W*$", RegexOption.IGNORE_CASE)
 
-/** All [chapters] when there are several, and what can be skipped judging by their names. */
+/**
+ * All [chapters] when there are several, and what can be skipped judging by their names. Those are more reliable
+ * than what was [detected] in the file.
+ */
 internal fun createMarkers(
     chapters: List<MediaInfo.Chapter>,
     runtime: Duration,
+    detected: List<MediaMarker> = emptyList(),
 ): List<MediaMarker> {
     val names = if (chapters.size < 2) emptyList() else chapters.map { it.toMarker(MediaMarkerType.CHAPTER) }
     val parts = chapters.mapNotNull { chapter -> chapter.findType(runtime)?.let(chapter::toMarker) }
-    return (names + parts).sortedBy { it.start }
+    val others = detected.filter { marker -> parts.none { it.type == marker.type } }
+    return (names + parts + others).sortedBy { it.start }
 }
 
 private fun MediaInfo.Chapter.toMarker(type: MediaMarkerType) = MediaMarker(type, start, end, title)
@@ -65,6 +74,7 @@ private fun MediaInfo.Chapter.findType(runtime: Duration): MediaMarkerType? {
     return type.takeIf {
         when (it) {
             INTRO -> end - start in INTRO_LENGTH && start <= runtime * LATEST_INTRO
+            RECAP -> end - start <= MAX_RECAP && start <= runtime * LATEST_INTRO
             CREDITS -> start >= runtime * EARLIEST_CREDITS
             else -> true
         }

@@ -200,12 +200,36 @@ Turn off **Pictures for seeking** in the server settings to stop creating them, 
 
 ## Skipping Intros and Credits
 
-Players offer to skip intros, recaps and credits when a file has chapters that are named like that, for example `Intro`,
-`Opening`, `Recap`, `Previously on`, `Credits`, `Ending` or `Outro`. The button appears for the first 10 seconds of such
-a part, and whenever the controls are visible. Nothing is skipped by itself.
+Players offer to skip intros, recaps and credits. The button appears for the first 10 seconds of such a part, and
+whenever the controls are visible. When nothing follows the credits of an episode, the next episode is offered instead.
 
-Chapters at unusual positions are ignored, like an intro in the second half. When nothing follows the credits of an
-episode, the next episode is offered instead.
+In **Settings > Playback** you choose for each device whether the button is shown, intros and recaps are skipped
+automatically, or neither. The player tells when it has skipped something. Go back to watch it after all, it isn't skipped
+a second time. Credits are never skipped automatically, as a scene can follow them.
+
+The server knows these parts from:
+
+1. **Chapters** that are named like that, for example `Intro`, `Opening`, `Recap`, `Previously on`, `Credits`, `Ending` or
+   `Outro`. Chapters at unusual positions are ignored, like an intro or recap in the second half, and recaps of more than
+   five minutes.
+2. **Sound**, for the intros and credits of episodes. The server looks for music of at least 15 seconds that an episode
+   has in common with two others of its season, so a season needs at least three episodes. When there are several, the one
+   that most episodes have is used, without what only a few of them have right before or after it. So a longer version of
+   the intro in a few episodes is skipped only in part. Files with the same episode count as one. Intros can be up to two
+   minutes long and have to be in the first 40 % and the first 10 minutes of an episode, credits in the last 40 % and the
+   last 7 minutes.
+3. **Pictures**, for the credits of films: at least a minute of text on a black background in the last fifth and the last
+   20 minutes. Text that is only in the lowest third is taken for subtitles.
+
+Episodes and films without a match have no markers, as a wrong one would be worse. This is often the case when the music
+changes with every episode, or the credits are shown over or next to a picture. When people still speak while the music of an
+intro begins, their words can be skipped with it.
+
+Sound and pictures are analyzed by themselves in the background, one file after the other and the newest first, as soon as
+a file was added and matched. This reads only the parts mentioned above and takes a few seconds for each file. It takes turns
+with the pictures for seeking and waits while the server transcodes video for a player. Replaced files are analyzed again.
+Turn off **Find intros and credits** in the server settings to stop it after the current file, what was already found is
+still used.
 
 ## Speed and Sleep Timer
 

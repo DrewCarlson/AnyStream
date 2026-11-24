@@ -143,12 +143,12 @@ class PreviewSchedulerTest :
                     mediaLinkDao,
                     libraryDao,
                     SettingsDao(db),
-                    manager,
+                    BackgroundWork(manager).apply { pollInterval = 10.milliseconds },
                     lifecycle,
                     PreviewActivityTracker(NotificationBus()),
                     scanner,
                     fs,
-                ).apply { encodingPollInterval = 10.milliseconds }
+                )
                 val job = launch(Dispatchers.IO) { scheduler.run() }
                 try {
                     block(scheduler)

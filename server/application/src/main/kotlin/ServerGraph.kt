@@ -23,6 +23,7 @@ import anystream.db.createDataSource
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
 import anystream.di.TRANSCODE_PATH
+import anystream.jobs.MarkerScheduler
 import anystream.jobs.PreviewScheduler
 import anystream.library.LibraryBootstrap
 import anystream.library.LibraryCoordinator
@@ -38,6 +39,7 @@ import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.ProcessRegistry
 import anystream.service.stream.StreamService
 import anystream.service.stream.encoding.EncoderDetector
+import anystream.service.stream.markers.MarkerDetector
 import anystream.service.stream.preview.PreviewGenerator
 import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.service.user.OidcProviderService
@@ -76,6 +78,7 @@ interface ServerGraph {
     val fileSystemWatcher: FileSystemWatcher
     val refreshScheduler: RefreshScheduler
     val previewScheduler: PreviewScheduler
+    val markerScheduler: MarkerScheduler
     val sessionStorage: SqlSessionStorage
     val routingControllers: RoutingControllers
     val oidcProviderService: OidcProviderService
@@ -127,6 +130,13 @@ interface ServerGraph {
         config: AnyStreamConfig,
         probe: MediaFileProbe,
     ): PreviewGenerator = PreviewGenerator(config.paths.ffmpeg.resolve("ffmpeg"), probe)
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideMarkerDetector(
+        config: AnyStreamConfig,
+        probe: MediaFileProbe,
+    ): MarkerDetector = MarkerDetector(config.paths.ffmpeg.resolve("ffmpeg"), probe)
 
     @Named(DATA_PATH)
     @Provides

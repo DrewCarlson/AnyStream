@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import anystream.client.AnyStreamClient
+import anystream.client.SkipMode
 import anystream.models.MediaItem
 import anystream.models.MediaLinkId
 import anystream.models.api.EpisodeResponse
@@ -118,6 +119,7 @@ internal fun VideoPlayer(
         modifier = modifier,
         sleepTimer = playerViewModel.sleepTimer,
         nextOffer = playerViewModel.nextOffer,
+        skipMode = remember(model.mediaLinkId) { appGraph.client.playbackPreferences.skipMode },
     ) {
         PlatformVideoPlayer(playerHandle = playerHandle, modifier = Modifier.fillMaxSize())
     }
@@ -135,6 +137,7 @@ internal fun PlayerScreen(
     sleepTimer: SleepTimer,
     nextOffer: NextEpisodeOffer,
     modifier: Modifier = Modifier,
+    skipMode: SkipMode = SkipMode.BUTTON,
     isTelevision: Boolean = isTelevision(),
     isScreenReaderOn: Boolean = isScreenReaderOn(),
     picture: @Composable () -> Unit,
@@ -403,6 +406,7 @@ internal fun PlayerScreen(
                 isInPictureInPicture = isInPictureInPicture,
                 areControlsVisible = controls == Controls.ALL,
                 isTelevision = isTelevision,
+                skipMode = skipMode,
                 focus = focus,
                 onSkip = {
                     keySeek.take()

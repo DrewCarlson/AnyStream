@@ -100,6 +100,7 @@ fun forcedTypes(): List<ForcedType> =
         forcedTypeEnum("anystream.models.CreditType", "metadata_credit.type"),
         forcedTypeEnum("anystream.models.CreditJob", "metadata_credit.job"),
         forcedTypeEnum("anystream.models.ShowStatus", "metadata.show_status"),
+        forcedTypeEnum("anystream.models.MediaMarkerType", "detected_marker.type"),
         forcedType("kotlin.String", "searchable_content.content"),
         // ID type converters
         forcedType(
@@ -140,6 +141,7 @@ fun forcedTypes(): List<ForcedType> =
                 "watched_media.metadata_id",
                 "hidden_next_up.metadata_id",
                 "user_title_tracks.metadata_id",
+                "marker_scan.title_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.MetadataIdConverter",
         ),
@@ -152,6 +154,8 @@ fun forcedTypes(): List<ForcedType> =
                 "media_link_episode.media_link_id",
                 "playback_state.media_link_id",
                 "stream_encoding.media_link_id",
+                "detected_marker.media_link_id",
+                "marker_scan.media_link_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.MediaLinkIdConverter",
         ),

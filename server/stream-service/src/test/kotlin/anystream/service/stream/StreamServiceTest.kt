@@ -25,6 +25,8 @@ import anystream.models.ClientCapabilities
 import anystream.models.Descriptor
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
+import anystream.models.MediaMarker
+import anystream.models.MediaMarkerType
 import anystream.models.MetadataId
 import anystream.models.PlayableFormat
 import anystream.models.PlaybackMethod
@@ -65,6 +67,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.nio.file.FileSystems
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.io.path.writeText
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -79,6 +82,14 @@ private class FakeQueries(
     val subtitleLinks = mutableListOf<MediaLink>()
     var titleTracks = TitleTracks()
     var maxVideoEncodings = 0
+
+    /** By the version of the file. */
+    val detectedMarkers = mutableMapOf<String, List<MediaMarker>>()
+
+    override suspend fun fetchDetectedMarkers(
+        mediaLinkId: MediaLinkId,
+        fileVersion: String,
+    ) = detectedMarkers[fileVersion].orEmpty()
 
     override suspend fun fetchMaxVideoEncodings() = maxVideoEncodings
 
@@ -255,6 +266,18 @@ class StreamServiceTest :
             }
             service.getPlaybackSessions().sessions.shouldBeEmpty()
             encoder.running() shouldBe 0
+        }
+
+        test("markers that were found in another version of the file are ignored") {
+            val file = tempfile(suffix = ".mkv").toPath().apply { writeText("video") }
+            val storage = FakeQueries(createMediaLink("$file"))
+            val marker = MediaMarker(MediaMarkerType.INTRO, 1.minutes, 2.minutes)
+            storage.detectedMarkers[file.fileVersion()] = listOf(marker)
+            val service = serviceFor(storage = storage)
+            service.start().markers shouldBe listOf(marker)
+            file.writeText("another video")
+            service.start().markers.shouldBeEmpty()
+            service.stopAll()
         }
 
         test("a failed start leaves nothing behind") {

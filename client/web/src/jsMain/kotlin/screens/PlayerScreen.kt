@@ -387,24 +387,6 @@ private fun Player(
         tracks.visibleCues(snapshotFlow { lastPosition ?: ZERO }, snapshotFlow { playerIsPlaying }, snapshotFlow { currentSpeed })
     }.collectAsState(emptyList())
     DisposableEffect(Unit) { onDispose { tracks.end() } }
-    LaunchedEffect(Unit) {
-        snapshotFlow {
-            listOf(lastPosition, duration, hasEnded, source, episodes, areControlsVisible, currentIsInMiniMode)
-        }.collect {
-            val position = lastPosition ?: ZERO
-            val knownDuration = if (lastPosition == null) ZERO else duration
-            val markers = source?.markers.orEmpty()
-            nextEpisodeOffer.update(position, knownDuration, hasEnded, markers.findFinalCredits(knownDuration))
-            skipOffer.update(
-                markers = markers,
-                position = position,
-                duration = knownDuration,
-                // The small player always shows them.
-                areControlsVisible = areControlsVisible && !currentIsInMiniMode,
-                hasNextEpisode = episodes.next != null,
-            )
-        }
-    }
     val onError = { message: String ->
         if (errorMessage == null) {
             errorMessage = message
@@ -469,6 +451,30 @@ private fun Player(
             }
         } catch (_: PlaybackSessionException) {
             // Reported by the failure flow
+        }
+    }
+    val skipTo = { position: Duration ->
+        seeker.move(position)
+        seeker.commit()
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            listOf(lastPosition, duration, hasEnded, source, episodes, areControlsVisible, currentIsInMiniMode)
+        }.collect {
+            val position = lastPosition ?: ZERO
+            val knownDuration = if (lastPosition == null) ZERO else duration
+            val markers = source?.markers.orEmpty()
+            nextEpisodeOffer.update(position, knownDuration, hasEnded, markers.findFinalCredits(knownDuration))
+            val skipped = skipOffer.update(
+                markers = markers,
+                position = position,
+                duration = knownDuration,
+                // The small player always shows them.
+                areControlsVisible = areControlsVisible && !currentIsInMiniMode,
+                hasNextEpisode = episodes.next != null,
+                mode = client.playbackPreferences.skipMode,
+            )
+            if (skipped != null) skipTo(skipped.end)
         }
     }
     val togglePlayback = {
@@ -790,7 +796,10 @@ private fun Player(
     Div({
         classes("as-player-hint")
         attr("role", "status")
-    }) { hint?.also { Div { Text(it.text) } } }
+    }) {
+        val notice = skipOffer.skipped?.let { "Skipped ${it.type.name.lowercase()}" }
+        (hint?.text ?: notice)?.also { Div { Text(it) } }
+    }
 
     errorMessage?.takeUnless { isChoosingTracks }?.also { message ->
         PlayerErrorPanel(
@@ -818,10 +827,7 @@ private fun Player(
             errorMessage == null && !isChoosingTracks && (offeredEpisode == null || !nextEpisodeOffer.isVisible)
         },
         isInMiniMode = isInMiniMode,
-        onSkip = { marker ->
-            seeker.move(marker.end)
-            seeker.commit()
-        },
+        onSkip = { skipTo(it.end) },
     )
 
     player?.takeIf { errorMessage == null }?.also { currentPlayer ->

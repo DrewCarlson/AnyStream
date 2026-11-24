@@ -37,6 +37,12 @@ interface StreamServiceQueries {
     /** All files of a movie or episode. */
     suspend fun fetchMediaLinks(metadataId: MetadataId): List<MediaLink>
 
+    /** What was found by analyzing this version of a file, see [fileVersion]. */
+    suspend fun fetchDetectedMarkers(
+        mediaLinkId: MediaLinkId,
+        fileVersion: String,
+    ): List<MediaMarker>
+
     suspend fun fetchTrackPreferences(userId: UserId): TrackPreferences
 
     /** @param titleId of a movie or show. */

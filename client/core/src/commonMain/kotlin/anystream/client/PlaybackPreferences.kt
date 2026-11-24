@@ -22,6 +22,7 @@ import anystream.models.VideoQuality
 private const val MAX_QUALITY_KEY = "MAX_QUALITY"
 private const val NIGHT_MODE_KEY = "NIGHT_MODE"
 private const val LEAVE_ACTION_KEY = "LEAVE_ACTION"
+private const val SKIP_MODE_KEY = "SKIP_MODE"
 
 private val MAX_QUALITIES = listOf(
     VideoQuality(2160, 20_000_000),
@@ -34,6 +35,17 @@ private val MAX_QUALITIES = listOf(
 
 /** What happens to a playing video when the user leaves the app. */
 enum class LeaveAction { PICTURE_IN_PICTURE, SOUND, PAUSE }
+
+/** What happens at an intro, a recap or credits. */
+enum class SkipMode(
+    val label: String,
+) {
+    BUTTON("Show a button"),
+
+    /** Only for intros and recaps, as something can follow the credits. */
+    AUTOMATIC("Skip intros and recaps automatically"),
+    OFF("Off"),
+}
 
 /** What the user prefers on this device, as networks, screens and rooms differ. */
 class PlaybackPreferences(
@@ -68,6 +80,10 @@ class PlaybackPreferences(
 
     /** Pauses when this device can't do what was chosen. */
     fun findLeaveAction(supported: List<LeaveAction>): LeaveAction = leaveAction.takeIf(supported::contains) ?: LeaveAction.PAUSE
+
+    var skipMode: SkipMode
+        get() = dataStore.read(SKIP_MODE_KEY).let { value -> SkipMode.entries.find { it.name == value } } ?: SkipMode.BUTTON
+        set(value) = dataStore.write(SKIP_MODE_KEY, value.name)
 }
 
 /** Best first. [stored] can be another one, as the player offers what fits the file. */

@@ -40,6 +40,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import anystream.client.PlayerTracks
+import anystream.client.SkipMode
 import anystream.models.AudioTrack
 import anystream.models.Episode
 import anystream.models.MediaLinkId
@@ -102,6 +103,7 @@ internal class PlayerScreenFixture(
     height: Int = 360,
     density: Density = Density(1f),
     isTelevision: Boolean = false,
+    skipMode: SkipMode = SkipMode.BUTTON,
     isScreenReaderOn: Boolean = false,
     episodes: AdjacentEpisodes = AdjacentEpisodes(episode(1), episode(3)),
     val player: StubPlayerHandle = StubPlayerHandle(),
@@ -127,6 +129,7 @@ internal class PlayerScreenFixture(
                     onPlayEpisode = { playedEpisodes += it },
                     sleepTimer = sleepTimer,
                     nextOffer = nextOffer,
+                    skipMode = skipMode,
                     isTelevision = isTelevision,
                     isScreenReaderOn = isScreenReaderOn,
                 ) { Box(Modifier.fillMaxSize()) }
@@ -492,6 +495,71 @@ class PlayerScreenTest :
                 bar.config[SemanticsActions.SetProgress].action!!(0.5f)
                 screen.advance(1.seconds)
                 screen.player.seeks shouldBe listOf(20.minutes)
+            }
+        }
+
+        test("an intro is skipped once by itself when the user wants that") {
+            PlayerScreenFixture(skipMode = SkipMode.AUTOMATIC).use { screen ->
+                screen.player.markersFlow.value = MARKERS
+                screen.player.stateFlow.value = PlayerHandle.State.BUFFERING
+                screen.player.seekTo(9.minutes)
+                screen.advance(500.milliseconds)
+                screen.player.seeks.shouldBeEmpty()
+                screen.player.stateFlow.value = PlayerHandle.State.READY
+                screen.advance(500.milliseconds)
+                screen.player.seeks shouldBe listOf(11.minutes)
+                screen.names shouldContain "Skipped intro"
+                screen.names shouldNotContain SKIP_INTRO
+
+                screen.player.seekTo(9.minutes + 5.seconds)
+                screen.advance(500.milliseconds)
+                screen.player.seeks shouldBe listOf(11.minutes)
+                screen.names shouldNotContain "Skipped intro"
+            }
+        }
+
+        test("skipping an intro automatically replaces a position that keys have just chosen") {
+            PlayerScreenFixture(isTelevision = true, skipMode = SkipMode.AUTOMATIC).use { screen ->
+                screen.player.markersFlow.value = MARKERS
+                screen.player.seekTo(9.minutes - 400.milliseconds)
+                screen.press(Key.DirectionRight)
+                screen.player.seekTo(9.minutes)
+                screen.advance(2.seconds)
+                screen.player.seeks shouldBe listOf(11.minutes)
+            }
+        }
+
+        test("the credits can be skipped while the player is buffering") {
+            SkipMode.entries.minus(SkipMode.OFF).forEach { mode ->
+                PlayerScreenFixture(isTelevision = true, skipMode = mode, episodes = AdjacentEpisodes()).use { screen ->
+                    withClue(mode) {
+                        screen.player.markersFlow.value = MARKERS
+                        screen.advance(6.seconds)
+                        screen.player.seekTo(38.minutes)
+                        screen.advance(500.milliseconds)
+                        screen.player.stateFlow.value = PlayerHandle.State.BUFFERING
+                        screen.advance(500.milliseconds)
+                        screen.focused shouldBe "Skip credits"
+                        screen.press(Key.DirectionCenter)
+                        screen.player.seeks shouldBe listOf(40.minutes)
+                        screen.player.playWhenReadyFlow.value shouldBe true
+                    }
+                }
+            }
+        }
+
+        test("the intro of an episode that started without the screen is skipped, too") {
+            PlayerScreenFixture(skipMode = SkipMode.AUTOMATIC).use { screen ->
+                screen.player.markersFlow.value = MARKERS
+                screen.player.seekTo(9.minutes)
+                screen.advance(500.milliseconds)
+                // In the background nothing is composed, so this is still the prompt of the previous episode.
+                screen.player.loadMediaLink(MediaLinkId("3"))
+                screen.player.seekTo(ZERO)
+                screen.advance(500.milliseconds)
+                screen.player.seekTo(9.minutes)
+                screen.advance(500.milliseconds)
+                screen.player.seeks shouldBe listOf(11.minutes, 11.minutes)
             }
         }
 
