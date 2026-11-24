@@ -68,6 +68,8 @@ sealed interface ProviderRecord {
         val runtime: Duration? = null,
         val releaseDate: Instant? = null,
         val certification: String? = null,
+        /** That gave the [certification]. */
+        val certificationCountry: String? = null,
         val tmdbId: Int? = null,
         val imdbId: String? = null,
         val tmdbRating: Int? = null,
@@ -94,6 +96,8 @@ sealed interface ProviderRecord {
         val lastAirDate: Instant? = null,
         val nextAirDate: Instant? = null,
         val certification: String? = null,
+        /** That gave the [certification]. */
+        val certificationCountry: String? = null,
         val tmdbId: Int? = null,
         val tmdbRating: Int? = null,
         val genres: List<String> = emptyList(),

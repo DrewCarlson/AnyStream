@@ -141,6 +141,8 @@ fun Application.module(serverGraph: ServerGraph) {
             },
         )
         serverGraph.streamService.completeInterrupted()
+        // Age limits must not hide what an older version didn't know the age of.
+        serverGraph.metadataDao.updateMinimumAges()
     }
     applicationScope.launch {
         serverGraph.workerSupervisor.start()

@@ -20,6 +20,7 @@ package anystream.service.stream
 import anystream.models.AudioMode
 import anystream.models.MediaMarker
 import anystream.models.MetadataId
+import anystream.models.Permission
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.PlaybackSessionId
@@ -42,6 +43,8 @@ private val random = SecureRandom()
 class PlayerSession internal constructor(
     val id: PlaybackSessionId,
     initialState: PlaybackState,
+    /** Of the user when they signed in. */
+    internal val permissions: Set<Permission>,
     val method: PlaybackMethod,
     val reasons: Set<PlaybackReason>,
     val hasVideo: Boolean,

@@ -18,9 +18,11 @@
 package anystream.routes
 
 import anystream.data.MetadataDbQueries
+import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.models.Permission
 import anystream.models.TagId
+import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -39,6 +41,7 @@ import org.drewcarlson.ktor.permissions.withAnyPermission
 @Inject
 class PeopleRoutes(
     private val queries: MetadataDbQueries,
+    private val userAccessDao: UserAccessDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.authenticate {
@@ -50,6 +53,7 @@ class PeopleRoutes(
 
     suspend fun RoutingContext.getPerson() {
         val personId = TagId(call.parameters["personId"] ?: return call.respond(NotFound))
-        call.respond(queries.findPerson(personId, currentUserId()) ?: return call.respond(NotFound))
+        val person = queries.findPerson(personId, contentAccess(userAccessDao), currentUserId())
+        call.respond(person ?: return call.respond(NotFound))
     }
 }

@@ -18,6 +18,7 @@
 package anystream.models.api
 
 import anystream.models.AuthSource
+import anystream.models.ContentAccess
 import anystream.models.Permission
 import anystream.models.UserPublic
 import dev.drewhamilton.poko.Poko
@@ -57,6 +58,15 @@ class ManagedUser(
     val lastLoginAt: Instant? = null,
     /** Whether an administrator chose the permissions. The groups of an identity provider no longer decide then. */
     val arePermissionsManaged: Boolean = false,
+    /** Doesn't apply while the [permissions] let them see everything. */
+    val access: ContentAccess = ContentAccess.All,
+)
+
+@Poko
+@Serializable
+class CreateInviteBody(
+    val permissions: Set<Permission>,
+    val access: ContentAccess = ContentAccess.All,
 )
 
 @Poko

@@ -19,6 +19,7 @@ package anystream.db
 
 import anystream.data.UserMediaStateQueries
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
+import anystream.models.ContentAccess
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import io.kotest.core.spec.style.FunSpec
@@ -58,8 +59,8 @@ class MissingFilesTest :
 
             mediaLinkDao.findMissing().map { it.missingSince }.toSet() shouldBe setOf(1L)
             mediaLinkDao.all().size shouldBe 2
-            statesDao.findWithShowByUserId(user).shouldBeEmpty()
-            statesDao.findByUserIdAndMetadataId(user, gone) shouldBe null
+            statesDao.findWithShowByUserId(user, ContentAccess.All).shouldBeEmpty()
+            statesDao.findByUserIdAndMetadataId(user, gone, ContentAccess.All) shouldBe null
             statesDao.all().size shouldBe 1
             val movies = library.libraryId(MediaKind.MOVIE)
             mediaLinkDao.findMissing(movies).size shouldBe 2
@@ -80,28 +81,29 @@ class MissingFilesTest :
             val watchedDao = WatchedMediaDao(db)
             val states = UserMediaStateQueries(db, metadataDao, statesDao, watchedDao)
 
-            suspend fun unwatched() = states.findStates(user, shows = listOf(show)).getValue(show).unwatchedCount
+            suspend fun unwatched() =
+                states.findStates(user, access = ContentAccess.All, shows = listOf(show)).getValue(show).unwatchedCount
 
-            suspend fun playable() = db.fetchAsync(playableIds()).await().map { it.value1() }
+            suspend fun playable() = db.fetchAsync(playableIds(ContentAccess.All)).await().map { it.value1() }
 
             fun available() = db.fetchValue("SELECT SUM(is_available) FROM tv_episode_availability")
 
             unwatched() shouldBe 3
             playable() shouldContainExactlyInAnyOrder listOf(first, second, third)
             available() shouldBe 3
-            statesDao.findByUserIdAndMetadataId(user, third)?.mediaLinkId shouldBe file
+            statesDao.findByUserIdAndMetadataId(user, third, ContentAccess.All)?.mediaLinkId shouldBe file
 
             mediaLinkDao.markMissing(listOf(mediaLinkDao.findById(file)!!.filePath!!), 1)
 
-            mediaLinkDao.findByMetadataIds(listOf(second, third)).shouldBeEmpty()
-            statesDao.findByUserIdAndMetadataIds(user, listOf(second, third)).shouldBeEmpty()
+            mediaLinkDao.findByMetadataIds(listOf(second, third), ContentAccess.All).shouldBeEmpty()
+            statesDao.findByUserIdAndMetadataIds(user, listOf(second, third), ContentAccess.All).shouldBeEmpty()
             unwatched() shouldBe 1
             playable() shouldBe listOf(first)
             available() shouldBe 1
 
             // It returns with all of its episodes.
             mediaLinkDao.clearMissing(listOf(file))
-            mediaLinkDao.findByMetadataIds(listOf(second, third)).map { it.metadataId } shouldBe listOf(second, third)
+            mediaLinkDao.findByMetadataIds(listOf(second, third), ContentAccess.All).map { it.metadataId } shouldBe listOf(second, third)
 
             mediaLinkDao.markMissing(listOf(mediaLinkDao.findById(file)!!.filePath!!), 1)
             mediaLinkDao.deleteMissing(listOf(file)) shouldBe listOf(file)

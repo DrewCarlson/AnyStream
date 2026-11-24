@@ -117,7 +117,7 @@ class OriginalFileRouteTest :
             val port: Int,
             val client: HttpClient,
         ) {
-            suspend fun play(request: PlaybackRequest = playsOriginal) = service.startPlayback(link, user.userId, request)
+            suspend fun play(request: PlaybackRequest = playsOriginal) = service.startPlayback(link, user.userId, user.permissions, request)
 
             fun path(
                 session: PlayerSession,
@@ -180,8 +180,8 @@ class OriginalFileRouteTest :
             }
             val queries = mockk<StreamServiceQueries>(relaxed = true) {
                 coEvery { fetchPlaybackState(any(), any()) } returns null
-                coEvery { fetchMediaLink(any()) } returns mediaLink
-                coEvery { fetchMediaLinks(any()) } returns emptyList()
+                coEvery { fetchMediaLink(any(), any()) } returns mediaLink
+                coEvery { fetchMediaLinks(any(), any()) } returns emptyList()
                 coEvery { fetchTrackPreferences(any()) } returns TrackPreferences()
                 coEvery { fetchTitleTracks(any(), any()) } returns TitleTracks()
             }

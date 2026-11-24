@@ -22,6 +22,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import anystream.client.AnyStreamClient
 import anystream.models.MetadataId
 import anystream.models.TagId
+import coil3.intercept.Interceptor
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
 
 val LocalImageProvider = staticCompositionLocalOf<ImageProvider> { StaticImageProvider }
 
@@ -86,3 +89,15 @@ fun AnyStreamClient.asImageProvider(): ImageProvider {
         }
     }
 }
+
+/** Loads images as the current user. */
+fun AnyStreamClient.asImageInterceptor() =
+    Interceptor { chain ->
+        val headers = NetworkHeaders.Builder()
+        images.headersFor(chain.request.data.toString()).forEach { (name, value) -> headers[name] = value }
+        val request = chain.request
+            .newBuilder()
+            .httpHeaders(headers.build())
+            .build()
+        chain.withRequest(request).proceed()
+    }

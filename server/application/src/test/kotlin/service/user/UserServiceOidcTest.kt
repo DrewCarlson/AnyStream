@@ -22,11 +22,13 @@ import anystream.data.UserLogin
 import anystream.db.DeleteUserResult
 import anystream.db.InviteCodeDao
 import anystream.db.SessionsDao
+import anystream.db.UserAccessDao
 import anystream.db.UserDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.createUserObject
 import anystream.models.AuthSource
+import anystream.models.ContentAccess
 import anystream.models.Permission
 import anystream.models.UpdateUserBody
 import anystream.models.UpdateUserError
@@ -70,6 +72,7 @@ class UserServiceOidcTest :
                 ),
                 sessionStorage = sessions,
                 loginThrottle = LoginThrottle(),
+                userAccessDao = UserAccessDao(db),
             )
 
         fun identity(
@@ -182,7 +185,7 @@ class UserServiceOidcTest :
             val local = insertUser("local", AuthSource.INTERNAL)
             val linkedSession = sessions.create(UserLogin(linked, setOf(Permission.Global)), null).shouldNotBeNull()
             val session = sessions.create(UserLogin(user, setOf(Permission.Global)), null).shouldNotBeNull()
-            service.createInviteCode(user.id, setOf(Permission.Global)).shouldNotBeNull()
+            service.createInviteCode(user.id, setOf(Permission.Global), ContentAccess.All).shouldNotBeNull()
 
             service.loginWithOidc(identity("legacy-id", "Legacy")).shouldBeInstanceOf<OidcLoginResult.Denied>()
             service.loginWithOidc(identity("linked-id", "linked")).shouldBeInstanceOf<OidcLoginResult.Denied>()
@@ -217,7 +220,7 @@ class UserServiceOidcTest :
             suspend fun login(group: String) = service.loginWithOidc(identity("subject", "admin", group))
             listOf(VIEWERS, "none").forEach { group ->
                 val admin = login(ADMINS).shouldBeInstanceOf<OidcLoginResult.Success>().login
-                val invite = service.createInviteCode(admin.user.id, setOf(Permission.Global)).shouldNotBeNull()
+                val invite = service.createInviteCode(admin.user.id, setOf(Permission.Global), ContentAccess.All).shouldNotBeNull()
                 login(ADMINS)
                 service.getInvites(null).map { it.secret } shouldBe listOf(invite.secret)
 
@@ -239,7 +242,7 @@ class UserServiceOidcTest :
                 val viewer = sessions.create(login(VIEWERS).shouldBeInstanceOf<OidcLoginResult.Success>().login, null).shouldNotBeNull()
                 val login = login(ADMINS).shouldBeInstanceOf<OidcLoginResult.Success>().login
                 val admin = sessions.create(login, null).shouldNotBeNull()
-                service.createInviteCode(user.id, setOf(Permission.Global)).shouldNotBeNull()
+                service.createInviteCode(user.id, setOf(Permission.Global), ContentAccess.All).shouldNotBeNull()
 
                 login(group)
 
@@ -260,7 +263,7 @@ class UserServiceOidcTest :
                 .shouldBeInstanceOf<OidcLoginResult.Success>()
                 .login
             val session = sessions.create(login, null).shouldNotBeNull()
-            service.createInviteCode(user.id, setOf(Permission.Global)).shouldNotBeNull()
+            service.createInviteCode(user.id, setOf(Permission.Global), ContentAccess.All).shouldNotBeNull()
 
             service.loginWithOidc(identity("subject", "linked")).shouldBeInstanceOf<OidcLoginResult.Denied>()
 

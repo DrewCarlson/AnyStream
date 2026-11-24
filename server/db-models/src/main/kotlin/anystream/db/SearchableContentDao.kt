@@ -24,6 +24,7 @@ import anystream.db.tables.references.SEARCHABLE_PERSON
 import anystream.db.tables.references.TAG
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
+import anystream.models.ContentAccess
 import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.Person
@@ -47,36 +48,12 @@ class SearchableContentDao(
     @Suppress("PrivatePropertyName")
     private val RANK = DSL.field("rank")
 
-    suspend fun search(query: String): List<MetadataId> {
-        return db
-            .select(SEARCHABLE_CONTENT.ID)
-            .from(SEARCHABLE_CONTENT)
-            .where(SEARCHABLE_CONTENT.CONTENT.match(query))
-            .orderBy(RANK)
-            .awaitInto<String>()
-            .map(::MetadataId)
-    }
-
-    suspend fun search(
-        query: String,
-        type: MediaType,
-    ): List<MetadataId> {
-        return db
-            .select(SEARCHABLE_CONTENT.ID)
-            .from(SEARCHABLE_CONTENT)
-            .where(
-                SEARCHABLE_CONTENT.CONTENT.match(query),
-                SEARCHABLE_CONTENT.MEDIA_TYPE.eq(type),
-            ).orderBy(RANK)
-            .awaitInto<String>()
-            .map(::MetadataId)
-    }
-
-    /** Titles with something to play. */
+    /** Titles with something to play that the user can see. */
     suspend fun search(
         query: String,
         type: MediaType,
         limit: Int,
+        access: ContentAccess,
     ): List<MetadataId> {
         return db
             .select(SEARCHABLE_CONTENT.ID)
@@ -85,17 +62,18 @@ class SearchableContentDao(
                 SEARCHABLE_CONTENT.CONTENT.match(query),
                 SEARCHABLE_CONTENT.MEDIA_TYPE.eq(type),
                 SEARCHABLE_CONTENT.ID.coerce(METADATA.ID).`in`(
-                    if (type == MediaType.MOVIE || type == MediaType.TV_SHOW) playableTitleIds() else playableIds(),
+                    if (type == MediaType.MOVIE || type == MediaType.TV_SHOW) playableTitleIds(access) else playableIds(access),
                 ),
             ).orderBy(RANK)
             .limit(limit)
             .awaitInto()
     }
 
-    /** People with something to play, those with the most titles first. */
+    /** People with something to play that the user can see, those with the most titles first. */
     suspend fun searchPeople(
         query: String,
         limit: Int,
+        access: ContentAccess,
     ): List<Person> {
         val titleId = coalesce(METADATA.ROOT_ID, METADATA.ID)
         return db
@@ -111,7 +89,7 @@ class SearchableContentDao(
                         .from(SEARCHABLE_PERSON)
                         .where(SEARCHABLE_PERSON.NAME.match(query)),
                 ),
-                titleId.`in`(playableTitleIds()),
+                titleId.`in`(playableTitleIds(access)),
             ).groupBy(TAG.ID)
             .orderBy(countDistinct(titleId).desc(), TAG.NAME, TAG.ID)
             .limit(limit)

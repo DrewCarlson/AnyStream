@@ -17,6 +17,7 @@
  */
 package anystream.db
 
+import anystream.models.ContentAccess
 import anystream.models.Permission
 import anystream.models.UserId
 import io.kotest.core.spec.style.FunSpec
@@ -41,7 +42,7 @@ class InviteCodeDaoTest :
                 .insertUser(createUserObject(), emptySet())
                 .shouldNotBeNull()
             val inviteCode = dao
-                .createInviteCode("secret", Permission.all, user.id)
+                .createInviteCode("secret", Permission.all, ContentAccess.All, user.id)
                 .shouldNotBeNull()
 
             inviteCode.secret shouldBe "secret"
@@ -54,10 +55,10 @@ class InviteCodeDaoTest :
                 .insertUser(createUserObject(), emptySet())
                 .shouldNotBeNull()
             val inviteCode1 = dao
-                .createInviteCode("secret1", Permission.all, user.id)
+                .createInviteCode("secret1", Permission.all, ContentAccess.All, user.id)
                 .shouldNotBeNull()
             val inviteCode2 = dao
-                .createInviteCode("secret2", Permission.all, user.id)
+                .createInviteCode("secret2", Permission.all, ContentAccess.All, user.id)
                 .shouldNotBeNull()
 
             val inviteCodes = dao.fetchInviteCodes()
@@ -75,7 +76,7 @@ class InviteCodeDaoTest :
                 .shouldNotBeNull()
 
             dao
-                .createInviteCode("secret", Permission.all, user.id)
+                .createInviteCode("secret", Permission.all, ContentAccess.All, user.id)
                 .shouldNotBeNull()
 
             dao
@@ -93,7 +94,7 @@ class InviteCodeDaoTest :
                 .shouldNotBeNull()
 
             dao
-                .createInviteCode("secret", Permission.all, user.id)
+                .createInviteCode("secret", Permission.all, ContentAccess.All, user.id)
                 .shouldNotBeNull()
 
             dao
@@ -111,7 +112,7 @@ class InviteCodeDaoTest :
                 .shouldNotBeNull()
 
             val inviteCode = dao
-                .createInviteCode("secret", Permission.all, user.id)
+                .createInviteCode("secret", Permission.all, ContentAccess.All, user.id)
                 .shouldNotBeNull()
 
             dao
@@ -126,12 +127,12 @@ class InviteCodeDaoTest :
 
         test("an invite is used up by one user") {
             val creator = userDao.insertUser(createUserObject(0), emptySet())
-            dao.createInviteCode("secret", setOf(Permission.ViewCollection), creator.id)
+            val invite = dao.createInviteCode("secret", setOf(Permission.ViewCollection), ContentAccess.All, creator.id).shouldNotBeNull()
             val invited = createUserObject(1)
             val late = createUserObject(2)
 
-            userDao.insertInvitedUser(invited, setOf(Permission.ViewCollection), "secret") shouldBe invited
-            userDao.insertInvitedUser(late, setOf(Permission.ViewCollection), "secret").shouldBeNull()
+            userDao.insertInvitedUser(invited, invite) shouldBe invited
+            userDao.insertInvitedUser(late, invite).shouldBeNull()
 
             userDao.fetchPermissions(invited.id) shouldBe setOf(Permission.ViewCollection)
             userDao.fetchUser(late.id).shouldBeNull()
@@ -144,7 +145,7 @@ class InviteCodeDaoTest :
 
             repeat(3) { i ->
                 dao
-                    .createInviteCode("secret-$i", Permission.all, user.id)
+                    .createInviteCode("secret-$i", Permission.all, ContentAccess.All, user.id)
                     .shouldNotBeNull()
             }
 

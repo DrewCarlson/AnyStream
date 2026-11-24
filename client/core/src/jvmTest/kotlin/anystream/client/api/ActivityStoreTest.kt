@@ -87,6 +87,28 @@ class ActivityStoreTest :
             }
         }
 
+        test("only another session empties what was loaded") {
+            val (core, _) = fakeCore { respondJson("{}") }
+            val store = ActivityStore(core, MutableSharedFlow())
+            val ready = CompletableDeferred<CursorPager<Int, Unit>>()
+            try {
+                core.scope.launch {
+                    store.observe<Int, Unit>(listOf("a"), null, { CursorPage(listOf(1), null) }) { ready.complete(it) }
+                }
+                val pager = withTimeout(5_000) { ready.await() }
+                withTimeout(5_000) { pager.state.first { it.items == listOf(1) } }
+                // Like the session from the start when it arrives after the first page.
+                core.sessionManager.writeToken("test-token")
+                delay(200)
+                pager.state.value.items shouldBe listOf(1)
+                core.sessionManager.writeToken("other-token")
+                withTimeout(5_000) { pager.state.first { it.items.isEmpty() } }
+            } finally {
+                core.http.close()
+                core.scope.cancel()
+            }
+        }
+
         fun run(
             id: Long,
             pending: Int,

@@ -28,6 +28,7 @@ import anystream.db.PlaybackStatesDao
 import anystream.db.SearchableContentDao
 import anystream.db.TagsDao
 import anystream.db.TestLibrary
+import anystream.db.UserAccessDao
 import anystream.db.WatchedMediaDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
@@ -90,11 +91,12 @@ class WatchedRoutesTest :
                 val queries = MetadataDbQueries(db, metadataDao, TagsDao(db), mediaLinkDao, playbackStatesDao, watchedMediaDao, states)
                 val streamService = StreamService(mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
                 val reader = LibraryReader(mediaLinkDao, LibraryDao(db), FileSystems.getDefault())
+                val access = UserAccessDao(db)
                 val controllers = listOf(
-                    HomeRoutes(queries, WatchingQueries(db, metadataDao, mediaLinkDao, playbackStatesDao), states),
-                    MediaRoutes(mockk(), queries, metadataDao, WatchedStateService(streamService, states, watchedMediaDao)),
-                    LibraryRoutes(reader, mockk(), queries, mockk()),
-                    SearchRoutes(SearchService(SearchableContentDao(db), metadataDao, mediaLinkDao, states)),
+                    HomeRoutes(queries, WatchingQueries(db, metadataDao, mediaLinkDao, playbackStatesDao), states, access),
+                    MediaRoutes(mockk(), queries, metadataDao, WatchedStateService(streamService, states, watchedMediaDao), access),
+                    LibraryRoutes(reader, mockk(), queries, mockk(), access),
+                    SearchRoutes(SearchService(SearchableContentDao(db), metadataDao, mediaLinkDao, states), access),
                 )
                 application {
                     install(ContentNegotiation) { json(json) }

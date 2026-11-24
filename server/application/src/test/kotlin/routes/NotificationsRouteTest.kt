@@ -42,12 +42,13 @@ class NotificationsRouteTest :
             val admin = UserSession(user, setOf(Permission.ConfigureSystem))
             val viewer = UserSession(user, setOf(Permission.ViewCollection))
             val anonymousPermissions = UserSession(user, emptySet())
-            admin.canReceive(NotificationScope.Global) shouldBe true
-            viewer.canReceive(NotificationScope.Global) shouldBe false
-            anonymousPermissions.canReceive(NotificationScope.Library(LibraryId("library"))) shouldBe false
-            viewer.canReceive(NotificationScope.Library(LibraryId("library"))) shouldBe true
-            viewer.canReceive(NotificationScope.User(user)) shouldBe true
-            admin.canReceive(NotificationScope.User(UserId("other"))) shouldBe false
+            admin.canReceive(NotificationScope.Global, { ContentAccess.All }) shouldBe true
+            viewer.canReceive(NotificationScope.Global, { ContentAccess.All }) shouldBe false
+            anonymousPermissions.canReceive(NotificationScope.Library(LibraryId("library")), { ContentAccess.All }) shouldBe false
+            viewer.canReceive(NotificationScope.Library(LibraryId("library")), { ContentAccess.All }) shouldBe true
+            viewer.canReceive(NotificationScope.Library(LibraryId("library")), { ContentAccess(setOf(LibraryId("other"))) }) shouldBe false
+            viewer.canReceive(NotificationScope.User(user), { ContentAccess.All }) shouldBe true
+            admin.canReceive(NotificationScope.User(UserId("other")), { ContentAccess.All }) shouldBe false
         }
         test("library activity is only delivered to admins") {
             val viewer = UserSession(UserId("viewer"), setOf(Permission.ViewCollection, Permission.ManageCollection))
@@ -68,7 +69,7 @@ class NotificationsRouteTest :
                 ),
                 Notification.MediaProcessingStarted(MetadataId("m")),
                 Notification.MediaProcessingEnded(MetadataId("m")),
-            ).forEach { viewer.canReceive(it.scope) shouldBe false }
+            ).forEach { viewer.canReceive(it.scope, { ContentAccess.All }) shouldBe false }
         }
         test("bounded batches drop oldest entries, ask for a resync and drain exactly once") {
             val buffer = NotificationBatchBuffer(3)
@@ -89,7 +90,11 @@ class NotificationsRouteTest :
                     install(WebsocketAuthorization) {
                         extractUserSession { token -> if (token == "valid") UserSession(user, setOf(Permission.ConfigureSystem)) else null }
                     }
-                    routing { webSocket("/notifications") { serveNotifications(bus) { listOf(MetadataId("processing")) } } }
+                    routing {
+                        webSocket(
+                            "/notifications",
+                        ) { serveNotifications(bus, { ContentAccess.All }) { listOf(MetadataId("processing")) } }
+                    }
                 }
                 val http = createClient { install(ClientWebSockets) }
                 withTimeout(5_000) {
@@ -122,7 +127,11 @@ class NotificationsRouteTest :
                 application {
                     install(ServerWebSockets)
                     install(WebsocketAuthorization) { extractUserSession { UserSession(user, setOf(Permission.ViewCollection)) } }
-                    routing { webSocket("/notifications") { serveNotifications(bus) { error("private snapshot must not be queried") } } }
+                    routing {
+                        webSocket(
+                            "/notifications",
+                        ) { serveNotifications(bus, { ContentAccess.All }) { error("private snapshot must not be queried") } }
+                    }
                 }
                 withTimeout(5_000) {
                     createClient { install(ClientWebSockets) }.webSocket("/notifications") {

@@ -28,6 +28,7 @@ import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.tables.references.STREAM_ENCODING
 import anystream.db.util.*
 import anystream.di.ServerScope
+import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
@@ -226,6 +227,18 @@ class MediaLinkDao(
             .awaitFirstOrNullInto()
     }
 
+    /** Also finds a missing file. Null when the user can't see it. */
+    suspend fun findById(
+        mediaLinkId: MediaLinkId,
+        access: ContentAccess,
+    ): MediaLink? {
+        return db
+            .select(MEDIA_LINK)
+            .from(MEDIA_LINK)
+            .where(MEDIA_LINK.ID.eq(mediaLinkId), access.allowsFile())
+            .awaitFirstOrNullInto()
+    }
+
     /** Also finds missing files. */
     suspend fun findByIds(mediaLinkIds: List<MediaLinkId>): List<MediaLink> {
         return db
@@ -235,24 +248,30 @@ class MediaLinkDao(
             .awaitInto()
     }
 
-    suspend fun findByMetadataId(metadataId: MetadataId): List<MediaLink> = findByMetadataIds(listOf(metadataId))
+    suspend fun findByMetadataId(
+        metadataId: MetadataId,
+        access: ContentAccess,
+    ): List<MediaLink> = findByMetadataIds(listOf(metadataId), access)
 
     /**
      * Files with several episodes are returned for each of the [ids] they contain, with that one as their
      * [MediaLink.metadataId]. Those that start with an episode come first.
      */
-    suspend fun findByMetadataIds(ids: List<MetadataId>): List<MediaLink> {
+    suspend fun findByMetadataIds(
+        ids: List<MetadataId>,
+        access: ContentAccess,
+    ): List<MediaLink> {
         if (ids.isEmpty()) return emptyList()
         val links = db
             .selectFrom(MEDIA_LINK)
-            .where(MEDIA_LINK.METADATA_ID.`in`(ids), isPresent())
+            .where(MEDIA_LINK.METADATA_ID.`in`(ids), isPresent(), access.allowsFile())
             .awaitInto<MediaLink>()
         val additional = db
             .select(MEDIA_LINK, MEDIA_LINK_EPISODE.METADATA_ID)
             .from(MEDIA_LINK_EPISODE)
             .join(MEDIA_LINK)
             .on(MEDIA_LINK.ID.eq(MEDIA_LINK_EPISODE.MEDIA_LINK_ID))
-            .where(MEDIA_LINK_EPISODE.METADATA_ID.`in`(ids), isPresent())
+            .where(MEDIA_LINK_EPISODE.METADATA_ID.`in`(ids), isPresent(), access.allowsFile())
             .fetchAsync()
             .await()
             .map { (link, episodeId) -> link.intoType<MediaLink>().copy(metadataId = episodeId) }
@@ -269,15 +288,21 @@ class MediaLinkDao(
             .awaitInto()
     }
 
-    suspend fun findByRootMetadataIds(ids: List<MetadataId>): List<MediaLink> {
+    suspend fun findByRootMetadataIds(
+        ids: List<MetadataId>,
+        access: ContentAccess,
+    ): List<MediaLink> {
         return db
             .selectFrom(MEDIA_LINK)
-            .where(MEDIA_LINK.ROOT_METADATA_ID.`in`(ids), isPresent())
+            .where(MEDIA_LINK.ROOT_METADATA_ID.`in`(ids), isPresent(), access.allowsFile())
             .awaitInto()
     }
 
-    /** The library with files of the movie or show [titleId]. */
-    suspend fun findLibraryId(titleId: MetadataId): LibraryId? {
+    /** A library with files of the movie or show [titleId] that the user can see. */
+    suspend fun findLibraryId(
+        titleId: MetadataId,
+        access: ContentAccess,
+    ): LibraryId? {
         return db
             .select(DIRECTORY.LIBRARY_ID)
             .from(MEDIA_LINK)
@@ -287,6 +312,7 @@ class MediaLinkDao(
                 MEDIA_LINK.METADATA_ID.eq(titleId).or(MEDIA_LINK.ROOT_METADATA_ID.eq(titleId)),
                 MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS),
                 isPresent(),
+                access.allowsFile(),
             ).orderBy(DIRECTORY.LIBRARY_ID)
             .limit(1)
             .awaitFirstOrNullInto()

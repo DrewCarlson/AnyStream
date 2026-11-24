@@ -22,6 +22,7 @@ import anystream.data.UserLogin
 import anystream.db.ChangeUserResult
 import anystream.db.DeleteUserResult
 import anystream.db.InviteCodeDao
+import anystream.db.UserAccessDao
 import anystream.db.UserDao
 import anystream.di.ServerScope
 import anystream.models.*
@@ -100,6 +101,7 @@ class UserService(
     private val config: AnyStreamConfig,
     private val sessionStorage: SqlSessionStorage,
     private val loginThrottle: LoginThrottle,
+    private val userAccessDao: UserAccessDao,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val isOidcEnabled = config.oidc.enable && config.oidc.provider != null
@@ -121,6 +123,7 @@ class UserService(
 
     suspend fun getManagedUsers(): List<ManagedUser> {
         val permissions = queries.fetchPermissions()
+        val limits = userAccessDao.fetchLimits()
         return queries.fetchUsers().sortedBy { it.username }.map { user ->
             ManagedUser(
                 user = user.toPublic(),
@@ -130,6 +133,7 @@ class UserService(
                 createdAt = user.createdAt,
                 lastLoginAt = user.lastLoginAt,
                 arePermissionsManaged = user.permissionsManaged == true,
+                access = limits[user.id] ?: ContentAccess.All,
             )
         }
     }
@@ -204,10 +208,12 @@ class UserService(
     suspend fun createInviteCode(
         userId: UserId,
         permissions: Set<Permission>,
+        access: ContentAccess,
     ): InviteCode? {
         return inviteCodeDao.createInviteCode(
             secret = secureRandom.nextBytes(INVITE_CODE_SIZE).toHexString(),
             permissions = permissions,
+            access = access,
             userId = userId,
             expiresAt = Clock.System.now() + INVITE_DURATION,
         )
@@ -273,7 +279,7 @@ class UserService(
         val newUser = if (inviteCode == null) {
             queries.insertFirstUser(user, permissions)
         } else {
-            queries.insertInvitedUser(user, permissions, inviteCode.secret)
+            queries.insertInvitedUser(user, inviteCode)
         } ?: return CreateUserResponse.Error(reason = CreateUserResponse.ErrorReason.SignupDisabled)
 
         return CreateUserResponse.Success(newUser.toPublic(), permissions)

@@ -90,6 +90,11 @@ fun forcedTypes(): List<ForcedType> =
             includeExpression = "invite_code.permissions",
             converter = "anystream.db.converter.PermissionSetConverter",
         ),
+        forcedType(
+            userType = "anystream.models.ContentAccess",
+            includeExpression = "invite_code.access",
+            converter = "anystream.db.converter.ContentAccessConverter",
+        ),
         forcedTypeEnum("anystream.models.StreamEncodingType", "stream_encoding.type"),
         forcedTypeEnum("anystream.models.MediaType", "media_type"),
         forcedTypeEnum("anystream.models.MediaLinkType", "media_link.type"),
@@ -115,6 +120,8 @@ fun forcedTypes(): List<ForcedType> =
                 "watched_media.user_id",
                 "hidden_next_up.user_id",
                 "user_title_tracks.user_id",
+                "user_access.user_id",
+                "user_library.user_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.UserIdConverter",
         ),
@@ -164,6 +171,7 @@ fun forcedTypes(): List<ForcedType> =
             includeExpression = listOf(
                 "library.id",
                 "directory.library_id",
+                "user_library.library_id",
                 "job.library_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.LibraryIdConverter",

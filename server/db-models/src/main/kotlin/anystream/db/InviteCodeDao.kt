@@ -21,6 +21,7 @@ import anystream.db.tables.records.InviteCodeRecord
 import anystream.db.tables.references.INVITE_CODE
 import anystream.db.util.*
 import anystream.di.ServerScope
+import anystream.models.ContentAccess
 import anystream.models.InviteCode
 import anystream.models.Permission
 import anystream.models.UserId
@@ -61,10 +62,11 @@ class InviteCodeDao(
     suspend fun createInviteCode(
         secret: String,
         permissions: Set<Permission>,
+        access: ContentAccess,
         userId: UserId,
         expiresAt: Instant? = null,
     ): InviteCode? {
-        val record = InviteCodeRecord(secret, permissions, userId, expiresAt)
+        val record = InviteCodeRecord(secret, permissions, userId, expiresAt, access.takeIf { it.isLimited })
         val inserted = db
             .insertInto(INVITE_CODE)
             .set(record)

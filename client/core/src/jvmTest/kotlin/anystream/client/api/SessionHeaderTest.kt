@@ -17,6 +17,8 @@
  */
 package anystream.client.api
 
+import anystream.client.api.ImagesApiClient
+import anystream.models.MetadataId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.engine.mock.respond
@@ -39,6 +41,21 @@ class SessionHeaderTest :
                 core.sessionManager.fetchToken() shouldBe "new-token"
                 core.http.get("/api/home").bodyAsText()
                 requests shouldBe 2
+            } finally {
+                core.http.close()
+                core.scope.cancel()
+                engine.close()
+            }
+        }
+
+        test("only images of the server are loaded with the session") {
+            val (core, engine) = fakeCore { respond("") }
+            try {
+                val images = ImagesApiClient(core)
+                images.headersFor(images.buildImageUrl("poster", MetadataId("movie"))) shouldBe mapOf("as-user-session" to "test-token")
+                images.headersFor("https://other.invalid/api/image/movie/poster.jpg") shouldBe emptyMap()
+                core.sessionManager.clear()
+                images.headersFor(images.buildImageUrl("poster", MetadataId("movie"))) shouldBe emptyMap()
             } finally {
                 core.http.close()
                 core.scope.cancel()

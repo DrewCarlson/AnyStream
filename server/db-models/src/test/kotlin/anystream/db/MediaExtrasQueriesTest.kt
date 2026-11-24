@@ -123,7 +123,7 @@ class MediaExtrasQueriesTest :
 
         suspend fun relatedTo(id: MetadataId) =
             queries
-                .findMovieById(id)
+                .findMovieById(id, ContentAccess.All)
                 .shouldNotBeNull()
                 .extras.related.movies
                 .map { it.title }
@@ -139,7 +139,7 @@ class MediaExtrasQueriesTest :
                 .set(METADATA_RATING.VALUE, 7.8)
                 .set(METADATA_RATING.VOTES, 12)
                 .execute()
-            val response = queries.findMovieById(id).shouldNotBeNull()
+            val response = queries.findMovieById(id, ContentAccess.All).shouldNotBeNull()
             response.movie.tagline shouldBe "Tagline"
             response.extras shouldBe MediaExtras(
                 originalTitle = "Film",
@@ -151,7 +151,7 @@ class MediaExtrasQueriesTest :
         test("an original title that equals the title is left out, and a missing runtime is no error") {
             val id = add("movie") { copy(originalTitle = "Movie", runtime = null) }
             queries
-                .findMovieById(id)
+                .findMovieById(id, ContentAccess.All)
                 .shouldNotBeNull()
                 .extras.originalTitle
                 .shouldBeNull()
@@ -188,7 +188,7 @@ class MediaExtrasQueriesTest :
                     .execute()
             }
             val collection = queries
-                .findMovieById(id)
+                .findMovieById(id, ContentAccess.All)
                 .shouldNotBeNull()
                 .extras.collection
                 .shouldNotBeNull()
@@ -241,7 +241,7 @@ class MediaExtrasQueriesTest :
             }
             add("other", MediaType.TV_SHOW)
             recommend(id, "wire:tv:other")
-            val extras = queries.findShowById(id).shouldNotBeNull().extras
+            val extras = queries.findShowById(id, ContentAccess.All).shouldNotBeNull().extras
             extras.showStatus shouldBe ShowStatus.CONTINUING
             extras.network shouldBe "Max"
             extras.collection.shouldBeNull()
@@ -257,13 +257,13 @@ class MediaExtrasQueriesTest :
                 copy(index = 1, parentIndex = 0, parentId = specials, rootId = show)
             }
             queries
-                .findShowById(show)
+                .findShowById(show, ContentAccess.All)
                 .shouldNotBeNull()
                 .seasons
                 .shouldBeEmpty()
             addFile(special, show)
             queries
-                .findShowById(show)
+                .findShowById(show, ContentAccess.All)
                 .shouldNotBeNull()
                 .seasons
                 .map { it.id }

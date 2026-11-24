@@ -64,6 +64,7 @@ class UserServiceTest :
                 config = AnyStreamConfig(),
                 sessionStorage = sessionStorage,
                 loginThrottle = LoginThrottle(),
+                userAccessDao = UserAccessDao(db),
             )
         }
 
@@ -123,7 +124,7 @@ class UserServiceTest :
                 authSource = AuthSource.INTERNAL,
             )
             dao.insertUser(existingUser, emptySet())
-            inviteDao.createInviteCode("test", emptySet(), existingUser.id)
+            inviteDao.createInviteCode("test", emptySet(), ContentAccess.All, existingUser.id)
 
             val body = CreateUserBody(
                 username = existingUser.username,
@@ -186,7 +187,7 @@ class UserServiceTest :
             )
             val userId = dao.insertUser(existingUser, emptySet()).shouldNotBeNull().id
 
-            inviteDao.createInviteCode("test", emptySet(), userId)
+            inviteDao.createInviteCode("test", emptySet(), ContentAccess.All, userId)
 
             val body = CreateUserBody(
                 username = "seconduser",
@@ -332,7 +333,7 @@ class UserServiceTest :
                 suspend { user: User -> userService.changePermissions(user.id, setOf(Permission.ViewCollection), admin.id) },
             ).forEachIndexed { i, change ->
                 val other = dao.insertUser(createUserObject(i + 1), setOf(Permission.Global))
-                val invite = userService.createInviteCode(other.id, setOf(Permission.Global)).shouldNotBeNull()
+                val invite = userService.createInviteCode(other.id, setOf(Permission.Global), ContentAccess.All).shouldNotBeNull()
 
                 change(other) shouldBe ManageUserResult.Changed
 
@@ -346,9 +347,9 @@ class UserServiceTest :
             val admin = dao.insertUser(createUserObject(), setOf(Permission.Global))
             val permissions = setOf(Permission.ViewCollection)
             val now = Clock.System.now()
-            inviteDao.createInviteCode("expired", permissions, admin.id, now - 1.seconds)
-            inviteDao.createInviteCode("old", permissions, admin.id)
-            val invite = userService.createInviteCode(admin.id, permissions).shouldNotBeNull()
+            inviteDao.createInviteCode("expired", permissions, ContentAccess.All, admin.id, now - 1.seconds)
+            inviteDao.createInviteCode("old", permissions, ContentAccess.All, admin.id)
+            val invite = userService.createInviteCode(admin.id, permissions, ContentAccess.All).shouldNotBeNull()
             checkNotNull(invite.expiresAt) shouldBeGreaterThan now + 6.days
 
             val refused = userService.createUser(CreateUserBody("expired", "password", "expired"))

@@ -41,6 +41,7 @@ class SearchService(
     suspend fun search(
         inputQuery: String,
         limit: Int,
+        access: ContentAccess,
         userId: UserId? = null,
     ): SearchResponse {
         val query = inputQuery
@@ -49,9 +50,9 @@ class SearchService(
             .split("\\s+".toRegex())
             .joinToString(" ", postfix = "*") { "\"$it\"" }
         return try {
-            val movieIds = searchableContentDao.search(query, MediaType.MOVIE, limit)
-            val tvShowIds = searchableContentDao.search(query, MediaType.TV_SHOW, limit)
-            val episodeIds = searchableContentDao.search(query, MediaType.TV_EPISODE, limit)
+            val movieIds = searchableContentDao.search(query, MediaType.MOVIE, limit, access)
+            val tvShowIds = searchableContentDao.search(query, MediaType.TV_SHOW, limit, access)
+            val episodeIds = searchableContentDao.search(query, MediaType.TV_EPISODE, limit, access)
             val movies = findInOrder(movieIds, MediaType.MOVIE)
                 .map(Metadata::toMovieModel)
 
@@ -78,7 +79,7 @@ class SearchService(
 
             val searchIds = movies.map(Movie::id) + episodes.map { it.episode.id }
             val mediaLinks = mediaLinkDao
-                .findByMetadataIds(searchIds)
+                .findByMetadataIds(searchIds, access)
                 .filter { it.metadataId != null && it.descriptor.isMediaFileLink() }
                 .groupBy { it.metadataId!! }
                 .mapValues { (_, links) -> links.first() }
@@ -90,10 +91,11 @@ class SearchService(
                 mediaLink = mediaLinks,
                 userStates = userMediaStateQueries.findStates(
                     userId = userId,
+                    access = access,
                     titles = searchIds,
                     shows = (tvShowIds + episodeShowIds).distinct(),
                 ),
-                people = searchableContentDao.searchPeople(query, limit),
+                people = searchableContentDao.searchPeople(query, limit, access),
             )
         } catch (e: Throwable) {
             logger.error("Search query failed", e)

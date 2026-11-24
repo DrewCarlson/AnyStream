@@ -1,0 +1,478 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.integration
+
+import anystream.config.getPath
+import anystream.db.MediaLinkDao
+import anystream.db.TagsDao
+import anystream.db.TestLibrary
+import anystream.db.WatchedMediaDao
+import anystream.jobs.PreviewStore
+import anystream.json
+import anystream.metadata.core.MetadataImageStore
+import anystream.metadata.core.api.ProviderId
+import anystream.metadata.core.api.ProviderImageBytes
+import anystream.models.ContentAccess
+import anystream.models.CreditType
+import anystream.models.ImageType
+import anystream.models.InviteCode
+import anystream.models.LibraryId
+import anystream.models.MediaKind
+import anystream.models.MediaLinkId
+import anystream.models.MetadataCredit
+import anystream.models.MetadataId
+import anystream.models.Permission
+import anystream.models.PlaybackRequest
+import anystream.models.TagId
+import anystream.models.TagType
+import anystream.models.UserId
+import anystream.models.api.CreateInviteBody
+import anystream.models.api.CreateSessionResponse
+import anystream.models.api.CreateUserBody
+import anystream.models.api.ManagedUser
+import io.kotest.assertions.withClue
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainAll
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.ktor.client.call.body
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.http.headersOf
+import io.ktor.http.isSuccess
+import io.ktor.server.application.Application
+import io.ktor.server.application.plugin
+import io.ktor.server.routing.HttpMethodRouteSelector
+import io.ktor.server.routing.PathSegmentConstantRouteSelector
+import io.ktor.server.routing.PathSegmentParameterRouteSelector
+import io.ktor.server.routing.RoutingNode
+import io.ktor.server.routing.RoutingRoot
+import io.ktor.websocket.send
+import kotlinx.coroutines.withTimeout
+import kotlin.io.path.writeBytes
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+private const val HIDDEN = "hidden"
+private const val PERSON_IMAGE = "https://image.invalid/person.jpg"
+
+class ContentAccessIntegrationTest :
+    FunSpec({
+        test("no GET route shows a hidden id to a restricted user") {
+            integrationTest(
+                httpHandler = { request ->
+                    respond("image", headers = headersOf(HttpHeaders.ContentType, "image/jpeg")).takeIf {
+                        PERSON_IMAGE ==
+                            request.url.toString()
+                    }
+                },
+            ) {
+                val admin = signupAdmin()
+                val content = addContent()
+                val routes = server.findGetRoutes()
+                routes.shouldContainAll(
+                    listOf(
+                        "/api/home",
+                        "/api/media/{metadataId}",
+                        "/api/image/{imageKey}/{imageType}.jpg",
+                        "/api/library/{libraryId}/filters",
+                    ),
+                )
+
+                val restricted =
+                    signupInvited(admin, "restricted", ContentAccess(setOf(content.visibleLibrary, content.showLibrary), maxAge = 12))
+                val unlimited = signupInvited(admin, "unlimited", ContentAccess.All)
+                listOf(restricted, unlimited).forEach { content.addHistory(currentUserId(it)) }
+
+                val shown = crawl(routes, content, restricted)
+                shown.filter { (_, body) -> body.contains(HIDDEN) || content.hiddenIds.any { it in body } }.map { it.first }.shouldBeEmpty()
+                // An empty answer is as good as none.
+                shown
+                    .filter { (path, body) -> content.hiddenIds.any { it in path } && body !in setOf("[]", "{}", "null") }
+                    .map { it.first }
+                    .shouldBeEmpty()
+                shown.flatMap { (path, body) -> content.visibleIds.filter { it in body || it in path } }.toSet() shouldBe content.visibleIds
+
+                // The same requests would have found them.
+                val everything = crawl(routes, content, unlimited)
+                withClue("ids that no route shows") {
+                    content.hiddenIds.filter { id -> everything.none { (_, body) -> id in body } }.shouldBeEmpty()
+                }
+                everything.map { it.first }.shouldContainAll(
+                    listOf(
+                        "/api/media/hidden-by-age",
+                        "/api/image/hidden-by-age/poster.jpg",
+                        "/api/image/${content.hiddenPerson}/people.jpg",
+                        "/api/image/previews/${content.hiddenFile}",
+                    ),
+                )
+
+                // Playing is refused before the file is opened, which doesn't exist.
+                startPlayback(restricted, content.hiddenFile) shouldBe "The media is not available"
+                startPlayback(unlimited, content.hiddenFile) shouldBe "The media file is missing or can't be read"
+                startPlayback(restricted, content.visibleFile) shouldBe "The media file is missing or can't be read"
+
+                listOf(
+                    "watched" to HttpMethod.Put,
+                    "watched" to HttpMethod.Delete,
+                    "progress" to HttpMethod.Delete,
+                ).forEach { (path, method) ->
+                    client
+                        .get("/api/media/hidden-by-age/$path") {
+                            this.method = method
+                            withSession(restricted)
+                        }.status shouldBe HttpStatusCode.NotFound
+                }
+            }
+        }
+
+        test("without a session there are the pictures that every user can see") {
+            integrationTest {
+                val admin = signupAdmin()
+                val content = addContent()
+                val visible = "/api/image/visible/poster.jpg"
+                val hidden = listOf("/api/image/hidden-by-age/poster.jpg", "/api/image/previews/${content.hiddenFile}")
+
+                suspend fun statuses(paths: List<String>) = paths.map { client.get(it).status }.distinct().single()
+                statuses(hidden + visible) shouldBe HttpStatusCode.OK
+
+                val limits = ContentAccess(setOf(content.visibleLibrary), maxAge = 12)
+                // The limits of administrators don't apply.
+                signup("manager", createInvite(admin, limits, Permission.Global))
+                statuses(hidden + visible) shouldBe HttpStatusCode.OK
+
+                val restricted = signupInvited(admin, "restricted", limits)
+                statuses(listOf(visible)) shouldBe HttpStatusCode.OK
+                statuses(hidden) shouldBe HttpStatusCode.NotFound
+                client.get(hidden.first()) { withSession(restricted) }.status shouldBe HttpStatusCode.NotFound
+                client.get(hidden.first()) { withSession(admin) }.status shouldBe HttpStatusCode.OK
+            }
+        }
+
+        test("browsers send the session of pictures as a cookie, next to those of other servers on the host") {
+            integrationTest {
+                val admin = signupAdmin()
+                addContent()
+                val restricted = signupInvited(admin, "restricted", ContentAccess(maxAge = 12))
+                val hidden = "/api/image/hidden-by-age/poster.jpg"
+
+                suspend fun getWithCookies(
+                    path: String,
+                    vararg tokens: String,
+                ) = client.get(path) {
+                    val cookies = tokens.mapIndexed { index, token -> "${IntegrationTestScope.SESSION_HEADER}-888$index=$token" }
+                    header(HttpHeaders.Cookie, cookies.joinToString("; "))
+                }
+                listOf(
+                    arrayOf(admin),
+                    arrayOf("foreign", admin),
+                    arrayOf(admin, "foreign"),
+                    arrayOf(restricted, admin),
+                    arrayOf(admin, restricted),
+                ).forEach { tokens ->
+                    getWithCookies(hidden, *tokens).run {
+                        status shouldBe HttpStatusCode.OK
+                        headers[HttpHeaders.CacheControl] shouldBe "private"
+                    }
+                }
+                listOf("foreign", restricted).forEach { getWithCookies(hidden, it).status shouldBe HttpStatusCode.NotFound }
+                // Other sites could make a browser send it.
+                getWithCookies("/api/home", admin).status shouldBe HttpStatusCode.Unauthorized
+            }
+        }
+
+        test("titles are only shown with the permission to watch") {
+            integrationTest {
+                val admin = signupAdmin()
+                addContent()
+                val session = signup("downloader", createInvite(admin, ContentAccess.All, Permission.ManageTorrents))
+                listOf("home", "home/watching", "home/popular", "library", "media/visible").forEach { path ->
+                    withClue(path) { client.get("/api/$path") { withSession(session) }.status shouldBe HttpStatusCode.Forbidden }
+                }
+            }
+        }
+
+        test("administrators change what a user can see, which applies at once") {
+            integrationTest {
+                val admin = signupAdmin()
+                val content = addContent()
+                val viewer = signupInvited(admin, "viewer", ContentAccess.All)
+                val viewerId = currentUserId(viewer)
+                val path = "/api/users/$viewerId/access"
+
+                suspend fun change(
+                    session: String,
+                    body: String,
+                    path: String = "/api/users/$viewerId/access",
+                ) = client
+                    .put(path) {
+                        withSession(session)
+                        contentType(ContentType.Application.Json)
+                        setBody(body)
+                    }.status
+
+                suspend fun canSee(id: String) = client.get("/api/media/$id") { withSession(viewer) }.status == HttpStatusCode.OK
+
+                change(viewer, "{}") shouldBe HttpStatusCode.Forbidden
+                client.get(path) { withSession(viewer) }.status shouldBe HttpStatusCode.Forbidden
+                change(admin, """{"maxAge":-1}""") shouldBe HttpStatusCode.UnprocessableEntity
+                change(admin, """{"maxAge":99}""") shouldBe HttpStatusCode.UnprocessableEntity
+                change(admin, "[]") shouldBe HttpStatusCode.UnprocessableEntity
+                change(admin, "{}", "/api/users/unknown/access") shouldBe HttpStatusCode.NotFound
+                canSee("hidden-by-age") shouldBe true
+
+                val access = ContentAccess(setOf(content.visibleLibrary), maxAge = 12, allowsUnrated = true)
+                change(admin, json.encodeToString(access)) shouldBe HttpStatusCode.OK
+                client.get(path) { withSession(admin) }.body<ContentAccess>() shouldBe access
+                client
+                    .get("/api/users/admin") { withSession(admin) }
+                    .body<List<ManagedUser>>()
+                    .single { it.user.id == viewerId }
+                    .access shouldBe access
+                canSee("hidden-by-age") shouldBe false
+                canSee("hidden-unrated") shouldBe true
+                canSee("visible") shouldBe true
+
+                change(admin, "{}") shouldBe HttpStatusCode.OK
+                canSee("hidden-by-age") shouldBe true
+            }
+        }
+
+        test("an invite has the limits of its user") {
+            integrationTest {
+                val admin = signupAdmin()
+                val access = ContentAccess(setOf(addContent().visibleLibrary), maxAge = 12)
+                val invite = createInvite(admin, access)
+
+                client
+                    .get("/api/users/invite") { withSession(admin) }
+                    .body<List<InviteCode>>()
+                    .single()
+                    .access shouldBe access
+                val viewer = currentUserId(signup("viewer", invite))
+                client.get("/api/users/$viewer/access") { withSession(admin) }.body<ContentAccess>() shouldBe access
+
+                client
+                    .post("/api/users/invite") {
+                        withSession(admin)
+                        contentType(ContentType.Application.Json)
+                        setBody(CreateInviteBody(setOf(Permission.ViewCollection), ContentAccess(maxAge = 99)))
+                    }.status shouldBe HttpStatusCode.UnprocessableEntity
+            }
+        }
+    })
+
+private class Content(
+    private val library: TestLibrary,
+    private val watched: WatchedMediaDao,
+    val visibleLibrary: LibraryId,
+    val showLibrary: LibraryId,
+    val visibleFile: MediaLinkId,
+    val hiddenFile: MediaLinkId,
+    val hiddenPerson: TagId,
+    val hiddenIds: Set<String>,
+    val visibleIds: Set<String>,
+) {
+    /** The user has started and watched something of every title. */
+    suspend fun addHistory(user: UserId) {
+        listOf("visible", "visible-show-s1e2", "hidden-by-age", "hidden-by-library", "hidden-unrated", "hidden-show-s1e2").forEach {
+            library.addPosition(user, MetadataId(it), 20.minutes)
+        }
+        listOf("visible-show-s1e1", "hidden-show-s1e1", "hidden-by-age").forEach { watched.markWatched(user, MetadataId(it)) }
+    }
+}
+
+/** Movies and shows that a user up to 12 years can and can't see, connected in every way that the server knows. */
+private suspend fun IntegrationTestScope.addContent(): Content {
+    val library = TestLibrary(db)
+    val files = MediaLinkDao(db)
+    val tags = TagsDao(db)
+    val images = MetadataImageStore(getPath("/anystream"), db)
+    val previews = PreviewStore(getPath("/anystream"))
+
+    suspend fun files(vararg ids: String) = ids.flatMap { files.findByMetadataId(MetadataId(it), ContentAccess.All) }.map { it.id }
+
+    val visible = library.addMovie("visible", minAge = 12)
+    library.addShow("visible-show", mapOf(1 to 3), minAge = 6)
+    val byAge = library.addMovie("hidden-by-age", minAge = 18)
+    library.addMovie("hidden-unrated")
+    val hiddenShow = library.addShow("hidden-show", mapOf(1 to 3), minAge = 18)
+    val visibleFiles = files("visible", "visible-show-s1e1", "visible-show-s1e2", "visible-show-s1e3")
+
+    val otherLibrary = library.addDirectory(MediaKind.MOVIE)
+    val byLibrary = library.addMovie("hidden-by-library", hasFile = false, minAge = 0)
+    val hiddenCopies = listOf(byLibrary, visible).map { library.addFile(it, directory = otherLibrary) }
+    val double = library.addFile(listOf(MetadataId("hidden-show-s1e1"), MetadataId("hidden-show-s1e2")), hiddenShow)
+    val hiddenFiles = hiddenCopies + double +
+        files("hidden-by-age", "hidden-unrated", "hidden-show-s1e2", "hidden-show-s1e3")
+
+    listOf("visible", "hidden-by-age", "hidden-by-library", "visible-show", "hidden-show").forEach { id ->
+        images.save(MetadataId(id), ImageType.POSTER, ProviderImageBytes(byteArrayOf(1), "image/jpeg"), ProviderId("wire"), null)
+        db.execute("UPDATE metadata SET remote_id = ?, content_rating = ? WHERE id = ?", "wire:movie:$id", "$id-rating", id)
+    }
+    listOf(visibleFiles.first(), hiddenFiles.first()).forEach { previews.prepare(it).writeBytes(byteArrayOf(1)) }
+    listOf("hidden-by-age", "hidden-by-library").forEachIndexed { index, id ->
+        db.execute(
+            "INSERT INTO metadata_recommendation (metadata_id, remote_id, position) VALUES ('visible', ?, ?)",
+            "wire:movie:$id",
+            index,
+        )
+    }
+
+    suspend fun addPerson(
+        name: String,
+        tmdbId: Int,
+        titles: List<MetadataId>,
+    ): TagId {
+        val id = tags.insertTag(name, TagType.PERSON, tmdbId)
+        db.execute("UPDATE tag SET profile_image_url = ? WHERE id = ?", PERSON_IMAGE, id.value)
+        tags.insertCredits(titles.map { MetadataCredit(id, it, CreditType.CAST, "", 0, null) })
+        return id
+    }
+    val person = addPerson("visible person", 1, listOf(visible, byAge, byLibrary, hiddenShow))
+    val hiddenPerson = addPerson("hidden person", 2, listOf(byAge, byLibrary, hiddenShow))
+    val hiddenGenre = tags.insertTag("hidden genre", TagType.GENRE, 3)
+    tags.insertMetadataGenreLink(byAge, hiddenGenre)
+
+    val visibleLibrary = library.libraryId(MediaKind.MOVIE)
+    val showLibrary = library.libraryId(MediaKind.TV)
+    val hiddenTitles = listOf("hidden-by-age", "hidden-unrated", "hidden-by-library", "hidden-show", "hidden-show-s1") +
+        (1..3).map { "hidden-show-s1e$it" }
+    return Content(
+        library = library,
+        watched = WatchedMediaDao(db),
+        visibleLibrary = visibleLibrary,
+        showLibrary = showLibrary,
+        visibleFile = visibleFiles.first(),
+        hiddenFile = hiddenFiles.first(),
+        hiddenPerson = hiddenPerson,
+        hiddenIds = hiddenTitles.toSet() + hiddenFiles.map { it.value } +
+            listOf(checkNotNull(otherLibrary.libraryId).value, otherLibrary.id.value, hiddenPerson.value, hiddenGenre.value),
+        visibleIds =
+            setOf(
+                "visible",
+                "visible-show",
+                "visible-show-s1",
+                "visible-show-s1e3",
+                visibleLibrary.value,
+                showLibrary.value,
+                person.value,
+            ) +
+                visibleFiles.map { it.value },
+    )
+}
+
+/** The paths of all GET routes, those of websockets as well. */
+private fun Application.findGetRoutes(): List<String> {
+    fun RoutingNode.find(path: String): List<String> {
+        val ownPath = when (val selector = selector) {
+            is PathSegmentConstantRouteSelector -> "$path/${selector.value}"
+            is PathSegmentParameterRouteSelector -> "$path/${selector.prefix.orEmpty()}{${selector.name}}${selector.suffix.orEmpty()}"
+            else -> path
+        }
+        val isGet = (selector as? HttpMethodRouteSelector)?.method == HttpMethod.Get
+        return listOf(ownPath).filter { isGet } + children.flatMap { it.find(ownPath) }
+    }
+    return plugin(RoutingRoot).find("").distinct().filter { it.startsWith("/api/") }
+}
+
+private val PARAMETER = Regex("\\{[^}]+}")
+
+/** Returns the paths and bodies of all answers. The first parameter of a path is every id, others are also words that routes know. */
+private suspend fun IntegrationTestScope.crawl(
+    routes: List<String>,
+    content: Content,
+    session: String,
+): List<Pair<String, String>> {
+    val ids = content.visibleIds + content.hiddenIds
+    val words = ImageType.entries.map { it.name.lowercase() } + listOf("people", "video.mkv", "0") + content.hiddenIds.take(1)
+    val queries = listOf("visible", HIDDEN).map { "query=$it&includeLinks=true&includeMetadata=true&limit=50" }
+    val client = app.createClient { followRedirects = false }
+    return routes
+        .flatMap { route ->
+            val hasParameter = PARAMETER in route
+            var paths = if (hasParameter) ids.map { route.replaceFirst(PARAMETER, it) } else listOf(route)
+            while (paths.any { PARAMETER in it }) {
+                paths = paths.flatMap { path -> words.map { path.replaceFirst(PARAMETER, it) } }
+            }
+            paths.flatMap { path -> (if (hasParameter) queries.take(1) else queries).map { path to it } }
+        }.mapNotNull { (path, query) ->
+            val response = client.get("$path?$query") { withSession(session) }
+            if (response.status.isSuccess()) path to response.bodyAsText() else null
+        }
+}
+
+/** Returns why it didn't start. */
+private suspend fun IntegrationTestScope.startPlayback(
+    session: String,
+    file: MediaLinkId,
+): String {
+    val socket = app.createClient { install(WebSockets) }.webSocketSession("/api/ws/stream/$file/state")
+    socket.send(session)
+    socket.send(json.encodeToString(PlaybackRequest()))
+    return withTimeout(5.seconds) { socket.closeReason.await() }.shouldNotBeNull().message
+}
+
+private suspend fun IntegrationTestScope.createInvite(
+    admin: String,
+    access: ContentAccess,
+    permission: Permission = Permission.ViewCollection,
+): InviteCode =
+    client
+        .post("/api/users/invite") {
+            withSession(admin)
+            contentType(ContentType.Application.Json)
+            setBody(CreateInviteBody(setOf(permission), access))
+        }.body()
+
+private suspend fun IntegrationTestScope.signup(
+    username: String,
+    invite: InviteCode,
+): String {
+    val response: HttpResponse = client.post("/api/users") {
+        contentType(ContentType.Application.Json)
+        setBody(CreateUserBody(username, "supersecret", invite.secret))
+    }
+    return checkNotNull(response.headers[IntegrationTestScope.SESSION_HEADER])
+}
+
+private suspend fun IntegrationTestScope.signupInvited(
+    admin: String,
+    username: String,
+    access: ContentAccess,
+): String = signup(username, createInvite(admin, access))
+
+private suspend fun IntegrationTestScope.currentUserId(session: String): UserId =
+    client
+        .get("/api/users/session") { withSession(session) }
+        .body<CreateSessionResponse.Success>()
+        .user.id

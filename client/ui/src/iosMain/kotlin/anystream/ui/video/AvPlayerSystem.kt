@@ -61,6 +61,7 @@ private var activeSystem: AvPlayerSystem? = null
 internal class AvPlayerSystem(
     private val handle: AvPlayerHandle,
     private val scope: CoroutineScope,
+    private val findImageHeaders: (url: String) -> Map<String, String>,
 ) {
     private val interruptions = InterruptionHandler()
     private val nowPlaying = MutableStateFlow<PlayerHandle.NowPlaying?>(null)
@@ -218,7 +219,7 @@ internal class AvPlayerSystem(
         scope.launch {
             nowPlaying.map { it?.artworkUrl }.distinctUntilChanged().collectLatest { url ->
                 artwork.value = null
-                artwork.value = url?.let { loadArtwork(it) }
+                artwork.value = url?.let { loadArtwork(it, findImageHeaders(it)) }
             }
         }
     }
@@ -297,10 +298,14 @@ private class PictureInPictureDelegate(
 }
 
 /** The controls work without a picture. */
-private suspend fun loadArtwork(url: String): MPMediaItemArtwork? {
-    val address = NSURL.URLWithString(url) ?: return null
+private suspend fun loadArtwork(
+    url: String,
+    headers: Map<String, String>,
+): MPMediaItemArtwork? {
+    val request = NSMutableURLRequest(NSURL.URLWithString(url) ?: return null)
+    headers.forEach { (name, value) -> request.setValue(value, forHTTPHeaderField = name) }
     val image = suspendCancellableCoroutine<UIImage?> { continuation ->
-        val task = NSURLSession.sharedSession.dataTaskWithURL(address) { data, _, _ ->
+        val task = NSURLSession.sharedSession.dataTaskWithRequest(request) { data, _, _ ->
             continuation.resume(data?.let { UIImage.imageWithData(it) })
         }
         continuation.invokeOnCancellation { task.cancel() }

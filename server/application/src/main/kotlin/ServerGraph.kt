@@ -18,6 +18,7 @@
 package anystream
 
 import anystream.config.AnyStreamConfig
+import anystream.db.MetadataDao
 import anystream.db.converter.JooqConverterProvider
 import anystream.db.createDataSource
 import anystream.di.DATA_PATH
@@ -86,6 +87,7 @@ interface ServerGraph {
     val streamService: StreamService
     val encoderDetector: EncoderDetector
     val processRegistry: ProcessRegistry
+    val metadataDao: MetadataDao
 
     @SingleIn(ServerScope::class)
     @Provides

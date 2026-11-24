@@ -24,6 +24,7 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.util.*
 import anystream.di.ServerScope
+import anystream.models.ContentAccess
 import anystream.models.MetadataId
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
@@ -44,14 +45,17 @@ class PlaybackStatesDao(
 ) {
     suspend fun all(): List<PlaybackState> = db.selectFrom(PLAYBACK_STATE).awaitInto()
 
-    /** The positions of a user in existing files, with the show they belong to, null for movies. */
-    suspend fun findWithShowByUserId(userId: UserId): List<Pair<PlaybackState, MetadataId?>> {
+    /** The positions of a user in existing files that they can see, with the show they belong to, null for movies. */
+    suspend fun findWithShowByUserId(
+        userId: UserId,
+        access: ContentAccess,
+    ): List<Pair<PlaybackState, MetadataId?>> {
         return db
             .select(PLAYBACK_STATE, METADATA.ROOT_ID)
             .from(PLAYBACK_STATE)
             .join(METADATA)
             .on(METADATA.ID.eq(PLAYBACK_STATE.METADATA_ID))
-            .where(PLAYBACK_STATE.USER_ID.eq(userId), hasPresentFile())
+            .where(PLAYBACK_STATE.USER_ID.eq(userId), hasPresentFile(access))
             .fetchAsync()
             .await()
             .map { (state, showId) -> state.intoType<PlaybackState>() to showId }
@@ -61,17 +65,19 @@ class PlaybackStatesDao(
     suspend fun findByUserIdAndMetadataId(
         userId: UserId,
         metadataId: MetadataId,
+        access: ContentAccess,
     ): PlaybackState? {
-        return findByUserIdAndMetadataIds(userId, listOf(metadataId)).maxByOrNull(PlaybackState::updatedAt)
+        return findByUserIdAndMetadataIds(userId, listOf(metadataId), access).maxByOrNull(PlaybackState::updatedAt)
     }
 
     /**
-     * The positions in existing files. The one in a file with several episodes is returned for each of the
+     * The positions in existing files that the user can see. The one in a file with several episodes is returned for each of the
      * [metadataIds] it contains.
      */
     suspend fun findByUserIdAndMetadataIds(
         userId: UserId,
         metadataIds: List<MetadataId>,
+        access: ContentAccess,
     ): List<PlaybackState> {
         val states = db
             .select(PLAYBACK_STATE)
@@ -79,7 +85,7 @@ class PlaybackStatesDao(
             .where(
                 PLAYBACK_STATE.USER_ID.eq(userId),
                 PLAYBACK_STATE.METADATA_ID.`in`(metadataIds),
-                hasPresentFile(),
+                hasPresentFile(access),
             ).awaitInto<PlaybackState>()
         val additional = db
             .select(PLAYBACK_STATE, MEDIA_LINK_EPISODE.METADATA_ID)
@@ -89,7 +95,7 @@ class PlaybackStatesDao(
             .where(
                 PLAYBACK_STATE.USER_ID.eq(userId),
                 MEDIA_LINK_EPISODE.METADATA_ID.`in`(metadataIds),
-                hasPresentFile(),
+                hasPresentFile(access),
             ).fetchAsync()
             .await()
             .map { (state, episodeId) -> state.intoType<PlaybackState>().copy(metadataId = episodeId!!) }
@@ -119,6 +125,6 @@ class PlaybackStatesDao(
             .awaitFirstOrNull() == 1
     }
 
-    private fun hasPresentFile(): Condition =
-        exists(selectOne().from(MEDIA_LINK).where(MEDIA_LINK.ID.eq(PLAYBACK_STATE.MEDIA_LINK_ID), isPresent()))
+    private fun hasPresentFile(access: ContentAccess): Condition =
+        exists(selectOne().from(MEDIA_LINK).where(MEDIA_LINK.ID.eq(PLAYBACK_STATE.MEDIA_LINK_ID), isPresent(), access.allowsFile()))
 }

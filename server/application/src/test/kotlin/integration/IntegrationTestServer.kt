@@ -47,6 +47,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.Application
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.CoroutineScope
@@ -135,6 +136,7 @@ fun integrationTest(
         runBlocking { prepare(db) }
         testApplication {
             lateinit var serverGraph: ServerGraph
+            lateinit var server: Application
             // Background work must finish before the database file is deleted below.
             val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -143,9 +145,10 @@ fun integrationTest(
                     TestIOBindings(fs, httpHandler),
                 ).create(testConfig, background)
                 module(serverGraph)
+                server = this
             }
             startApplication()
-            val scope = IntegrationTestScope(this, db)
+            val scope = IntegrationTestScope(this, db, server)
             try {
                 block(scope)
             } finally {
@@ -260,6 +263,7 @@ class IntegrationTestScope(
     val app: ApplicationTestBuilder,
     /** The database of the server. */
     val db: DSLContext,
+    val server: Application,
 ) {
     /** A pre-configured client that speaks JSON. */
     val client by lazy {

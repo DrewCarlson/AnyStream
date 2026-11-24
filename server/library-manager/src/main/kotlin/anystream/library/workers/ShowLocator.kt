@@ -29,6 +29,7 @@ import anystream.media.file.isExtrasFolder
 import anystream.media.file.parseShowName
 import anystream.media.file.seasonBehindTitle
 import anystream.media.file.withoutTags
+import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.Directory
 import anystream.models.MediaLink
@@ -184,7 +185,7 @@ internal class ShowLocator(
         return shows.firstOrNull { folder.isNamed(it.title.orEmpty(), it.releaseYear) }
             ?: shows.singleOrNull()?.takeIf { show ->
                 isMoved || mediaLinkDao
-                    .findByRootMetadataIds(listOf(show.id))
+                    .findByRootMetadataIds(listOf(show.id), ContentAccess.All)
                     .mapNotNull { link -> link.filePath?.let(fs::getPath) }
                     .filter { it.startsWith(folder.path.parent) }
                     .all { folder.path.fileName in it }

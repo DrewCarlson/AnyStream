@@ -164,7 +164,7 @@ class MediaLinkDaoTest :
             val link = createMediaLink(dirId, metadataId = metadata.id)
             mediaLinkDao.insertLink(link)
 
-            val found = mediaLinkDao.findByMetadataId(metadata.id)
+            val found = mediaLinkDao.findByMetadataId(metadata.id, ContentAccess.All)
             found.shouldHaveSize(1)
             found.first().id shouldBe link.id
         }
@@ -181,12 +181,12 @@ class MediaLinkDaoTest :
             mediaLinkDao.insertLink(link1)
             mediaLinkDao.insertLink(link2)
 
-            val found = mediaLinkDao.findByMetadataIds(listOf(meta1.id, meta2.id))
+            val found = mediaLinkDao.findByMetadataIds(listOf(meta1.id, meta2.id), ContentAccess.All)
             found.shouldHaveSize(2)
         }
 
         test("findByMetadataIds with empty list returns empty") {
-            mediaLinkDao.findByMetadataIds(emptyList()).shouldBeEmpty()
+            mediaLinkDao.findByMetadataIds(emptyList(), ContentAccess.All).shouldBeEmpty()
         }
 
         test("findByRootMetadataIds") {
@@ -197,7 +197,7 @@ class MediaLinkDaoTest :
             val link = createMediaLink(dirId, rootMetadataId = metadata.id, metadataId = metadata.id)
             mediaLinkDao.insertLink(link)
 
-            val found = mediaLinkDao.findByRootMetadataIds(listOf(metadata.id))
+            val found = mediaLinkDao.findByRootMetadataIds(listOf(metadata.id), ContentAccess.All)
             found.shouldHaveSize(1)
             found.first().id shouldBe link.id
         }
@@ -339,18 +339,18 @@ class MediaLinkDaoTest :
             val user = library.addUser("user")
             val (wrong, right) = listOf("wrong", "right").map { library.addMovie(it) }
             library.addPosition(user, wrong)
-            val link = mediaLinkDao.findByMetadataId(wrong).single()
+            val link = mediaLinkDao.findByMetadataId(wrong, ContentAccess.All).single()
             val playbackStatesDao = PlaybackStatesDao(db)
-            val position = playbackStatesDao.findByUserIdAndMetadataId(user, wrong).shouldNotBeNull()
+            val position = playbackStatesDao.findByUserIdAndMetadataId(user, wrong, ContentAccess.All).shouldNotBeNull()
 
             mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(link.id, right, right))
-            playbackStatesDao.findByUserIdAndMetadataId(user, wrong).shouldBeNull()
-            playbackStatesDao.findByUserIdAndMetadataId(user, right) shouldBe position.copy(metadataId = right)
+            playbackStatesDao.findByUserIdAndMetadataId(user, wrong, ContentAccess.All).shouldBeNull()
+            playbackStatesDao.findByUserIdAndMetadataId(user, right, ContentAccess.All) shouldBe position.copy(metadataId = right)
 
             mediaLinkDao.updateMetadataIds(listOf(MediaLinkMetadataUpdate(link.id)))
-            playbackStatesDao.findByUserIdAndMetadataId(user, right).shouldNotBeNull()
+            playbackStatesDao.findByUserIdAndMetadataId(user, right, ContentAccess.All).shouldNotBeNull()
             mediaLinkDao.updateMetadataIds(listOf(MediaLinkMetadataUpdate(link.id, wrong, wrong)))
-            playbackStatesDao.findByUserIdAndMetadataId(user, wrong) shouldBe position
+            playbackStatesDao.findByUserIdAndMetadataId(user, wrong, ContentAccess.All) shouldBe position
         }
 
         test("deleteById") {

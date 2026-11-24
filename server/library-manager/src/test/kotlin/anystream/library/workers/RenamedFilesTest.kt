@@ -54,6 +54,7 @@ import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.metadata.core.api.ProviderRecord
+import anystream.models.ContentAccess
 import anystream.models.Directory
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
@@ -334,7 +335,7 @@ class RenamedFilesTest :
                     // Another title was found, and the kept one only fits partly.
                     val isListed = newName == "Blade Runner Final Cut" && search == "finds something else"
                     isUncertain("/movies/$newName.mkv") shouldBe isListed
-                    statesDao.findByUserIdAndMetadataId(user, movie).shouldNotBeNull().mediaLinkId shouldBe link.id
+                    statesDao.findByUserIdAndMetadataId(user, movie, ContentAccess.All).shouldNotBeNull().mediaLinkId shouldBe link.id
                 }
             }
         }
@@ -381,7 +382,7 @@ class RenamedFilesTest :
                 write("/tv/Dark - Complete/S01E03.mkv")
                 process(root, isReversed = !isNewFirst)
 
-                mediaLinkDao.findByRootMetadataIds(listOf(show)) shouldHaveSize 3
+                mediaLinkDao.findByRootMetadataIds(listOf(show), ContentAccess.All) shouldHaveSize 3
                 find("/tv/Dark - Complete/S01E01.mkv").metadataId shouldBe MetadataId("Dark-s1e1")
                 mediaLinkDao.all().none { isUncertain(it.filePath!!) } shouldBe true
             }
@@ -542,7 +543,8 @@ class RenamedFilesTest :
 
                 mediaLinkDao.findMissing().shouldBeEmpty()
                 find(copy.toString()).metadataId shouldBe movie
-                statesDao.findByUserIdAndMetadataId(user, movie).shouldNotBeNull().mediaLinkId shouldBe find(copy.toString()).id
+                statesDao.findByUserIdAndMetadataId(user, movie, ContentAccess.All).shouldNotBeNull().mediaLinkId shouldBe
+                    find(copy.toString()).id
             }
         }
 

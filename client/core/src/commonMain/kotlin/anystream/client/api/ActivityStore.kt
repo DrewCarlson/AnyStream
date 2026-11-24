@@ -59,6 +59,9 @@ class ActivityStore(
     private val staleEntries = mutableSetOf<Entry>()
     private val wakeup = Channel<Unit>(Channel.CONFLATED)
 
+    /** Of the user whose lists are shown. */
+    private var token = core.sessionManager.fetchToken()
+
     init {
         core.scope.launch {
             notifications.collect { notification ->
@@ -117,7 +120,10 @@ class ActivityStore(
             }
         }
         core.scope.launch {
-            core.sessionManager.tokenFlow.collect {
+            core.sessionManager.tokenFlow.collect { newToken ->
+                // The first one arrives late at times, and would empty what was already loaded with it.
+                if (newToken == token) return@collect
+                token = newToken
                 mutex.withLock { entries.values.forEach { it.pager.clear() } }
             }
         }

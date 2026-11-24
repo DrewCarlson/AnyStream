@@ -18,6 +18,7 @@
 package anystream.routes
 
 import anystream.data.MetadataDbQueries
+import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.library.LibraryCoordinator
 import anystream.library.LibraryMaintenance
@@ -33,6 +34,7 @@ import anystream.models.Permission
 import anystream.models.TagId
 import anystream.models.api.AddLibraryFolderRequest
 import anystream.models.api.AddLibraryFolderResponse
+import anystream.util.contentAccess
 import anystream.util.logger
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -59,6 +61,7 @@ class LibraryRoutes(
     private val coordinator: LibraryCoordinator,
     private val queries: MetadataDbQueries,
     private val maintenance: LibraryMaintenance,
+    private val userAccessDao: UserAccessDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/library") {
@@ -99,14 +102,16 @@ class LibraryRoutes(
     }
 
     suspend fun RoutingContext.getLibraries() {
-        call.respond(libraryReader.getLibraries())
+        val access = contentAccess(userAccessDao)
+        call.respond(libraryReader.getLibraries().filter { access.allowsLibrary(it.id) })
     }
 
     suspend fun RoutingContext.getLibrary() {
         val libraryId = LibraryId(call.parameters["libraryId"] ?: return call.respond(NotFound))
         val includeLinks = call.parameters["includeLinks"]?.toBoolean() ?: false
-        val library =
-            libraryReader.getLibrary(libraryId) ?: return call.respond(NotFound)
+        val access = contentAccess(userAccessDao)
+        val library = libraryReader.getLibrary(libraryId)?.takeIf { access.allowsLibrary(it.id) }
+            ?: return call.respond(NotFound)
 
         val offset = call.parameters["offset"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
         val limit = call.parameters["limit"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
@@ -115,11 +120,11 @@ class LibraryRoutes(
 
         when (library.mediaKind) {
             MediaKind.MOVIE -> {
-                call.respond(queries.findMovies(includeLinks, limit, offset, libraryId, query, userId))
+                call.respond(queries.findMovies(access, includeLinks, limit, offset, libraryId, query, userId))
             }
 
             MediaKind.TV -> {
-                call.respond(queries.findShows(includeLinks, limit, offset, libraryId, query, userId))
+                call.respond(queries.findShows(access, includeLinks, limit, offset, libraryId, query, userId))
             }
 
             else -> {
@@ -130,10 +135,12 @@ class LibraryRoutes(
 
     suspend fun RoutingContext.getFilters() {
         val libraryId = LibraryId(call.parameters["libraryId"] ?: return call.respond(NotFound))
-        val library = libraryReader.getLibrary(libraryId) ?: return call.respond(NotFound)
+        val access = contentAccess(userAccessDao)
+        val library = libraryReader.getLibrary(libraryId)?.takeIf { access.allowsLibrary(it.id) }
+            ?: return call.respond(NotFound)
         val filters = when (library.mediaKind) {
-            MediaKind.MOVIE -> queries.metadataDao.findLibraryFilters(MediaType.MOVIE, libraryId)
-            MediaKind.TV -> queries.metadataDao.findLibraryFilters(MediaType.TV_SHOW, libraryId)
+            MediaKind.MOVIE -> queries.metadataDao.findLibraryFilters(MediaType.MOVIE, libraryId, access)
+            MediaKind.TV -> queries.metadataDao.findLibraryFilters(MediaType.TV_SHOW, libraryId, access)
             else -> LibraryFilters()
         }
         call.respond(filters)

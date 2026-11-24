@@ -18,6 +18,7 @@
 package anystream.client.api
 
 import anystream.client.AnyStreamClientException
+import anystream.models.ContentAccess
 import anystream.models.InviteCode
 import anystream.models.Permission
 import anystream.models.TrackPreferences
@@ -27,6 +28,7 @@ import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.AuthProviderType
 import anystream.models.api.ChangeUserError
+import anystream.models.api.CreateInviteBody
 import anystream.models.api.CreateOidcSessionBody
 import anystream.models.api.CreateSessionBody
 import anystream.models.api.CreateSessionResponse
@@ -133,6 +135,18 @@ class UserApiClient(
                 contentType(ContentType.Application.Json)
                 setBody(permissions)
             }.changeUserError()
+
+    /** What the user plays but can no longer see ends. */
+    suspend fun changeAccess(
+        userId: UserId,
+        access: ContentAccess,
+    ) {
+        core.http
+            .put("/api/users/${userId.value}/access") {
+                contentType(ContentType.Application.Json)
+                setBody(access)
+            }.orThrow()
+    }
 
     /** Returns why the server refused the change, or null when it was made. */
     suspend fun changeDisabled(
@@ -304,11 +318,14 @@ class UserApiClient(
         return core.http.get("/api/users/invite").bodyOrThrow()
     }
 
-    suspend fun createInvite(permissions: Set<Permission>): InviteCode {
+    suspend fun createInvite(
+        permissions: Set<Permission>,
+        access: ContentAccess,
+    ): InviteCode {
         return core.http
             .post("/api/users/invite") {
                 contentType(ContentType.Application.Json)
-                setBody(permissions)
+                setBody(CreateInviteBody(permissions, access))
             }.bodyOrThrow()
     }
 

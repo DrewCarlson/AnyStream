@@ -39,7 +39,7 @@ import org.jooq.impl.DSL.row
 import org.jooq.impl.DSL.rowNumber
 import org.jooq.impl.DSL.select
 
-/** What a user can continue with. */
+/** What a user can continue with, among the titles that they can see. */
 @SingleIn(ServerScope::class)
 @Inject
 class WatchingQueries(
@@ -56,10 +56,11 @@ class WatchingQueries(
 
     suspend fun findWatching(
         userId: UserId,
+        access: ContentAccess,
         watchingLimit: Int,
         nextUpLimit: Int,
     ): Watching {
-        val positions = playbackStatesDao.findWithShowByUserId(userId)
+        val positions = playbackStatesDao.findWithShowByUserId(userId, access)
         val showIds = positions.associate { (state, showId) -> state.metadataId to showId }
         val (finished, inProgress) = positions
             .map { (state, _) -> state }
@@ -75,6 +76,7 @@ class WatchingQueries(
         } else {
             findNextEpisodeIds(
                 userId = userId,
+                access = access,
                 finished = finished.map(PlaybackState::id),
                 excludedShows = inProgress.mapNotNull { showIds[it.metadataId] }.distinct(),
                 limit = nextUpLimit,
@@ -99,7 +101,7 @@ class WatchingQueries(
             movie?.let { state.id to it.toMovieModel() }
         }
         val episodes = watching.mapNotNull { state -> episodeAndShow(state.metadataId)?.let { state.id to it } }
-        val nextLinks = if (nextEpisodeIds.isEmpty()) emptyList() else mediaLinkDao.findByMetadataIds(nextEpisodeIds)
+        val nextLinks = if (nextEpisodeIds.isEmpty()) emptyList() else mediaLinkDao.findByMetadataIds(nextEpisodeIds, access)
         val playableLinks = nextLinks.filter { it.descriptor.isMediaFileLink() }
         return Watching(
             currentlyWatching = CurrentlyWatching(
@@ -125,6 +127,7 @@ class WatchingQueries(
      */
     private suspend fun findNextEpisodeIds(
         userId: UserId,
+        access: ContentAccess,
         finished: List<PlaybackStateId>,
         excludedShows: List<MetadataId>,
         limit: Int,
@@ -187,7 +190,7 @@ class WatchingQueries(
                     row(METADATA.PARENT_INDEX, METADATA.INDEX)
                         .gt(row(last.field(METADATA.PARENT_INDEX), last.field(METADATA.INDEX))),
                     METADATA.ID.notIn(select(watchedId).from(watched)),
-                    hasFile(METADATA.ID),
+                    hasFile(METADATA.ID, access),
                     HIDDEN_NEXT_UP.HIDDEN_AT.isNull.or(HIDDEN_NEXT_UP.HIDDEN_AT.lt(lastAt)),
                 ),
         )

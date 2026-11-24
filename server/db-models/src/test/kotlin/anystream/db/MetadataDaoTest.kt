@@ -184,8 +184,8 @@ class MetadataDaoTest :
             val movie = createMovieMetadata()
             dao.insertMetadata(movie)
 
-            dao.findType(movie.id) shouldBe MediaType.MOVIE
-            dao.findType(MetadataId("nonexistent")).shouldBeNull()
+            dao.findType(movie.id, ContentAccess.All) shouldBe MediaType.MOVIE
+            dao.findType(MetadataId("nonexistent"), ContentAccess.All).shouldBeNull()
         }
 
         test("findRootIdOrSelf - returns self when no root") {
@@ -213,11 +213,11 @@ class MetadataDaoTest :
                 createMovieMetadata(title = "Movie $i", tmdbId = 400 + i)
             }
             movies.forEach { dao.insertMetadata(it) }
-            dao.findRecentlyAdded(MediaType.MOVIE, limit = 3).shouldBeEmpty()
+            dao.findRecentlyAdded(MediaType.MOVIE, limit = 3, access = ContentAccess.All).shouldBeEmpty()
             val library = TestLibrary(db)
             movies.forEach { library.addFile(it.id) }
 
-            val results = dao.findRecentlyAdded(MediaType.MOVIE, limit = 3)
+            val results = dao.findRecentlyAdded(MediaType.MOVIE, limit = 3, access = ContentAccess.All)
             results.shouldHaveSize(3)
         }
 
@@ -229,7 +229,7 @@ class MetadataDaoTest :
             dao.insertMetadata(movieA)
             dao.insertMetadata(movieB)
 
-            val results = dao.findLibraryTitles(MediaType.MOVIE, libraryId = null)
+            val results = dao.findLibraryTitles(MediaType.MOVIE, libraryId = null, access = ContentAccess.All)
             results.map { it.id }.shouldContainExactly(movieA.id, movieB.id, movieC.id)
         }
 

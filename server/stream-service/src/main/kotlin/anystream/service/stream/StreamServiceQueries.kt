@@ -29,13 +29,25 @@ interface StreamServiceQueries {
 
     suspend fun fetchEpisodeById(id: MetadataId): Pair<Episode, TvShow>?
 
-    suspend fun fetchMediaLink(mediaLinkId: MediaLinkId): MediaLink?
+    /** What applies to a user who signed in with [permissions]. */
+    suspend fun fetchAccess(
+        userId: UserId,
+        permissions: Set<Permission>,
+    ): ContentAccess
+
+    suspend fun fetchMediaLink(
+        mediaLinkId: MediaLinkId,
+        access: ContentAccess,
+    ): MediaLink?
 
     /** The movie or episodes in a file. */
     suspend fun fetchTitleIds(mediaLinkId: MediaLinkId): List<MetadataId>
 
-    /** All files of a movie or episode. */
-    suspend fun fetchMediaLinks(metadataId: MetadataId): List<MediaLink>
+    /** All files of a movie or episode that the user can see. */
+    suspend fun fetchMediaLinks(
+        metadataId: MetadataId,
+        access: ContentAccess,
+    ): List<MediaLink>
 
     /** What was found by analyzing this version of a file, see [fileVersion]. */
     suspend fun fetchDetectedMarkers(

@@ -18,6 +18,7 @@
 package anystream.client.api
 
 import anystream.models.IdBase
+import kotlinx.coroutines.flow.Flow
 
 class ImagesApiClient(
     private val core: AnyStreamApiCore,
@@ -29,4 +30,13 @@ class ImagesApiClient(
     ): String {
         return "${core.serverUrl}/api/image/${id.value}/$imageType.jpg?width=$width"
     }
+
+    /** The headers to load an image with, since not every user can see it. Only the server gets the session. */
+    fun headersFor(url: String): Map<String, String> {
+        val token = core.sessionManager.fetchToken()?.takeIf { url.startsWith("${core.serverUrl}/api/image/") }
+        return if (token == null) emptyMap() else mapOf(AnyStreamApiCore.SESSION_KEY to token)
+    }
+
+    /** For browsers, which can't load images with a header. */
+    val sessionToken: Flow<String?> get() = core.sessionManager.tokenFlow
 }

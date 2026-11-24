@@ -21,9 +21,12 @@ import anystream.config.AnyStreamConfig
 import anystream.data.UserLogin
 import anystream.data.UserSession
 import anystream.db.DeleteUserResult
+import anystream.db.UserAccessDao
 import anystream.di.ServerScope
+import anystream.json
 import anystream.models.*
 import anystream.models.api.*
+import anystream.service.stream.StreamService
 import anystream.service.user.LoginResult
 import anystream.service.user.ManageUserResult
 import anystream.service.user.OidcLoginResult
@@ -56,7 +59,11 @@ import io.ktor.server.routing.*
 import io.ktor.server.sessions.*
 import io.ktor.server.websocket.*
 import io.ktor.websocket.*
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import org.drewcarlson.ktor.permissions.withAnyPermission
 import kotlin.time.Duration.Companion.seconds
 
@@ -72,6 +79,8 @@ class UserRoutes(
     private val trustedProxies: TrustedProxies,
     private val config: AnyStreamConfig,
     private val oidcProviderService: OidcProviderService,
+    private val userAccessDao: UserAccessDao,
+    private val streamService: StreamService,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.apply {
@@ -139,6 +148,10 @@ class UserRoutes(
                             delete { deleteUser() }
                             put("/permissions") { changePermissions() }
                             put("/disabled") { changeDisabled() }
+                            route("/access") {
+                                get { getAccess() }
+                                put { changeAccess() }
+                            }
                             post("/password") { resetPassword() }
                         }
                     }
@@ -187,14 +200,24 @@ class UserRoutes(
 
     suspend fun RoutingContext.createInviteCode() {
         val session = call.sessions.get<UserSession>()!!
-        val permissions = runCatching { call.receive<Set<Permission>?>() }
-            .getOrNull() ?: setOf(Permission.ViewCollection)
+        val body = receiveInvite() ?: return call.respond(UnprocessableEntity)
 
-        val inviteCode = userService.createInviteCode(session.userId, permissions)
+        val inviteCode = userService.createInviteCode(session.userId, body.permissions, body.access)
         if (inviteCode == null) {
             call.respond(InternalServerError)
         } else {
             call.respond(inviteCode)
+        }
+    }
+
+    /** Null when it can't be read. Older clients only send the permissions, or nothing that can be used. */
+    private suspend fun RoutingContext.receiveInvite(): CreateInviteBody? {
+        val body = runCatching { json.parseToJsonElement(call.receiveText()) }.getOrNull()
+        return if (body is JsonObject) {
+            runCatching { json.decodeFromJsonElement<CreateInviteBody>(body) }.getOrNull()?.takeIf { it.access.isValid }
+        } else {
+            val permissions = runCatching { json.decodeFromJsonElement<Set<Permission>>(body!!) }.getOrNull()
+            CreateInviteBody(permissions ?: setOf(Permission.ViewCollection))
         }
     }
 
@@ -433,6 +456,24 @@ class UserRoutes(
         val isDisabled = runCatching { call.receive<Boolean>() }.getOrNull() ?: return call.respond(UnprocessableEntity)
         manageUser { userId, adminId -> userService.changeDisabled(userId, isDisabled, adminId) }
     }
+
+    suspend fun RoutingContext.getAccess() {
+        val userId = UserId(call.parameters["user_id"]!!)
+        if (userService.getUser(userId) == null) return call.respond(NotFound)
+        call.respond(userAccessDao.fetchLimits(userId))
+    }
+
+    suspend fun RoutingContext.changeAccess() {
+        val userId = UserId(call.parameters["user_id"]!!)
+        val access = runCatching { call.receive<ContentAccess>() }.getOrNull()?.takeIf { it.isValid }
+            ?: return call.respond(UnprocessableEntity)
+        val isKnown = withContext(NonCancellable) {
+            userAccessDao.save(userId, access).also { if (it) streamService.endForbiddenSessions(userId) }
+        }
+        call.respond(if (isKnown) OK else NotFound)
+    }
+
+    private val ContentAccess.isValid: Boolean get() = maxAge.let { it == null || it in 0..MAX_CONTENT_AGE }
 
     suspend fun RoutingContext.resetPassword() {
         val body = runCatching { call.receive<ResetPasswordBody>() }.getOrNull() ?: return call.respond(UnprocessableEntity)

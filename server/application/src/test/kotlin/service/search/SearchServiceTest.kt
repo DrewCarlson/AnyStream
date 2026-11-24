@@ -27,6 +27,7 @@ import anystream.db.TestLibrary
 import anystream.db.WatchedMediaDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.models.ContentAccess
 import anystream.models.CreditType
 import anystream.models.Descriptor
 import anystream.models.MediaKind
@@ -101,7 +102,7 @@ class SearchServiceTest :
         }
 
         test("search returns empty response for no matches") {
-            val result = searchService.search("nonexistent", limit = 10)
+            val result = searchService.search("nonexistent", limit = 10, access = ContentAccess.All)
 
             result.movies.shouldBeEmpty()
             result.tvShows.shouldBeEmpty()
@@ -113,7 +114,7 @@ class SearchServiceTest :
             val movie = createMovie("The Shawshank Redemption")
             addTitle(movie)
 
-            val result = searchService.search("Shawshank", limit = 10)
+            val result = searchService.search("Shawshank", limit = 10, access = ContentAccess.All)
 
             result.movies shouldHaveSize 1
             result.movies.first().title shouldBe "The Shawshank Redemption"
@@ -124,7 +125,7 @@ class SearchServiceTest :
             val titles = listOf("Alien and many other words in a long title", "Alien Covenant", "Alien")
             titles.forEachIndexed { index, title -> addTitle(createMovie(title, tmdbId = 100 + index)) }
 
-            searchService.search("alien", limit = 10).movies.map { it.title } shouldBe titles.reversed()
+            searchService.search("alien", limit = 10, access = ContentAccess.All).movies.map { it.title } shouldBe titles.reversed()
         }
 
         test("search returns the video of a movie with subtitles") {
@@ -132,7 +133,7 @@ class SearchServiceTest :
             val video = addTitle(movie)
             library.addFile(movie.id, descriptor = Descriptor.SUBTITLE)
 
-            searchService.search("Subtitled", limit = 10).mediaLink[movie.id]?.id shouldBe video
+            searchService.search("Subtitled", limit = 10, access = ContentAccess.All).mediaLink[movie.id]?.id shouldBe video
         }
 
         test("search leaves out what has no file") {
@@ -152,10 +153,10 @@ class SearchServiceTest :
                 )
             }
             episodes.forEach { metadataDao.insertMetadata(it) }
-            searchService.search("Missing", limit = 10).hasResult() shouldBe false
+            searchService.search("Missing", limit = 10, access = ContentAccess.All).hasResult() shouldBe false
 
             library.addFile(episodes[0].id, show.id)
-            val result = searchService.search("Missing", limit = 10)
+            val result = searchService.search("Missing", limit = 10, access = ContentAccess.All)
             result.movies.shouldBeEmpty()
             result.tvShows.map { it.tvShow.id } shouldBe listOf(show.id)
             result.episodes.map { it.episode.id } shouldBe listOf(episodes[0].id)
@@ -168,7 +169,7 @@ class SearchServiceTest :
             val person = tagsDao.insertTag("Some One", TagType.PERSON, 1)
             tagsDao.insertCredits(listOf(MetadataCredit(person, movie.id, CreditType.CAST, "Hero", order = 0, job = null)))
 
-            val result = searchService.search("one so", limit = 10)
+            val result = searchService.search("one so", limit = 10, access = ContentAccess.All)
             result.people shouldBe listOf(Person(person, "Some One", 1))
             result.hasResult() shouldBe true
         }
@@ -177,7 +178,7 @@ class SearchServiceTest :
             val show = createTvShow("Breaking Bad")
             addTitle(show)
 
-            val result = searchService.search("Breaking Bad", limit = 10)
+            val result = searchService.search("Breaking Bad", limit = 10, access = ContentAccess.All)
 
             result.tvShows shouldHaveSize 1
             result.tvShows
@@ -190,7 +191,7 @@ class SearchServiceTest :
             addTitle(movie)
 
             // Input with embedded quotes should not cause SQL errors
-            val result = searchService.search("\"Test\" \"Movie\"", limit = 10)
+            val result = searchService.search("\"Test\" \"Movie\"", limit = 10, access = ContentAccess.All)
 
             result.movies shouldHaveSize 1
         }
@@ -199,7 +200,7 @@ class SearchServiceTest :
             val movie = createMovie("Whitespace Test")
             addTitle(movie)
 
-            val result = searchService.search("  Whitespace Test  ", limit = 10)
+            val result = searchService.search("  Whitespace Test  ", limit = 10, access = ContentAccess.All)
 
             result.movies shouldHaveSize 1
         }
@@ -208,7 +209,7 @@ class SearchServiceTest :
             val movie = createMovie("Lord of the Rings")
             addTitle(movie)
 
-            val result = searchService.search("Lord Rings", limit = 10)
+            val result = searchService.search("Lord Rings", limit = 10, access = ContentAccess.All)
 
             result.movies shouldHaveSize 1
         }
@@ -219,7 +220,7 @@ class SearchServiceTest :
             addTitle(movie)
             addTitle(show)
 
-            val result = searchService.search("Batman", limit = 10)
+            val result = searchService.search("Batman", limit = 10, access = ContentAccess.All)
 
             result.movies shouldHaveSize 1
             result.tvShows shouldHaveSize 1
@@ -230,7 +231,7 @@ class SearchServiceTest :
                 addTitle(createMovie("Action Film $i", tmdbId = 100 + i))
             }
 
-            val result = searchService.search("Action Film", limit = 2)
+            val result = searchService.search("Action Film", limit = 2, access = ContentAccess.All)
 
             result.movies shouldHaveSize 2
         }
@@ -239,7 +240,7 @@ class SearchServiceTest :
             val movie = createMovie("Some Movie")
             addTitle(movie)
 
-            val result = searchService.search("", limit = 10)
+            val result = searchService.search("", limit = 10, access = ContentAccess.All)
 
             result.movies.shouldBeEmpty()
             result.tvShows.shouldBeEmpty()

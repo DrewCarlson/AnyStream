@@ -115,19 +115,19 @@ class UserDao(
         }
     }
 
-    /** Uses up the invite [inviteSecret], returns null when it no longer exists. */
+    /** Uses up the [invite], returns null when it no longer exists. */
     suspend fun insertInvitedUser(
         user: User,
-        permissions: Set<Permission>,
-        inviteSecret: String,
+        invite: InviteCode,
     ): User? {
         return db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
             val isInvited = tx
                 .deleteFrom(INVITE_CODE)
-                .where(INVITE_CODE.SECRET.eq(inviteSecret))
+                .where(INVITE_CODE.SECRET.eq(invite.secret))
                 .awaitFirstOrNull() == 1
-            if (isInvited) tx.insertUser(user, permissions) else null
+            if (!isInvited) return@transactionCoroutine null
+            tx.insertUser(user, invite.permissions).also { tx.saveAccess(it.id, invite.access ?: ContentAccess.All) }
         }
     }
 

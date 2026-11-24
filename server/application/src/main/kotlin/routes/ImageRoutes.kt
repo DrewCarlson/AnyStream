@@ -17,16 +17,23 @@
  */
 package anystream.routes
 
+import anystream.data.UserSession
+import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
+import anystream.db.TagsDao
+import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.jobs.PreviewStore
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.PersonImageStore
+import anystream.models.ContentAccess
 import anystream.models.ImageType
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.SessionId
 import anystream.models.TagId
-import anystream.util.isRemoteId
+import anystream.util.SqlSessionStorage
+import anystream.util.findAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -37,6 +44,7 @@ import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.ktor.server.sessions.*
 import io.ktor.utils.io.ClosedByteChannelException
 import kotlin.io.path.exists
 
@@ -51,6 +59,10 @@ class ImageRoutes(
     val imageStore: MetadataImageStore,
     val metadataDao: MetadataDao,
     val personImages: PersonImageStore,
+    private val mediaLinkDao: MediaLinkDao,
+    private val tagsDao: TagsDao,
+    private val userAccessDao: UserAccessDao,
+    private val sessionStorage: SqlSessionStorage,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/image") {
@@ -63,9 +75,32 @@ class ImageRoutes(
         }
     }
 
+    /**
+     * What the user can see, or each of the users who are signed in in the same browser.
+     *
+     * Apps from before access could be limited load pictures without a session.
+     */
+    private suspend fun RoutingContext.findAccesses(): List<ContentAccess> {
+        val sessions = call.sessions.get<UserSession>()?.let(::listOf) ?: findCookieSessions()
+        return sessions.map { userAccessDao.findAccess(it) }.ifEmpty { listOf(userAccessDao.findCommonAccess()) }
+    }
+
+    /**
+     * Browsers load pictures without the header. Ports share their cookies, so there can be some of other
+     * servers and users.
+     * No other route may accept them, because other sites could make a browser send them.
+     */
+    private suspend fun RoutingContext.findCookieSessions(): List<UserSession> =
+        call.request.cookies.rawCookies
+            .filterKeys { it.startsWith(UserSession.KEY) }
+            .values
+            .mapNotNull { sessionStorage.find(SessionId(it)) }
+
     suspend fun RoutingContext.getPreviewBif() {
-        val mediaLinkId = call.parameters["mediaLinkId"] ?: return call.respond(NotFound)
-        val imagePath = previewStore.file(MediaLinkId(mediaLinkId))
+        val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"] ?: return call.respond(NotFound))
+        if (findAccesses().none { mediaLinkDao.findById(mediaLinkId, it) != null }) return call.respond(NotFound)
+        val imagePath = previewStore.file(mediaLinkId)
+        call.response.header(HttpHeaders.CacheControl, "private")
         if (imagePath.exists()) {
             call.respondPath(imagePath)
         } else {
@@ -81,22 +116,20 @@ class ImageRoutes(
         @Suppress("UNUSED_VARIABLE")
         val width = call.parameters["width"]?.toIntOrNull() ?: 0
 
+        val accesses = findAccesses()
+        call.response.header(HttpHeaders.CacheControl, "private")
         if (imageTypeRaw == "people") {
-            val imagePath = personImages.get(TagId(imageKey)) ?: return call.respond(NotFound)
+            val personId = TagId(imageKey)
+            if (accesses.none { tagsDao.isPersonVisible(personId, it) }) return call.respond(NotFound)
+            val imagePath = personImages.get(personId) ?: return call.respond(NotFound)
             return call.respondPath(imagePath)
         }
         val imageType = ImageType.fromLegacyString(imageTypeRaw)
             ?: return call.respond(UnprocessableEntity, "unknown imageType '$imageTypeRaw'")
-        val input = MetadataId(imageKey)
-        // Path component is either the public ObjectId or a RemoteId.
-        // RemoteId form looks up via `metadata.remote_id` to find the row's
-        // opaque id, which is what `metadata_image.metadata_id` references.
-        val resolved = if (input.isRemoteId) {
-            metadataDao.findByRemoteId(input.value)?.id ?: return call.respond(NotFound)
-        } else {
-            input
-        }
-        val imagePath = imageStore.get(resolved, imageType)
+        // The path has either the id or the remote id, but `metadata_image` only the id.
+        val metadataId = accesses.firstNotNullOfOrNull { metadataDao.find(MetadataId(imageKey), it) }?.id
+            ?: return call.respond(NotFound)
+        val imagePath = imageStore.get(metadataId, imageType)
         if (imagePath?.exists() == true) {
             try {
                 call.response.header(

@@ -29,6 +29,7 @@ import anystream.db.bindTestDatabase
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.SETTING
 import anystream.library.workers.LifecyclePublisher
+import anystream.models.ContentAccess
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
@@ -129,7 +130,7 @@ class MarkerSchedulerTest :
             mediaLinkDao.setLifecycleState(id, LifecycleState.READY)
         }
 
-        suspend fun links(title: String) = mediaLinkDao.findByMetadataId(MetadataId(title)).map { it.id }
+        suspend fun links(title: String) = mediaLinkDao.findByMetadataId(MetadataId(title), ContentAccess.All).map { it.id }
 
         suspend fun link(title: String) = links(title).first()
 

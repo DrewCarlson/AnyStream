@@ -18,6 +18,7 @@
 package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
+import anystream.db.findMinimumAge
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.di.ServerScope
@@ -137,6 +138,7 @@ class MetadataWriter(
             runtime = record.runtime,
             tmdbRating = record.tmdbRating,
             contentRating = record.certification,
+            contentRatingCountry = record.certificationCountry,
             mediaType = MediaType.MOVIE,
             mediaKind = MediaKind.MOVIE,
             providerId = providerId,
@@ -198,6 +200,7 @@ class MetadataWriter(
             mediaKind = MediaKind.TV,
             tmdbRating = record.tmdbRating,
             contentRating = record.certification,
+            contentRatingCountry = record.certificationCountry,
             providerId = providerId,
             revision = nextRevision,
             now = now,
@@ -320,6 +323,7 @@ class MetadataWriter(
         runtime: Duration? = null,
         tmdbRating: Int? = null,
         contentRating: String? = null,
+        contentRatingCountry: String? = null,
         mediaType: MediaType,
         mediaKind: MediaKind,
         providerId: ProviderId,
@@ -355,6 +359,7 @@ class MetadataWriter(
                 runtime,
                 tmdbRating,
                 contentRating,
+                contentRatingCountry,
                 mediaType,
                 mediaKind,
                 providerId,
@@ -380,6 +385,7 @@ class MetadataWriter(
                 runtime,
                 tmdbRating,
                 contentRating,
+                contentRatingCountry,
                 mediaType,
                 mediaKind,
                 providerId,
@@ -414,6 +420,7 @@ class MetadataWriter(
                 runtime,
                 tmdbRating,
                 contentRating,
+                contentRatingCountry,
                 mediaType,
                 mediaKind,
                 providerId,
@@ -441,6 +448,7 @@ class MetadataWriter(
         runtime: Duration?,
         tmdbRating: Int?,
         contentRating: String?,
+        contentRatingCountry: String?,
         mediaType: MediaType,
         mediaKind: MediaKind,
         providerId: ProviderId,
@@ -464,6 +472,8 @@ class MetadataWriter(
             .set(METADATA.RUNTIME, runtime)
             .set(METADATA.TMDB_RATING, tmdbRating)
             .set(METADATA.CONTENT_RATING, contentRating)
+            .set(METADATA.CONTENT_RATING_COUNTRY, contentRatingCountry)
+            .set(METADATA.MIN_AGE, findMinimumAge(contentRating, contentRatingCountry))
             .set(METADATA.CREATED_AT, now)
             .set(METADATA.UPDATED_AT, now)
             .set(METADATA.MEDIA_KIND, mediaKind)
@@ -491,6 +501,7 @@ class MetadataWriter(
         runtime: Duration?,
         tmdbRating: Int?,
         contentRating: String?,
+        contentRatingCountry: String?,
         mediaType: MediaType,
         mediaKind: MediaKind,
         providerId: ProviderId,
@@ -512,6 +523,8 @@ class MetadataWriter(
             .set(METADATA.RUNTIME, runtime)
             .set(METADATA.TMDB_RATING, tmdbRating)
             .set(METADATA.CONTENT_RATING, contentRating)
+            .set(METADATA.CONTENT_RATING_COUNTRY, contentRatingCountry)
+            .set(METADATA.MIN_AGE, findMinimumAge(contentRating, contentRatingCountry))
             .set(METADATA.UPDATED_AT, now)
             .set(METADATA.MEDIA_KIND, mediaKind)
             .set(METADATA.MEDIA_TYPE, mediaType)

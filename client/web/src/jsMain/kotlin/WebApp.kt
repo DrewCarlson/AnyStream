@@ -20,6 +20,7 @@ package anystream
 import androidx.compose.runtime.*
 import androidx.compose.runtime.getValue
 import anystream.client.AnyStreamClient
+import anystream.client.api.AnyStreamApiCore
 import anystream.client.util.filesLabel
 import anystream.client.util.text
 import anystream.components.LocalToaster
@@ -52,6 +53,7 @@ import anystream.state.MediaImageVersions
 import app.softwork.routingcompose.BrowserRouter
 import app.softwork.routingcompose.Router
 import io.ktor.http.Url
+import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.flow.*
 import org.jetbrains.compose.web.css.*
@@ -87,6 +89,20 @@ private fun ManageNotificationsClient(client: AnyStreamClient) {
     val authed by client.user.authenticated.collectAsState(client.user.isAuthenticated())
     LaunchedEffect(authed) {
         if (authed) client.notifications.start() else client.notifications.stop()
+    }
+}
+
+/** Lets the browser load images as the current user, it can't send the header that all other requests have. */
+@Composable
+private fun ShareSessionWithImages(client: AnyStreamClient) {
+    LaunchedEffect(client) {
+        client.images.sessionToken.collect { token ->
+            val lifetime = if (token == null) "; Max-Age=0" else ""
+            val security = if (window.location.protocol == "https:") "; Secure" else ""
+            // Servers on other ports of the host have the same cookies.
+            val name = "${AnyStreamApiCore.SESSION_KEY}-${window.location.port}"
+            document.cookie = "$name=${token.orEmpty()}; Path=/api/image/; SameSite=Strict$lifetime$security"
+        }
     }
 }
 
@@ -131,6 +147,7 @@ fun webApp(appGraph: JsAppGraph) =
             val imageVersions = remember { MediaImageVersions() }
             imageVersions.Bind(appGraph.client)
             ManageNotificationsClient(appGraph.client)
+            ShareSessionWithImages(appGraph.client)
             CompositionLocalProvider(
                 LocalAnyStreamClient provides appGraph.client,
                 LocalMediaImageVersions provides imageVersions,

@@ -74,9 +74,12 @@ import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.RememberFocus
 import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.TV_SIDE_MARGIN
+import anystream.ui.util.asImageInterceptor
 import anystream.ui.util.asImageProvider
 import anystream.ui.util.isTelevision
 import anystream.ui.video.VideoPlayer
+import coil3.ImageLoader
+import coil3.compose.setSingletonImageLoaderFactory
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeProgressive
 import dev.chrisbanes.haze.blur.blurEffect
@@ -104,6 +107,9 @@ fun App(
     val client = appGraph.client
     val appUiModel = appModel.appUiModel
     ReceiveNotifications(client)
+    setSingletonImageLoaderFactory { context ->
+        ImageLoader.Builder(context).components { add(client.asImageInterceptor()) }.build()
+    }
     val hazeState = remember { HazeState() }
     val scrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val isTelevision = isTelevision()

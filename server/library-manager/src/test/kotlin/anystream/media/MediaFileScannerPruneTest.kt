@@ -26,6 +26,7 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.library.observability.testMediaChangeNotifier
 import anystream.media.scanner.MediaFileScanner
+import anystream.models.ContentAccess
 import anystream.models.Directory
 import anystream.models.MediaKind
 import anystream.models.MediaType
@@ -184,7 +185,7 @@ class MediaFileScannerPruneTest :
 
             scanner.remove(find("A 4K.mkv").shouldNotBeNull())
             find("A.srt").shouldNotBeNull().metadataId.shouldBeNull()
-            mediaLinkDao.findByRootMetadataIds(listOf(movie)).shouldHaveSize(0)
+            mediaLinkDao.findByRootMetadataIds(listOf(movie), ContentAccess.All).shouldHaveSize(0)
             folder.resolve("A.mkv").exists() shouldBe true
         }
     })

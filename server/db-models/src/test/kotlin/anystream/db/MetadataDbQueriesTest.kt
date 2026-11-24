@@ -27,6 +27,7 @@ import anystream.models.*
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.api.EpisodeResponse
+import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
 import anystream.util.ObjectId
@@ -38,6 +39,7 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import org.jooq.DSLContext
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -65,7 +67,7 @@ class MetadataDbQueriesTest :
         val watchingQueries by bindForTest({ WatchingQueries(db, metadataDao, mediaLinkDao, playbackStatesDao) })
 
         suspend fun findCurrentlyWatching(userId: UserId) =
-            watchingQueries.findWatching(userId, watchingLimit = 10, nextUpLimit = 10).currentlyWatching
+            watchingQueries.findWatching(userId, access = ContentAccess.All, watchingLimit = 10, nextUpLimit = 10).currentlyWatching
 
         fun createMovie(
             title: String = "Test Movie",
@@ -155,7 +157,7 @@ class MetadataDbQueriesTest :
             val movie = createMovie()
             queries.insertMovie(movie)
 
-            val response = queries.findMovieById(movie.id).shouldNotBeNull()
+            val response = queries.findMovieById(movie.id, ContentAccess.All).shouldNotBeNull()
             response.movie.title shouldBe movie.title
             response.movie.id shouldBe movie.id
             response.mediaLinks.shouldBeEmpty()
@@ -171,7 +173,7 @@ class MetadataDbQueriesTest :
             }
             tagsDao.insertMetadataCompanyLink(movie.id, tagsDao.insertTag("StudioA", TagType.COMPANY, 1))
 
-            val response = queries.findMovieById(movie.id).shouldNotBeNull()
+            val response = queries.findMovieById(movie.id, ContentAccess.All).shouldNotBeNull()
             response.genres.shouldHaveSize(2)
             response.genres.map { it.name }.toSet() shouldBe setOf("Action", "Comedy")
             response.companies.shouldHaveSize(1)
@@ -179,7 +181,7 @@ class MetadataDbQueriesTest :
         }
 
         test("findMovieById returns null for nonexistent") {
-            queries.findMovieById(MetadataId("nonexistent")).shouldBeNull()
+            queries.findMovieById(MetadataId("nonexistent"), ContentAccess.All).shouldBeNull()
         }
 
         test("findMovieById with includeLinks") {
@@ -190,10 +192,10 @@ class MetadataDbQueriesTest :
             val link = createMediaLink(dirId, metadataId = movie.id)
             mediaLinkDao.insertLink(link)
 
-            val withLinks = queries.findMovieById(movie.id, includeLinks = true).shouldNotBeNull()
+            val withLinks = queries.findMovieById(movie.id, access = ContentAccess.All, includeLinks = true).shouldNotBeNull()
             withLinks.mediaLinks.shouldHaveSize(1)
 
-            val withoutLinks = queries.findMovieById(movie.id, includeLinks = false).shouldNotBeNull()
+            val withoutLinks = queries.findMovieById(movie.id, access = ContentAccess.All, includeLinks = false).shouldNotBeNull()
             withoutLinks.mediaLinks.shouldBeEmpty()
         }
 
@@ -220,7 +222,12 @@ class MetadataDbQueriesTest :
                 ),
             )
 
-            val response = queries.findMovieById(movie.id, includePlaybackStateForUser = user.id).shouldNotBeNull()
+            val response = queries
+                .findMovieById(
+                    movie.id,
+                    access = ContentAccess.All,
+                    includePlaybackStateForUser = user.id,
+                ).shouldNotBeNull()
             response.playbackState.shouldNotBeNull()
         }
 
@@ -230,7 +237,7 @@ class MetadataDbQueriesTest :
             queries.insertMovie(createMovie(title = "Zebra", tmdbId = 10))
             queries.insertMovie(createMovie(title = "Apple", tmdbId = 11))
 
-            val response = queries.findMovies()
+            val response = queries.findMovies(ContentAccess.All)
             response.movies.shouldHaveSize(2)
             response.movies.first().title shouldBe "Apple"
             response.movies.last().title shouldBe "Zebra"
@@ -242,7 +249,7 @@ class MetadataDbQueriesTest :
                 queries.insertMovie(createMovie(title = "Movie $i", tmdbId = 50 + i))
             }
 
-            val page = queries.findMovies(limit = 2, offset = 1)
+            val page = queries.findMovies(access = ContentAccess.All, limit = 2, offset = 1)
             page.movies.shouldHaveSize(2)
             page.limit shouldBe 2
             page.offset shouldBe 1
@@ -263,25 +270,8 @@ class MetadataDbQueriesTest :
             val audio = createMediaLink(dirId, metadataId = audioItem.id, filePath = "/movies/a.flac", descriptor = Descriptor.AUDIO)
             mediaLinkDao.insertLink(audio)
 
-            queries.findMovies(includeLinks = true).mediaLinks.mapValues { it.value.id } shouldBe
+            queries.findMovies(access = ContentAccess.All, includeLinks = true).mediaLinks.mapValues { it.value.id } shouldBe
                 mapOf(movie.id to video.id, audioItem.id to audio.id)
-        }
-
-        // -- findMovieByTmdbId / findMoviesByTmdbId --
-
-        test("findMovieByTmdbId") {
-            val movie = createMovie(tmdbId = 777)
-            queries.insertMovie(movie)
-
-            queries.findMovieByTmdbId(777).shouldNotBeNull().title shouldBe movie.title
-            queries.findMovieByTmdbId(999).shouldBeNull()
-        }
-
-        test("findMoviesByTmdbId") {
-            queries.insertMovie(createMovie(title = "M1", tmdbId = 801))
-            queries.insertMovie(createMovie(title = "M2", tmdbId = 802))
-
-            queries.findMoviesByTmdbId(listOf(801, 802, 999)).shouldHaveSize(2)
         }
 
         // -- insertTvShow / findShowById --
@@ -314,14 +304,14 @@ class MetadataDbQueriesTest :
 
             queries.insertTvShow(showMeta, listOf(seasonMeta), listOf(episodeMeta))
 
-            val response = queries.findShowById(show.id).shouldNotBeNull()
+            val response = queries.findShowById(show.id, ContentAccess.All).shouldNotBeNull()
             response.tvShow.name shouldBe show.name
             response.seasons.shouldHaveSize(1)
             response.seasons.first().seasonNumber shouldBe 1
         }
 
         test("findShowById returns null for nonexistent") {
-            queries.findShowById(MetadataId("nonexistent")).shouldBeNull()
+            queries.findShowById(MetadataId("nonexistent"), ContentAccess.All).shouldBeNull()
         }
 
         // -- findShows --
@@ -332,70 +322,34 @@ class MetadataDbQueriesTest :
             queries.insertTvShow(show1.toMetadataDb(), emptyList(), emptyList())
             queries.insertTvShow(show2.toMetadataDb(), emptyList(), emptyList())
 
-            val response = queries.findShows()
+            val response = queries.findShows(ContentAccess.All)
             response.tvShows.shouldHaveSize(2)
             response.tvShows.first().name shouldBe "Alpha Show"
         }
 
-        // -- findTvShowByTmdbId --
-
-        test("findTvShowByTmdbId") {
-            val show = createTvShow(tmdbId = 555)
-            queries.insertTvShow(show.toMetadataDb(), emptyList(), emptyList())
-
-            queries.findTvShowByTmdbId(555).shouldNotBeNull().name shouldBe show.name
-            queries.findTvShowByTmdbId(999).shouldBeNull()
-        }
-
-        test("findTvShowsByTmdbId with empty list returns empty") {
-            queries.findTvShowsByTmdbId(emptyList()).shouldBeEmpty()
-        }
-
         // -- findMediaById (polymorphic lookup) --
 
-        test("findMediaById dispatches to movie") {
-            val movie = createMovie()
-            queries.insertMovie(movie)
-
-            val response = queries.findMediaById(movie.id, includeLinks = false)
-            response.shouldNotBeNull()
-        }
-
-        test("findMediaById dispatches to TV show") {
-            val show = createTvShow()
-            queries.insertTvShow(show.toMetadataDb(), emptyList(), emptyList())
-
-            val response = queries.findMediaById(show.id, includeLinks = false)
-            response.shouldNotBeNull()
-        }
-
         test("findMediaById returns null for nonexistent id") {
-            queries.findMediaById(MetadataId("nonexistent"), includeLinks = false).shouldBeNull()
+            queries.findMediaById(MetadataId("nonexistent"), access = ContentAccess.All, includeLinks = false).shouldBeNull()
         }
 
-        // -- findMediaById (FindMediaResult overload) --
-
-        test("findMediaById FindMediaResult - movie") {
+        test("findMediaById finds a movie") {
             val movie = createMovie()
             queries.insertMovie(movie)
 
-            val result = queries.findMediaById(movie.id)
-            result.hasResult().shouldBeTrue()
-            result.movie.shouldNotBeNull().title shouldBe movie.title
-            result.tvShow.shouldBeNull()
+            val result = queries.findMediaById(movie.id, ContentAccess.All)
+            result.shouldBeInstanceOf<MovieResponse>().movie.title shouldBe movie.title
         }
 
-        test("findMediaById FindMediaResult - tv show") {
+        test("findMediaById finds a show") {
             val show = createTvShow()
             queries.insertTvShow(show.toMetadataDb(), emptyList(), emptyList())
 
-            val result = queries.findMediaById(show.id)
-            result.hasResult().shouldBeTrue()
-            result.tvShow.shouldNotBeNull().name shouldBe show.name
-            result.movie.shouldBeNull()
+            val result = queries.findMediaById(show.id, ContentAccess.All)
+            result.shouldBeInstanceOf<TvShowResponse>().tvShow.name shouldBe show.name
         }
 
-        test("findMediaById FindMediaResult - episode") {
+        test("findMediaById finds an episode") {
             val show = createTvShow()
             val showMeta = show.toMetadataDb()
             val season = TvSeason(
@@ -422,14 +376,8 @@ class MetadataDbQueriesTest :
             val episodeMeta = episode.fromTvEpisode(showMeta, seasonMeta)
             queries.insertTvShow(showMeta, listOf(seasonMeta), listOf(episodeMeta))
 
-            val result = queries.findMediaById(episode.id)
-            result.hasResult().shouldBeTrue()
-            result.episode.shouldNotBeNull().name shouldBe "Pilot"
-        }
-
-        test("findMediaById FindMediaResult - not found") {
-            val result = queries.findMediaById(MetadataId("nonexistent"))
-            result.hasResult() shouldBe false
+            val result = queries.findMediaById(episode.id, ContentAccess.All)
+            result.shouldBeInstanceOf<EpisodeResponse>().episode.name shouldBe "Pilot"
         }
 
         // -- findRecentlyAddedMovies --
@@ -442,7 +390,7 @@ class MetadataDbQueriesTest :
             val link = createMediaLink(dirId, metadataId = movie.id, descriptor = Descriptor.VIDEO)
             mediaLinkDao.insertLink(link)
 
-            val recent = queries.findRecentlyAddedMovies(limit = 10)
+            val recent = queries.findRecentlyAddedMovies(limit = 10, access = ContentAccess.All)
             recent.shouldHaveMapSize(1)
             recent.keys.first().title shouldBe movie.title
         }
@@ -455,11 +403,12 @@ class MetadataDbQueriesTest :
                 repeat(2) { mediaLinkDao.insertLink(createMediaLink(directoryId, movie.id)) }
             }
 
-            queries.findRecentlyAddedMovies(limit = 2).keys.map(Movie::id) shouldContainExactlyInAnyOrder movies.map(Movie::id)
+            queries.findRecentlyAddedMovies(limit = 2, access = ContentAccess.All).keys.map(Movie::id) shouldContainExactlyInAnyOrder
+                movies.map(Movie::id)
         }
 
         test("findRecentlyAddedMovies empty when no movies") {
-            queries.findRecentlyAddedMovies(limit = 10).shouldBeEmptyMap()
+            queries.findRecentlyAddedMovies(limit = 10, access = ContentAccess.All).shouldBeEmptyMap()
         }
 
         // -- findRecentlyAddedTv --
@@ -467,35 +416,12 @@ class MetadataDbQueriesTest :
         test("findRecentlyAddedTv only lists shows with a file") {
             val show = createTvShow()
             queries.insertTvShow(show.toMetadataDb(), emptyList(), emptyList())
-            queries.findRecentlyAddedTv(limit = 10).shouldBeEmpty()
+            queries.findRecentlyAddedTv(limit = 10, access = ContentAccess.All).shouldBeEmpty()
             mediaLinkDao.insertLink(createMediaLink(setupTvLibraryAndDirectory(), show.id, show.id, mediaKind = MediaKind.TV))
 
-            val recent = queries.findRecentlyAddedTv(limit = 10)
+            val recent = queries.findRecentlyAddedTv(limit = 10, access = ContentAccess.All)
             recent.shouldHaveSize(1)
             recent.first().name shouldBe show.name
-        }
-
-        // -- findEpisodesByShow --
-
-        test("findEpisodesByShow") {
-            val show = createTvShow()
-            val showMeta = show.toMetadataDb()
-            val season1 = TvSeason(MetadataId(ObjectId.next()), "S1", "", 1, null, null)
-            val season2 = TvSeason(MetadataId(ObjectId.next()), "S2", "", 2, null, null)
-            val s1Meta = season1.fromTvSeason(showMeta)
-            val s2Meta = season2.fromTvSeason(showMeta)
-            val ep1 = Episode(MetadataId(ObjectId.next()), show.id, season1.id, "Ep1", 1, "", null, 1, 1, null)
-            val ep2 = Episode(MetadataId(ObjectId.next()), show.id, season2.id, "Ep2", 2, "", null, 1, 2, null)
-            queries.insertTvShow(
-                showMeta,
-                listOf(s1Meta, s2Meta),
-                listOf(ep1.fromTvEpisode(showMeta, s1Meta), ep2.fromTvEpisode(showMeta, s2Meta)),
-            )
-
-            queries.findEpisodesByShow(show.id).shouldHaveSize(2)
-            queries.findEpisodesByShow(show.id, seasonNumber = 1).shouldHaveSize(1)
-            queries.findEpisodesByShow(show.id, seasonNumber = 2).shouldHaveSize(1)
-            queries.findEpisodesByShow(show.id, seasonNumber = 3).shouldBeEmpty()
         }
 
         // -- findSeasonById --
@@ -509,7 +435,7 @@ class MetadataDbQueriesTest :
             val epMeta = ep.fromTvEpisode(showMeta, seasonMeta)
             queries.insertTvShow(showMeta, listOf(seasonMeta), listOf(epMeta))
 
-            val response = queries.findSeasonById(season.id).shouldNotBeNull()
+            val response = queries.findSeasonById(season.id, ContentAccess.All).shouldNotBeNull()
             response.season.seasonNumber shouldBe 1
             response.show.name shouldBe show.name
             response.episodes.shouldHaveSize(1)
@@ -527,7 +453,7 @@ class MetadataDbQueriesTest :
             mediaLinkDao.insertLink(video)
             mediaLinkDao.insertLink(createMediaLink(dirId, ep.id, show.id, "/tv/a.srt", MediaKind.TV, Descriptor.SUBTITLE))
 
-            val response = queries.findSeasonById(season.id, includeLinks = true).shouldNotBeNull()
+            val response = queries.findSeasonById(season.id, access = ContentAccess.All, includeLinks = true).shouldNotBeNull()
             response.mediaLinkMap.mapValues { it.value.id } shouldBe mapOf(ep.id to video.id)
         }
 
@@ -552,7 +478,12 @@ class MetadataDbQueriesTest :
             val user = createUser()
 
             suspend fun upNext(id: MetadataId): String? {
-                val response = queries.findMediaById(id, includeLinks = true, includePlaybackStateForUser = user.id)
+                val response = queries.findMediaById(
+                    id,
+                    access = ContentAccess.All,
+                    includeLinks = true,
+                    includePlaybackStateForUser = user.id,
+                )
                 val upNext = (response as? TvShowResponse)?.upNext ?: (response as? SeasonResponse)?.upNext
                 return upNext?.run { "S${episode.seasonNumber}E${episode.number}" + if (playbackState == null) "" else " resumed" }
             }
@@ -568,7 +499,7 @@ class MetadataDbQueriesTest :
             watchedMediaDao.markWatched(user.id, episode(1, 2).id)
             upNext(show.id) shouldBe "S2E1"
             upNext(seasons[1].id) shouldBe "S2E1"
-            val season = queries.findSeasonById(seasons[1].id, true, user.id).shouldNotBeNull()
+            val season = queries.findSeasonById(seasons[1].id, ContentAccess.All, true, user.id).shouldNotBeNull()
             season.watchedEpisodeIds shouldBe setOf(episode(1, 2).id)
 
             suspend fun startPlayback(
@@ -611,10 +542,10 @@ class MetadataDbQueriesTest :
             watchedMediaDao.markWatched(user.id, episode(2, 2).id, now)
             watchedMediaDao.findWatchedAt(user.id, listOf(episode(2, 2).id)).values.single() shouldBe now + 1.seconds
 
-            val last = queries.findEpisodeById(episode(1, 2).id).shouldNotBeNull()
+            val last = queries.findEpisodeById(episode(1, 2).id, ContentAccess.All).shouldNotBeNull()
             last.previousEpisode?.id shouldBe episode(1, 1).id
             last.nextEpisode?.id shouldBe episode(2, 1).id
-            queries.findEpisodeById(episode(2, 2).id)?.nextEpisode.shouldBeNull()
+            queries.findEpisodeById(episode(2, 2).id, ContentAccess.All)?.nextEpisode.shouldBeNull()
         }
 
         test("an episode knows the closest ones that can be played") {
@@ -661,7 +592,7 @@ class MetadataDbQueriesTest :
             playbackStatesDao.insert(state)
 
             suspend fun find(episode: Episode) =
-                queries.findEpisodeById(episode.id, includePlaybackStateForUser = user.id).shouldNotBeNull()
+                queries.findEpisodeById(episode.id, access = ContentAccess.All, includePlaybackStateForUser = user.id).shouldNotBeNull()
 
             find(episode(1, 1)).run {
                 previousPlayable.shouldBeNull()
@@ -682,7 +613,7 @@ class MetadataDbQueriesTest :
         }
 
         test("findSeasonById returns null for nonexistent") {
-            queries.findSeasonById(MetadataId("nonexistent")).shouldBeNull()
+            queries.findSeasonById(MetadataId("nonexistent"), ContentAccess.All).shouldBeNull()
         }
 
         // -- findEpisodeById --
@@ -696,13 +627,13 @@ class MetadataDbQueriesTest :
             val epMeta = ep.fromTvEpisode(showMeta, seasonMeta)
             queries.insertTvShow(showMeta, listOf(seasonMeta), listOf(epMeta))
 
-            val response = queries.findEpisodeById(ep.id).shouldNotBeNull()
+            val response = queries.findEpisodeById(ep.id, ContentAccess.All).shouldNotBeNull()
             response.episode.name shouldBe "Pilot"
             response.show.name shouldBe show.name
         }
 
         test("findEpisodeById returns null for nonexistent") {
-            queries.findEpisodeById(MetadataId("nonexistent")).shouldBeNull()
+            queries.findEpisodeById(MetadataId("nonexistent"), ContentAccess.All).shouldBeNull()
         }
 
         // -- findCurrentlyWatching --
@@ -767,7 +698,7 @@ class MetadataDbQueriesTest :
             )
             queries.insertCredits(movie.id, credits)
 
-            val response = queries.findMovieById(movie.id).shouldNotBeNull()
+            val response = queries.findMovieById(movie.id, ContentAccess.All).shouldNotBeNull()
             response.cast.shouldHaveSize(1)
             response.cast.first().character shouldBe "Hero"
             response.cast
@@ -782,7 +713,7 @@ class MetadataDbQueriesTest :
             queries.insertMovie(movie)
 
             queries.deleteMovie(movie.id).shouldBeTrue()
-            queries.findMovieById(movie.id).shouldBeNull()
+            queries.findMovieById(movie.id, ContentAccess.All).shouldBeNull()
         }
 
         test("deleteTvShow cascades to children and media links") {
@@ -814,17 +745,6 @@ class MetadataDbQueriesTest :
             mediaLinkDao.findById(link.id).shouldBeNull()
         }
 
-        // -- findMediaRefByFilePath --
-
-        test("findMediaRefByFilePath") {
-            val dirId = setupLibraryAndDirectory()
-            val link = createMediaLink(dirId, filePath = "/movies/findme.mp4")
-            mediaLinkDao.insertLink(link)
-
-            queries.findMediaRefByFilePath("/movies/findme.mp4").shouldNotBeNull().id shouldBe link.id
-            queries.findMediaRefByFilePath("/movies/nope.mp4").shouldBeNull()
-        }
-
         // -- deleteLinksByContentId / deleteLinksByRootContentId --
 
         test("deleteLinksByContentId") {
@@ -836,7 +756,7 @@ class MetadataDbQueriesTest :
             mediaLinkDao.insertLink(link)
 
             queries.deleteLinksByContentId(movie.id)
-            mediaLinkDao.findByMetadataId(movie.id).shouldBeEmpty()
+            mediaLinkDao.findByMetadataId(movie.id, ContentAccess.All).shouldBeEmpty()
         }
 
         test("deleteLinksByRootContentId") {
@@ -848,7 +768,7 @@ class MetadataDbQueriesTest :
             mediaLinkDao.insertLink(link)
 
             queries.deleteLinksByRootContentId(movie.id)
-            mediaLinkDao.findByRootMetadataIds(listOf(movie.id)).shouldBeEmpty()
+            mediaLinkDao.findByRootMetadataIds(listOf(movie.id), ContentAccess.All).shouldBeEmpty()
         }
 
         test("the episodes of a file are skipped by its neighbors") {
@@ -867,6 +787,7 @@ class MetadataDbQueriesTest :
             ) = queries
                 .findEpisodeById(
                     id(number),
+                    access = ContentAccess.All,
                     includeLinks = true,
                     includePlaybackStateForUser = user,
                     fileId = fileId,
@@ -893,14 +814,14 @@ class MetadataDbQueriesTest :
             find(2, first).neighbors() shouldBe listOf(null, null, 3, 3)
 
             suspend fun upNext() =
-                queries.findShowById(show, includePlaybackStateForUser = user)?.upNext?.run {
+                queries.findShowById(show, access = ContentAccess.All, includePlaybackStateForUser = user)?.upNext?.run {
                     episode.number to
                         mediaLinkId
                 }
             library.addPosition(user, id(4))
             upNext() shouldBe (4 to second)
             queries
-                .findSeasonById(MetadataId("show-s1"), includeLinks = true)
+                .findSeasonById(MetadataId("show-s1"), access = ContentAccess.All, includeLinks = true)
                 ?.mediaLinkMap
                 ?.get(id(5))
                 ?.id shouldBe second

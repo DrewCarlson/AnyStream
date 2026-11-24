@@ -30,13 +30,16 @@ import anystream.client.AnyStreamClientException
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.models.AuthSource
+import anystream.models.ContentAccess
 import anystream.models.InviteCode
+import anystream.models.Library
 import anystream.models.PASSWORD_LENGTH_MAX
 import anystream.models.PASSWORD_LENGTH_MIN
 import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.api.ChangeUserError
 import anystream.models.api.ManagedUser
+import anystream.models.canSeeEverything
 import anystream.screens.settings.sections.PasswordField
 import anystream.screens.settings.sections.SettingsButton
 import anystream.util.relativeTimeAgo
@@ -51,6 +54,7 @@ import org.jetbrains.compose.web.attributes.AutoComplete
 import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.readOnly
+import org.jetbrains.compose.web.attributes.selected
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLElement
@@ -65,11 +69,13 @@ fun UserManagerScreen(currentUser: UserId) {
     val scope = rememberCoroutineScope()
     var users by remember { mutableStateOf<List<ManagedUser>?>(null) }
     var invites by remember { mutableStateOf(emptyList<InviteCode>()) }
+    var libraries by remember { mutableStateOf(emptyList<Library>()) }
     var hasFailed by remember { mutableStateOf(false) }
     var isBusy by remember { mutableStateOf(false) }
 
     suspend fun load() {
         try {
+            libraries = client.library.getLibraries()
             invites = client.user.getInvites()
             users = client.user.getManagedUsers()
             hasFailed = false
@@ -120,10 +126,17 @@ fun UserManagerScreen(currentUser: UserId) {
         key(user.user.id) {
             UserRow(
                 user = user,
+                libraries = libraries,
                 isCurrent = user.user.id == currentUser,
                 isBusy = isBusy,
                 onChangePermissions = {
                     change("${user.user.displayName} has new permissions") { client.user.changePermissions(user.user.id, it) }
+                },
+                onChangeAccess = {
+                    change("${user.user.displayName} has new limits") {
+                        client.user.changeAccess(user.user.id, it)
+                        null
+                    }
                 },
                 onChangeDisabled = {
                     change("${user.user.displayName} was ${if (it) "disabled" else "enabled"}") {
@@ -144,9 +157,9 @@ fun UserManagerScreen(currentUser: UserId) {
     }
 
     SettingsSubheading("Invites")
-    InviteForm(isBusy) { permissions ->
+    InviteForm(libraries, isBusy) { permissions, access ->
         change("The invite was created") {
-            client.user.createInvite(permissions)
+            client.user.createInvite(permissions, access)
             null
         }
     }
@@ -154,6 +167,7 @@ fun UserManagerScreen(currentUser: UserId) {
         key(invite.secret) {
             InviteRow(
                 invite = invite,
+                libraries = libraries,
                 creator = loaded.firstOrNull { it.user.id == invite.createdByUserId }?.user?.displayName,
                 isBusy = isBusy,
                 onDelete = {
@@ -170,9 +184,11 @@ fun UserManagerScreen(currentUser: UserId) {
 @Composable
 private fun UserRow(
     user: ManagedUser,
+    libraries: List<Library>,
     isCurrent: Boolean,
     isBusy: Boolean,
     onChangePermissions: (Set<Permission>) -> Unit,
+    onChangeAccess: (ContentAccess) -> Unit,
     onChangeDisabled: (Boolean) -> Unit,
     onResetPassword: (String) -> Deferred<Boolean>?,
     onDelete: () -> Unit,
@@ -188,7 +204,14 @@ private fun UserRow(
                 val lastLogin = user.lastLoginAt?.let { "last login ${relativeTimeAgo(it.toEpochMilliseconds())}" }
                 val permissions =
                     user.permissions.labels() + if (isProviderDeciding) " with password, or as in the identity provider" else ""
-                Text(listOfNotNull("@${user.user.username}", permissions, lastLogin).joinToString(" · "))
+                Text(
+                    listOfNotNull(
+                        "@${user.user.username}",
+                        permissions,
+                        user.access.label(user.permissions, libraries),
+                        lastLogin,
+                    ).joinToString(" · "),
+                )
             }
         }
         Div({ classes("ps-3", "pt-3") }) {
@@ -218,6 +241,13 @@ private fun UserRow(
                 }
                 PasswordReset(name, isBusy, onResetPassword)
             }
+            key(user.access) {
+                var access by remember { mutableStateOf(user.access) }
+                Div({ classes("mt-3") }) {
+                    AccessChoice("What $name can see", access, user.permissions, libraries) { access = it }
+                }
+                SettingsButton("Save limits", isEnabled = !isBusy && access != user.access) { onChangeAccess(access) }
+            }
             Div({
                 classes("d-flex", "flex-wrap", "mt-3")
                 style { gap(10.px) }
@@ -232,7 +262,7 @@ private fun UserRow(
                 }
             }
             Small({ classes("text-secondary") }) {
-                Text("A change signs $name out everywhere. Disabled users keep their history, but can't sign in.")
+                Text("New permissions or a new password sign $name out everywhere. Disabled users keep their history, but can't sign in.")
             }
         }
     }
@@ -262,17 +292,21 @@ private fun PasswordReset(
 
 @Composable
 private fun InviteForm(
+    libraries: List<Library>,
     isBusy: Boolean,
-    onCreate: (Set<Permission>) -> Unit,
+    onCreate: (Set<Permission>, ContentAccess) -> Unit,
 ) {
     var permissions by remember { mutableStateOf<Set<Permission>>(setOf(Permission.ViewCollection)) }
+    var access by remember { mutableStateOf(ContentAccess.All) }
     PermissionChoice("Permissions of the invited user", permissions) { permissions = it }
-    SettingsButton("Create invite", isEnabled = !isBusy && permissions.isNotEmpty()) { onCreate(permissions) }
+    AccessChoice("What the invited user can see", access, permissions, libraries) { access = it }
+    SettingsButton("Create invite", isEnabled = !isBusy && permissions.isNotEmpty()) { onCreate(permissions, access) }
 }
 
 @Composable
 private fun InviteRow(
     invite: InviteCode,
+    libraries: List<Library>,
     creator: String?,
     isBusy: Boolean,
     onDelete: () -> Unit,
@@ -311,7 +345,8 @@ private fun InviteRow(
             SettingsButton("Delete", "Delete the invite", isEnabled = !isBusy, isDangerous = true, onClick = onDelete)
         }
         Small({ classes("text-secondary") }) {
-            Text(listOf(invite.permissions.labels(), "by ${creator ?: "a deleted user"}", expiry).joinToString(" · "))
+            val limits = invite.access?.label(invite.permissions, libraries)
+            Text(listOfNotNull(invite.permissions.labels(), limits, "by ${creator ?: "a deleted user"}", expiry).joinToString(" · "))
         }
     }
 }
@@ -336,6 +371,79 @@ private fun PermissionChoice(
             }
         }
     }
+}
+
+/** The ages that ratings are for in most countries. */
+private val AGES = listOf(0, 6, 10, 12, 13, 14, 15, 16, 17, 18)
+
+@Composable
+private fun AccessChoice(
+    title: String,
+    access: ContentAccess,
+    permissions: Set<Permission>,
+    libraries: List<Library>,
+    onChange: (ContentAccess) -> Unit,
+) {
+    Fieldset({ classes("mb-2") }) {
+        Legend({ classes("fs-6") }) { Text(title) }
+        if (permissions.canSeeEverything) {
+            P({ classes("small", "text-secondary") }) {
+                Text("Users who manage libraries or the server see everything. The limits apply once they can't do that.")
+            }
+        }
+        Label(attrs = { classes("d-flex", "flex-wrap", "align-items-center", "gap-2", "mb-2") }) {
+            Text("Age limit")
+            Select({
+                classes("form-select", "w-auto")
+                onChange { onChange(access.copy(maxAge = it.value?.toIntOrNull())) }
+            }) {
+                Option("", { if (access.maxAge == null) selected() }) { Text("None") }
+                (AGES + listOfNotNull(access.maxAge)).distinct().sorted().forEach { age ->
+                    Option("$age", { if (access.maxAge == age) selected() }) { Text(ageLabel(age)) }
+                }
+            }
+        }
+        if (access.maxAge != null) {
+            LabeledCheckbox("Show titles without a known rating", access.allowsUnrated) { onChange(access.copy(allowsUnrated = it)) }
+        }
+        LabeledCheckbox("All libraries, also new ones", access.libraryIds == null) { isAll ->
+            onChange(access.copy(libraryIds = if (isAll) null else libraries.map(Library::id).toSet()))
+        }
+        access.libraryIds?.let { ids ->
+            libraries.forEach { library ->
+                LabeledCheckbox(library.name, library.id in ids) {
+                    onChange(access.copy(libraryIds = if (it) ids + library.id else ids - library.id))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LabeledCheckbox(
+    text: String,
+    isChecked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Label(attrs = { classes("form-check") }) {
+        CheckboxInput(checked = isChecked) {
+            classes("form-check-input")
+            onChange { onChange(it.value) }
+        }
+        Text(text)
+    }
+}
+
+private fun ageLabel(age: Int): String = if (age == 0) "For all ages" else "Up to $age years"
+
+/** Null without limits that apply. */
+private fun ContentAccess.label(
+    permissions: Set<Permission>,
+    libraries: List<Library>,
+): String? {
+    if (!isLimited || permissions.canSeeEverything) return null
+    val visible = libraryIds?.let { ids -> libraries.filter { it.id in ids }.joinToString { it.name }.ifEmpty { "No libraries" } }
+    return listOfNotNull(maxAge?.let(::ageLabel), visible).joinToString(" · ")
 }
 
 private fun Set<Permission>.labels(): String =

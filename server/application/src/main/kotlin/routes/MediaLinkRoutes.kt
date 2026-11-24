@@ -20,6 +20,7 @@ package anystream.routes
 import anystream.data.MetadataDbQueries
 import anystream.data.UserSession
 import anystream.db.MediaLinkDao
+import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.jobs.PreviewScheduler
 import anystream.library.LibraryCoordinator
@@ -32,6 +33,7 @@ import anystream.models.Permission
 import anystream.models.RemoteId
 import anystream.models.api.*
 import anystream.models.filename
+import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -62,6 +64,7 @@ class MediaLinkRoutes(
     private val scanner: MediaFileScanner,
     private val queries: MetadataDbQueries,
     private val previewScheduler: PreviewScheduler,
+    private val userAccessDao: UserAccessDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/medialink") {
@@ -157,6 +160,7 @@ class MediaLinkRoutes(
         val metadata = if (includeMetadata && metadataId != null) {
             queries.findMediaById(
                 metadataId = metadataId,
+                access = contentAccess(userAccessDao),
                 includeLinks = false,
                 includePlaybackStateForUser = session.userId,
                 fileId = mediaLink.id,
@@ -179,6 +183,6 @@ class MediaLinkRoutes(
                 call.respond(UnprocessableEntity)
                 null
             }
-        return mediaLinkDao.findById(mediaLinkId)
+        return mediaLinkDao.findById(mediaLinkId, contentAccess(userAccessDao))
     }
 }

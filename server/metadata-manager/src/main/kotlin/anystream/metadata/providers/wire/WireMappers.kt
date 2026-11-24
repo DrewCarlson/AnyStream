@@ -30,6 +30,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
+import wire.models.WireCertification
 import wire.models.WireCoverType
 import wire.models.WireCredits
 import wire.models.WireImage
@@ -59,10 +60,8 @@ internal object WireMappers {
             tagline = tagline,
             runtime = runtime,
             releaseDate = findReleaseDate(),
-            certification = certifications
-                .firstOrNull { it.country == "US" }
-                ?.certification
-                ?: certifications.firstOrNull()?.certification,
+            certification = certifications.findPreferred()?.certification,
+            certificationCountry = certifications.findPreferred()?.country,
             tmdbId = tmdbId,
             imdbId = imdbId,
             tmdbRating = ratings.tmdbRatingPercent(),
@@ -92,10 +91,8 @@ internal object WireMappers {
             status = status?.name,
             firstAirDate = firstAirDate,
             lastAirDate = lastAirDate,
-            certification = certifications
-                .firstOrNull { it.country == "US" }
-                ?.certification
-                ?: certifications.firstOrNull()?.certification,
+            certification = certifications.findPreferred()?.certification,
+            certificationCountry = certifications.findPreferred()?.country,
             tmdbId = tmdbId,
             tmdbRating = ratings.tmdbRatingPercent(),
             genres = genres,
@@ -108,6 +105,8 @@ internal object WireMappers {
             seasons = seasons.map { it.toRecord(showId) },
         )
     }
+
+    private fun List<WireCertification>.findPreferred(): WireCertification? = find { it.country == "US" } ?: firstOrNull()
 
     fun WireTvSeason.toRecord(showRemoteId: RemoteId): ProviderRecord.TvSeason {
         val showTmdbId = showRemoteId.id.toIntOrNull() ?: -1

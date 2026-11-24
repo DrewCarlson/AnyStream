@@ -35,10 +35,15 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaSession
 import anystream.client.AnyStreamClient
 import anystream.client.LeaveAction
@@ -74,6 +79,18 @@ private val audioAttributes = AudioAttributes
     .setUsage(C.USAGE_MEDIA)
     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
     .build()
+
+/** Loads the picture for the notification as the current user. */
+@OptIn(UnstableApi::class)
+private fun createArtworkLoader(
+    context: Context,
+    client: AnyStreamClient,
+): BitmapLoader {
+    val dataSourceFactory = ResolvingDataSource.Factory(DefaultHttpDataSource.Factory()) { spec ->
+        spec.withAdditionalHeaders(client.images.headersFor(spec.uri.toString()))
+    }
+    return CacheBitmapLoader(DataSourceBitmapLoader.Builder(context).setDataSourceFactory(dataSourceFactory).build())
+}
 
 /** Opens the app from the notification, with the player that is still there. */
 private fun findAppIntent(context: Context): PendingIntent? =
@@ -120,6 +137,7 @@ class Media3PlayerHandle(
     private val mediaSession = MediaSession
         .Builder(context, sessionPlayer)
         .setId(UUID.randomUUID().toString())
+        .setBitmapLoader(createArtworkLoader(context, client))
         .apply { findAppIntent(context)?.let(::setSessionActivity) }
         .build()
 

@@ -20,6 +20,7 @@ package anystream.service.stream
 import anystream.data.UserMediaStateQueries
 import anystream.db.WatchedMediaDao
 import anystream.di.ServerScope
+import anystream.models.ContentAccess
 import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.UserId
@@ -34,14 +35,15 @@ class WatchedStateService(
     private val userMediaStateQueries: UserMediaStateQueries,
     private val watchedMediaDao: WatchedMediaDao,
 ) {
-    /** @return false when there is no such title. */
+    /** @return false when the user can't see such a title. */
     suspend fun setWatched(
         userId: UserId,
         metadataId: MetadataId,
+        access: ContentAccess,
         isWatched: Boolean,
     ): Boolean {
         // Episodes that are still to come have to show up as new.
-        val titles = userMediaStateQueries.findTitles(metadataId, includeSpecials = false, includeUnreleased = !isWatched)
+        val titles = userMediaStateQueries.findTitles(metadataId, access, includeSpecials = false, includeUnreleased = !isWatched)
             ?: return false
         streamService.changeWatched(userId, titles.ids, isWatched) {
             watchedMediaDao.setWatched(userId, titles.ids, isWatched)
@@ -49,12 +51,13 @@ class WatchedStateService(
         return true
     }
 
-    /** @return false when there is no such title. */
+    /** @return false when the user can't see such a title. */
     suspend fun removeFromWatching(
         userId: UserId,
         metadataId: MetadataId,
+        access: ContentAccess,
     ): Boolean {
-        val titles = userMediaStateQueries.findTitles(metadataId, includeSpecials = true) ?: return false
+        val titles = userMediaStateQueries.findTitles(metadataId, access, includeSpecials = true) ?: return false
         streamService.removePositions(userId, titles.ids) {
             watchedMediaDao.removePositions(userId, titles.ids, metadataId.takeIf { titles.type == MediaType.TV_SHOW })
         }

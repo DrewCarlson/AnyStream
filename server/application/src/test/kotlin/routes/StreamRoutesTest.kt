@@ -190,9 +190,9 @@ class StreamRoutesTest :
             val queries = mockk<StreamServiceQueries>(relaxed = true) {
                 coEvery { completePlayback(any()) } answers { deletedStates.incrementAndGet() > 0 }
                 coEvery { fetchPlaybackState(any(), any()) } returns state
-                coEvery { fetchMediaLink(any()) } returns mediaLink
+                coEvery { fetchMediaLink(any(), any()) } returns mediaLink
                 coEvery { fetchMovieById(any()) } returns null
-                coEvery { fetchMediaLinks(any()) } returns emptyList()
+                coEvery { fetchMediaLinks(any(), any()) } returns emptyList()
                 coEvery { fetchTrackPreferences(any()) } returns TrackPreferences()
                 coEvery { fetchTitleTracks(any(), any()) } returns TitleTracks()
                 coEvery { saveTitleTracks(any(), any(), any()) } answers { savedTracks += thirdArg<TitleTracks>() }

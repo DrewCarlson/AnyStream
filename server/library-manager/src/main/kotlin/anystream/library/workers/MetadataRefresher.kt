@@ -39,6 +39,7 @@ import anystream.library.jobs.encode
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.MetadataMutation
+import anystream.models.ContentAccess
 import anystream.models.ImageType
 import anystream.models.ItemChangeKind
 import anystream.models.LifecycleState
@@ -106,7 +107,7 @@ class MetadataRefresher(
 
         // Drop any READY MediaLinks bound to this metadata to MATCHED while
         // we rewrite the canonical row.
-        val existingLinks = mediaLinkDao.findByMetadataId(metadataId)
+        val existingLinks = mediaLinkDao.findByMetadataId(metadataId, ContentAccess.All)
         val priorReadyLinkIds = existingLinks
             .filter { it.lifecycleState == LifecycleState.READY.name }
             .map { it.id }
@@ -124,7 +125,9 @@ class MetadataRefresher(
                 val mutation = outcome.value
                 enqueueImageJobs(
                     mutation,
-                    job.row.payload.decodeJobPayload<JobPayload.RefreshMetadata>()?.refetchImages == true,
+                    job.row.payload
+                        .decodeJobPayload<JobPayload.RefreshMetadata>()
+                        ?.refetchImages == true,
                     job.rootJobIdForChildren,
                     JobScope(job.row.libraryId, job.row.directoryId),
                     job.row.trigger,

@@ -149,7 +149,7 @@ class StreamRoutes(
         val session = checkNotNull(call.principal<UserSession>())
         val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
         val playbackState =
-            streamService.getPlaybackState(mediaLinkId, session.userId)
+            streamService.getPlaybackState(mediaLinkId, session.userId, session.permissions)
         if (playbackState == null) {
             call.respond(NotFound)
         } else {
@@ -164,7 +164,7 @@ class StreamRoutes(
             .getOrNull() ?: return call.respond(UnprocessableEntity)
 
         val actualState =
-            streamService.getPlaybackState(mediaLinkId, session.userId)
+            streamService.getPlaybackState(mediaLinkId, session.userId, session.permissions)
 
         if (actualState == null) {
             call.respond(NotFound)
@@ -291,7 +291,6 @@ class StreamRoutes(
 
     private suspend fun DefaultWebSocketServerSession.play(userSession: UserSession) {
         check(Permission.check(Permission.ViewCollection, userSession.permissions))
-        val userId = userSession.userId
         val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
 
         val request = receiveDeserialized<PlaybackRequest>()
@@ -299,7 +298,9 @@ class StreamRoutes(
         var startedSession: PlayerSession? = null
         try {
             coroutineScope {
-                val start = launch { startedSession = streamService.startPlayback(mediaLinkId, userId, request) }
+                val start = launch {
+                    startedSession = streamService.startPlayback(mediaLinkId, userSession.userId, userSession.permissions, request)
+                }
                 // A player that is gone must not keep the encoder busy.
                 val disconnect = launch {
                     closeReason.join()

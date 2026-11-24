@@ -29,6 +29,7 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.library.observability.testMediaChangeNotifier
 import anystream.media.scanner.MediaFileScanner
+import anystream.models.ContentAccess
 import anystream.models.Directory
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
@@ -136,9 +137,9 @@ class MediaFileScannerMissingTest :
                     .shouldBeEmpty()
 
                 find("/movies/A/A.mkv").shouldNotBeNull().missingSince.shouldNotBeNull()
-                mediaLinkDao.findByMetadataId(MetadataId("A")).shouldBeEmpty()
+                mediaLinkDao.findByMetadataId(MetadataId("A"), ContentAccess.All).shouldBeEmpty()
                 mediaLinkDao.findByBasePath("/movies").map { it.filePath } shouldBe listOf("/movies/B/B.mkv")
-                statesDao.findWithShowByUserId(user).shouldBeEmpty()
+                statesDao.findWithShowByUserId(user, ContentAccess.All).shouldBeEmpty()
 
                 write("/movies/A/A.mkv")
                 directory
@@ -147,7 +148,7 @@ class MediaFileScannerMissingTest :
                     .shouldBeEmpty()
                 find("/movies/A/A.mkv") shouldBe link
                 statesDao
-                    .findWithShowByUserId(user)
+                    .findWithShowByUserId(user, ContentAccess.All)
                     .single()
                     .first.position shouldBe 50.minutes
             }
@@ -344,7 +345,7 @@ class MediaFileScannerMissingTest :
             merged.metadataId shouldBe link.metadataId
             merged.lifecycleState shouldBe LifecycleState.NEW.name
             statesDao
-                .findWithShowByUserId(user)
+                .findWithShowByUserId(user, ContentAccess.All)
                 .single()
                 .first.mediaLinkId shouldBe copy.id
         }
@@ -378,7 +379,14 @@ class MediaFileScannerMissingTest :
                     id shouldBe copy.id
                     metadataId shouldBe MetadataId("Chosen by hand")
                 }
-                statesDao.findByUserIdAndMetadataId(user, MetadataId("Chosen by hand")).shouldNotBeNull().mediaLinkId shouldBe copy.id
+                statesDao
+                    .findByUserIdAndMetadataId(
+                        user,
+                        MetadataId("Chosen by hand"),
+                        ContentAccess.All,
+                    ).shouldNotBeNull()
+                    .mediaLinkId shouldBe
+                    copy.id
                 mediaLinkDao.all().map { it.filePath }.toSet() shouldBe setOf("/new/A/A.mkv", "/old/Nested/C.mkv")
             }
         }
@@ -405,8 +413,8 @@ class MediaFileScannerMissingTest :
 
             scanner.remove(old)
 
-            statesDao.findByUserIdAndMetadataId(user, MetadataId("B")).shouldNotBeNull().mediaLinkId shouldBe better
-            statesDao.findByUserIdAndMetadataId(user, MetadataId("A")).shouldNotBeNull().mediaLinkId shouldBe
+            statesDao.findByUserIdAndMetadataId(user, MetadataId("B"), ContentAccess.All).shouldNotBeNull().mediaLinkId shouldBe better
+            statesDao.findByUserIdAndMetadataId(user, MetadataId("A"), ContentAccess.All).shouldNotBeNull().mediaLinkId shouldBe
                 find("/new/A.mkv").shouldNotBeNull().id
         }
 
@@ -432,13 +440,13 @@ class MediaFileScannerMissingTest :
             fs.getPath("/movies/usb/B.mkv").deleteExisting()
             root.scan()
 
-            statesDao.findByUserIdAndMetadataId(user, MetadataId("A")).shouldNotBeNull().mediaLinkId shouldBe
+            statesDao.findByUserIdAndMetadataId(user, MetadataId("A"), ContentAccess.All).shouldNotBeNull().mediaLinkId shouldBe
                 find("/movies/A Bluray-2160p.mkv").shouldNotBeNull().id
             statesDao.all().single { it.metadataId == MetadataId("B") }.mediaLinkId shouldBe usb.id
 
             // Before the entry is removed for good.
             scanner.removeMissing(mediaLinkDao.findMissing(), force = true) shouldBe 2
-            statesDao.findByUserIdAndMetadataId(user, MetadataId("B")).shouldNotBeNull().position shouldBe 50.minutes
+            statesDao.findByUserIdAndMetadataId(user, MetadataId("B"), ContentAccess.All).shouldNotBeNull().position shouldBe 50.minutes
         }
 
         test("a file with other episodes doesn't get the position") {
@@ -663,7 +671,7 @@ class MediaFileScannerMissingTest :
                 this.id shouldBe id
                 metadataId shouldBe first
             }
-            mediaLinkDao.findByMetadataId(second).single().id shouldBe id
+            mediaLinkDao.findByMetadataId(second, ContentAccess.All).single().id shouldBe id
 
             val single = moved.moveTo(moved.resolveSibling("Show - S01E01.mkv"))
             root.scan()
@@ -671,7 +679,7 @@ class MediaFileScannerMissingTest :
                 this.id shouldBe id
                 metadataId.shouldBeNull()
             }
-            mediaLinkDao.findByMetadataId(second).shouldBeEmpty()
+            mediaLinkDao.findByMetadataId(second, ContentAccess.All).shouldBeEmpty()
         }
 
         test("a copy gets all episodes of the deleted original") {
@@ -695,7 +703,7 @@ class MediaFileScannerMissingTest :
 
             find(file.toString()).shouldBeNull()
             mediaLinkDao.findAdditionalEpisodeIds(copy) shouldBe listOf(second)
-            statesDao.findByUserIdAndMetadataId(user, second).shouldNotBeNull().mediaLinkId shouldBe copy
+            statesDao.findByUserIdAndMetadataId(user, second, ContentAccess.All).shouldNotBeNull().mediaLinkId shouldBe copy
         }
 
         test("a numbered file in the folder of another season is matched again") {

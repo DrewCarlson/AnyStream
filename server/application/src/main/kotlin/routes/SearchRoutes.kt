@@ -17,10 +17,12 @@
  */
 package anystream.routes
 
+import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.models.Permission
 import anystream.models.api.SearchResponse
 import anystream.service.search.SearchService
+import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -44,6 +46,7 @@ private const val MEDIA_KIND = "mediaKind"
 @Inject
 class SearchRoutes(
     private val searchService: SearchService,
+    private val userAccessDao: UserAccessDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.authenticate {
@@ -61,6 +64,6 @@ class SearchRoutes(
             .coerceIn(1, MAX_SEARCH_RESULT_LIMIT)
         // val mediaKind = call.parameters[MEDIA_KIND]?.uppercase()?.run(MediaKind::valueOf)
 
-        call.respond(searchService.search(query, limit, currentUserId()))
+        call.respond(searchService.search(query, limit, contentAccess(userAccessDao), currentUserId()))
     }
 }

@@ -21,6 +21,7 @@ import anystream.data.MetadataDbQueries
 import anystream.data.UserMediaStateQueries
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.TAG
+import anystream.models.ContentAccess
 import anystream.models.CreditJob
 import anystream.models.CreditType
 import anystream.models.Descriptor
@@ -165,7 +166,7 @@ class LibraryBrowsingTest :
         suspend fun movieIds(
             query: LibraryQuery = LibraryQuery(),
             libraryId: LibraryId? = null,
-        ) = queries.findMovies(query = query, libraryId = libraryId).movies.map { it.id.value }
+        ) = queries.findMovies(access = ContentAccess.All, query = query, libraryId = libraryId).movies.map { it.id.value }
 
         test("titles are sorted without regard to case and accents, equal ones by year") {
             addTitle("remake", "solaris", released = "2002-11-27")
@@ -197,10 +198,10 @@ class LibraryBrowsingTest :
             addGenre("Drama", *movies.drop(1).toTypedArray())
             val query = LibraryQuery(contentRating = "PG")
 
-            val pages = listOf(0, 2, 4, 6).map { queries.findMovies(limit = 2, offset = it, query = query) }
+            val pages = listOf(0, 2, 4, 6).map { queries.findMovies(access = ContentAccess.All, limit = 2, offset = it, query = query) }
             pages.map { it.total }.distinct() shouldBe listOf(6)
             pages.flatMap { page -> page.movies.map { it.id.value } } shouldBe listOf("m1", "m2", "m3", "m5", "m6", "m7")
-            queries.findMovies(limit = 2, offset = 100).run { this.movies.size to total } shouldBe (0 to 7)
+            queries.findMovies(access = ContentAccess.All, limit = 2, offset = 100).run { this.movies.size to total } shouldBe (0 to 7)
         }
 
         test("filters are combined") {
@@ -225,7 +226,13 @@ class LibraryBrowsingTest :
             watchedMediaDao.markWatched(other.id, MetadataId("unseen"))
 
             suspend fun ids(watched: Boolean) =
-                queries.findMovies(query = LibraryQuery(watched = watched), userId = user.id).movies.map { it.id.value }
+                queries
+                    .findMovies(
+                        access = ContentAccess.All,
+                        query = LibraryQuery(watched = watched),
+                        userId = user.id,
+                    ).movies
+                    .map { it.id.value }
             ids(true).shouldContainExactly("seen")
             ids(false).shouldContainExactly("unseen")
         }
@@ -243,7 +250,13 @@ class LibraryBrowsingTest :
             addEpisode(addTitle("specials", type = MediaType.TV_SHOW), 0, 1, directory)
 
             suspend fun ids(watched: Boolean) =
-                queries.findShows(query = LibraryQuery(watched = watched), userId = user.id).tvShows.map { it.id.value }
+                queries
+                    .findShows(
+                        access = ContentAccess.All,
+                        query = LibraryQuery(watched = watched),
+                        userId = user.id,
+                    ).tvShows
+                    .map { it.id.value }
             ids(true).shouldContainExactly("done")
             ids(false).shouldContainExactly("specials", "started")
         }
@@ -252,7 +265,12 @@ class LibraryBrowsingTest :
             listOf("c", "a", "b").forEach { addTitle(it, type = MediaType.TV_SHOW, released = "2015-01-01") }
             addTitle("d", type = MediaType.TV_SHOW, released = "2001-01-01")
 
-            val page = queries.findShows(limit = 2, offset = 1, query = LibraryQuery(LibrarySort.RUNTIME, decade = 2010))
+            val page = queries.findShows(
+                access = ContentAccess.All,
+                limit = 2,
+                offset = 1,
+                query = LibraryQuery(LibrarySort.RUNTIME, decade = 2010),
+            )
             page.tvShows.map(TvShow::name).shouldContainExactly("b", "c")
             page.total shouldBe 3
         }
@@ -272,17 +290,17 @@ class LibraryBrowsingTest :
 
             movieIds(libraryId = movies.id).shouldContainExactly("adult", "both")
             movieIds(libraryId = kids.id).shouldContainExactly("both", "child")
-            queries.findMovies(libraryId = kids.id, limit = 1).total shouldBe 2
+            queries.findMovies(access = ContentAccess.All, libraryId = kids.id, limit = 1).total shouldBe 2
             queries
-                .findShows(libraryId = tv.id)
+                .findShows(access = ContentAccess.All, libraryId = tv.id)
                 .tvShows
                 .map(TvShow::name)
                 .shouldContainExactly("show")
-            queries.findShows(libraryId = anime.id).tvShows.shouldBeEmpty()
+            queries.findShows(access = ContentAccess.All, libraryId = anime.id).tvShows.shouldBeEmpty()
 
-            metadataDao.findLibraryFilters(MediaType.MOVIE, movies.id) shouldBe
+            metadataDao.findLibraryFilters(MediaType.MOVIE, movies.id, ContentAccess.All) shouldBe
                 LibraryFilters(decades = listOf(1990), contentRatings = listOf("R"))
-            metadataDao.findLibraryFilters(MediaType.MOVIE, kids.id).run {
+            metadataDao.findLibraryFilters(MediaType.MOVIE, kids.id, ContentAccess.All).run {
                 genres.map { it.id } shouldBe listOf(family)
                 decades shouldBe listOf(2010)
                 contentRatings shouldBe listOf("G")
@@ -318,7 +336,7 @@ class LibraryBrowsingTest :
 
             val user = createUserObject().also { UserDao(db).insertUser(it, emptySet()) }.id
             watchedMediaDao.markWatched(user, old.id)
-            val response = queries.findPerson(person, user).shouldNotBeNull()
+            val response = queries.findPerson(person, ContentAccess.All, user).shouldNotBeNull()
             response.userStates.mapValues { it.value.isWatched } shouldBe mapOf(new.id to false, old.id to true, show.id to false)
             response.person shouldBe Person(person, "Some One", 5)
             response.movies.map(Movie::id).shouldContainExactly(new.id, old.id)
@@ -329,8 +347,8 @@ class LibraryBrowsingTest :
         }
 
         test("only people are people") {
-            queries.findPerson(TagId("unknown")).shouldBeNull()
-            queries.findPerson(addGenre("Drama")).shouldBeNull()
+            queries.findPerson(TagId("unknown"), ContentAccess.All).shouldBeNull()
+            queries.findPerson(addGenre("Drama"), ContentAccess.All).shouldBeNull()
         }
 
         test("people of the library are found by the start of their names") {
@@ -345,17 +363,17 @@ class LibraryBrowsingTest :
                 titles.map { cast(frequent, it.id, "x") } + cast(rare, titles[0].id, "y") + cast(absent, gone.id, "z"),
             )
 
-            searchDao.searchPeople("\"pene\"*", limit = 10).map(Person::id).shouldContainExactly(frequent, rare)
-            searchDao.searchPeople("\"pene\"*", limit = 1).map(Person::id).shouldContainExactly(frequent)
+            searchDao.searchPeople("\"pene\"*", limit = 10, access = ContentAccess.All).map(Person::id).shouldContainExactly(frequent, rare)
+            searchDao.searchPeople("\"pene\"*", limit = 1, access = ContentAccess.All).map(Person::id).shouldContainExactly(frequent)
 
             db
                 .update(TAG)
                 .set(TAG.NAME, "Renamed")
                 .where(TAG.ID.eq(rare))
                 .execute()
-            searchDao.searchPeople("\"renamed\"*", limit = 10).map(Person::name).shouldContainExactly("Renamed")
+            searchDao.searchPeople("\"renamed\"*", limit = 10, access = ContentAccess.All).map(Person::name).shouldContainExactly("Renamed")
             db.deleteFrom(TAG).where(TAG.ID.eq(frequent)).execute()
-            searchDao.searchPeople("\"pene\"*", limit = 10).shouldBeEmpty()
+            searchDao.searchPeople("\"pene\"*", limit = 10, access = ContentAccess.All).shouldBeEmpty()
         }
 
         test("a large library is read with a page of any size") {
@@ -374,7 +392,7 @@ class LibraryBrowsingTest :
             db.fetchCount(METADATA) shouldBe titles.size
 
             val user = createUserObject().also { UserDao(db).insertUser(it, emptySet()) }.id
-            val response = queries.findMovies(includeLinks = true, userId = user)
+            val response = queries.findMovies(access = ContentAccess.All, includeLinks = true, userId = user)
             response.movies.size shouldBe titles.size
             response.userStates.size shouldBe titles.size
         }

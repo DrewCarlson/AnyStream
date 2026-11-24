@@ -36,6 +36,7 @@ import anystream.media.file.folderLabel
 import anystream.media.file.parseReleaseName
 import anystream.media.file.seasonBehindTitle
 import anystream.media.processor.SupplementaryFileLinker
+import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.Directory
 import anystream.models.DirectoryId
@@ -283,7 +284,7 @@ class MediaFileScanner(
         if (mediaLinkDao.deleteById(mediaLink.id)) _removedLinks.emit(mediaLink.id)
         mediaLink.metadataId?.let { metadataId ->
             // Subtitles and images alone would keep the title in the library.
-            val others = mediaLinkDao.findByMetadataId(metadataId)
+            val others = mediaLinkDao.findByMetadataId(metadataId, ContentAccess.All)
             if (others.none { it.descriptor.isMediaFileLink() }) {
                 mediaLinkDao.updateMetadataIds(others.map { MediaLinkMetadataUpdate(it.id) })
             }
@@ -301,7 +302,7 @@ class MediaFileScanner(
     }
 
     private suspend fun hasMedia(rootId: MetadataId): Boolean =
-        mediaLinkDao.findByRootMetadataIds(listOf(rootId)).any { it.descriptor.isMediaFileLink() }
+        mediaLinkDao.findByRootMetadataIds(listOf(rootId), ContentAccess.All).any { it.descriptor.isMediaFileLink() }
 
     /** Hide the records of a missing [path], unless its library root is unavailable. */
     private suspend fun hideMissingPath(path: Path): MediaScanResult {
@@ -382,7 +383,7 @@ class MediaFileScanner(
         for (link in removed) {
             val titleId = link.metadataId?.takeIf { link.descriptor.isMediaFileLink() } ?: continue
             mediaLinkDao
-                .findByMetadataId(titleId)
+                .findByMetadataId(titleId, ContentAccess.All)
                 .filter { it.descriptor.isMediaFileLink() && it.id !in removedIds && it.exists() }
                 .sortedByDescending(MediaLink::createdAt)
                 .firstOrNull { mediaLinkDao.movePositions(link.id, it.id) }

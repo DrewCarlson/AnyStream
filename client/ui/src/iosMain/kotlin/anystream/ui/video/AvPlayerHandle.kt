@@ -63,7 +63,7 @@ class AvPlayerHandle(
     /** The settings can't be opened while the player exists. */
     internal val leaveAction = client.playbackPreferences.findLeaveAction(findSupportedLeaveActions())
 
-    private val system = AvPlayerSystem(this, scope)
+    private val system = AvPlayerSystem(this, scope, client.images::headersFor)
 
     private var updateStateJob: Job? = null
 

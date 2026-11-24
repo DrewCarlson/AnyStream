@@ -159,6 +159,16 @@ The home screen lists what you started under "Continue watching" and the followi
 "Next up". A title can be removed from both without changing what you have watched, a show returns to "Next up" once you
 watch something of it again.
 
+## Limiting Users
+
+Administrators choose what a user can see in the web client under **Settings > Account & users**, or before they create
+an invite: some of the libraries, and titles up to an age. The age comes from the rating of a title in its country.
+Titles without a known rating are hidden from users with an age limit, unless you allow them.
+
+A change applies at once and ends what is playing if it is no longer allowed. Users who manage libraries or the server
+always see everything. Older versions of the apps load pictures without telling who is signed in, so they only show those
+of titles that no user is barred from.
+
 ## Metadata Updates
 
 After an update of AnyStream that adds more details, existing titles are refreshed one after the other, starting with

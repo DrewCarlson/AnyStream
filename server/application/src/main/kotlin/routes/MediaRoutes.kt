@@ -20,6 +20,7 @@ package anystream.routes
 import anystream.commands.WorkerOutcome
 import anystream.data.*
 import anystream.db.MetadataDao
+import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.metadata.core.CoreMetadataService
 import anystream.models.MetadataId
@@ -27,6 +28,7 @@ import anystream.models.Permission
 import anystream.models.RemoteId
 import anystream.models.api.*
 import anystream.service.stream.WatchedStateService
+import anystream.util.contentAccess
 import anystream.util.isRemoteId
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -50,6 +52,7 @@ class MediaRoutes(
     private val queries: MetadataDbQueries,
     private val metadataDao: MetadataDao,
     private val watchedStateService: WatchedStateService,
+    private val userAccessDao: UserAccessDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/media") {
@@ -100,6 +103,7 @@ class MediaRoutes(
 
         val response = queries.findMediaById(
             metadataId = effectiveId,
+            access = contentAccess(userAccessDao),
             includeLinks = includeLinks,
             includePlaybackStateForUser = playbackStateUserId,
         )
@@ -112,13 +116,13 @@ class MediaRoutes(
 
     suspend fun RoutingContext.setWatched(isWatched: Boolean) {
         val metadataId = MetadataId(call.parameters["metadataId"]!!)
-        val isKnown = watchedStateService.setWatched(checkNotNull(currentUserId()), metadataId, isWatched)
+        val isKnown = watchedStateService.setWatched(checkNotNull(currentUserId()), metadataId, contentAccess(userAccessDao), isWatched)
         call.respond(if (isKnown) NoContent else NotFound)
     }
 
     suspend fun RoutingContext.removeFromWatching() {
         val metadataId = MetadataId(call.parameters["metadataId"]!!)
-        val isKnown = watchedStateService.removeFromWatching(checkNotNull(currentUserId()), metadataId)
+        val isKnown = watchedStateService.removeFromWatching(checkNotNull(currentUserId()), metadataId, contentAccess(userAccessDao))
         call.respond(if (isKnown) NoContent else NotFound)
     }
 }

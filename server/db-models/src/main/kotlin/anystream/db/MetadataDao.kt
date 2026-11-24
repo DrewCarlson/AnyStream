@@ -28,6 +28,7 @@ import anystream.db.tables.references.TAG
 import anystream.db.util.*
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.di.ServerScope
+import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.Genre
 import anystream.models.LibraryFilters
@@ -37,6 +38,7 @@ import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.UserId
+import anystream.util.isRemoteId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
@@ -51,27 +53,31 @@ import org.jooq.impl.DSL.select
 
 internal val PLAYABLE_DESCRIPTORS = Descriptor.entries.filter { it.isMediaFileLink() }
 
-/** Movies and episodes with a file to play. */
-internal fun playableIds(): Select<Record1<MetadataId?>> =
+/** Movies and episodes with a file to play that the user can see. */
+internal fun playableIds(access: ContentAccess): Select<Record1<MetadataId?>> =
     select(MEDIA_LINK.METADATA_ID)
         .from(MEDIA_LINK)
-        .where(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS), isPresent())
+        .where(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS), isPresent(), access.allowsFile())
         .unionAll(
             select(MEDIA_LINK_EPISODE.METADATA_ID)
                 .from(MEDIA_LINK_EPISODE)
                 .join(MEDIA_LINK)
                 .on(MEDIA_LINK.ID.eq(MEDIA_LINK_EPISODE.MEDIA_LINK_ID))
-                .where(isPresent()),
+                .where(isPresent(), access.allowsFile()),
         )
 
-/** Movies and shows with a file to play, in [libraryId] or in any library. */
-internal fun playableTitleIds(libraryId: LibraryId? = null): Select<Record1<MetadataId?>> {
+/** Movies and shows with a file to play that the user can see, in [libraryId] or in any library. */
+internal fun playableTitleIds(
+    access: ContentAccess,
+    libraryId: LibraryId? = null,
+): Select<Record1<MetadataId?>> {
     val directories = select(DIRECTORY.ID).from(DIRECTORY).where(DIRECTORY.LIBRARY_ID.eq(libraryId))
     return select(coalesce(MEDIA_LINK.ROOT_METADATA_ID, MEDIA_LINK.METADATA_ID))
         .from(MEDIA_LINK)
         .where(
             MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS),
             isPresent(),
+            access.allowsFile(),
             if (libraryId == null) noCondition() else MEDIA_LINK.DIRECTORY_ID.`in`(directories),
         )
 }
@@ -152,13 +158,16 @@ class MetadataDao(
     }
 
     /** The movies and shows of [ids] with something to play, newest first. */
-    suspend fun findPlayableTitles(ids: List<MetadataId>): List<Metadata> {
+    suspend fun findPlayableTitles(
+        ids: List<MetadataId>,
+        access: ContentAccess,
+    ): List<Metadata> {
         return db
             .selectFrom(METADATA)
             .where(
                 METADATA.ID.`in`(ids),
                 METADATA.MEDIA_TYPE.`in`(MediaType.MOVIE, MediaType.TV_SHOW),
-                METADATA.ID.`in`(playableTitleIds()),
+                METADATA.ID.`in`(playableTitleIds(access)),
             ).orderBy(METADATA.FIRST_AVAILABLE_AT.desc().nullsLast(), lower(METADATA.TITLE), METADATA.ID)
             .awaitInto()
     }
@@ -170,6 +179,17 @@ class MetadataDao(
             .awaitFirstOrNullInto()
     }
 
+    /** Null when the user can't see it, with the row of the id or remote id [id]. */
+    suspend fun find(
+        id: MetadataId,
+        access: ContentAccess,
+    ): Metadata? {
+        return db
+            .selectFrom(METADATA)
+            .where(if (id.isRemoteId) METADATA.REMOTE_ID.eq(id.value) else METADATA.ID.eq(id), access.allowsTitle())
+            .awaitFirstOrNullInto()
+    }
+
     suspend fun findRootIdOrSelf(metadataId: MetadataId): MetadataId? {
         return db
             .select(coalesce(METADATA.ROOT_ID, METADATA.ID))
@@ -178,11 +198,15 @@ class MetadataDao(
             .awaitFirstOrNullInto()
     }
 
-    suspend fun findType(metadataId: MetadataId): MediaType? {
+    /** Null for titles that the user can't see. */
+    suspend fun findType(
+        metadataId: MetadataId,
+        access: ContentAccess,
+    ): MediaType? {
         return db
             .select(METADATA.MEDIA_TYPE)
             .from(METADATA)
-            .where(METADATA.ID.eq(metadataId))
+            .where(METADATA.ID.eq(metadataId), access.allowsTitle())
             .awaitFirstOrNullInto()
     }
 
@@ -190,11 +214,12 @@ class MetadataDao(
     suspend fun findRecentlyAdded(
         type: MediaType,
         limit: Int,
+        access: ContentAccess,
     ): List<Metadata> {
         return db
             .select(METADATA)
             .from(METADATA)
-            .where(METADATA.MEDIA_TYPE.eq(type), METADATA.ID.`in`(playableTitleIds()))
+            .where(METADATA.MEDIA_TYPE.eq(type), METADATA.ID.`in`(playableTitleIds(access)))
             .orderBy(METADATA.CREATED_AT.desc())
             .limit(limit)
             .awaitInto()
@@ -209,19 +234,20 @@ class MetadataDao(
     suspend fun findLibraryTitles(
         type: MediaType,
         libraryId: LibraryId?,
+        access: ContentAccess,
         query: LibraryQuery = LibraryQuery(),
         userId: UserId? = null,
     ): List<LibraryTitle> {
         val conditions = listOfNotNull(
             METADATA.MEDIA_TYPE.eq(type),
-            libraryId?.let { METADATA.ID.`in`(playableTitleIds(it)) },
+            libraryId?.let { METADATA.ID.`in`(playableTitleIds(access, it)) } ?: access.allowsTitle(),
             query.contentRating?.let(METADATA.CONTENT_RATING::eq),
             query.genre?.let { genre ->
                 METADATA.ID.`in`(
                     select(METADATA_GENRE.METADATA_ID).from(METADATA_GENRE).where(METADATA_GENRE.GENRE_ID.eq(genre)),
                 )
             },
-            query.watched?.let { watched -> userId?.let { isWatched(it, type, watched) } },
+            query.watched?.let { watched -> userId?.let { isWatched(it, type, watched, access) } },
         )
         return db
             .select(
@@ -245,8 +271,9 @@ class MetadataDao(
     suspend fun findLibraryFilters(
         type: MediaType,
         libraryId: LibraryId,
+        access: ContentAccess,
     ): LibraryFilters {
-        val titles = findLibraryTitles(type, libraryId)
+        val titles = findLibraryTitles(type, libraryId, access)
         val genres = db
             .selectDistinct(TAG.ID, TAG.NAME, TAG.TMDB_ID)
             .from(METADATA)
@@ -254,7 +281,7 @@ class MetadataDao(
             .on(METADATA_GENRE.METADATA_ID.eq(METADATA.ID))
             .join(TAG)
             .on(TAG.ID.eq(METADATA_GENRE.GENRE_ID))
-            .where(METADATA.MEDIA_TYPE.eq(type), METADATA.ID.`in`(playableTitleIds(libraryId)))
+            .where(METADATA.MEDIA_TYPE.eq(type), METADATA.ID.`in`(playableTitleIds(access, libraryId)))
             .fetchAsync()
             .await()
             .map { (id, name, tmdbId) -> Genre(id!!, name!!, tmdbId) }
@@ -301,6 +328,25 @@ class MetadataDao(
             METADATA.PARENT_ID.eq(showId),
             METADATA.INDEX.gt(0),
         )
+    }
+
+    /** Finds the ages for ratings that an older version stored or didn't know. */
+    suspend fun updateMinimumAges() {
+        val ratings = db
+            .selectDistinct(METADATA.CONTENT_RATING, METADATA.CONTENT_RATING_COUNTRY, METADATA.MIN_AGE)
+            .from(METADATA)
+            .where(METADATA.CONTENT_RATING.isNotNull)
+            .fetchAsync()
+            .await()
+        ratings.forEach { (rating, country, storedAge) ->
+            val age = findMinimumAge(rating, country)
+            if (age == storedAge) return@forEach
+            db
+                .update(METADATA)
+                .set(METADATA.MIN_AGE, age)
+                .where(METADATA.CONTENT_RATING.eq(rating), METADATA.CONTENT_RATING_COUNTRY.isNotDistinctFrom(country))
+                .awaitFirstOrNull()
+        }
     }
 
     suspend fun insertMetadata(metadata: Metadata): MetadataId {

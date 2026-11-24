@@ -40,6 +40,7 @@ class TestLibrary(
     suspend fun addMovie(
         id: String,
         hasFile: Boolean = true,
+        minAge: Int? = null,
     ): MetadataId {
         val now = Clock.System.now()
         metadataDao.insertMetadata(
@@ -51,6 +52,7 @@ class TestLibrary(
                 updatedAt = now,
                 mediaKind = MediaKind.MOVIE,
                 mediaType = MediaType.MOVIE,
+                minAge = minAge,
             ),
         )
         if (hasFile) addFile(MetadataId(id))
@@ -63,6 +65,7 @@ class TestLibrary(
         episodesBySeason: Map<Int, Int>,
         hasFile: (season: Int, episode: Int) -> Boolean = { _, _ -> true },
         airedAt: Instant? = null,
+        minAge: Int? = null,
     ): MetadataId {
         val showId = MetadataId(id)
         val now = Clock.System.now()
@@ -86,7 +89,7 @@ class TestLibrary(
                 )
             }
         }
-        metadataDao.insertMetadata(listOf(create(id, MediaType.TV_SHOW)) + seasons + episodes)
+        metadataDao.insertMetadata(listOf(create(id, MediaType.TV_SHOW).copy(minAge = minAge)) + seasons + episodes)
         episodes.filter { hasFile(it.parentIndex!!, it.index!!) }.forEach { addFile(it.id, showId) }
         return showId
     }
@@ -99,11 +102,18 @@ class TestLibrary(
     /** The library of all movies or all shows. */
     suspend fun libraryId(kind: MediaKind): LibraryId = checkNotNull(directory(kind).libraryId)
 
+    /** Another directory for [addFile], in a library of its own. */
+    suspend fun addDirectory(kind: MediaKind): Directory {
+        val library = libraryDao.insertLibrary(kind)
+        return libraryDao.insertDirectory(null, library.id, "/${library.id}")
+    }
+
     /** Only episodes have a [rootId]. */
     suspend fun addFile(
         metadataId: MetadataId,
         rootId: MetadataId? = null,
         descriptor: Descriptor = Descriptor.VIDEO,
+        directory: Directory? = null,
     ): MediaLinkId {
         val kind = if (rootId == null) MediaKind.MOVIE else MediaKind.TV
         val now = Clock.System.now()
@@ -113,7 +123,7 @@ class TestLibrary(
                 id = id,
                 metadataId = metadataId,
                 rootMetadataId = rootId,
-                directoryId = directory(kind).id,
+                directoryId = (directory ?: directory(kind)).id,
                 filePath = "/media/$id",
                 descriptor = descriptor,
                 mediaKind = kind,
@@ -145,7 +155,7 @@ class TestLibrary(
         PlaybackStatesDao(db).insert(
             PlaybackState(
                 id = PlaybackStateId(ObjectId.next()),
-                mediaLinkId = mediaLinkDao.findByMetadataId(metadataId).first().id,
+                mediaLinkId = mediaLinkDao.findByMetadataId(metadataId, ContentAccess.All).first().id,
                 metadataId = metadataId,
                 userId = userId,
                 position = position,

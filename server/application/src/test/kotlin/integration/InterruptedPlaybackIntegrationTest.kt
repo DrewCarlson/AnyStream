@@ -20,6 +20,7 @@ package anystream.integration
 import anystream.db.PlaybackStatesDao
 import anystream.db.TestLibrary
 import anystream.db.WatchedMediaDao
+import anystream.models.ContentAccess
 import anystream.models.MetadataId
 import anystream.models.UserId
 import io.kotest.core.spec.style.FunSpec
@@ -46,8 +47,8 @@ class InterruptedPlaybackIntegrationTest :
                 },
             ) {
                 val positions = PlaybackStatesDao(db)
-                positions.findByUserIdAndMetadataId(user, finished).shouldBeNull()
-                positions.findByUserIdAndMetadataId(user, started).shouldNotBeNull()
+                positions.findByUserIdAndMetadataId(user, finished, ContentAccess.All).shouldBeNull()
+                positions.findByUserIdAndMetadataId(user, started, ContentAccess.All).shouldNotBeNull()
                 WatchedMediaDao(db).findWatchedAt(user, listOf(finished, started)) shouldBe mapOf(finished to time)
             }
         }

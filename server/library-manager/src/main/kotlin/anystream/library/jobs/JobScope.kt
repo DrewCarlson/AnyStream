@@ -21,6 +21,7 @@ import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.di.ServerScope
+import anystream.models.ContentAccess
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.MediaType
@@ -101,15 +102,15 @@ suspend fun CommandTarget.resolveScope(
             // media link to its directory. First-time imports (RemoteId form)
             // don't reach here from a route; they're enqueued by a worker that
             // already knows its own scope and threads it through directly.
-            val links = mediaLinkDao.findByMetadataId(metadataId)
-            val link = links.firstOrNull() ?: when (metadataDao.findType(metadataId)) {
+            val links = mediaLinkDao.findByMetadataId(metadataId, ContentAccess.All)
+            val link = links.firstOrNull() ?: when (metadataDao.findType(metadataId, ContentAccess.All)) {
                 MediaType.TV_SHOW -> {
-                    mediaLinkDao.findByRootMetadataIds(listOf(metadataId)).minByOrNull { it.id.value }
+                    mediaLinkDao.findByRootMetadataIds(listOf(metadataId), ContentAccess.All).minByOrNull { it.id.value }
                 }
 
                 MediaType.TV_SEASON -> {
                     val episodes = metadataDao.findAllByParentIdAndType(metadataId, MediaType.TV_EPISODE)
-                    mediaLinkDao.findByMetadataIds(episodes.map { it.id }).minByOrNull { it.id.value }
+                    mediaLinkDao.findByMetadataIds(episodes.map { it.id }, ContentAccess.All).minByOrNull { it.id.value }
                 }
 
                 else -> {

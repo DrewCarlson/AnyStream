@@ -26,6 +26,7 @@ import anystream.db.tables.references.METADATA_GENRE
 import anystream.db.tables.references.METADATA_RATING
 import anystream.db.tables.references.METADATA_RECOMMENDATION
 import anystream.db.util.awaitInto
+import anystream.models.ContentAccess
 import anystream.models.CreditJob
 import anystream.models.MediaExtras
 import anystream.models.MediaType
@@ -52,18 +53,21 @@ private const val GENRE_SCORE = 1
 /** One person, or two genres. */
 private const val MIN_SIMILARITY = 2
 
-/** The [MediaExtras] of movies and shows. Titles in them are only those with a file. */
+/** The [MediaExtras] of movies and shows. Titles in them are only those with a file that the user can see. */
 internal class MediaExtrasQueries(
     private val db: DSLContext,
 ) {
-    suspend fun findExtras(metadata: Metadata): MediaExtras {
-        val collection = if (metadata.mediaType == MediaType.MOVIE) findCollection(metadata) else null
+    suspend fun findExtras(
+        metadata: Metadata,
+        access: ContentAccess,
+    ): MediaExtras {
+        val collection = if (metadata.mediaType == MediaType.MOVIE) findCollection(metadata, access) else null
         return MediaExtras(
             originalTitle = metadata.originalTitle?.takeUnless { it.equals(metadata.title, ignoreCase = true) },
             ratings = findRatings(metadata.id),
             trailerId = metadata.trailerId,
             collection = collection,
-            related = findRelated(metadata, collection?.movies.orEmpty().map { it.id }),
+            related = findRelated(metadata, collection?.movies.orEmpty().map { it.id }, access),
             showStatus = metadata.currentShowStatus(),
             network = metadata.network,
         )
@@ -83,7 +87,10 @@ internal class MediaExtrasQueries(
             .orderBy(METADATA_RATING.rowid())
             .awaitInto()
 
-    private suspend fun findCollection(movie: Metadata): MovieCollection? {
+    private suspend fun findCollection(
+        movie: Metadata,
+        access: ContentAccess,
+    ): MovieCollection? {
         val remoteId = movie.remoteId ?: return null
         val collection = db
             .select(METADATA_COLLECTION.ID, METADATA_COLLECTION.NAME)
@@ -100,7 +107,7 @@ internal class MediaExtrasQueries(
             .on(METADATA.REMOTE_ID.eq(METADATA_COLLECTION_ITEM.REMOTE_ID))
             .where(METADATA_COLLECTION_ITEM.COLLECTION_ID.eq(collection.value1()))
             .and(METADATA.MEDIA_TYPE.eq(MediaType.MOVIE))
-            .and(METADATA.ID.`in`(playableTitleIds()))
+            .and(METADATA.ID.`in`(playableTitleIds(access)))
             .orderBy(METADATA.FIRST_AVAILABLE_AT.asc().nullsLast())
             .awaitInto<Metadata>()
         return MovieCollection(
@@ -114,11 +121,12 @@ internal class MediaExtrasQueries(
     private suspend fun findRelated(
         metadata: Metadata,
         collectionIds: List<MetadataId>,
+        access: ContentAccess,
     ): RelatedTitles {
         val isCandidate = METADATA.MEDIA_TYPE
             .eq(metadata.mediaType)
             .and(METADATA.ID.notIn(collectionIds + metadata.id))
-            .and(METADATA.ID.`in`(playableTitleIds()))
+            .and(METADATA.ID.`in`(playableTitleIds(access)))
         val related = findRecommended(metadata.id, isCandidate).ifEmpty { findSimilar(metadata.id, isCandidate) }
         return when (metadata.mediaType) {
             MediaType.MOVIE -> RelatedTitles(movies = related.map(Metadata::toMovieModel))

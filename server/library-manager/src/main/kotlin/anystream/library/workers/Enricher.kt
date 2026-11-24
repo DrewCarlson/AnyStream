@@ -28,6 +28,7 @@ import anystream.library.jobs.JobResult
 import anystream.library.jobs.TargetKind
 import anystream.library.observability.MediaChangeNotifier
 import anystream.media.processor.SupplementaryFileLinker
+import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.DirectoryId
 import anystream.models.LifecycleState
@@ -97,7 +98,7 @@ class Enricher(
             // count from 0 to 1, so emit ItemAdded for the root.
             val priorReadyCount = if (rootMetadataId != null) {
                 mediaLinkDao
-                    .findByRootMetadataIds(listOf(rootMetadataId))
+                    .findByRootMetadataIds(listOf(rootMetadataId), ContentAccess.All)
                     .count { it.id != videoId && it.descriptor.isMediaFileLink() && it.lifecycleState == LifecycleState.READY.name }
             } else {
                 -1

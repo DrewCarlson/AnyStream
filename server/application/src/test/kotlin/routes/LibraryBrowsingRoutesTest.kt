@@ -26,6 +26,7 @@ import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
 import anystream.db.SettingsDao
 import anystream.db.TagsDao
+import anystream.db.UserAccessDao
 import anystream.db.UserDao
 import anystream.db.WatchedMediaDao
 import anystream.db.bindForTest
@@ -162,8 +163,8 @@ class LibraryBrowsingRoutesTest :
                         val scanner = MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, mockk(relaxed = true))
                         val maintenance =
                             LibraryMaintenance(mediaLinkDao, libraryDao, metadataDao, SettingsDao(db), scanner, mockk(), fs)
-                        LibraryRoutes(reader, mockk(), queries, maintenance).init(this)
-                        PeopleRoutes(queries).init(this)
+                        LibraryRoutes(reader, mockk(), queries, maintenance, UserAccessDao(db)).init(this)
+                        PeopleRoutes(queries, UserAccessDao(db)).init(this)
                     }
                 }
                 client.block()

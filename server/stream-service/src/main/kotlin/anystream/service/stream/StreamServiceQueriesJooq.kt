@@ -24,6 +24,7 @@ import anystream.db.PlaybackStatesDao
 import anystream.db.SettingsDao
 import anystream.db.TitleTracks
 import anystream.db.TrackPreferencesDao
+import anystream.db.UserAccessDao
 import anystream.db.UserDao
 import anystream.db.WatchedMediaDao
 import anystream.db.tables.references.METADATA
@@ -60,6 +61,7 @@ class StreamServiceQueriesJooq(
     private val markerDao: MarkerDao,
     private val trackPreferencesDao: TrackPreferencesDao,
     private val settingsDao: SettingsDao,
+    private val userAccessDao: UserAccessDao,
 ) : StreamServiceQueries {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -101,8 +103,16 @@ class StreamServiceQueriesJooq(
         }
     }
 
-    override suspend fun fetchMediaLink(mediaLinkId: MediaLinkId): MediaLink? {
-        return mediaLinkDao.findById(mediaLinkId)
+    override suspend fun fetchAccess(
+        userId: UserId,
+        permissions: Set<Permission>,
+    ): ContentAccess = userAccessDao.findAccess(userId, permissions)
+
+    override suspend fun fetchMediaLink(
+        mediaLinkId: MediaLinkId,
+        access: ContentAccess,
+    ): MediaLink? {
+        return mediaLinkDao.findById(mediaLinkId, access)
     }
 
     override suspend fun fetchTitleIds(mediaLinkId: MediaLinkId): List<MetadataId> {
@@ -110,8 +120,11 @@ class StreamServiceQueriesJooq(
         return listOf(titleId) + mediaLinkDao.findAdditionalEpisodeIds(mediaLinkId)
     }
 
-    override suspend fun fetchMediaLinks(metadataId: MetadataId): List<MediaLink> {
-        return mediaLinkDao.findByMetadataId(metadataId)
+    override suspend fun fetchMediaLinks(
+        metadataId: MetadataId,
+        access: ContentAccess,
+    ): List<MediaLink> {
+        return mediaLinkDao.findByMetadataId(metadataId, access)
     }
 
     override suspend fun fetchDetectedMarkers(

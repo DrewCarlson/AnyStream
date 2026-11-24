@@ -22,12 +22,14 @@ import anystream.models.AudioFormat
 import anystream.models.AudioMode
 import anystream.models.AudioTrack
 import anystream.models.ClientCapabilities
+import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
 import anystream.models.MetadataId
+import anystream.models.Permission
 import anystream.models.PlayableFormat
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
@@ -93,7 +95,10 @@ private class FakeQueries(
 
     override suspend fun fetchMaxVideoEncodings() = maxVideoEncodings
 
-    override suspend fun fetchMediaLinks(metadataId: MetadataId) = subtitleLinks
+    override suspend fun fetchMediaLinks(
+        metadataId: MetadataId,
+        access: ContentAccess,
+    ) = subtitleLinks
 
     override suspend fun fetchTrackPreferences(userId: UserId) = TrackPreferences()
 
@@ -110,7 +115,18 @@ private class FakeQueries(
         titleTracks = tracks
     }
 
-    override suspend fun fetchMediaLink(mediaLinkId: MediaLinkId) = mediaLink
+    @Volatile
+    var access = ContentAccess.All
+
+    override suspend fun fetchAccess(
+        userId: UserId,
+        permissions: Set<Permission>,
+    ) = access
+
+    override suspend fun fetchMediaLink(
+        mediaLinkId: MediaLinkId,
+        access: ContentAccess,
+    ) = mediaLink.takeUnless { access.isLimited }
 
     var additionalEpisodes = emptyList<MetadataId>()
 
@@ -187,6 +203,7 @@ class StreamServiceTest :
             queries.watched.clear()
             currentTitle = savedState.metadataId
             queries.additionalEpisodes = emptyList()
+            queries.access = ContentAccess.All
         }
 
         val playsOriginal = PlaybackRequest(
@@ -204,7 +221,7 @@ class StreamServiceTest :
         suspend fun StreamService.start(
             request: PlaybackRequest = client,
             user: UserId = userId,
-        ) = startPlayback(linkId, user, request)
+        ) = startPlayback(linkId, user, setOf(Permission.ViewCollection), request)
 
         suspend fun StreamService.firstSegment(session: PlayerSession) = getFilePathForSegment(linkId, session.token, "link-50.ts")
 
@@ -278,6 +295,39 @@ class StreamServiceTest :
             file.writeText("another video")
             service.start().markers.shouldBeEmpty()
             service.stopAll()
+        }
+
+        test("only what the user can see is started, and it ends when that is taken away") {
+            val encoder = FakeEncoder()
+            val service = serviceFor(encoder)
+            val limited = ContentAccess(libraryIds = emptySet())
+            val session = service.start()
+            service.endForbiddenSessions(userId)
+            service.isSessionActive(session) shouldBe true
+
+            queries.access = limited
+            service.endForbiddenSessions(UserId("other"))
+            service.isSessionActive(session) shouldBe true
+            service.endForbiddenSessions(userId)
+            service.getPlaybackSessions().sessions.shouldBeEmpty()
+            service.firstSegment(session) shouldBe null
+            encoder.running() shouldBe 0
+
+            shouldThrow<StreamStartException> { service.start() }
+            service.getPlaybackState(linkId, userId, emptySet()) shouldBe null
+            service.getPlaybackSessions().sessions.shouldBeEmpty()
+        }
+
+        test("what is taken away while it starts does not play") {
+            val changing = object : StreamServiceQueries by queries {
+                override suspend fun fetchMaxVideoEncodings(): Int {
+                    queries.access = ContentAccess(libraryIds = emptySet())
+                    return 0
+                }
+            }
+            val service = serviceFor(storage = changing)
+            shouldThrow<StreamStartException> { service.start() }
+            service.getPlaybackSessions().sessions.shouldBeEmpty()
         }
 
         test("a failed start leaves nothing behind") {

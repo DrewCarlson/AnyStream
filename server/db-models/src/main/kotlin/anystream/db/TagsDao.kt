@@ -29,6 +29,7 @@ import anystream.db.tables.references.TAG
 import anystream.db.util.*
 import anystream.di.ServerScope
 import anystream.models.CastCredit
+import anystream.models.ContentAccess
 import anystream.models.CreditType
 import anystream.models.CrewCredit
 import anystream.models.Genre
@@ -180,6 +181,22 @@ class TagsDao(
             .where(TAG.ID.eq(personId))
             .and(TAG.TYPE.eq(TagType.PERSON))
             .awaitFirstOrNullInto()
+    }
+
+    /** Whether a person has a part in anything that the user can see. */
+    suspend fun isPersonVisible(
+        personId: TagId,
+        access: ContentAccess,
+    ): Boolean {
+        if (!access.isLimited) return true
+        return db
+            .selectOne()
+            .from(METADATA_CREDIT)
+            .join(METADATA)
+            .on(METADATA.ID.eq(METADATA_CREDIT.METADATA_ID))
+            .where(METADATA_CREDIT.PERSON_ID.eq(personId), access.allowsTitle())
+            .limit(1)
+            .awaitFirstOrNull() != null
     }
 
     /** What a person did in movies and shows, with the credits of episodes given to their show. */

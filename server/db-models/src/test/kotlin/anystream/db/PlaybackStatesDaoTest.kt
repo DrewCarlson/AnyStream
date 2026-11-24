@@ -129,7 +129,7 @@ class PlaybackStatesDaoTest :
             library.addPosition(user, movie, 20.minutes, time)
             library.addPosition(user, movie, 60.minutes, time + 500.milliseconds)
             library.addPosition(user, movie, 10.minutes, time - 1.days)
-            playbackStatesDao.findByUserIdAndMetadataId(user, movie).shouldNotBeNull().position shouldBe 60.minutes
+            playbackStatesDao.findByUserIdAndMetadataId(user, movie, ContentAccess.All).shouldNotBeNull().position shouldBe 60.minutes
         }
 
         test("fetch when empty") {

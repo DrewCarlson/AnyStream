@@ -40,8 +40,18 @@ class StreamServiceQueriesTest :
         val playbackStatesDao by bindForTest({ PlaybackStatesDao(db) })
         val watchedMediaDao by bindForTest({ WatchedMediaDao(db) })
         val queries by bindForTest({
-            val mediaLinkDao = MediaLinkDao(db)
-            StreamServiceQueriesJooq(db, mockk(), playbackStatesDao, watchedMediaDao, mockk(), mediaLinkDao, mockk(), mockk(), mockk())
+            StreamServiceQueriesJooq(
+                db,
+                mockk(),
+                playbackStatesDao,
+                watchedMediaDao,
+                mockk(),
+                MediaLinkDao(db),
+                mockk(),
+                mockk(),
+                mockk(),
+                mockk(),
+            )
         })
 
         test("finishing a file marks all of its episodes") {

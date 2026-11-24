@@ -21,6 +21,7 @@ import anystream.db.MetadataDao
 import anystream.db.PLAYABLE_DESCRIPTORS
 import anystream.db.PlaybackStatesDao
 import anystream.db.WatchedMediaDao
+import anystream.db.allowsFile
 import anystream.db.isPresent
 import anystream.db.tables.MetadataTable
 import anystream.db.tables.references.MEDIA_LINK
@@ -29,6 +30,7 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.WATCHED_MEDIA
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
+import anystream.models.ContentAccess
 import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.PlaybackState
@@ -47,17 +49,26 @@ import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.selectOne
 import kotlin.time.Clock
 
-internal fun hasFile(metadataId: Field<MetadataId?>): Condition =
+/** The title has a file to play that the user can see. */
+internal fun hasFile(
+    metadataId: Field<MetadataId?>,
+    access: ContentAccess,
+): Condition =
     exists(
         selectOne()
             .from(MEDIA_LINK)
-            .where(MEDIA_LINK.METADATA_ID.eq(metadataId), MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS), isPresent()),
+            .where(
+                MEDIA_LINK.METADATA_ID.eq(metadataId),
+                MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS),
+                isPresent(),
+                access.allowsFile(),
+            ),
     ).orExists(
         selectOne()
             .from(MEDIA_LINK_EPISODE)
             .join(MEDIA_LINK)
             .on(MEDIA_LINK.ID.eq(MEDIA_LINK_EPISODE.MEDIA_LINK_ID))
-            .where(MEDIA_LINK_EPISODE.METADATA_ID.eq(metadataId), isPresent()),
+            .where(MEDIA_LINK_EPISODE.METADATA_ID.eq(metadataId), isPresent(), access.allowsFile()),
     )
 
 internal fun MetadataTable.isRegularEpisode(): Condition = MEDIA_TYPE.eq(MediaType.TV_EPISODE).and(PARENT_INDEX.ne(0))
@@ -70,13 +81,14 @@ internal fun isWatched(
     userId: UserId,
     type: MediaType,
     isWatched: Boolean,
+    access: ContentAccess,
 ): Condition {
     val condition = if (type == MediaType.TV_SHOW) {
         val episode = METADATA.`as`("episode")
         val episodes = episode.ROOT_ID
             .eq(METADATA.ID)
             .and(episode.isRegularEpisode())
-            .and(hasFile(episode.ID))
+            .and(hasFile(episode.ID, access))
         exists(selectOne().from(episode).where(episodes))
             .andNotExists(selectOne().from(episode).where(episodes.andNot(isMarked(userId, episode.ID))))
     } else {
@@ -111,23 +123,25 @@ class UserMediaStateQueries(
      */
     suspend fun findStates(
         userId: UserId?,
+        access: ContentAccess,
         titles: List<MetadataId> = emptyList(),
         shows: List<MetadataId> = emptyList(),
         seasons: List<MetadataId> = emptyList(),
     ): Map<MetadataId, UserMediaState> {
         if (userId == null) return emptyMap()
-        return findTitleStates(userId, titles) +
-            findEpisodeCounts(userId, METADATA.ROOT_ID, shows) +
-            findEpisodeCounts(userId, METADATA.PARENT_ID, seasons)
+        return findTitleStates(userId, titles, access) +
+            findEpisodeCounts(userId, METADATA.ROOT_ID, shows, access) +
+            findEpisodeCounts(userId, METADATA.PARENT_ID, seasons, access)
     }
 
     private suspend fun findTitleStates(
         userId: UserId,
         ids: List<MetadataId>,
+        access: ContentAccess,
     ): Map<MetadataId, UserMediaState> {
         if (ids.isEmpty()) return emptyMap()
         val watchedAt = watchedMediaDao.findWatchedAt(userId, ids)
-        val positions = playbackStatesDao.findByUserIdAndMetadataIds(userId, ids).latestByTitle()
+        val positions = playbackStatesDao.findByUserIdAndMetadataIds(userId, ids, access).latestByTitle()
         return ids.associateWith { id ->
             val position = positions[id]?.takeIf { it.runtime.isPositive() && !it.isComplete }
             UserMediaState(watchedAt = watchedAt[id], progress = position?.completedPercent)
@@ -142,6 +156,7 @@ class UserMediaStateQueries(
         userId: UserId,
         parent: Field<MetadataId?>,
         ids: List<MetadataId>,
+        access: ContentAccess,
     ): Map<MetadataId, UserMediaState> {
         if (ids.isEmpty()) return emptyMap()
         val unwatched = db
@@ -152,7 +167,7 @@ class UserMediaStateQueries(
             .where(
                 parent.`in`(ids),
                 if (parent == METADATA.ROOT_ID) METADATA.isRegularEpisode() else METADATA.MEDIA_TYPE.eq(MediaType.TV_EPISODE),
-                hasFile(METADATA.ID),
+                hasFile(METADATA.ID, access),
             ).groupBy(parent)
             .fetchAsync()
             .await()
@@ -160,13 +175,14 @@ class UserMediaStateQueries(
         return ids.associateWith { UserMediaState(unwatchedCount = unwatched[it]) }
     }
 
-    /** The episodes of a season or show, or the movie or episode itself. Null for an unknown id. */
+    /** The episodes of a season or show, or the movie or episode itself. Null for an id that the user doesn't know. */
     suspend fun findTitles(
         metadataId: MetadataId,
+        access: ContentAccess,
         includeSpecials: Boolean,
         includeUnreleased: Boolean = true,
     ): MarkableTitles? {
-        val type = metadataDao.findType(metadataId) ?: return null
+        val type = metadataDao.findType(metadataId, access) ?: return null
         val parent = when (type) {
             MediaType.TV_SHOW -> METADATA.ROOT_ID.eq(metadataId)
             MediaType.TV_SEASON -> METADATA.PARENT_ID.eq(metadataId)
@@ -178,7 +194,7 @@ class UserMediaStateQueries(
             METADATA.PARENT_INDEX.ne(0).takeIf { type == MediaType.TV_SHOW && !includeSpecials },
             METADATA.FIRST_AVAILABLE_AT
                 .le(Clock.System.now())
-                .or(hasFile(METADATA.ID))
+                .or(hasFile(METADATA.ID, access))
                 .takeIf { !includeUnreleased },
         )
         val episodeIds = db

@@ -1,0 +1,38 @@
+# Content Access
+
+Administrators can limit the libraries and the age rating that a user sees. `ContentAccess` describes these limits, and
+every query that returns something of a library for a user takes it as a parameter without a default.
+
+**Getting it**
+
+- In an authenticated route: `contentAccess(userAccessDao)`
+- With a session, for example in a websocket: `userAccessDao.findAccess(session)`
+- For work of the server itself, like scans: `ContentAccess.All`
+
+Read it for each request instead of keeping it, so that a change applies at once. Users with the permission to manage
+libraries or the server get `ContentAccess.All`.
+
+**Filtering a query**
+
+`ContentAccessConditions.kt` has one condition for each of the two tables:
+
+- `access.allowsTitle()` for queries of `METADATA`. The rating of a show also applies to its seasons and episodes.
+- `access.allowsFile()` for queries of `MEDIA_LINK`. Titles can have files in several libraries, so filter the files of
+  a visible title too.
+
+Add them to the query, not to its result, otherwise limits, totals and pages are wrong. Answer with `404` for something
+that is hidden, as if it didn't exist.
+
+**Rules**
+
+- Tables with own content of users, like positions, keep it while a title is hidden. Filter it when it is read.
+- `StreamService.startPlayback` checks the access, and `endForbiddenSessions` ends what is playing after a change. The
+  addresses of a stream only work as long as its session.
+- Images are loaded by players and browsers that can't send a header, so `/api/image` accepts the session as a cookie as
+  well. Its name ends with the port, because all servers on a host share their cookies. Without a session,
+  `findCommonAccess` only allows what no limited user is barred from.
+- `metadata.min_age` is derived from the rating and its country by `findMinimumAge`. All ages are updated at startup, so
+  changing the table there is enough.
+
+`ContentAccessIntegrationTest` calls every `GET` route as a limited user and looks for hidden ids. New routes are
+included automatically. Add new kinds of content to its `addContent`.

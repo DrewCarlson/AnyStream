@@ -24,6 +24,10 @@ import anystream.FakeServer
 import anystream.all
 import anystream.client.json
 import anystream.models.AuthSource
+import anystream.models.ContentAccess
+import anystream.models.Library
+import anystream.models.LibraryId
+import anystream.models.MediaKind
 import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.UserPublic
@@ -34,10 +38,12 @@ import anystream.waitUntil
 import kotlinx.browser.document
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLInputElement
+import org.w3c.dom.HTMLSelectElement
 import org.w3c.dom.events.Event
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -51,6 +57,10 @@ class AccountScreensTest {
     private val root = document.createElement("div").also { document.body!!.appendChild(it) }
     private val server = FakeServer()
     private val now = Clock.System.now()
+    private val libraries = listOf(
+        Library(LibraryId("movies"), MediaKind.MOVIE, "Movies"),
+        Library(LibraryId("shows"), MediaKind.TV, "Shows"),
+    )
     private var composition: Composition? = null
 
     @AfterTest
@@ -63,6 +73,7 @@ class AccountScreensTest {
         id: String,
         source: AuthSource = AuthSource.INTERNAL,
         permissions: Set<Permission> = setOf(Permission.ViewCollection),
+        limits: ContentAccess = ContentAccess.All,
         isManaged: Boolean = false,
     ) = ManagedUser(
         user = UserPublic(UserId(id), id, id),
@@ -71,13 +82,23 @@ class AccountScreensTest {
         isDisabled = false,
         createdAt = now,
         arePermissionsManaged = isManaged,
+        access = limits,
     )
 
-    private fun checkUsers(check: suspend () -> Unit): TestResult =
+    private fun checkUsers(
+        limits: ContentAccess = ContentAccess.All,
+        check: suspend () -> Unit,
+    ): TestResult =
         runTest {
-            val users = listOf(user("me", permissions = setOf(Permission.Global)), user("viewer"), user("provided", AuthSource.OIDC))
+            val users =
+                listOf(
+                    user("me", permissions = setOf(Permission.Global), limits = limits),
+                    user("viewer", limits = limits),
+                    user("provided", AuthSource.OIDC),
+                )
             server.bodies["/api/users/admin"] = json.encodeToString(users)
             server.bodies["/api/users/invite"] = "[]"
+            server.bodies["/api/library"] = json.encodeToString(libraries)
             composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { UserManagerScreen(UserId("me")) } }
             waitUntil { root.all("details").size == 3 }
             assertEquals(3, root.all("details").size)
@@ -89,9 +110,18 @@ class AccountScreensTest {
         checkUsers {
             val (me, viewer, provided) = root.all("details")
             assertTrue(me.all("button, input").isEmpty())
-            assertEquals(5, viewer.all("input[type=checkbox]").size)
-            assertTrue(provided.all("input").isEmpty())
-            assertEquals(listOf("Disable provided", "Delete provided"), provided.all("button").map { it.getAttribute("aria-label") })
+            assertEquals(
+                5,
+                viewer
+                    .all("fieldset")
+                    .first()
+                    .all("input[type=checkbox]")
+                    .size,
+            )
+            assertEquals(1, viewer.all("input[type=text]").size)
+            assertEquals(listOf("What provided can see"), provided.all("legend").map { it.textContent })
+            assertTrue(provided.all("input:not([type=checkbox])").isEmpty())
+            assertEquals(listOf(null, "Disable provided", "Delete provided"), provided.all("button").map { it.getAttribute("aria-label") })
         }
 
     @Test
@@ -114,6 +144,7 @@ class AccountScreensTest {
         runTest {
             server.bodies["/api/users/admin"] = json.encodeToString(listOf(user("linked", AuthSource.BOTH)))
             server.bodies["/api/users/invite"] = "[]"
+            server.bodies["/api/library"] = "[]"
             composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { UserManagerScreen(UserId("me")) } }
             waitUntil { root.all("details").size == 1 }
 
@@ -159,6 +190,40 @@ class AccountScreensTest {
             server.refused = emptySet()
             submit()
             assertEquals("", field.value)
+        }
+
+    @Test
+    fun limitsAreSavedOnceTheyChanged() =
+        checkUsers {
+            val provided = root.all("details")[2]
+            val save = provided.all("button").first { it.textContent == "Save limits" } as HTMLButtonElement
+
+            fun checkboxes() = provided.all("input[type=checkbox]")
+            assertTrue(save.disabled)
+            assertEquals(1, checkboxes().size)
+
+            val ages = provided.all("select").single() as HTMLSelectElement
+            ages.value = "12"
+            ages.dispatchEvent(Event("change", js("({ bubbles: true })")))
+            waitUntil { checkboxes().size == 2 }
+            checkboxes().last().click()
+            waitUntil { checkboxes().size == 4 }
+            checkboxes().last().click()
+            waitUntil { !(checkboxes().last() as HTMLInputElement).checked }
+
+            server.requests.clear()
+            save.click()
+            waitUntil { "GET /api/users/admin" in server.requests }
+            assertEquals("PUT /api/users/provided/access", server.requests.first())
+            assertEquals(ContentAccess(setOf(libraries.first().id), maxAge = 12), json.decodeFromString(server.changes.last()))
+        }
+
+    @Test
+    fun limitsAreShownWhileTheyApply() =
+        checkUsers(limits = ContentAccess(setOf(libraries.last().id), maxAge = 12)) {
+            val (me, viewer) = root.all("details summary").map { it.textContent.orEmpty() }
+            assertContains(viewer, "Up to 12 years · Shows")
+            assertFalse("12" in me)
         }
 
     @Test

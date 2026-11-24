@@ -112,10 +112,24 @@ class StreamService(
     // The collection changes while it is copied, which toList() can't handle.
     private fun activeSessions(): List<PlayerSession> = ArrayList(sessions.values)
 
+    /** Null when there is none, or when the user can't see the file. */
     suspend fun getPlaybackState(
         mediaLinkId: MediaLinkId,
         userId: UserId,
-    ): PlaybackState? = queries.fetchPlaybackState(mediaLinkId, userId)
+        permissions: Set<Permission>,
+    ): PlaybackState? = queries.fetchPlaybackState(mediaLinkId, userId)?.takeIf { canPlay(it, permissions) }
+
+    private suspend fun canPlay(
+        state: PlaybackState,
+        permissions: Set<Permission>,
+    ): Boolean = queries.fetchMediaLink(state.mediaLinkId, queries.fetchAccess(state.userId, permissions)) != null
+
+    /** End what the user plays but can no longer see, after their access was changed. */
+    suspend fun endForbiddenSessions(userId: UserId) {
+        activeSessions()
+            .filter { it.state.userId == userId && !canPlay(it.state, it.permissions) }
+            .forEach { finishSession(it, deleteOutput = true) }
+    }
 
     /**
      * Start streaming [mediaLinkId] for one player. The session has to be ended with [closeSession].
@@ -125,9 +139,11 @@ class StreamService(
     suspend fun startPlayback(
         mediaLinkId: MediaLinkId,
         userId: UserId,
+        permissions: Set<Permission>,
         request: PlaybackRequest,
     ): PlayerSession {
-        val mediaLink = queries.fetchMediaLink(mediaLinkId)
+        val access = queries.fetchAccess(userId, permissions)
+        val mediaLink = queries.fetchMediaLink(mediaLinkId, access)
         val file = mediaLink?.filePath?.run(fs::getPath)
         val metadataId = mediaLink?.metadataId
         if (file == null || metadataId == null) throw StreamStartException("The media is not available")
@@ -142,7 +158,7 @@ class StreamService(
         val info = mediaFileProbe.probeFile(file, wishes::chooseAudio)
             ?: throw StreamStartException("The media file is missing or can't be read")
         val qualities = SessionQualities(info, request.quality)
-        val subtitleFiles = findSubtitleFiles(mediaLinkId, metadataId, file)
+        val subtitleFiles = findSubtitleFiles(mediaLinkId, metadataId, file, access)
         val subtitles = info.subtitleTracks + subtitleFiles.keys
 
         fun chooseSubtitle(isVideoEncoded: Boolean) =
@@ -192,6 +208,7 @@ class StreamService(
                 id = PlaybackSessionId(ObjectId.next()),
                 // What was watched to the end starts over.
                 initialState = if (state.isComplete) state.copy(position = ZERO) else state,
+                permissions = permissions,
                 method = method,
                 reasons = reasons,
                 hasVideo = info.video != null,
@@ -223,6 +240,8 @@ class StreamService(
                     maxVideoEncodings = queries.fetchMaxVideoEncodings(),
                 )
             }
+            // A change of the access only ends the sessions that it finds.
+            if (!canPlay(session.state, permissions)) throw StreamStartException("The media is not available")
             if (!isSessionActive(session)) throw StreamStartException("The stream was stopped")
             request.tracks?.let { rememberTracks(session, it) }
         } catch (e: Throwable) {
@@ -282,8 +301,9 @@ class StreamService(
         mediaLinkId: MediaLinkId,
         metadataId: MetadataId,
         file: Path,
+        access: ContentAccess,
     ): Map<SubtitleTrack, Path> {
-        val links = queries.fetchMediaLinks(metadataId)
+        val links = queries.fetchMediaLinks(metadataId, access)
         val otherVideos = links
             .filter { it.descriptor == Descriptor.VIDEO && it.id != mediaLinkId }
             .mapNotNull { it.filePath?.run(fs::getPath) }
@@ -431,7 +451,7 @@ class StreamService(
 
     /** The file can be matched to another title while it is played. */
     private suspend fun PlaybackState.withCurrentTitle(): PlaybackState =
-        queries.fetchMediaLink(mediaLinkId)?.metadataId?.let { copy(metadataId = it) } ?: this
+        queries.fetchMediaLink(mediaLinkId, ContentAccess.All)?.metadataId?.let { copy(metadataId = it) } ?: this
 
     private suspend fun storePosition(
         state: PlaybackState,

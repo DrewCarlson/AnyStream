@@ -56,6 +56,7 @@ import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.metadata.core.api.ProviderRecord
+import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.DirectoryId
 import anystream.models.ItemChangeKind
@@ -1866,7 +1867,7 @@ class IdentifierTest :
             mediaLinkDao.markMissing(listOf("/tv/Dark/Dark.S01E01.WEBDL-1080p.mkv"), 1)
             identify(better)
 
-            PlaybackStatesDao(db).findByUserIdAndMetadataId(user, episode).shouldNotBeNull().mediaLinkId shouldBe better
+            PlaybackStatesDao(db).findByUserIdAndMetadataId(user, episode, ContentAccess.All).shouldNotBeNull().mediaLinkId shouldBe better
         }
 
         test("a file is matched again to a single episode and back") {

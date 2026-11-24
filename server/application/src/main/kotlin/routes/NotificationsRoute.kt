@@ -18,12 +18,14 @@
 package anystream.routes
 
 import anystream.data.UserSession
+import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.TargetKind
 import anystream.library.observability.ItemProcessingTracker
 import anystream.library.observability.LibraryActivityNotifier
 import anystream.library.observability.NotificationBus
+import anystream.models.ContentAccess
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.api.Notification
@@ -32,6 +34,7 @@ import anystream.models.api.NotificationScope
 import anystream.service.stats.ServerLogNotifier
 import anystream.service.stats.ServerStatsNotifier
 import anystream.service.stream.PlaybackSessionsNotifier
+import anystream.util.findAccess
 import anystream.util.withUserSession
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -58,8 +61,8 @@ import kotlinx.serialization.json.Json
  *
  * Permission filtering is per [Notification.scope]:
  *   - [NotificationScope.Global]: requires [Permission.ConfigureSystem].
- *   - [NotificationScope.Library]: requires either ConfigureSystem or
- *     library access (currently approximated by [Permission.ViewCollection]).
+ *   - [NotificationScope.Library]: requires [Permission.ViewCollection] and
+ *     access to the library at that moment, see [ContentAccess].
  *   - [NotificationScope.User]: matches the connection's `userId`.
  *
  * Frames on the wire are [NotificationBatch] envelopes flushed every
@@ -74,6 +77,7 @@ import kotlinx.serialization.json.Json
 class NotificationsRoute(
     private val bus: NotificationBus,
     private val jobDao: JobDao,
+    private val userAccessDao: UserAccessDao,
     @Suppress("unused") private val serverLogNotifier: ServerLogNotifier,
     // Force eager instantiation of notification producers; Metro only
     // creates @SingleIn classes when something depends on them.
@@ -84,7 +88,7 @@ class NotificationsRoute(
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.webSocket("/ws/notifications") {
-            serveNotifications(bus) {
+            serveNotifications(bus, userAccessDao::findAccess) {
                 jobDao
                     .runningJobs()
                     .filter { it.targetKind == TargetKind.METADATA }
@@ -97,6 +101,7 @@ class NotificationsRoute(
 
 internal suspend fun DefaultWebSocketServerSession.serveNotifications(
     bus: NotificationBus,
+    findAccess: suspend (UserSession) -> ContentAccess,
     processingItems: suspend () -> List<MetadataId>,
 ) = withUserSession { session ->
     val json = Json { ignoreUnknownKeys = true }
@@ -106,7 +111,7 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
     coroutineScope {
         val ingester = launch(start = CoroutineStart.UNDISPATCHED) {
             bus.events.collect { notification ->
-                if (notification != Notification.ResyncRequired && !session.canReceive(notification.scope)) return@collect
+                if (notification != Notification.ResyncRequired && !session.canReceive(notification.scope, findAccess)) return@collect
                 mutex.withLock {
                     pending.add(notification)
                 }
@@ -155,7 +160,10 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
     }
 }
 
-internal fun UserSession.canReceive(scope: NotificationScope): Boolean {
+internal suspend fun UserSession.canReceive(
+    scope: NotificationScope,
+    findAccess: suspend (UserSession) -> ContentAccess,
+): Boolean {
     return when (scope) {
         is NotificationScope.Global -> {
             Permission.check(Permission.ConfigureSystem, permissions)
@@ -163,7 +171,7 @@ internal fun UserSession.canReceive(scope: NotificationScope): Boolean {
 
         is NotificationScope.Library -> {
             Permission.check(Permission.ConfigureSystem, permissions) ||
-                Permission.check(Permission.ViewCollection, permissions)
+                (Permission.check(Permission.ViewCollection, permissions) && findAccess(this).allowsLibrary(scope.libraryId))
         }
 
         is NotificationScope.User -> {

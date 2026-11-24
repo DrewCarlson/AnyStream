@@ -22,6 +22,7 @@ import anystream.data.WatchingQueries
 import anystream.data.isWatched
 import anystream.db.tables.references.METADATA
 import anystream.db.util.awaitInto
+import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.MediaType
 import anystream.models.MetadataId
@@ -61,14 +62,20 @@ class WatchedStateTest :
             title: String,
             isWatched: Boolean = true,
         ) {
-            val titles = states.findTitles(id(title), includeSpecials = false, includeUnreleased = !isWatched).shouldNotBeNull()
+            val titles = states
+                .findTitles(
+                    id(title),
+                    access = ContentAccess.All,
+                    includeSpecials = false,
+                    includeUnreleased = !isWatched,
+                ).shouldNotBeNull()
             watchedMediaDao.setWatched(user, titles.ids, isWatched)
         }
 
         suspend fun home(
             user: UserId,
             limit: Int = 20,
-        ) = watching.findWatching(user, watchingLimit = 10, nextUpLimit = limit)
+        ) = watching.findWatching(user, access = ContentAccess.All, watchingLimit = 10, nextUpLimit = limit)
 
         suspend fun nextUp(
             user: UserId,
@@ -87,17 +94,18 @@ class WatchedStateTest :
             val before = Clock.System.now()
             watchedMediaDao.markWatched(user, movie, before - 1.days)
             watchedMediaDao.setWatched(user, listOf(movie), isWatched = true)
-            val state = states.findStates(user, titles = listOf(movie)).getValue(movie)
+            val state = states.findStates(user, access = ContentAccess.All, titles = listOf(movie)).getValue(movie)
             (state.watchedAt.shouldNotBeNull() >= before) shouldBe true
             state.progress.shouldBeNull()
             state.isWatched shouldBe true
-            states.findStates(other, titles = listOf(movie)) shouldBe mapOf(movie to UserMediaState(progress = 0.5f))
+            states.findStates(other, access = ContentAccess.All, titles = listOf(movie)) shouldBe
+                mapOf(movie to UserMediaState(progress = 0.5f))
 
             library.addPosition(user, movie)
             watchedMediaDao.setWatched(user, listOf(movie), isWatched = false)
-            states.findStates(user, titles = listOf(movie)) shouldBe mapOf(movie to UserMediaState())
-            playbackStatesDao.findByUserIdAndMetadataId(user, movie).shouldBeNull()
-            playbackStatesDao.findByUserIdAndMetadataId(other, movie).shouldNotBeNull()
+            states.findStates(user, access = ContentAccess.All, titles = listOf(movie)) shouldBe mapOf(movie to UserMediaState())
+            playbackStatesDao.findByUserIdAndMetadataId(user, movie, ContentAccess.All).shouldBeNull()
+            playbackStatesDao.findByUserIdAndMetadataId(other, movie, ContentAccess.All).shouldNotBeNull()
         }
 
         test("episodes are searched by their show or season, not by their type") {
@@ -114,9 +122,9 @@ class WatchedStateTest :
             val (show, season) = id("show") to id("season")
             metadataDao.findAllByParentIdAndType(season, MediaType.TV_EPISODE)
             metadataDao.findAllByRootIdAndType(show, MediaType.TV_EPISODE)
-            recordedStates.findStates(UserId("user"), shows = listOf(show, id("other")))
-            recordedStates.findStates(UserId("user"), seasons = listOf(season))
-            recordedStates.findStates(UserId("user"), shows = listOf(show), seasons = listOf(season))
+            recordedStates.findStates(UserId("user"), access = ContentAccess.All, shows = listOf(show, id("other")))
+            recordedStates.findStates(UserId("user"), access = ContentAccess.All, seasons = listOf(season))
+            recordedStates.findStates(UserId("user"), access = ContentAccess.All, shows = listOf(show), seasons = listOf(season))
             queries.size shouldBe 6
 
             fun findPlan(query: Query) = db.fetch("EXPLAIN QUERY PLAN " + db.renderInlined(query)).getValues("detail", String::class.java)
@@ -125,7 +133,10 @@ class WatchedStateTest :
                 val shows = db
                     .select(METADATA.ID)
                     .from(METADATA)
-                    .where(METADATA.MEDIA_TYPE.eq(MediaType.TV_SHOW), isWatched(UserId("user"), MediaType.TV_SHOW, isWatched))
+                    .where(
+                        METADATA.MEDIA_TYPE.eq(MediaType.TV_SHOW),
+                        isWatched(UserId("user"), MediaType.TV_SHOW, isWatched, ContentAccess.All),
+                    )
                 val steps = findPlan(shows).filter { " episode " in it }
                 steps.size shouldBe 2
                 steps.forEach { it shouldContain "idx_metadata_root " }
@@ -137,7 +148,7 @@ class WatchedStateTest :
             library.addShow("show", mapOf(1 to 1100), hasFile = { _, episode -> episode > 1090 }, airedAt = Clock.System.now() - 1.days)
             setWatched(user, "show")
             val ids = (1..1100).map { id("show-s1e$it") }
-            states.findStates(user, titles = ids).values.count(UserMediaState::isWatched) shouldBe 1100
+            states.findStates(user, access = ContentAccess.All, titles = ids).values.count(UserMediaState::isWatched) shouldBe 1100
             setWatched(user, "show", isWatched = false)
             watchedMediaDao.findWatchedAt(user, ids).shouldBeEmpty()
         }
@@ -149,14 +160,14 @@ class WatchedStateTest :
             library.addPosition(user, movie, 20.minutes, now)
             library.addPosition(user, movie, 95.minutes, now + 1.minutes)
             states
-                .findStates(user, titles = listOf(movie))
+                .findStates(user, access = ContentAccess.All, titles = listOf(movie))
                 .getValue(movie)
                 .progress
                 .shouldBeNull()
             home(user).currentlyWatching.playbackStates.shouldBeEmpty()
 
             library.addPosition(user, movie, 30.minutes, now + 2.minutes)
-            states.findStates(user, titles = listOf(movie)).getValue(movie).progress shouldBe 0.3f
+            states.findStates(user, access = ContentAccess.All, titles = listOf(movie)).getValue(movie).progress shouldBe 0.3f
             home(user).currentlyWatching.run { movies.keys shouldBe setOf(playbackStates.single().id) }
         }
 
@@ -169,7 +180,13 @@ class WatchedStateTest :
             library.addShow("missing", mapOf(1 to 1), hasFile = { _, _ -> false })
 
             suspend fun counts() =
-                states.findStates(user, shows = listOf(show, id("missing")), seasons = seasons).map { it.value.unwatchedCount }
+                states
+                    .findStates(
+                        user,
+                        access = ContentAccess.All,
+                        shows = listOf(show, id("missing")),
+                        seasons = seasons,
+                    ).map { it.value.unwatchedCount }
 
             counts() shouldBe listOf(2, null, 2, 2, null)
             watchedMediaDao.markWatched(user, id("show-s1e1"))
@@ -181,7 +198,7 @@ class WatchedStateTest :
             counts() shouldBe listOf(0, null, 0, 0, null)
             setWatched(user, "show", isWatched = false)
             counts() shouldBe listOf(2, null, 0, 2, null)
-            states.findStates(null, shows = listOf(show)).shouldBeEmpty()
+            states.findStates(null, access = ContentAccess.All, shows = listOf(show)).shouldBeEmpty()
         }
 
         test("episodes that are still to come are not marked with their show") {
@@ -193,7 +210,7 @@ class WatchedStateTest :
 
             library.addFile(id("show-s1e2"), id("show"))
             nextUp(user) shouldBe listOf("show-s1e2")
-            states.findTitles(id("unknown"), includeSpecials = true).shouldBeNull()
+            states.findTitles(id("unknown"), access = ContentAccess.All, includeSpecials = true).shouldBeNull()
         }
 
         test("lists can be restricted to what is watched") {
@@ -211,7 +228,7 @@ class WatchedStateTest :
             ) = db
                 .select(METADATA.ID)
                 .from(METADATA)
-                .where(METADATA.MEDIA_TYPE.eq(type), isWatched(user, type, isWatched))
+                .where(METADATA.MEDIA_TYPE.eq(type), isWatched(user, type, isWatched, ContentAccess.All))
                 .awaitInto<MetadataId>()
                 .map(MetadataId::value)
 
@@ -299,12 +316,12 @@ class WatchedStateTest :
             listOf("show-s0e1", "show-s1e2").forEach { library.addPosition(user, id(it)) }
 
             repeat(2) {
-                val titles = states.findTitles(show, includeSpecials = true).shouldNotBeNull()
+                val titles = states.findTitles(show, access = ContentAccess.All, includeSpecials = true).shouldNotBeNull()
                 watchedMediaDao.removePositions(user, titles.ids, show)
                 home(user).currentlyWatching.playbackStates.shouldBeEmpty()
                 nextUp(user) shouldBe listOf("other-s1e2")
             }
-            states.findStates(user, shows = listOf(show)).getValue(show).unwatchedCount shouldBe 3
+            states.findStates(user, access = ContentAccess.All, shows = listOf(show)).getValue(show).unwatchedCount shouldBe 3
 
             watchedMediaDao.markWatched(user, id("show-s1e2"), Clock.System.now() + 1.minutes)
             nextUp(user) shouldBe listOf("show-s1e3", "other-s1e2")
@@ -316,12 +333,13 @@ class WatchedStateTest :
             val double = library.addFile(listOf(id("show-s1e1"), id("show-s1e2")), show)
             val mediaLinkDao = MediaLinkDao(db)
 
-            states.findStates(user, shows = listOf(show)).getValue(show).unwatchedCount shouldBe 4
-            mediaLinkDao.findByMetadataId(id("show-s1e2")).single().run { id to metadataId } shouldBe (double to id("show-s1e2"))
+            states.findStates(user, access = ContentAccess.All, shows = listOf(show)).getValue(show).unwatchedCount shouldBe 4
+            mediaLinkDao.findByMetadataId(id("show-s1e2"), ContentAccess.All).single().run { id to metadataId } shouldBe
+                (double to id("show-s1e2"))
 
             library.addPosition(user, id("show-s1e1"))
             val episodes = listOf(id("show-s1e1"), id("show-s1e2"))
-            states.findStates(user, titles = episodes).values.map { it.progress } shouldBe listOf(0.5f, 0.5f)
+            states.findStates(user, access = ContentAccess.All, titles = episodes).values.map { it.progress } shouldBe listOf(0.5f, 0.5f)
 
             // Finished while the player is still open.
             watchedMediaDao.removePositions(user, listOf(id("show-s1e2")))
@@ -335,7 +353,7 @@ class WatchedStateTest :
             nextUp(user) shouldBe listOf("show-s1e3")
 
             mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(double, id("show-s1e1"), show))
-            mediaLinkDao.findByMetadataId(id("show-s1e2")).shouldBeEmpty()
-            states.findStates(user, shows = listOf(show)).getValue(show).unwatchedCount shouldBe 2
+            mediaLinkDao.findByMetadataId(id("show-s1e2"), ContentAccess.All).shouldBeEmpty()
+            states.findStates(user, access = ContentAccess.All, shows = listOf(show)).getValue(show).unwatchedCount shouldBe 2
         }
     })

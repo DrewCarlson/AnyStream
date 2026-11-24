@@ -20,12 +20,14 @@ package anystream.routes
 import anystream.data.MetadataDbQueries
 import anystream.data.UserMediaStateQueries
 import anystream.data.WatchingQueries
+import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.models.*
 import anystream.models.api.HomeResponse
 import anystream.models.api.NextUp
 import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
+import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -33,6 +35,7 @@ import dev.zacsweers.metro.binding
 import io.ktor.server.auth.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import org.drewcarlson.ktor.permissions.withAnyPermission
 
 private const val CURRENTLY_WATCHING_ITEM_LIMIT = 10
 private const val NEXT_UP_ITEM_LIMIT = 20
@@ -47,25 +50,29 @@ class HomeRoutes(
     private val queries: MetadataDbQueries,
     private val watchingQueries: WatchingQueries,
     private val userMediaStateQueries: UserMediaStateQueries,
+    private val userAccessDao: UserAccessDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/home") {
             authenticate {
-                get { getHome() }
-                get("watching") { getWatching() }
-                get("popular") { getPopular() }
+                withAnyPermission(Permission.ViewCollection) {
+                    get { getHome() }
+                    get("watching") { getWatching() }
+                    get("popular") { getPopular() }
+                }
             }
         }
     }
 
     suspend fun RoutingContext.getHome() {
         val userId = checkNotNull(currentUserId())
-        val watching = watchingQueries.findWatching(userId, CURRENTLY_WATCHING_ITEM_LIMIT, NEXT_UP_ITEM_LIMIT)
+        val access = contentAccess(userAccessDao)
+        val watching = watchingQueries.findWatching(userId, access, CURRENTLY_WATCHING_ITEM_LIMIT, NEXT_UP_ITEM_LIMIT)
         val currentlyWatching = watching.currentlyWatching
 
         // Recently Added
-        val recentlyAddedMovies = queries.findRecentlyAddedMovies(20)
-        val recentlyAddedTvShows = queries.findRecentlyAddedTv(20)
+        val recentlyAddedMovies = queries.findRecentlyAddedMovies(20, access)
+        val recentlyAddedTvShows = queries.findRecentlyAddedTv(20, access)
 
         /*// Popular movies
         val (popularMoviesMap, popularTvShows) = loadPopularMovies(
@@ -79,6 +86,7 @@ class HomeRoutes(
         val shows = currentlyWatching.tvShows.values.map { (_, show) -> show } + watching.nextUp.map(NextUp::show) + recentlyAddedTvShows
         val userStates = userMediaStateQueries.findStates(
             userId = userId,
+            access = access,
             titles = (movies.map(Movie::id) + episodes.map(Episode::id)).distinct(),
             shows = shows.map(TvShow::id).distinct(),
             seasons = currentlyWatching.tvSeasons.map(TvSeason::id),
@@ -102,9 +110,13 @@ class HomeRoutes(
     }
 
     suspend fun RoutingContext.getWatching() {
-        call.respond(
-            watchingQueries.findWatching(checkNotNull(currentUserId()), CURRENTLY_WATCHING_ITEM_LIMIT, nextUpLimit = 0).currentlyWatching,
+        val watching = watchingQueries.findWatching(
+            userId = checkNotNull(currentUserId()),
+            access = contentAccess(userAccessDao),
+            watchingLimit = CURRENTLY_WATCHING_ITEM_LIMIT,
+            nextUpLimit = 0,
         )
+        call.respond(watching.currentlyWatching)
     }
 
     suspend fun RoutingContext.getPopular() {

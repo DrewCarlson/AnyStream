@@ -37,6 +37,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpProtocolVersion
@@ -97,6 +98,9 @@ internal class FakeServer {
     val bodies = mutableMapOf<String, String>()
     val requests = mutableListOf<String>()
     var refused = emptySet<String>()
+
+    /** The bodies of all changes. */
+    val changes = mutableListOf<String>()
     var beforeChange: suspend () -> Unit = {}
 
     /** Answers the playback sessions. */
@@ -125,7 +129,10 @@ internal class FakeServer {
                 requests += "${request.method.value} $path"
                 val onPlayback = onPlayback
                 if (onPlayback != null && path.startsWith("/api/ws/stream/")) return@MockEngine connect(onPlayback)
-                if (request.method != HttpMethod.Get) beforeChange()
+                if (request.method != HttpMethod.Get) {
+                    changes += request.body.toByteArray().decodeToString()
+                    beforeChange()
+                }
                 val body = if (request.method == HttpMethod.Get) bodies[path] else "".takeIf { path !in refused }
                 respond(
                     content = body.orEmpty(),
