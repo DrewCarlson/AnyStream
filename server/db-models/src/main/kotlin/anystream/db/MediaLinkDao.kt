@@ -24,6 +24,7 @@ import anystream.db.tables.references.JOB
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.MEDIA_LINK_PROBLEM
+import anystream.db.tables.references.PLAYBACK_HISTORY
 import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.tables.references.STREAM_ENCODING
 import anystream.db.util.*
@@ -165,7 +166,7 @@ class MediaLinkDao(
     }
 
     /**
-     * Links files to other titles. The positions in them stay valid and belong to the new title.
+     * Links files to other titles. The positions in them and their history stay and belong to the new title.
      *
      * @return false when a file was renamed or removed meanwhile, which isn't changed then.
      */
@@ -202,6 +203,7 @@ class MediaLinkDao(
                             .set(PLAYBACK_STATE.METADATA_ID, update.metadataId)
                             .where(PLAYBACK_STATE.MEDIA_LINK_ID.eq(update.mediaLinkId))
                             .awaitFirstOrNull()
+                        tx.updateHistoryTitle(update.mediaLinkId)
                     }
                     true
                 }.all { it }
@@ -756,7 +758,7 @@ class MediaLinkDao(
         }
 
     /**
-     * Give the title and the positions of [old] to its copy [new], then remove [old].
+     * Give the title, the positions and the history of [old] to its copy [new], then remove [old].
      * Users with positions in both keep the later one.
      *
      * @param oldTitle what happens to the title of [old] with the name of [new].
@@ -808,7 +810,7 @@ class MediaLinkDao(
         }
 
     /**
-     * Give the positions of [old] to [new], users with positions in both keep the later one.
+     * Give the positions and the history of [old] to [new], users with positions in both keep the later one.
      *
      * @return false when the files don't have the same movie or episodes.
      */
@@ -838,6 +840,11 @@ class MediaLinkDao(
             .run { metadataId?.let { set(PLAYBACK_STATE.METADATA_ID, it) } ?: this }
             .where(PLAYBACK_STATE.MEDIA_LINK_ID.`in`(old, new))
             .awaitFirstOrNull()
+        update(PLAYBACK_HISTORY)
+            .set(PLAYBACK_HISTORY.MEDIA_LINK_ID, new)
+            .where(PLAYBACK_HISTORY.MEDIA_LINK_ID.eq(old))
+            .awaitFirstOrNull()
+        if (metadataId != null) updateHistoryTitle(new)
     }
 
     /** Returns the ids of the removed files, those that exist again are kept. */

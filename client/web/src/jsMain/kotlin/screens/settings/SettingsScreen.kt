@@ -29,6 +29,7 @@ import anystream.screens.settings.library.LibrariesScreen
 import anystream.screens.settings.library.MediaLinkListScreen
 import anystream.screens.settings.sections.AccountSection
 import anystream.screens.settings.sections.DownloadsSection
+import anystream.screens.settings.sections.HistorySection
 import anystream.screens.settings.sections.PlaybackSection
 import anystream.screens.settings.sections.ServerSection
 import app.softwork.routingcompose.RouteBuilder
@@ -53,6 +54,10 @@ fun RouteBuilder.SettingsScreen(subscreen: String) {
             "profiles" -> {
                 AccountSection()
                 UserManager()
+            }
+
+            "history" -> {
+                HistorySection()
             }
 
             "downloads" -> {

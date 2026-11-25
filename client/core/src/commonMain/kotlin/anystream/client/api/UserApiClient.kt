@@ -34,6 +34,8 @@ import anystream.models.api.CreateSessionBody
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.CreateUserBody
 import anystream.models.api.CreateUserResponse
+import anystream.models.api.HistoryEntry
+import anystream.models.api.HistoryResponse
 import anystream.models.api.ManagedUser
 import anystream.models.api.PairingMessage
 import anystream.models.api.ResetPasswordBody
@@ -212,6 +214,20 @@ class UserApiClient(
         if (response.status == UnprocessableEntity) return response.body()
         response.orThrow()
         return null
+    }
+
+    /** What the user played, the newest is first. */
+    suspend fun getHistory(cursor: String? = null): HistoryResponse =
+        core.http.get("/api/history") { if (cursor != null) parameter("cursor", cursor) }.bodyOrThrow()
+
+    /** @param id of a [HistoryEntry], which can have been deleted already. */
+    suspend fun deleteHistoryEntry(id: Int) {
+        val response = core.http.delete("/api/history/$id")
+        if (response.status != NotFound) response.orThrow()
+    }
+
+    suspend fun deleteHistory() {
+        core.http.delete("/api/history").orThrow()
     }
 
     suspend fun getTrackPreferences(): TrackPreferences = core.http.get("/api/track-preferences").bodyOrThrow()

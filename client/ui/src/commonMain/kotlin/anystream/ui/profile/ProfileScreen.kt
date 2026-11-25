@@ -90,6 +90,11 @@ fun ProfileScreen(
             isFirst = true,
         )
         ProfileOption(
+            label = "History",
+            icon = Res.drawable.ic_curved_activity,
+            onClick = model.onHistoryClicked,
+        )
+        ProfileOption(
             label = "Playback",
             icon = Res.drawable.ic_curved_settings,
             onClick = model.onPlaybackSettingsClicked,

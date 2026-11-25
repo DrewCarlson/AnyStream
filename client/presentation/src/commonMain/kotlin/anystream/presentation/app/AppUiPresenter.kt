@@ -27,6 +27,8 @@ import anystream.presentation.auth.AuthScreenType
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.history.HistoryScreenPresenter
+import anystream.presentation.history.HistoryScreenProps
 import anystream.presentation.home.HomeScreenPresenter
 import anystream.presentation.home.HomeScreenProps
 import anystream.presentation.library.LibraryScreenPresenter
@@ -71,6 +73,7 @@ private val TABS = listOf(Routes.Home, Routes.Search, Routes.Profile)
 class AppUiPresenter(
     private val client: AnyStreamClient,
     private val accountScreenPresenter: AccountScreenPresenter,
+    private val historyScreenPresenter: HistoryScreenPresenter,
     private val homeScreenPresenter: HomeScreenPresenter,
     private val libraryScreenPresenter: LibraryScreenPresenter,
     private val authScreenPresenter: AuthScreenPresenter,
@@ -220,6 +223,10 @@ class AppUiPresenter(
                 accountScreenPresenter.model(AccountScreenProps)
             }
 
+            Routes.History -> {
+                historyScreenPresenter.model(HistoryScreenProps(lastLoaded))
+            }
+
             Routes.PlaybackSettings -> {
                 playbackSettingsScreenPresenter.model(PlaybackSettingsScreenProps)
             }
@@ -228,6 +235,7 @@ class AppUiPresenter(
                 profileScreenPresenter.model(
                     ProfileScreenProps(
                         onAccountClicked = { router.pushRoute(Routes.Account) },
+                        onHistoryClicked = { router.pushRoute(Routes.History) },
                         onPlaybackSettingsClicked = { router.pushRoute(Routes.PlaybackSettings) },
                         onPairDeviceClicked = { router.pushRoute(Routes.PairingScanner) },
                     ),

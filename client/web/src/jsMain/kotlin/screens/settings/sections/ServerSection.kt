@@ -69,6 +69,8 @@ fun ServerSection() {
 
         SettingsSubheading("Active streams")
         ActiveStreamsTable()
+
+        PlaybackStatistics()
     }
 }
 

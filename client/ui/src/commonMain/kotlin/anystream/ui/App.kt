@@ -40,6 +40,7 @@ import anystream.presentation.app.AppModel
 import anystream.presentation.app.AppUiModel
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.library.LibraryScreenModel
 import anystream.presentation.media.MediaScreenModel
@@ -62,6 +63,7 @@ import anystream.ui.media.MediaScreen
 import anystream.ui.person.PersonScreen
 import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.DevicePairingScannerScreen
+import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.ProfileScreen
 import anystream.ui.search.SearchScreen
 import anystream.ui.settings.LeaveActionRow
@@ -336,6 +338,19 @@ private fun DisplayScreenModel(
                 modifier = Modifier
                     .padding(padding)
                     .consumeWindowInsets(padding),
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is HistoryScreenModel -> {
+            HistoryScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onMediaClick = { metadataId ->
+                    appUiModel.navigate(Routes.Details(metadataId))
+                },
                 onBackClick = { appUiModel.goBack() },
             )
         }

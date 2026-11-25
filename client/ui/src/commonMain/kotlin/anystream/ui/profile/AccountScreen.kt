@@ -227,7 +227,7 @@ private fun PasswordField(
 }
 
 @Composable
-private fun Message(
+internal fun Message(
     text: String,
     isError: Boolean = false,
 ) {

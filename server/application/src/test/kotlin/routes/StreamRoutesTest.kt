@@ -47,6 +47,7 @@ import anystream.models.VideoQuality
 import anystream.models.api.PlaybackSessions
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
+import anystream.service.stream.PlaybackRecorder
 import anystream.service.stream.SegmentEncoder
 import anystream.service.stream.SegmentProcess
 import anystream.service.stream.StreamService
@@ -223,7 +224,7 @@ class StreamRoutesTest :
                 coEvery { close() } just Runs
                 coEvery { readEmbedded(any(), SUBTITLES[0], SUBTITLES, any()) } returns listOf(SubtitleCue(1.seconds, 2.seconds, "Hi"))
             }
-            return StreamService(queries, probe, manager, extractor, fs.getPath("/transcode"), fs)
+            return StreamService(queries, probe, manager, extractor, PlaybackRecorder(mockk(relaxed = true)), fs.getPath("/transcode"), fs)
         }
 
         fun Application.streamModule(

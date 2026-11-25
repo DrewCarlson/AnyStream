@@ -91,7 +91,8 @@ class CursorPager<T, C>(
                 mutableState.value = PagingState(items = rows, hasMore = next != null)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
+                // Browsers report a lost connection as an error.
                 mutableState.value = mutableState.value.copy(failed = true)
             } finally {
                 mutableState.value = mutableState.value.copy(loading = false)

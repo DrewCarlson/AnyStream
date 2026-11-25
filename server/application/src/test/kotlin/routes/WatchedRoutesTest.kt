@@ -89,7 +89,7 @@ class WatchedRoutesTest :
                 val watchedMediaDao = WatchedMediaDao(db)
                 val states = UserMediaStateQueries(db, metadataDao, playbackStatesDao, watchedMediaDao)
                 val queries = MetadataDbQueries(db, metadataDao, TagsDao(db), mediaLinkDao, playbackStatesDao, watchedMediaDao, states)
-                val streamService = StreamService(mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
+                val streamService = StreamService(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
                 val reader = LibraryReader(mediaLinkDao, LibraryDao(db), FileSystems.getDefault())
                 val access = UserAccessDao(db)
                 val controllers = listOf(

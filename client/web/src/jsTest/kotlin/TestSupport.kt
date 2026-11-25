@@ -121,6 +121,11 @@ internal class FakeServer {
         }
     }
 
+    val session = SessionManager(dataStore).apply {
+        writeToken("token")
+        writeUser(UserPublic(UserId("user"), "user", "User"))
+    }
+
     val client = AnyStreamClient(
         serverUrl = "https://test.invalid",
         httpClient = HttpClient(
@@ -141,10 +146,7 @@ internal class FakeServer {
                 )
             },
         ),
-        sessionManager = SessionManager(dataStore).apply {
-            writeToken("token")
-            writeUser(UserPublic(UserId("user"), "user", "User"))
-        },
+        sessionManager = session,
         dataStore = dataStore,
     )
 }

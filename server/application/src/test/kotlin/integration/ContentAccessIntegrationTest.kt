@@ -78,6 +78,7 @@ import io.ktor.server.routing.RoutingNode
 import io.ktor.server.routing.RoutingRoot
 import io.ktor.websocket.send
 import kotlinx.coroutines.withTimeout
+import org.jooq.DSLContext
 import kotlin.io.path.writeBytes
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -105,6 +106,7 @@ class ContentAccessIntegrationTest :
                         "/api/media/{metadataId}",
                         "/api/image/{imageKey}/{imageType}.jpg",
                         "/api/library/{libraryId}/filters",
+                        "/api/history",
                     ),
                 )
 
@@ -215,7 +217,7 @@ class ContentAccessIntegrationTest :
                 val admin = signupAdmin()
                 addContent()
                 val session = signup("downloader", createInvite(admin, ContentAccess.All, Permission.ManageTorrents))
-                listOf("home", "home/watching", "home/popular", "library", "media/visible").forEach { path ->
+                listOf("home", "home/watching", "home/popular", "history", "library", "media/visible").forEach { path ->
                     withClue(path) { client.get("/api/$path") { withSession(session) }.status shouldBe HttpStatusCode.Forbidden }
                 }
             }
@@ -294,6 +296,7 @@ class ContentAccessIntegrationTest :
 private class Content(
     private val library: TestLibrary,
     private val watched: WatchedMediaDao,
+    private val db: DSLContext,
     val visibleLibrary: LibraryId,
     val showLibrary: LibraryId,
     val visibleFile: MediaLinkId,
@@ -308,6 +311,15 @@ private class Content(
             library.addPosition(user, MetadataId(it), 20.minutes)
         }
         listOf("visible-show-s1e1", "hidden-show-s1e1", "hidden-by-age").forEach { watched.markWatched(user, MetadataId(it)) }
+        (visibleIds + hiddenIds).filter { it.startsWith("visible") || it.startsWith(HIDDEN) }.forEach { id ->
+            db.execute(
+                "INSERT INTO playback_history (user_id, media_link_id, metadata_id, title, started_at, watched_ms, is_complete) " +
+                    "VALUES (?, '', ?, ?, '2026-01-01T00:00:00Z', 60000, 0)",
+                user.value,
+                id,
+                id,
+            )
+        }
     }
 }
 
@@ -366,10 +378,13 @@ private suspend fun IntegrationTestScope.addContent(): Content {
     val visibleLibrary = library.libraryId(MediaKind.MOVIE)
     val showLibrary = library.libraryId(MediaKind.TV)
     val hiddenTitles = listOf("hidden-by-age", "hidden-unrated", "hidden-by-library", "hidden-show", "hidden-show-s1") +
-        (1..3).map { "hidden-show-s1e$it" }
+        (1..3).map { "hidden-show-s1e$it" } +
+        // Only the history knows it.
+        "hidden-gone"
     return Content(
         library = library,
         watched = WatchedMediaDao(db),
+        db = db,
         visibleLibrary = visibleLibrary,
         showLibrary = showLibrary,
         visibleFile = visibleFiles.first(),
@@ -465,13 +480,13 @@ private suspend fun IntegrationTestScope.signup(
     return checkNotNull(response.headers[IntegrationTestScope.SESSION_HEADER])
 }
 
-private suspend fun IntegrationTestScope.signupInvited(
+internal suspend fun IntegrationTestScope.signupInvited(
     admin: String,
     username: String,
     access: ContentAccess,
 ): String = signup(username, createInvite(admin, access))
 
-private suspend fun IntegrationTestScope.currentUserId(session: String): UserId =
+internal suspend fun IntegrationTestScope.currentUserId(session: String): UserId =
     client
         .get("/api/users/session") { withSession(session) }
         .body<CreateSessionResponse.Success>()

@@ -37,6 +37,7 @@ import anystream.service.stats.ServerTrafficMeter
 import anystream.service.stats.TrafficMeter
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
+import anystream.service.stream.PlaybackRecorder
 import anystream.service.stream.PlayerSession
 import anystream.service.stream.SegmentEncoder
 import anystream.service.stream.StreamService
@@ -201,6 +202,7 @@ class OriginalFileRouteTest :
                 probe,
                 TranscodeSessionManager(encoder),
                 mockk(relaxed = true),
+                PlaybackRecorder(mockk(relaxed = true)),
                 tempdir().toPath(),
                 FileSystems.getDefault(),
             )

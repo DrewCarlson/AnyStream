@@ -183,6 +183,23 @@ unless you dismiss it. Nothing starts by itself while the player is paused or in
 [continue in the background](#playing-on-phones-and-tablets). The buttons next to the playback controls skip to the
 previous and next episode.
 
+## History
+
+AnyStream remembers what you watched for at least 60 seconds, when that was and for how long. Pauses and what you
+skipped don't count, and a video that you watch at twice the speed takes half as long. Continuing within 30 minutes,
+or changing the quality or a track, adds to the same entry.
+
+Open **Settings > History** in the web client, or **Profile > History** in the apps, to see your history and to remove
+single entries or everything. What you have watched stays marked as watched, and playback continues where you left off.
+Entries stay when a movie or its file is removed from the library.
+
+**Administrators can see what you watch.** Everyone with the **Configure the server** permission sees under
+**Settings > Server** what is playing right now, how much and when every user watched, and the titles that were watched
+the most. What you remove from your history also disappears from these statistics. Other users never see your history.
+
+When an administrator [limits what you see](2-library-management.md#limiting-users), your history doesn't show titles
+that are hidden, or that are gone from the library.
+
 ## Pictures While Seeking
 
 AnyStream creates a small picture for every 10 seconds of a video, which players show while you seek. This happens by
@@ -264,6 +281,6 @@ TVs always pause when you leave the app.
 
 ## Active Sessions
 
-Administrators with the **Configure System** permission can monitor all active playback sessions in real time
+Administrators with the **Configure the server** permission can monitor all active playback sessions in real time
 from the admin panel, including which users are watching, what they are watching, which method is used and why the
 original file isn't played.

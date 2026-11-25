@@ -216,7 +216,15 @@ class StreamServiceTest :
             encoder: FakeEncoder = FakeEncoder(),
             storage: StreamServiceQueries = queries,
             fileProbe: MediaFileProbe = probe,
-        ) = StreamService(storage, fileProbe, TranscodeSessionManager(encoder), extractor, tempdir().toPath(), FileSystems.getDefault())
+        ) = StreamService(
+            queries = storage,
+            mediaFileProbe = fileProbe,
+            transcodeSessionManager = TranscodeSessionManager(encoder),
+            subtitleExtractor = extractor,
+            recorder = PlaybackRecorder(mockk(relaxed = true)),
+            transcodePath = tempdir().toPath(),
+            fs = FileSystems.getDefault(),
+        )
 
         suspend fun StreamService.start(
             request: PlaybackRequest = client,

@@ -33,6 +33,7 @@ import anystream.models.MetadataId
 import anystream.models.ServerValidation
 import anystream.models.UserMediaState
 import anystream.models.api.CreateSessionResponse
+import anystream.models.api.HistoryEntry
 import anystream.models.api.SearchResponse
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
@@ -40,6 +41,7 @@ import anystream.presentation.account.PasswordResult
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.message
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.library.label
 import anystream.presentation.search.SearchScreenModel
@@ -50,6 +52,7 @@ import anystream.ui.login.SignupScreen
 import anystream.ui.media.LibraryScreen
 import anystream.ui.media.MediaScreen
 import anystream.ui.profile.AccountScreen
+import anystream.ui.profile.HistoryScreen
 import anystream.ui.search.SearchScreen
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
@@ -61,6 +64,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldStartWith
 import kotlinx.coroutines.flow.emptyFlow
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
@@ -482,6 +486,61 @@ class TelevisionTest :
                 screen.advance(1.seconds)
                 screen.focused shouldBe "Show passwords"
                 screen.boundsOf("It is wrong.").run { (height > 0 && bottom <= 540).shouldBeTrue() }
+            }
+        }
+
+        test("history entries are removed one after the other, and all of them only after a question") {
+            val entries = (1..20).map { number ->
+                HistoryEntry(
+                    id = number,
+                    title = "Movie $number",
+                    metadataId = MetadataId("$number").takeIf { number != 2 },
+                    startedAt = Instant.fromEpochSeconds(0),
+                    watched = 5.minutes,
+                )
+            }
+            val opened = mutableListOf<MetadataId>()
+            var isCleared = false
+            var loads = 0
+            var model by mutableStateOf(HistoryScreenModel())
+            model = HistoryScreenModel(
+                entries = entries,
+                hasMore = true,
+                onLoadMore = {
+                    loads++
+                    model = model.copy(hasMore = false)
+                },
+                onDelete = { entry -> model = model.copy(entries = model.entries.orEmpty() - entry) },
+                onDeleteAll = { isCleared = true },
+            )
+            ScreenFixture { HistoryScreen(model, { opened += it }, {}) }.use { screen ->
+                screen.focused shouldStartWith "Movie 1"
+                screen.press(Key.DirectionCenter)
+                opened shouldBe listOf(MetadataId("1"))
+                // Its title is gone.
+                screen.press(Key.DirectionDown)
+                screen.focused shouldStartWith "Movie 2"
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Remove Movie 2 from your history"
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "Remove Movie 3 from your history"
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "Remove Movie 4 from your history"
+                model.entries?.map { it.id } shouldBe listOf(1) + (4..20)
+
+                loads shouldBe 0
+                screen.press(Key.DirectionDown, times = 20)
+                loads shouldBe 1
+                screen.focused shouldBe "Remove Movie 20 from your history"
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "Remove Movie 19 from your history"
+
+                screen.press(Key.DirectionUp, times = 18)
+                screen.focused shouldBe "Clear history"
+                screen.press(Key.DirectionCenter)
+                screen.press(Key.DirectionCenter)
+                isCleared shouldBe false
+                screen.names shouldContain "Clear history"
             }
         }
 

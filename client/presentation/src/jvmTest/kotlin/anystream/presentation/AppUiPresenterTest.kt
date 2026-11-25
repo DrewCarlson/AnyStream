@@ -49,6 +49,8 @@ import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.LoginScreenPresenter
 import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.auth.signup.SignupScreenPresenter
+import anystream.presentation.history.HistoryScreenModel
+import anystream.presentation.history.HistoryScreenPresenter
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.home.HomeScreenPresenter
 import anystream.presentation.library.LibraryScreenPresenter
@@ -177,6 +179,10 @@ class AppUiPresenterTest :
                 val account = models.awaitModel<AppUiModel> { it.screen is AccountScreenModel }
                 account.selectedRoute shouldBe Routes.Profile
                 account.goBack()
+                (profile.screen as ProfileScreenModel).onHistoryClicked()
+                val history = models.awaitModel<AppUiModel> { it.screen is HistoryScreenModel }
+                history.selectedRoute shouldBe Routes.Profile
+                history.goBack()
                 (profile.screen as ProfileScreenModel).onPlaybackSettingsClicked()
                 val settings = models.awaitModel<AppUiModel> { it.screen is PlaybackSettingsScreenModel }
                 settings.selectedRoute shouldBe Routes.Profile
@@ -406,6 +412,7 @@ private fun appUiPresenter(
     return AppUiPresenter(
         client = client,
         accountScreenPresenter = AccountScreenPresenter(client),
+        historyScreenPresenter = HistoryScreenPresenter(client),
         homeScreenPresenter = HomeScreenPresenter(client),
         libraryScreenPresenter = LibraryScreenPresenter(client),
         authScreenPresenter = AuthScreenPresenter(

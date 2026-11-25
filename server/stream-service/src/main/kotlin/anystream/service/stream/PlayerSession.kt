@@ -54,6 +54,7 @@ class PlayerSession internal constructor(
     val tracks: SessionTracks,
     val qualities: SessionQualities,
     internal val mediaFile: MediaFile,
+    internal val recording: PlaybackRecording,
     /** Only for [PlaybackMethod.DIRECT]. */
     val original: OriginalFile? = null,
 ) {

@@ -235,13 +235,14 @@ fun MediaLookupResponse.toDetails(): MediaDetailsModel =
 private fun Instant.toUtcDate(): LocalDate = toLocalDateTime(TimeZone.UTC).date
 
 /** Like "Jan 5, 2024". */
-fun Instant.toDateString(): String {
-    val date = toUtcDate()
-    val month = date.month.name
+fun Instant.toDateString(): String = toUtcDate().toDateString()
+
+internal fun LocalDate.toDateString(): String {
+    val month = month.name
         .lowercase()
         .replaceFirstChar(Char::uppercase)
         .take(3)
-    return "$month ${date.day}, ${date.year}"
+    return "$month $day, $year"
 }
 
 private fun facts(vararg facts: String?): List<String> = facts.filterNot { it.isNullOrBlank() }.map { it.orEmpty() }

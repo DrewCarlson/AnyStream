@@ -1,0 +1,289 @@
+/*
+ * AnyStream
+ * Copyright (C) 2021 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.db
+
+import anystream.db.tables.references.MEDIA_LINK
+import anystream.db.tables.references.MEDIA_LINK_EPISODE
+import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.PLAYBACK_HISTORY
+import anystream.db.tables.references.USER
+import anystream.db.util.fetchCountAsync
+import anystream.di.ServerScope
+import anystream.models.ContentAccess
+import anystream.models.MediaLinkId
+import anystream.models.PlaybackState
+import anystream.models.UserId
+import anystream.models.UserPublic
+import anystream.models.api.HistoryEntry
+import anystream.models.api.HistoryResponse
+import anystream.models.api.PlaybackStats
+import anystream.models.api.TitlePlaybackStats
+import anystream.models.api.UserPlaybackStats
+import anystream.models.isComplete
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.future.await
+import kotlinx.coroutines.reactive.awaitFirstOrNull
+import org.jooq.DSLContext
+import org.jooq.Field
+import org.jooq.impl.DSL.coalesce
+import org.jooq.impl.DSL.count
+import org.jooq.impl.DSL.countDistinct
+import org.jooq.impl.DSL.field
+import org.jooq.impl.DSL.max
+import org.jooq.impl.DSL.noCondition
+import org.jooq.impl.DSL.row
+import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.sum
+import org.jooq.impl.DSL.`val`
+import java.math.BigDecimal
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
+
+private const val STATS_TITLE_LIMIT = 10
+
+/** What users played, also after its title or file is gone. */
+@SingleIn(ServerScope::class)
+@Inject
+class PlaybackHistoryDao(
+    private val db: DSLContext,
+) {
+    /** @return the id of the new entry, null when the title of [state] doesn't exist anymore. */
+    suspend fun insert(
+        state: PlaybackState,
+        startedAt: Instant,
+        watched: Duration,
+        isComplete: Boolean = state.isComplete,
+    ): Int? {
+        // The file can be matched to another title while it is played.
+        val currentId = field(select(MEDIA_LINK.METADATA_ID).from(MEDIA_LINK).where(MEDIA_LINK.ID.eq(state.mediaLinkId)))
+        val title = Title(state.mediaLinkId)
+        return db
+            .insertInto(
+                PLAYBACK_HISTORY,
+                PLAYBACK_HISTORY.USER_ID,
+                PLAYBACK_HISTORY.MEDIA_LINK_ID,
+                PLAYBACK_HISTORY.STARTED_AT,
+                PLAYBACK_HISTORY.WATCHED_MS,
+                PLAYBACK_HISTORY.IS_COMPLETE,
+                PLAYBACK_HISTORY.METADATA_ID,
+                PLAYBACK_HISTORY.SHOW_ID,
+                PLAYBACK_HISTORY.TITLE,
+                PLAYBACK_HISTORY.SHOW_TITLE,
+                PLAYBACK_HISTORY.SEASON,
+                PLAYBACK_HISTORY.EPISODE,
+                PLAYBACK_HISTORY.LAST_EPISODE,
+            ).select(
+                select(
+                    `val`(state.userId, PLAYBACK_HISTORY.USER_ID),
+                    `val`(state.mediaLinkId, PLAYBACK_HISTORY.MEDIA_LINK_ID),
+                    `val`(startedAt, PLAYBACK_HISTORY.STARTED_AT),
+                    `val`(watched.inWholeMilliseconds, PLAYBACK_HISTORY.WATCHED_MS),
+                    `val`(isComplete, PLAYBACK_HISTORY.IS_COMPLETE),
+                    METADATA.ID,
+                    METADATA.ROOT_ID,
+                    title.name,
+                    title.showName,
+                    METADATA.PARENT_INDEX,
+                    METADATA.INDEX,
+                    title.lastEpisode,
+                ).from(METADATA)
+                    .where(METADATA.ID.eq(coalesce(currentId, `val`(state.metadataId, METADATA.ID)))),
+            ).returningResult(PLAYBACK_HISTORY.ID)
+            .awaitFirstOrNull()
+            ?.value1()
+    }
+
+    suspend fun exists(id: Int): Boolean = db.fetchCountAsync(PLAYBACK_HISTORY, PLAYBACK_HISTORY.ID.eq(id)) > 0
+
+    /** @return false when the user has deleted the entry. */
+    suspend fun update(
+        id: Int,
+        watched: Duration,
+        isComplete: Boolean,
+    ): Boolean {
+        return db
+            .update(PLAYBACK_HISTORY)
+            .set(PLAYBACK_HISTORY.WATCHED_MS, watched.inWholeMilliseconds)
+            .set(PLAYBACK_HISTORY.IS_COMPLETE, isComplete)
+            .where(PLAYBACK_HISTORY.ID.eq(id))
+            .awaitFirstOrNull() == 1
+    }
+
+    /**
+     * The history of a user. With limits it doesn't contain titles that are gone, as nobody knows whether they would be visible.
+     *
+     * @param before the id of the last entry of the previous page.
+     */
+    suspend fun find(
+        userId: UserId,
+        access: ContentAccess,
+        limit: Int,
+        before: Int? = null,
+    ): HistoryResponse {
+        val entries = db
+            .select(PLAYBACK_HISTORY, METADATA.ID)
+            .from(PLAYBACK_HISTORY)
+            .leftJoin(METADATA)
+            .on(METADATA.ID.eq(PLAYBACK_HISTORY.METADATA_ID))
+            .where(
+                PLAYBACK_HISTORY.USER_ID.eq(userId),
+                before?.let(PLAYBACK_HISTORY.ID::lt) ?: noCondition(),
+                access.allowsTitle(),
+            ).orderBy(PLAYBACK_HISTORY.ID.desc())
+            .limit(limit + 1)
+            .fetchAsync()
+            .await()
+            .map { (entry, metadataId) ->
+                HistoryEntry(
+                    id = entry.id!!,
+                    title = entry.title,
+                    showTitle = entry.showTitle,
+                    season = entry.season,
+                    episode = entry.episode,
+                    lastEpisode = entry.lastEpisode,
+                    metadataId = metadataId,
+                    showId = entry.showId.takeIf { metadataId != null },
+                    startedAt = entry.startedAt,
+                    watched = entry.watchedMs.milliseconds,
+                    isComplete = entry.isComplete,
+                )
+            }
+        val page = entries.take(limit)
+        return HistoryResponse(
+            page,
+            nextCursor = page
+                .lastOrNull()
+                ?.takeIf { entries.size > limit }
+                ?.id
+                ?.toString(),
+        )
+    }
+
+    /** @return false when the user has no such entry. */
+    suspend fun delete(
+        userId: UserId,
+        id: Int,
+    ): Boolean {
+        return db
+            .deleteFrom(PLAYBACK_HISTORY)
+            .where(PLAYBACK_HISTORY.ID.eq(id), PLAYBACK_HISTORY.USER_ID.eq(userId))
+            .awaitFirstOrNull() == 1
+    }
+
+    suspend fun deleteAll(userId: UserId) {
+        db.deleteFrom(PLAYBACK_HISTORY).where(PLAYBACK_HISTORY.USER_ID.eq(userId)).awaitFirstOrNull()
+    }
+
+    /** What all users started after [since], only for administrators. */
+    suspend fun fetchStats(since: Instant): PlaybackStats {
+        val isRecent = PLAYBACK_HISTORY.STARTED_AT.ge(since)
+        val plays = count()
+        val watched = sum(PLAYBACK_HISTORY.WATCHED_MS)
+        val lastPlayedAt = max(PLAYBACK_HISTORY.STARTED_AT)
+        val users = db
+            .select(USER.ID, USER.USERNAME, USER.DISPLAY_NAME, plays, watched, lastPlayedAt)
+            .from(PLAYBACK_HISTORY)
+            .join(USER)
+            .on(USER.ID.eq(PLAYBACK_HISTORY.USER_ID))
+            .where(isRecent)
+            .groupBy(USER.ID)
+            .orderBy(watched.desc(), USER.ID)
+            .fetchAsync()
+            .await()
+            .map { record ->
+                UserPlaybackStats(
+                    user = UserPublic(record[USER.ID]!!, record[USER.USERNAME]!!, record[USER.DISPLAY_NAME]!!),
+                    plays = record[plays],
+                    watched = record[watched].toDuration(),
+                    lastPlayedAt = record[lastPlayedAt]!!,
+                )
+            }
+        val titleId = coalesce(PLAYBACK_HISTORY.SHOW_ID, PLAYBACK_HISTORY.METADATA_ID)
+        val title = max(coalesce(PLAYBACK_HISTORY.SHOW_TITLE, PLAYBACK_HISTORY.TITLE))
+        val showId = max(PLAYBACK_HISTORY.SHOW_ID)
+        val viewers = countDistinct(PLAYBACK_HISTORY.USER_ID)
+        val titles = db
+            .select(title, showId, plays, viewers, watched)
+            .from(PLAYBACK_HISTORY)
+            .where(isRecent)
+            .groupBy(titleId)
+            .orderBy(watched.desc(), titleId)
+            .limit(STATS_TITLE_LIMIT)
+            .fetchAsync()
+            .await()
+            .map { record ->
+                TitlePlaybackStats(
+                    title = record[title].orEmpty(),
+                    isShow = record[showId] != null,
+                    plays = record[plays],
+                    users = record[viewers],
+                    watched = record[watched].toDuration(),
+                )
+            }
+        return PlaybackStats(
+            plays = users.sumOf(UserPlaybackStats::plays),
+            watched = users.fold(Duration.ZERO) { sum, user -> sum + user.watched },
+            users = users,
+            titles = titles,
+        )
+    }
+}
+
+private fun BigDecimal?.toDuration(): Duration = (this?.toLong() ?: 0).milliseconds
+
+/** The history of a file that was matched to another title belongs to that one. */
+internal suspend fun DSLContext.updateHistoryTitle(mediaLinkId: MediaLinkId) {
+    val title = Title(mediaLinkId)
+    val currentId = select(MEDIA_LINK.METADATA_ID).from(MEDIA_LINK).where(MEDIA_LINK.ID.eq(mediaLinkId))
+    update(PLAYBACK_HISTORY)
+        .set(
+            row(
+                PLAYBACK_HISTORY.METADATA_ID,
+                PLAYBACK_HISTORY.SHOW_ID,
+                PLAYBACK_HISTORY.TITLE,
+                PLAYBACK_HISTORY.SHOW_TITLE,
+                PLAYBACK_HISTORY.SEASON,
+                PLAYBACK_HISTORY.EPISODE,
+                PLAYBACK_HISTORY.LAST_EPISODE,
+            ),
+            select(METADATA.ID, METADATA.ROOT_ID, title.name, title.showName, METADATA.PARENT_INDEX, METADATA.INDEX, title.lastEpisode)
+                .from(METADATA)
+                .where(METADATA.ID.eq(currentId)),
+        ).where(PLAYBACK_HISTORY.MEDIA_LINK_ID.eq(mediaLinkId))
+        .awaitFirstOrNull()
+}
+
+/** What the history copies in a query of [METADATA], for the title in the file [mediaLinkId]. */
+private class Title(
+    mediaLinkId: MediaLinkId,
+) {
+    private val show = METADATA.`as`("show")
+    private val lastEpisodeTitle = METADATA.`as`("last_episode")
+
+    val name: Field<String?> = coalesce(METADATA.TITLE, "")
+    val showName: Field<String?> = field(select(show.TITLE).from(show).where(show.ID.eq(METADATA.ROOT_ID)))
+    val lastEpisode: Field<Int?> = field(
+        select(max(lastEpisodeTitle.INDEX))
+            .from(MEDIA_LINK_EPISODE)
+            .join(lastEpisodeTitle)
+            .on(lastEpisodeTitle.ID.eq(MEDIA_LINK_EPISODE.METADATA_ID))
+            .where(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.eq(mediaLinkId)),
+    )
+}

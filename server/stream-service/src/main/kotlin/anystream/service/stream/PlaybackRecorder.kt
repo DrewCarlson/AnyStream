@@ -1,0 +1,140 @@
+/*
+ * AnyStream
+ * Copyright (C) 2021 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.service.stream
+
+import anystream.db.PlaybackHistoryDao
+import anystream.di.ServerScope
+import anystream.models.PlaybackState
+import anystream.models.isComplete
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import org.jooq.exception.DataAccessException
+import org.slf4j.LoggerFactory
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+
+/** Less isn't worth remembering. */
+private val MIN_WATCHED = 60.seconds
+
+/** Players send their position every 5 seconds, but not while they are paused. */
+private val MAX_UPDATE_INTERVAL = 15.seconds
+
+/** Playing the same file again after a shorter break continues its entry. */
+private val MAX_BREAK = 30.minutes
+
+/** One entry of the history, also while it isn't stored yet. */
+internal class PlaybackRecording(
+    var state: PlaybackState,
+    var updatedAt: Instant,
+) {
+    val startedAt = updatedAt
+    var watched = ZERO
+
+    /** Stays when the user goes back afterwards. */
+    var hasPlayedEnd = false
+
+    val isComplete: Boolean get() = hasPlayedEnd || state.isComplete
+
+    /** Null until it is stored. */
+    var entryId: Int? = null
+
+    /** The user removed it from the history, where it must not come back. */
+    var isDeleted = false
+}
+
+/** Writes the history of all users. Has to be guarded by the caller. */
+@SingleIn(ServerScope::class)
+class PlaybackRecorder(
+    private val historyDao: PlaybackHistoryDao,
+    private val clock: Clock,
+) {
+    @Inject
+    constructor(historyDao: PlaybackHistoryDao) : this(historyDao, Clock.System)
+
+    private val logger = LoggerFactory.getLogger(this::class.java)
+
+    /** Also those that ended a short time ago. */
+    private val recordings = mutableListOf<PlaybackRecording>()
+
+    /**
+     * @param state where the player starts.
+     * @param replaced of the session that the new one replaces, which plays the same file for the same user.
+     * @param inUse of all other sessions.
+     */
+    internal suspend fun start(
+        state: PlaybackState,
+        replaced: PlaybackRecording?,
+        inUse: Collection<PlaybackRecording>,
+    ): PlaybackRecording {
+        val now = clock.now()
+        recordings.removeAll { it !== replaced && it !in inUse && now - it.updatedAt > MAX_BREAK }
+        val recording = replaced
+            ?: (recordings - inUse.toSet())
+                .filter { it.canContinue(state) }
+                .maxByOrNull { it.updatedAt }
+                // What is played after clearing the history is a new entry.
+                ?.takeIf { previous -> previous.entryId?.let { historyDao.exists(it) } ?: true }
+            ?: PlaybackRecording(state, now).also(recordings::add)
+        recording.state = state
+        recording.updatedAt = now
+        return recording
+    }
+
+    /** What was watched to the end is a new entry when it is played again. */
+    private fun PlaybackRecording.canContinue(next: PlaybackState): Boolean =
+        state.userId == next.userId && state.mediaLinkId == next.mediaLinkId && !isComplete
+
+    /** @param state with the current position of the player. */
+    internal suspend fun update(
+        recording: PlaybackRecording,
+        state: PlaybackState,
+    ) {
+        val now = clock.now()
+        // The position moves faster than the time after seeking or at a higher speed, and slower after a pause.
+        val elapsed = (now - recording.updatedAt).coerceIn(ZERO, MAX_UPDATE_INTERVAL)
+        val watched = (state.position - recording.state.position).coerceIn(ZERO, elapsed)
+        recording.watched += watched
+        // Only seeking to the end and back doesn't finish it.
+        if (recording.state.isComplete && state.isComplete && watched > ZERO) recording.hasPlayedEnd = true
+        recording.state = state
+        recording.updatedAt = now
+        if (recording.watched < MIN_WATCHED || recording.isDeleted) return
+        try {
+            // Without its id, the entry would be added again.
+            withContext(NonCancellable) { store(recording) }
+        } catch (e: DataAccessException) {
+            // The next position tries it again.
+            logger.error("Failed to store the history of file '${state.mediaLinkId}'", e)
+        }
+    }
+
+    private suspend fun store(recording: PlaybackRecording) {
+        val id = recording.entryId
+        if (id == null) {
+            recording.entryId = historyDao.insert(recording.state, recording.startedAt, recording.watched, recording.isComplete)
+        } else {
+            recording.isDeleted = !historyDao.update(id, recording.watched, recording.isComplete)
+        }
+    }
+}

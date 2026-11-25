@@ -83,6 +83,10 @@ sealed class Routes {
         override val path: String = "settings/account"
     }
 
+    data object History : Routes() {
+        override val path: String = "history"
+    }
+
     data object PlaybackSettings : Routes() {
         override val path: String = "settings/playback"
     }
@@ -99,6 +103,7 @@ sealed class Routes {
 
                 Account,
                 is Details,
+                History,
                 Home,
                 is Library,
                 PairingScanner,

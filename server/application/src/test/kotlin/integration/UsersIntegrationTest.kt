@@ -574,12 +574,6 @@ private suspend fun IntegrationTestScope.login(
         setBody(CreateSessionBody(username, password))
     }
 
-private suspend fun IntegrationTestScope.currentUserId(session: String): UserId =
-    client
-        .get("/api/users/session") { withSession(session) }
-        .body<CreateSessionResponse.Success>()
-        .user.id
-
 private suspend fun IntegrationTestScope.sessionStatus(session: String): HttpStatusCode =
     client.get("/api/users/session") { withSession(session) }.status
 

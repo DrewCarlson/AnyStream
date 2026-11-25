@@ -69,6 +69,7 @@ class StreamService(
     private val mediaFileProbe: MediaFileProbe,
     private val transcodeSessionManager: TranscodeSessionManager,
     private val subtitleExtractor: SubtitleExtractor,
+    private val recorder: PlaybackRecorder,
     @param:Named(TRANSCODE_PATH)
     private val transcodePath: Path,
     private val fs: FileSystem,
@@ -186,9 +187,10 @@ class StreamService(
         logger.debug("Playing {} as {}, reasons: {}", file, method, reasons)
         val session = stateLock.withLock {
             // Every session of a user and file has the same state id, so only one row is stored.
-            val previous = request.replaces
+            val replaced = request.replaces
                 ?.let(sessions::get)
-                ?.takeIf { it.state.userId == userId && it.state.mediaLinkId == mediaLinkId && it.watchedChange != null }
+                ?.takeIf { it.state.userId == userId && it.state.mediaLinkId == mediaLinkId }
+            val previous = replaced?.takeIf { it.watchedChange != null }
             val stored = previous?.state
                 ?: queries.fetchPlaybackState(mediaLinkId, userId)
                 ?: findActiveState(mediaLinkId, userId)
@@ -204,10 +206,11 @@ class StreamService(
                     createdAt = Clock.System.now(),
                     updatedAt = Clock.System.now(),
                 )
+            // What was watched to the end starts over.
+            val initialState = if (state.isComplete) state.copy(position = ZERO) else state
             PlayerSession(
                 id = PlaybackSessionId(ObjectId.next()),
-                // What was watched to the end starts over.
-                initialState = if (state.isComplete) state.copy(position = ZERO) else state,
+                initialState = initialState,
                 permissions = permissions,
                 method = method,
                 reasons = reasons,
@@ -218,6 +221,11 @@ class StreamService(
                 tracks = tracks,
                 qualities = qualities,
                 mediaFile = MediaFile(file, info, titleId, detectedMarkers),
+                recording = recorder.start(
+                    state = initialState,
+                    replaced = replaced?.recording,
+                    inUse = (activeSessions() - setOfNotNull(replaced)).map(PlayerSession::recording),
+                ),
                 original = original,
             ).also {
                 it.watchedChange = previous?.watchedChange
@@ -392,6 +400,7 @@ class StreamService(
             if (!isSessionActive(session) || position == session.state.position) return
             session.state = session.state.copy(position = position, updatedAt = Clock.System.now())
             if (!isForgotten(session)) storePosition(session.state, position)
+            recorder.update(session.recording, session.state)
         }
     }
 
