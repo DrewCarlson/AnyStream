@@ -27,6 +27,7 @@ import anystream.models.api.HomeResponse
 import anystream.models.api.NextUp
 import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
+import anystream.models.api.WatchlistItem
 import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -74,6 +75,8 @@ class HomeRoutes(
         val recentlyAddedMovies = queries.findRecentlyAddedMovies(20, access)
         val recentlyAddedTvShows = queries.findRecentlyAddedTv(20, access)
 
+        val watchlist = queries.findWatchlist(userId, access)
+
         /*// Popular movies
         val (popularMoviesMap, popularTvShows) = loadPopularMovies(
             queries,
@@ -82,8 +85,9 @@ class HomeRoutes(
         )*/
 
         val episodes = currentlyWatching.tvShows.values.map { (episode, _) -> episode } + watching.nextUp.map { it.upNext.episode }
-        val movies = currentlyWatching.movies.values + recentlyAddedMovies.keys
-        val shows = currentlyWatching.tvShows.values.map { (_, show) -> show } + watching.nextUp.map(NextUp::show) + recentlyAddedTvShows
+        val movies = currentlyWatching.movies.values + recentlyAddedMovies.keys + watchlist.mapNotNull(WatchlistItem::movie)
+        val shows = currentlyWatching.tvShows.values.map { (_, show) -> show } + watching.nextUp.map(NextUp::show) +
+            recentlyAddedTvShows + watchlist.mapNotNull(WatchlistItem::tvShow)
         val userStates = userMediaStateQueries.findStates(
             userId = userId,
             access = access,
@@ -105,6 +109,7 @@ class HomeRoutes(
                 ),
                 nextUp = watching.nextUp,
                 userStates = userStates,
+                watchlist = watchlist,
             ),
         )
     }

@@ -21,6 +21,7 @@ import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.TagId
+import anystream.models.UserListId
 import dev.drewhamilton.poko.Poko
 
 sealed class Routes {
@@ -71,8 +72,20 @@ sealed class Routes {
 
     data class Player(
         val mediaLinkId: MediaLinkId,
+        /** What goes on after it, else the next episode does. */
+        val playlistId: UserListId? = null,
     ) : Routes() {
         override val path: String = "player/${mediaLinkId.value}"
+    }
+
+    data object Playlists : Routes() {
+        override val path: String = "playlists"
+    }
+
+    data class Playlist(
+        val playlistId: UserListId,
+    ) : Routes() {
+        override val path: String = "playlists/$playlistId"
     }
 
     data object Profile : Routes() {
@@ -110,6 +123,8 @@ sealed class Routes {
                 is Person,
                 PlaybackSettings,
                 is Player,
+                is Playlist,
+                Playlists,
                 Profile,
                 Search,
                 -> false

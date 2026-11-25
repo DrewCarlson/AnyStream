@@ -21,10 +21,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
-import anystream.models.api.UpNext
 import anystream.presentation.player.NEXT_EPISODE_COUNTDOWN
 import anystream.presentation.player.NextEpisodeOffer
-import anystream.presentation.player.title
+import anystream.presentation.player.PlayNext
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
@@ -33,7 +32,7 @@ import org.jetbrains.compose.web.dom.*
 @Composable
 fun NextEpisodePrompt(
     offer: NextEpisodeOffer,
-    next: UpNext,
+    next: PlayNext,
     canCountDown: Boolean,
     isInMiniMode: Boolean,
     onPlay: () -> Unit,
@@ -50,7 +49,7 @@ fun NextEpisodePrompt(
     Div({
         classes(if (isInMiniMode) "position-fixed" else "position-absolute", "end-0", "rounded", "shadow", "text-white", "mx-3", "p-3")
         attr("role", "region")
-        attr("aria-label", "Next episode")
+        attr("aria-label", "Next ${next.kind}")
         style {
             // Above the controls, also while they are hidden, so it doesn't move away from the mouse.
             property("bottom", if (isInMiniMode) "132px" else "calc(var(--as-player-controls) + 16px)")
@@ -65,7 +64,7 @@ fun NextEpisodePrompt(
             classes("small", "opacity-75")
             // Screen readers would read every second.
             attr("aria-hidden", "true")
-        }) { Text(if (secondsLeft == null) "Next episode" else "Next episode in $secondsLeft s") }
+        }) { Text(if (secondsLeft == null) "Next ${next.kind}" else "Next ${next.kind} in $secondsLeft s") }
         Div({
             classes("fw-bold", "text-truncate")
             title(next.title)
@@ -75,7 +74,7 @@ fun NextEpisodePrompt(
             classes("visually-hidden")
             attr("role", "status")
         }) {
-            Text(if (secondsLeft == null) "Next episode: ${next.title}" else "${next.title} starts in $NEXT_EPISODE_COUNTDOWN seconds")
+            Text(if (secondsLeft == null) "Next ${next.kind}: ${next.title}" else "${next.title} starts in $NEXT_EPISODE_COUNTDOWN seconds")
         }
         Div({
             classes("d-flex", "mt-2")
@@ -96,9 +95,9 @@ fun NextEpisodePrompt(
 /** Keeps its place without an [episode], so the other controls don't move. */
 @Composable
 fun EpisodeSkipButton(
-    episode: UpNext?,
+    episode: PlayNext?,
     isNext: Boolean,
-    onPlay: (UpNext) -> Unit,
+    onPlay: (PlayNext) -> Unit,
 ) {
     Button({
         classes("as-player-button", "is-episode")
@@ -108,7 +107,7 @@ fun EpisodeSkipButton(
             classes("invisible")
             disabled()
         } else {
-            val label = "${if (isNext) "Next" else "Previous"} episode: ${episode.title}"
+            val label = "${if (isNext) "Next" else "Previous"} ${episode.kind}: ${episode.title}"
             title("$label (${if (isNext) "N" else "P"})")
             attr("aria-label", label)
             onClick { onPlay(episode) }

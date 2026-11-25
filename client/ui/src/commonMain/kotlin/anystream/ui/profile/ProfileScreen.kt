@@ -95,6 +95,11 @@ fun ProfileScreen(
             onClick = model.onHistoryClicked,
         )
         ProfileOption(
+            label = "Playlists",
+            icon = Res.drawable.ic_menu,
+            onClick = model.onPlaylistsClicked,
+        )
+        ProfileOption(
             label = "Playback",
             icon = Res.drawable.ic_curved_settings,
             onClick = model.onPlaybackSettingsClicked,

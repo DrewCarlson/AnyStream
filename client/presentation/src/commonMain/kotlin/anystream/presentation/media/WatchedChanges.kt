@@ -91,6 +91,7 @@ class WatchedChanges(
         try {
             when (val change = entry.change) {
                 is MediaCardAction.SetWatched -> client.library.setWatched(change.metadataId, change.isWatched)
+                is MediaCardAction.SetInWatchlist -> client.library.setInWatchlist(change.metadataId, change.isInWatchlist)
                 is MediaCardAction.RemoveFromWatching -> client.library.removeFromWatching(change.metadataId)
             }
             entry.revision = revision + 1
@@ -102,8 +103,16 @@ class WatchedChanges(
         if (entries.all { it.revision != null }) settledRevision = revision
     }
 
-    /** What isn't contained in something that was loaded at [revision]. */
-    internal fun since(revision: Int): List<Entry> = entries.filter { entry -> entry.revision.let { it == null || it > revision } }
+    /** What was watched or forgotten and isn't contained in something that was loaded at [revision]. */
+    internal fun since(revision: Int): List<Entry> = allSince(revision).filter { it.change !is MediaCardAction.SetInWatchlist }
+
+    /** Like [since], whether titles were added to the watchlist or removed. */
+    internal fun watchlistSince(revision: Int): Map<MetadataId, Boolean> =
+        allSince(revision)
+            .mapNotNull { it.change as? MediaCardAction.SetInWatchlist }
+            .associate { it.metadataId to it.isInWatchlist }
+
+    private fun allSince(revision: Int): List<Entry> = entries.filter { entry -> entry.revision.let { it == null || it > revision } }
 }
 
 internal val List<WatchedChanges.Entry>.changedIds: Set<MetadataId>
@@ -130,10 +139,13 @@ internal fun WatchedChanges.Entry.applyTo(state: UserMediaState): UserMediaState
         }
 
         is MediaCardAction.RemoveFromWatching -> state.copy(progress = null)
+
+        is MediaCardAction.SetInWatchlist -> state
     }
 
 private val MediaCardAction.Change.failureMessage: String
     get() = when (this) {
         is MediaCardAction.SetWatched -> if (isWatched) "Couldn't mark as watched." else "Couldn't mark as unwatched."
+        is MediaCardAction.SetInWatchlist -> "Couldn't ${if (isInWatchlist) "add it to" else "remove it from"} your watchlist."
         is MediaCardAction.RemoveFromWatching -> "Couldn't remove it."
     }

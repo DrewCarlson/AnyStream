@@ -41,8 +41,10 @@ class AdjacentEpisodesTest :
                 nextPlayable = UpNext(episode(2, 1), link(episode(2, 1)).id),
             )
             FakeServer().client().library.findAdjacentEpisodes(metadata) shouldBe
-                AdjacentEpisodes(metadata.previousPlayable, metadata.nextPlayable)
-            metadata.nextPlayable?.title shouldBe "S2 E1 · Episode 1"
+                AdjacentEpisodes(
+                    previous = PlayNext(link(episode(1, 1)).id, "S1 E1 · Episode 1"),
+                    next = PlayNext(link(episode(2, 1)).id, "S2 E1 · Episode 1"),
+                )
         }
 
         test("older servers are asked for the files") {
@@ -56,7 +58,8 @@ class AdjacentEpisodesTest :
             respond(EpisodeResponse(next, show("show"), listOf(link(next))))
             respond(EpisodeResponse(previous, show("show"), listOf(link(previous, descriptor = Descriptor.SUBTITLE))))
             val metadata = EpisodeResponse(episode(1, 2), show("show"), previousEpisode = previous, nextEpisode = next)
-            server.client().library.findAdjacentEpisodes(metadata) shouldBe AdjacentEpisodes(next = UpNext(next, link(next).id))
+            server.client().library.findAdjacentEpisodes(metadata) shouldBe
+                AdjacentEpisodes(next = PlayNext(link(next).id, "S1 E3 · Episode 3"))
         }
 
         test("nothing is offered when the lookup fails") {

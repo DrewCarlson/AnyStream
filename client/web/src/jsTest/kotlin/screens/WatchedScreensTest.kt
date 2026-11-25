@@ -41,6 +41,7 @@ import anystream.models.api.RecentlyAdded
 import anystream.models.api.SearchResponse
 import anystream.models.api.TvShowResponse
 import anystream.models.api.TvShowsResponse
+import anystream.models.api.WatchlistItem
 import anystream.presentation.home.HomeScreenPresenter
 import anystream.presentation.home.HomeScreenProps
 import anystream.presentation.media.MediaScreenPresenter
@@ -158,6 +159,66 @@ class WatchedScreensTest {
 
     @Test
     fun aChangeInALibraryStaysWhenItCannotBeLoadedAgain() = checkLibrary(canReload = false)
+
+    @Test
+    fun aTitleIsRemovedFromTheWatchlistOnHome() =
+        runTest {
+            val home = HomeResponse(
+                currentlyWatching = CurrentlyWatching(emptyList(), emptyMap(), emptyMap(), emptyList()),
+                recentlyAdded = RecentlyAdded(emptyMap(), listOf(show)),
+                popular = Popular(emptyMap(), emptyList()),
+                userStates = states,
+                watchlist = listOf(WatchlistItem(tvShow = show)),
+            )
+            server.bodies["/api/library"] = "[]"
+            server.bodies["/api/home"] = json.encodeToString(home)
+            val presenter = HomeScreenPresenter(server.client)
+            val props = HomeScreenProps(WatchedChanges(server.client, MainScope()))
+            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { HomeScreen(presenter.model(props)) } }
+            waitUntil { root.all(".as-poster-menu").size == 2 }
+            settle()
+
+            suspend fun remove() {
+                root.all(".as-poster-menu").first().click()
+                waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+                root.all("[role=menuitem]").first { it.textContent == "Remove from watchlist" }.click()
+            }
+            server.beforeChange = { error("offline") }
+            remove()
+            waitUntil { "Couldn't remove it from your watchlist" in root.textContent!! }
+            assertTrue("Couldn't remove it from your watchlist" in root.textContent!!)
+            assertEquals(2, root.all(".as-poster-menu").size)
+
+            server.beforeChange = {}
+            server.bodies.remove("/api/home")
+            remove()
+            waitUntil { root.all(".as-poster-menu").size == 1 }
+            assertEquals(1, root.all(".as-poster-menu").size)
+            assertTrue("DELETE /api/watchlist/show" in server.requests)
+        }
+
+    @Test
+    fun aTitleIsAddedToTheWatchlist() =
+        runTest {
+            fun answer(isListed: Boolean) {
+                server.bodies["/api/media/show"] =
+                    json.encodeToString<MediaLookupResponse>(TvShowResponse(show, emptyList(), inWatchlist = isListed))
+            }
+            answer(false)
+            val presenter = MediaScreenPresenter(server.client)
+            val props = MediaScreenProps(show.id, WatchedChanges(server.client, MainScope()))
+            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { MediaScreen(presenter.model(props)) } }
+
+            fun button() = root.all(".as-media-actions button").firstOrNull { "watchlist" in it.textContent!! }
+            waitUntil { button() != null }
+            assertEquals("Add to watchlist", button()?.textContent)
+            answer(true)
+            button()!!.click()
+            waitUntil { button()?.textContent == "In watchlist" }
+            settle()
+            assertEquals("In watchlist", button()?.textContent)
+            assertTrue("PUT /api/watchlist/show" in server.requests)
+        }
 
     @Test
     fun detailsShowWhatTheServerKnows() =

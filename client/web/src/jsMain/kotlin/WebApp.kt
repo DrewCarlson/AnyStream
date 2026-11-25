@@ -36,6 +36,7 @@ import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.TagId
+import anystream.models.UserListId
 import anystream.models.api.Notification
 import anystream.models.api.OperationStateView
 import anystream.presentation.app.AppProps
@@ -43,9 +44,13 @@ import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.playlist.PlaylistScreenModel
+import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.routing.Routes
 import anystream.routing.WebRouter
 import anystream.screens.*
+import anystream.screens.PlaylistScreen
+import anystream.screens.PlaylistsScreen
 import anystream.screens.admin.SystemSettingsScreen
 import anystream.screens.settings.SettingsScreen
 import anystream.state.LocalMediaImageVersions
@@ -71,7 +76,24 @@ class StartOver(
 val playerStartOver = MutableStateFlow<StartOver?>(null)
 
 fun startOver(mediaLinkId: MediaLinkId) {
+    playerPlaylist.value = null
     playerStartOver.value = StartOver(mediaLinkId)
+    playerMediaLinkId.value = mediaLinkId
+}
+
+/** The playlist that goes on after [mediaLinkId]. */
+class PlayedPlaylist(
+    val mediaLinkId: MediaLinkId,
+    val playlistId: UserListId,
+)
+
+val playerPlaylist = MutableStateFlow<PlayedPlaylist?>(null)
+
+fun playFromPlaylist(
+    mediaLinkId: MediaLinkId,
+    playlistId: UserListId,
+) {
+    playerPlaylist.value = PlayedPlaylist(mediaLinkId, playlistId)
     playerMediaLinkId.value = mediaLinkId
 }
 
@@ -220,6 +242,11 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                 string { id -> currentRoute = Routes.Details(MetadataId(id)) }
                 noMatch { redirect("/home") }
             }
+            route("playlists") {
+                isWebExclusiveRoute = false
+                string { id -> currentRoute = Routes.Playlist(UserListId(id)) }
+                noMatch { currentRoute = Routes.Playlists }
+            }
             route("person") {
                 string { id ->
                     isWebExclusiveRoute = true
@@ -255,6 +282,14 @@ private fun ContentContainer(appGraph: JsAppGraph) {
 
                     is MediaScreenModel -> {
                         MediaScreen(screenModel)
+                    }
+
+                    is PlaylistsScreenModel -> {
+                        PlaylistsScreen(screenModel)
+                    }
+
+                    is PlaylistScreenModel -> {
+                        PlaylistScreen(screenModel)
                     }
 
                     else -> {}

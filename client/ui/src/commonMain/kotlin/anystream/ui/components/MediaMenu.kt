@@ -20,6 +20,7 @@ package anystream.ui.components
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -28,9 +29,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.VerticalAlignBottom
+import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -50,13 +57,14 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
+import anystream.presentation.media.PlaylistEdit
 import anystream.ui.util.menuKeys
 import anystream.ui.util.takesFocus
 
 @Composable
 internal fun BottomSheet(
     onDismiss: () -> Unit,
-    content: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -84,6 +92,7 @@ internal fun MediaMenu(
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
     onChange: (MediaCardAction.Change) -> Unit,
+    onEditPlaylist: (MediaCardAction.EditPlaylist) -> Unit = {},
 ) {
     if (card == null) return
     BottomSheet(onDismiss) {
@@ -117,6 +126,7 @@ internal fun MediaMenu(
                         is MediaCardAction.Play -> onPlayClick(action.mediaLinkId)
                         is MediaCardAction.Open -> onMetadataClick(action.metadataId)
                         is MediaCardAction.Change -> onChange(action)
+                        is MediaCardAction.EditPlaylist -> onEditPlaylist(action)
                     }
                 },
                 modifier = Modifier.takesFocus(index == 0),
@@ -124,6 +134,15 @@ internal fun MediaMenu(
         }
     }
 }
+
+private val PlaylistEdit.icon: ImageVector
+    get() = when (this) {
+        PlaylistEdit.MOVE_UP -> Icons.Default.KeyboardArrowUp
+        PlaylistEdit.MOVE_DOWN -> Icons.Default.KeyboardArrowDown
+        PlaylistEdit.MOVE_TO_TOP -> Icons.Default.VerticalAlignTop
+        PlaylistEdit.MOVE_TO_END -> Icons.Default.VerticalAlignBottom
+        PlaylistEdit.REMOVE -> Icons.Default.Close
+    }
 
 @Composable
 private fun MenuRow(
@@ -145,7 +164,9 @@ private fun MenuRow(
                 is MediaCardAction.Play -> Icons.Default.PlayArrow
                 is MediaCardAction.Open -> Icons.AutoMirrored.Filled.ArrowForward
                 is MediaCardAction.SetWatched -> if (action.isWatched) Icons.Default.Check else Icons.Default.VisibilityOff
+                is MediaCardAction.SetInWatchlist -> if (action.isInWatchlist) Icons.Default.Add else Icons.Default.Close
                 is MediaCardAction.RemoveFromWatching -> Icons.Default.Close
+                is MediaCardAction.EditPlaylist -> action.edit.icon
             },
             contentDescription = null,
             tint = SecondaryLabelColor,

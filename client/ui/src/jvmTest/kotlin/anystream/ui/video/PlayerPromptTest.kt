@@ -28,11 +28,9 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import anystream.client.SkipMode
-import anystream.models.Episode
 import anystream.models.MediaLinkId
-import anystream.models.MetadataId
-import anystream.models.api.UpNext
 import anystream.presentation.player.NextEpisodeOffer
+import anystream.presentation.player.PlayNext
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.Dispatchers
@@ -44,21 +42,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
-private val next = UpNext(
-    episode = Episode(
-        id = MetadataId("next"),
-        showId = MetadataId("show"),
-        seasonId = MetadataId("season"),
-        name = "The Second One",
-        tmdbId = 2,
-        overview = "",
-        airDate = null,
-        number = 2,
-        seasonNumber = 1,
-        tmdbRating = null,
-    ),
-    mediaLinkId = MediaLinkId("next"),
-)
+private val next = PlayNext(MediaLinkId("next"), "S1 E2 · The Second One")
 
 /** Scenes must be used by one thread at a time. */
 private val dispatcher = Dispatchers.Default.limitedParallelism(1)

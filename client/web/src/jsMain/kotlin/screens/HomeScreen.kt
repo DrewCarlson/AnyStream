@@ -23,8 +23,10 @@ import anystream.components.*
 import anystream.models.*
 import anystream.models.api.CurrentlyWatching
 import anystream.models.api.NextUp
+import anystream.models.api.WatchlistItem
 import anystream.playerMediaLinkId
 import anystream.presentation.home.HomeScreenModel
+import anystream.presentation.media.MediaCardAction
 import anystream.state.PlaybackEndEffect
 import anystream.state.WatchStates
 import anystream.state.rememberWatchStates
@@ -66,6 +68,11 @@ private fun HomeContent(model: HomeScreenModel.Loaded) {
     var loads by remember { mutableStateOf(0) }
     LaunchedEffect(model.isRefreshing) {
         if (!model.isRefreshing && model.message == null) loads++
+    }
+    val toaster = LocalToaster.current
+    LaunchedEffect(model.message) {
+        val message = model.message ?: return@LaunchedEffect
+        toaster.show(message.removeSuffix("."), ToastLevel.Error, "Check your connection and try again.")
         model.onMessageShown()
     }
     val states = rememberWatchStates(model.userStates, load = loads, onChanged = model.onRefresh)
@@ -75,6 +82,7 @@ private fun HomeContent(model: HomeScreenModel.Loaded) {
         H1({ classes("visually-hidden") }) { Text("Home") }
         ContinueWatching(model.currentlyWatching, states, menu)
         NextUp(model.nextUp, states, menu)
+        Watchlist(model.watchlist, states, menu) { model.onChange(MediaCardAction.SetInWatchlist(it, false)) }
         Movies("Recently added movies", model.recentlyAdded.movies, states, menu)
         Shows("Recently added TV", model.recentlyAdded.tvShows, states, menu)
         Movies("Popular movies", model.popular.movies, states, menu)
@@ -180,6 +188,20 @@ private fun EpisodeCard(
 }
 
 @Composable
+private fun Watchlist(
+    items: List<WatchlistItem>,
+    states: WatchStates,
+    menu: ContextMenuState,
+    onRemove: (MetadataId) -> Unit,
+) {
+    MediaShelf("Watchlist", items, key = { it.metadataId.toString() }) { item ->
+        fun removal(id: MetadataId) = listOf(ContextMenuItem.action("Remove from watchlist", icon = "bi-bookmark-x") { onRemove(id) })
+        item.movie?.let { MovieCard(it, item.mediaLinkId, states, menu, removal(it.id)) }
+        item.tvShow?.let { ShowCard(it, states, menu, removal(it.id)) }
+    }
+}
+
+@Composable
 private fun Movies(
     title: String,
     movies: Map<Movie, MediaLink?>,
@@ -187,17 +209,28 @@ private fun Movies(
     menu: ContextMenuState,
 ) {
     MediaShelf(title, movies.toList(), key = { it.first.id.value }) { (movie, link) ->
-        PosterCard(
-            title = movie.title,
-            url = "/media/${movie.id}",
-            images = listOf(CardImage(movie.id)),
-            menu = menu,
-            subtitle = movie.releaseYear,
-            state = states[movie.id],
-            onPlay = link?.let { { playerMediaLinkId.value = it.id } },
-            menuItems = states.cardMenu(movie.id, movie.title),
-        )
+        MovieCard(movie, link?.id, states, menu)
     }
+}
+
+@Composable
+private fun MovieCard(
+    movie: Movie,
+    mediaLinkId: MediaLinkId?,
+    states: WatchStates,
+    menu: ContextMenuState,
+    menuItems: List<ContextMenuItem> = emptyList(),
+) {
+    PosterCard(
+        title = movie.title,
+        url = "/media/${movie.id}",
+        images = listOf(CardImage(movie.id)),
+        menu = menu,
+        subtitle = movie.releaseYear,
+        state = states[movie.id],
+        onPlay = mediaLinkId?.let { { playerMediaLinkId.value = it } },
+        menuItems = states.cardMenu(movie.id, movie.title) + menuItems,
+    )
 }
 
 @Composable
@@ -208,16 +241,26 @@ private fun Shows(
     menu: ContextMenuState,
 ) {
     MediaShelf(title, shows, key = { it.id.value }) { show ->
-        PosterCard(
-            title = show.name,
-            url = "/media/${show.id}",
-            images = listOf(CardImage(show.id)),
-            menu = menu,
-            subtitle = show.releaseYear,
-            state = states[show.id],
-            menuItems = states.cardMenu(show.id, show.name),
-        )
+        ShowCard(show, states, menu)
     }
+}
+
+@Composable
+private fun ShowCard(
+    show: TvShow,
+    states: WatchStates,
+    menu: ContextMenuState,
+    menuItems: List<ContextMenuItem> = emptyList(),
+) {
+    PosterCard(
+        title = show.name,
+        url = "/media/${show.id}",
+        images = listOf(CardImage(show.id)),
+        menu = menu,
+        subtitle = show.releaseYear,
+        state = states[show.id],
+        menuItems = states.cardMenu(show.id, show.name) + menuItems,
+    )
 }
 
 /** Null for an unknown runtime. */

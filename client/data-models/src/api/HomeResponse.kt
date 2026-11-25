@@ -31,6 +31,8 @@ class HomeResponse(
     val nextUp: List<NextUp> = emptyList(),
     /** Of the user who asked, for every title in this response. Empty for older servers. */
     val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
+    /** What the user wants to watch, last added first. */
+    val watchlist: List<WatchlistItem> = emptyList(),
 )
 
 @Serializable
@@ -61,3 +63,15 @@ class NextUp(
     val show: TvShow,
     val upNext: UpNext,
 )
+
+/** Either a movie or a show. */
+@Poko
+@Serializable
+class WatchlistItem(
+    val movie: Movie? = null,
+    val tvShow: TvShow? = null,
+    /** To play the [movie], null while it has no file. */
+    val mediaLinkId: MediaLinkId? = null,
+) {
+    val metadataId: MetadataId? get() = movie?.id ?: tvShow?.id
+}

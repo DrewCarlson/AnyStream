@@ -132,6 +132,7 @@ private fun MediaDetailsPage(
         panel?.scrollIntoView()
     }
     val filesResponse = if (hasEpisodes) season else response
+    model.playlistPicker?.let { PlaylistPicker(it) }
     Div({ classes("as-media-page") }) {
         Div({
             classes("as-media-backdrop")
@@ -144,6 +145,9 @@ private fun MediaDetailsPage(
             play = play,
             isWatched = states[id]?.isWatched == true,
             onWatchedChange = { onWatchedChange(id, details.title, it) },
+            isInWatchlist = model.isInWatchlist,
+            onWatchlistChange = model.onSetInWatchlist,
+            onAddToPlaylist = model.onAddToPlaylist,
             options = model.menuOptions,
             onFiles = ::openFiles,
         )

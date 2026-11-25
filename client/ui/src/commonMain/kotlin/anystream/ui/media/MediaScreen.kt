@@ -50,6 +50,7 @@ import anystream.presentation.model.MenuOptionModel
 import anystream.ui.components.BackButton
 import anystream.ui.components.StatusScreen
 import anystream.ui.components.navigationBarHeight
+import anystream.ui.playlist.PlaylistPicker
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.keepsFocus
@@ -151,6 +152,7 @@ private fun MediaDetails(
         Unit
     }
 
+    model.playlistPicker?.let { PlaylistPicker(it) }
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()

@@ -53,6 +53,7 @@ import anystream.client.AnyStreamClient
 import anystream.client.SkipMode
 import anystream.models.MediaItem
 import anystream.models.MediaLinkId
+import anystream.models.UserListId
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
@@ -63,6 +64,7 @@ import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
 import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.player.findAdjacentEpisodes
+import anystream.presentation.player.findAdjacentTitles
 import anystream.ui.LocalAppGraph
 import anystream.ui.util.EnableFullscreen
 import anystream.ui.util.PLAYER_CONTROLS_VISIBILITY
@@ -97,8 +99,12 @@ internal fun VideoPlayer(
         val images = client.asImageProvider()
         PlayerViewModel(
             playerHandle = appGraph.playerHandle(),
-            loadMedia = client::loadPlayedMedia,
+            loadMedia = { client.loadPlayedMedia(it, model.playlistId) },
             findArtworkUrl = { images.url("poster", it.rootMetadataId ?: it.mediaId, ARTWORK_WIDTH) },
+            // The user can change a playlist meanwhile.
+            reloadEpisodes = model.playlistId?.let { playlistId ->
+                { id, media -> client.playlists.findAdjacentTitles(playlistId, id, media.item?.mediaId, media.episodes) }
+            },
         )
     }
     val playerHandle = playerViewModel.playerHandle
@@ -484,13 +490,21 @@ internal fun PlayerScreen(
 private val PlayerHandle.State.isActive: Boolean
     get() = this == PlayerHandle.State.BUFFERING || this == PlayerHandle.State.READY
 
-private fun AnyStreamClient.loadPlayedMedia(mediaLinkId: MediaLinkId): Flow<PlayedMedia> =
+private fun AnyStreamClient.loadPlayedMedia(
+    mediaLinkId: MediaLinkId,
+    playlistId: UserListId?,
+): Flow<PlayedMedia> =
     flow {
         val metadata = fetchOrNull { library.findMediaLink(mediaLinkId).metadata }
         val media = PlayedMedia(metadata?.toPlayedItem())
         emit(media)
-        // Needs more requests with older servers.
-        emit(media.copy(episodes = library.findAdjacentEpisodes(metadata)))
+        val episodes = if (playlistId == null) {
+            // Needs more requests with older servers.
+            library.findAdjacentEpisodes(metadata)
+        } else {
+            playlists.findAdjacentTitles(playlistId, mediaLinkId, media.item?.mediaId)
+        }
+        emit(media.copy(episodes = episodes))
     }
 
 /** Playback works without these details. */

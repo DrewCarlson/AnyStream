@@ -24,6 +24,7 @@ import anystream.client.api.ImagesApiClient
 import anystream.client.api.LibraryApiClient
 import anystream.client.api.MetadataRefreshApiClient
 import anystream.client.api.NotificationsClient
+import anystream.client.api.PlaylistsApiClient
 import anystream.client.api.SettingsApiClient
 import anystream.client.api.StreamApiClient
 import anystream.client.api.TorrentsApiClient
@@ -60,6 +61,7 @@ class AnyStreamClient(
     val torrents = TorrentsApiClient(core = core)
     val images = ImagesApiClient(core = core)
     val library = LibraryApiClient(core = core, dataStore = dataStore)
+    val playlists = PlaylistsApiClient(core = core)
     val metadataRefresh = MetadataRefreshApiClient(core = core)
     val settings = SettingsApiClient(core = core)
     val activity = ActivityApiClient(core = core)

@@ -24,6 +24,7 @@ import anystream.models.api.CurrentlyWatching
 import anystream.models.api.NextUp
 import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
+import anystream.models.api.WatchlistItem
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
@@ -37,6 +38,7 @@ sealed interface HomeScreenModel : ScreenModel {
         val recentlyAdded: RecentlyAdded,
         val popular: Popular,
         val nextUp: List<NextUp> = emptyList(),
+        val watchlist: List<WatchlistItem> = emptyList(),
         val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
         /** All of the above except [libraries] as rows of cards. */
         val sections: List<HomeSection> = emptyList(),

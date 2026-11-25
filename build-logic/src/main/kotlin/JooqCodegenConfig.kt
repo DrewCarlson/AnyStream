@@ -123,6 +123,7 @@ fun forcedTypes(): List<ForcedType> =
                 "user_access.user_id",
                 "user_library.user_id",
                 "playback_history.user_id",
+                "user_list.user_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.UserIdConverter",
         ),
@@ -152,6 +153,7 @@ fun forcedTypes(): List<ForcedType> =
                 "marker_scan.title_id",
                 "playback_history.metadata_id",
                 "playback_history.show_id",
+                "user_list_item.metadata_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.MetadataIdConverter",
         ),
@@ -211,5 +213,10 @@ fun forcedTypes(): List<ForcedType> =
             userType = "anystream.models.StreamEncodingId",
             includeExpression = "stream_encoding.id",
             converter = "anystream.db.converter.StreamEncodingIdConverter",
+        ),
+        forcedType(
+            userType = "anystream.models.UserListId",
+            includeExpression = "user_list.id|user_list_item.list_id",
+            converter = "anystream.db.converter.UserListIdConverter",
         ),
     )

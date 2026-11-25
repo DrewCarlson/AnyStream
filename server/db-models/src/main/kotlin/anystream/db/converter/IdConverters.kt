@@ -64,3 +64,6 @@ class StreamEncodingIdConverter :
         ::StreamEncodingId,
         StreamEncodingId::class,
     )
+
+@Suppress("UNUSED")
+class UserListIdConverter : IdConverter<UserListId>(::UserListId, UserListId::class)

@@ -1,0 +1,213 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.screens
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import anystream.components.Dialog
+import anystream.components.LinkedText
+import anystream.components.LocalToaster
+import anystream.components.ToastLevel
+import anystream.components.media.MediaBackButton
+import anystream.components.media.MediaEmpty
+import anystream.components.media.MediaIcon
+import anystream.components.media.MediaLoading
+import anystream.components.media.MediaPageError
+import anystream.components.media.MediaPageLoading
+import anystream.components.media.count
+import anystream.models.api.Playlist
+import anystream.models.api.PlaylistBody
+import anystream.presentation.playlist.PlaylistPickerModel
+import anystream.presentation.playlist.PlaylistsScreenModel
+import org.jetbrains.compose.web.attributes.ButtonType
+import org.jetbrains.compose.web.attributes.disabled
+import org.jetbrains.compose.web.attributes.maxLength
+import org.jetbrains.compose.web.attributes.type
+import org.jetbrains.compose.web.dom.Button
+import org.jetbrains.compose.web.dom.Div
+import org.jetbrains.compose.web.dom.Form
+import org.jetbrains.compose.web.dom.H1
+import org.jetbrains.compose.web.dom.Label
+import org.jetbrains.compose.web.dom.P
+import org.jetbrains.compose.web.dom.Section
+import org.jetbrains.compose.web.dom.Span
+import org.jetbrains.compose.web.dom.Text
+import org.jetbrains.compose.web.dom.TextInput
+
+@Composable
+fun PlaylistsScreen(model: PlaylistsScreenModel) {
+    when (model) {
+        PlaylistsScreenModel.Loading -> MediaPageLoading("Loading playlists")
+        is PlaylistsScreenModel.LoadingFailed -> MediaPageError("Playlists", model.message, model.onRetry)
+        is PlaylistsScreenModel.Loaded -> PlaylistsPage(model)
+    }
+}
+
+@Composable
+private fun PlaylistsPage(model: PlaylistsScreenModel.Loaded) {
+    var isCreating by remember { mutableStateOf(false) }
+    PlaylistMessage(model.message, model.onMessageShown)
+    Div({ classes("as-media-page", "as-media-page-plain") }) {
+        Section({ classes("as-media-hero") }) {
+            MediaBackButton()
+            Div({ classes("as-person-header") }) {
+                Div {
+                    H1 { Text("Playlists") }
+                    Div({ classes("as-media-actions") }) {
+                        PlaylistButton("New playlist", "plus-lg") { isCreating = true }
+                    }
+                }
+            }
+        }
+        Div({ classes("as-person-titles") }) {
+            if (model.playlists.isEmpty()) MediaEmpty("You have no playlists yet.")
+            model.playlists.forEach { playlist ->
+                LinkedText("/playlists/${playlist.id}", attrs = { classes("as-playlist-choice") }) { PlaylistName(playlist) }
+            }
+        }
+    }
+    if (isCreating) PlaylistNameDialog("New playlist", "Create", model.onCreate, onClose = { isCreating = false })
+}
+
+/** Lets the user choose a playlist, or name a new one. */
+@Composable
+internal fun PlaylistPicker(model: PlaylistPickerModel) {
+    var isCreating by remember { mutableStateOf(false) }
+    if (isCreating) {
+        PlaylistNameDialog("New playlist", "Add", model.onCreate, model.onDismiss)
+        return
+    }
+    Dialog("Add to playlist", model.onDismiss) {
+        val playlists = model.playlists
+        val failure = model.failure
+        when {
+            failure != null -> {
+                P({ attr("role", "alert") }) { Text(failure) }
+            }
+
+            playlists == null -> {
+                MediaLoading("Loading playlists")
+            }
+
+            else -> {
+                playlists.forEach { playlist ->
+                    Button({
+                        classes("as-playlist-choice")
+                        onClick { model.onSelect(playlist) }
+                    }) { PlaylistName(playlist) }
+                }
+                Button({
+                    classes("as-playlist-choice")
+                    onClick { isCreating = true }
+                }) {
+                    Span {
+                        MediaIcon("plus-lg")
+                        Text(" New playlist")
+                    }
+                }
+            }
+        }
+        Div({ classes("as-dialog-actions") }) { CancelButton(model.onDismiss) }
+    }
+}
+
+@Composable
+private fun PlaylistName(playlist: Playlist) {
+    Span({ classes("text-truncate") }) { Text(playlist.name) }
+    Span({ classes("as-media-muted") }) { Text(count(playlist.size, "title")) }
+}
+
+@Composable
+internal fun PlaylistNameDialog(
+    title: String,
+    confirmLabel: String,
+    onConfirm: (name: String) -> Unit,
+    onClose: () -> Unit,
+    name: String = "",
+) {
+    var value by remember { mutableStateOf(name) }
+    Dialog(title, onClose) {
+        Form(attrs = {
+            addEventListener("submit") {
+                it.preventDefault()
+                if (value.isNotBlank()) {
+                    onClose()
+                    onConfirm(value.trim())
+                }
+            }
+        }) {
+            Label(null, { classes("as-dialog-field") }) {
+                Text("Name")
+                TextInput(value) {
+                    classes("form-control")
+                    maxLength(PlaylistBody.MAX_NAME_LENGTH)
+                    onInput { value = it.value }
+                }
+            }
+            Div({ classes("as-dialog-actions") }) {
+                CancelButton(onClose)
+                Button({
+                    classes("as-btn-primary")
+                    type(ButtonType.Submit)
+                    if (value.isBlank()) disabled()
+                }) { Text(confirmLabel) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CancelButton(onClick: () -> Unit) {
+    Button({
+        classes("as-btn-secondary")
+        type(ButtonType.Button)
+        onClick { onClick() }
+    }) { Text("Cancel") }
+}
+
+@Composable
+internal fun PlaylistButton(
+    label: String,
+    icon: String,
+    onClick: () -> Unit,
+) {
+    Button({
+        classes("as-media-action")
+        onClick { onClick() }
+    }) {
+        MediaIcon(icon)
+        Span { Text(label) }
+    }
+}
+
+@Composable
+internal fun PlaylistMessage(
+    message: String?,
+    onShown: () -> Unit,
+) {
+    val toaster = LocalToaster.current
+    LaunchedEffect(message) {
+        if (message == null) return@LaunchedEffect
+        toaster.show(message, ToastLevel.Error, "Check your connection and try again.")
+        onShown()
+    }
+}

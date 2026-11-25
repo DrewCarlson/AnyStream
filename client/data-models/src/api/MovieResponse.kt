@@ -49,6 +49,8 @@ class MovieResponse(
     val extras: MediaExtras = MediaExtras(),
     /** Where the files are, null without any and for older servers. */
     val libraryId: LibraryId? = null,
+    /** Whether the user who asked wants to watch it, null for older servers. */
+    val inWatchlist: Boolean? = null,
 ) : MediaLookupResponse {
     override val title: String = movie.title
 }

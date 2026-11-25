@@ -31,6 +31,7 @@ import dev.zacsweers.metro.SingleIn
 data class ProfileScreenProps(
     val onAccountClicked: () -> Unit,
     val onHistoryClicked: () -> Unit,
+    val onPlaylistsClicked: () -> Unit,
     val onPlaybackSettingsClicked: () -> Unit,
     val onPairDeviceClicked: () -> Unit,
 )
@@ -55,6 +56,7 @@ class ProfileScreenPresenter(
             serverUrl = serverUrl,
             onAccountClicked = props.onAccountClicked,
             onHistoryClicked = props.onHistoryClicked,
+            onPlaylistsClicked = props.onPlaylistsClicked,
             onPlaybackSettingsClicked = props.onPlaybackSettingsClicked,
             onPairDeviceClicked = props.onPairDeviceClicked,
             onLogoutClicked = logoutTrigger::trigger,

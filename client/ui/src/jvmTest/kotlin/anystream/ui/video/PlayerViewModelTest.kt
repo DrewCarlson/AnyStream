@@ -17,12 +17,11 @@
  */
 package anystream.ui.video
 
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.ViewModelStore
-import anystream.models.Episode
 import anystream.models.MediaLinkId
-import anystream.models.MetadataId
-import anystream.models.api.UpNext
 import anystream.presentation.player.AdjacentEpisodes
+import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SleepTime
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
@@ -31,31 +30,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-private fun episode(number: Int) =
-    UpNext(
-        episode = Episode(
-            id = MetadataId("$number"),
-            showId = MetadataId("show"),
-            seasonId = MetadataId("season"),
-            name = "Episode $number",
-            tmdbId = number,
-            overview = "",
-            airDate = null,
-            number = number,
-            seasonNumber = 1,
-            tmdbRating = null,
-        ),
-        mediaLinkId = MediaLinkId("$number"),
-    )
+private fun episode(number: Int) = PlayNext(MediaLinkId("$number"), "S1 E$number · Episode $number")
 
 class PlayerViewModelTest :
     FunSpec({
-        class Fixture {
+        class Fixture(
+            reloadEpisodes: (suspend (MediaLinkId, PlayedMedia) -> AdjacentEpisodes)?,
+        ) {
             val player = StubPlayerHandle()
-            val opened = mutableListOf<String>()
+
+            /** The model adds to it on its own thread. */
+            val opened = CopyOnWriteArrayList<String>()
 
             /** For the episodes of what is played. */
             var canLoad = CompletableDeferred(Unit)
@@ -70,6 +60,7 @@ class PlayerViewModelTest :
                     }
                 },
                 findArtworkUrl = { null },
+                reloadEpisodes = reloadEpisodes,
             ).also {
                 store.put("player", it)
                 it.onPlayEpisode = { id -> opened += id.value }
@@ -92,8 +83,9 @@ class PlayerViewModelTest :
 
         suspend fun withModel(
             isInBackground: Boolean = true,
+            reloadEpisodes: (suspend (MediaLinkId, PlayedMedia) -> AdjacentEpisodes)? = null,
             block: suspend Fixture.() -> Unit,
-        ) = Fixture().run {
+        ) = Fixture(reloadEpisodes).run {
             try {
                 start(isInBackground)
                 withTimeout(10.seconds) { block() }
@@ -156,6 +148,38 @@ class PlayerViewModelTest :
                 awaitEpisodes()
                 end()
                 waitUntil { opened == listOf("2", "3") }
+            }
+        }
+
+        test("a playlist that was changed in the background goes on as it is now") {
+            withModel(reloadEpisodes = { id, _ -> AdjacentEpisodes(next = episode(id.value.toInt() + 5)) }) {
+                end()
+                waitUntil { opened == listOf("6") }
+                awaitEpisodes()
+                end()
+                waitUntil { opened == listOf("6", "11") }
+            }
+            withModel(reloadEpisodes = { _, _ -> AdjacentEpisodes() }) {
+                end()
+                waitUntil { model.media == PlayedMedia() }
+                delay(200.milliseconds)
+                opened shouldBe emptyList()
+            }
+        }
+
+        test("a playlist is loaded again when its next title is offered, and at the end") {
+            var last = 3
+            withModel(isInBackground = false, reloadEpisodes = { _, media ->
+                media.episodes.copy(next = episode(last))
+            }) {
+                model.media.episodes.next shouldBe episode(2)
+                model.nextOffer.update(position = 39.9.minutes, duration = 40.minutes, hasEnded = false)
+                Snapshot.sendApplyNotifications()
+                waitUntil { model.media.episodes.next == episode(3) }
+                last = 4
+                end()
+                waitUntil { model.media.episodes.next == episode(4) }
+                opened shouldBe emptyList()
             }
         }
 

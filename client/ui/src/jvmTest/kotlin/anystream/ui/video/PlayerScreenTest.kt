@@ -42,16 +42,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import anystream.client.PlayerTracks
 import anystream.client.SkipMode
 import anystream.models.AudioTrack
-import anystream.models.Episode
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
-import anystream.models.MetadataId
 import anystream.models.VideoQuality
-import anystream.models.api.UpNext
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.NextEpisodeOffer
 import anystream.presentation.player.PLAYBACK_SPEEDS
+import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
 import anystream.ui.theme.AppTheme
@@ -72,22 +70,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-private fun episode(number: Int) =
-    UpNext(
-        episode = Episode(
-            id = MetadataId("$number"),
-            showId = MetadataId("show"),
-            seasonId = MetadataId("season"),
-            name = "Episode $number",
-            tmdbId = number,
-            overview = "",
-            airDate = null,
-            number = number,
-            seasonNumber = 1,
-            tmdbRating = null,
-        ),
-        mediaLinkId = MediaLinkId("$number"),
-    )
+private fun episode(number: Int) = PlayNext(MediaLinkId("$number"), "S1 E$number · Episode $number")
 
 private const val PLAY_NEXT = "Play now"
 private const val SKIP_INTRO = "Skip intro"

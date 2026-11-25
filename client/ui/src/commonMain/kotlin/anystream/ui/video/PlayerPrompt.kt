@@ -66,12 +66,11 @@ import androidx.lifecycle.compose.currentStateAsState
 import anystream.client.SkipMode
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarkerType
-import anystream.models.api.UpNext
 import anystream.presentation.player.NEXT_EPISODE_COUNTDOWN
 import anystream.presentation.player.NextEpisodeOffer
+import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SkipOffer
 import anystream.presentation.player.findFinalCredits
-import anystream.presentation.player.title
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_next
 import kotlinx.coroutines.flow.collect
@@ -95,7 +94,7 @@ import kotlin.time.Duration
 internal fun PlayerPrompt(
     playerHandle: PlayerHandle,
     mediaLinkId: MediaLinkId,
-    next: UpNext?,
+    next: PlayNext?,
     nextOffer: NextEpisodeOffer,
     startsNext: Boolean,
     isBlocked: Boolean,
@@ -199,7 +198,7 @@ private val MediaMarkerType.partName: String get() = name.lowercase()
 
 @Composable
 private fun NextEpisodeCard(
-    next: UpNext,
+    next: PlayNext,
     secondsLeft: Int?,
     onPlay: () -> Unit,
     onDismiss: () -> Unit,
@@ -215,9 +214,9 @@ private fun NextEpisodeCard(
             .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp),
     ) {
         // Screen readers would read every second.
-        val announcement = if (secondsLeft == null) "Next episode" else "Next episode in $NEXT_EPISODE_COUNTDOWN seconds"
+        val announcement = if (secondsLeft == null) "Next ${next.kind}" else "Next ${next.kind} in $NEXT_EPISODE_COUNTDOWN seconds"
         Text(
-            text = if (secondsLeft == null) "Next episode" else "Next episode in $secondsLeft s",
+            text = if (secondsLeft == null) "Next ${next.kind}" else "Next ${next.kind} in $secondsLeft s",
             color = Color.White.copy(alpha = 0.7f),
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.clearAndSetSemantics {
@@ -245,14 +244,14 @@ private fun NextEpisodeCard(
 /** Keeps its place without an [episode], so the other controls stay in the center. */
 @Composable
 internal fun EpisodeSkipButton(
-    episode: UpNext?,
+    episode: PlayNext?,
     isNext: Boolean,
-    onPlay: (UpNext) -> Unit,
+    onPlay: (PlayNext) -> Unit,
 ) {
     if (episode == null) return Spacer(Modifier.size(PLAYER_BUTTON_SIZE))
     PlayerButton(
         icon = painterResource(Res.drawable.ic_next),
-        name = "${if (isNext) "Next" else "Previous"} episode, ${episode.title}",
+        name = "${if (isNext) "Next" else "Previous"} ${episode.kind}, ${episode.title}",
         onClick = { onPlay(episode) },
         iconModifier = Modifier.rotate(if (isNext) 0f else 180f),
     )

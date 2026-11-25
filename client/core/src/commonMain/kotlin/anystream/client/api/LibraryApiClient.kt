@@ -189,6 +189,15 @@ class LibraryApiClient(
         core.http.delete("/api/media/${mediaId.value}/progress").orThrow()
     }
 
+    /** Add a movie or show to what the user wants to watch, or remove it. */
+    suspend fun setInWatchlist(
+        mediaId: MetadataId,
+        isInWatchlist: Boolean,
+    ) {
+        val path = "/api/watchlist/${mediaId.value}"
+        (if (isInWatchlist) core.http.put(path) else core.http.delete(path)).orThrow()
+    }
+
     suspend fun getLibraries(): List<Library> {
         val newList: List<Library> = core.http.get("/api/library").bodyOrThrow()
         // The user may have logged out while the request was running.

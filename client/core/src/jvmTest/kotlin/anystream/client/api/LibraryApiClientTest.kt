@@ -26,6 +26,7 @@ import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
 import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.MissingFile
@@ -112,6 +113,15 @@ class LibraryApiClientTest :
             library.getMissingFiles(LibraryId("movies")) shouldBe missing
             library.removeMissingFiles(LibraryId("movies")) shouldBe removed
             engine.requestHistory.map { it.url.fullPath }.distinct() shouldBe listOf("/api/library/movies/missing")
+        }
+
+        test("titles are added to the watchlist and removed") {
+            val (core, engine) = fakeCore { respondJson("") }
+            val library = LibraryApiClient(core, sessionDataStoreOf())
+
+            listOf(true, false).forEach { library.setInWatchlist(MetadataId("movie"), it) }
+            engine.requestHistory.map { "${it.method.value} ${it.url.fullPath}" } shouldBe
+                listOf("PUT /api/watchlist/movie", "DELETE /api/watchlist/movie")
         }
 
         test("the stored library list is replaced by the server list") {

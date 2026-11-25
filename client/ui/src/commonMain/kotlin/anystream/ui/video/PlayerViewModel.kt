@@ -20,6 +20,7 @@ package anystream.ui.video
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import anystream.models.MediaItem
@@ -30,9 +31,15 @@ import anystream.presentation.player.SleepTimer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
+
+/** Then the next title starts as it was known before. */
+private val RELOAD_TIMEOUT = 5.seconds
 
 /** Everything is unknown until it is loaded, or can't be. */
 internal data class PlayedMedia(
@@ -45,11 +52,14 @@ internal data class PlayedMedia(
  * the current route, managing cleanup and config changes.
  *
  * It also decides what is played next while the app isn't visible, as nothing is composed then.
+ *
+ * @param reloadEpisodes what is around the media now, null when that doesn't change while it is playing.
  */
 internal class PlayerViewModel(
     val playerHandle: PlayerHandle,
     private val loadMedia: (MediaLinkId) -> Flow<PlayedMedia>,
     private val findArtworkUrl: (MediaItem) -> String?,
+    private val reloadEpisodes: (suspend (MediaLinkId, PlayedMedia) -> AdjacentEpisodes)? = null,
 ) : ViewModel() {
     val sleepTimer = SleepTimer(viewModelScope, onSleep = playerHandle::pause)
 
@@ -64,6 +74,10 @@ internal class PlayerViewModel(
 
     private var mediaLinkId: MediaLinkId? = null
     private var mediaJob: Job? = null
+    private var reloadJob: Job? = null
+
+    /** Whether the episodes were loaded again since the end. */
+    private var isReloadedAtEnd = false
 
     init {
         combine(
@@ -73,6 +87,12 @@ internal class PlayerViewModel(
             sleepTimer.state,
         ) { _, _, _, _ -> }
             .onEach { if (hasEnded()) onEnded() }
+            .launchIn(viewModelScope)
+        // Again at the end, as there can be more by then.
+        combine(snapshotFlow { nextOffer.isVisible }, playerHandle.stateFlow) { isOffered, state ->
+            isOffered to (state == PlayerHandle.State.ENDED)
+        }.distinctUntilChanged()
+            .onEach { (isOffered) -> if (isOffered) reload() }
             .launchIn(viewModelScope)
     }
 
@@ -84,13 +104,27 @@ internal class PlayerViewModel(
         sleepTimer.onEnded()
         // Otherwise the user sees the offer and can object.
         if (!playerHandle.isInBackground.value || !playerHandle.playWhenReadyFlow.value || nextOffer.isDismissed) return
+        if (reloadEpisodes != null && !isReloadedAtEnd) return reload()
         media.episodes.next?.let { playEpisode(it.mediaLinkId) }
+    }
+
+    private fun reload() {
+        val reloadEpisodes = reloadEpisodes ?: return
+        val mediaLinkId = mediaLinkId ?: return
+        if (reloadJob?.isActive == true) return
+        reloadJob = viewModelScope.launch {
+            val episodes = withTimeoutOrNull(RELOAD_TIMEOUT) { reloadEpisodes(mediaLinkId, media) }
+            isReloadedAtEnd = hasEnded()
+            show(media.copy(episodes = episodes ?: media.episodes))
+        }
     }
 
     fun load(mediaLinkId: MediaLinkId) {
         if (mediaLinkId == this.mediaLinkId) return
         this.mediaLinkId = mediaLinkId
         nextOffer = NextEpisodeOffer()
+        reloadJob?.cancel()
+        isReloadedAtEnd = false
         show(PlayedMedia())
         playerHandle.loadMediaLink(mediaLinkId)
         mediaJob?.cancel()

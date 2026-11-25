@@ -46,6 +46,7 @@ import anystream.models.api.TvShowResponse
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.model.MenuOptionModel
+import anystream.presentation.playlist.producePlaylistPicker
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -108,7 +109,7 @@ class MediaScreenPresenter(
         }
 
         return when (val state = state) {
-            is DataState.Loaded -> produceLoadedState(state.response, changes.since(state.revision), changes, props.onPlay)
+            is DataState.Loaded -> produceLoadedState(state.response, state.revision, changes, props.onPlay)
             DataState.Loading -> MediaScreenModel.Loading
             DataState.LoadingFailed -> MediaScreenModel.LoadingFailed(onRetry)
         }
@@ -117,10 +118,11 @@ class MediaScreenPresenter(
     @Composable
     private fun produceLoadedState(
         response: MediaLookupResponse,
-        pending: List<WatchedChanges.Entry>,
+        revision: Int,
         changes: WatchedChanges,
         onPlay: (MediaLinkId) -> Unit,
     ): MediaScreenModel.Loaded {
+        val pending = changes.since(revision)
         val scope = rememberCoroutineScope()
         val permissions by remember { client.user.permissions.filterNotNull() }
             .collectAsState(emptySet())
@@ -167,6 +169,14 @@ class MediaScreenPresenter(
         }
 
         val details = remember(response) { response.toDetails() }
+        var isChoosingPlaylist by remember { mutableStateOf(false) }
+        val playlistPicker = producePlaylistPicker(
+            client = client,
+            mediaId = details.mediaId,
+            isOpen = isChoosingPlaylist,
+            onDismiss = { isChoosingPlaylist = false },
+            onFeedback = { feedback = it },
+        )
         return MediaScreenModel.Loaded(
             response = response,
             menuOptions = menuOptions,
@@ -179,6 +189,10 @@ class MediaScreenPresenter(
             userStates = userStates,
             isWatched = userStates[details.mediaId]?.isWatched.takeIf { response.hasWatchedState(details.mediaId) },
             onSetWatched = if (canMark) onSetWatched else null,
+            isInWatchlist = response.inWatchlist?.let { changes.watchlistSince(revision)[details.mediaId] ?: it },
+            onSetInWatchlist = { changes.submit(MediaCardAction.SetInWatchlist(details.mediaId, it)) },
+            onAddToPlaylist = { isChoosingPlaylist = true },
+            playlistPicker = playlistPicker,
             onStartOver = play?.takeIf { canMark }?.run { resumedId?.let { { startOver(it, mediaLinkId) } } },
             onSelectFile = { selectedFile = it },
             feedback = feedback ?: changes.message?.let { failedFeedback(it.removeSuffix(".")) },

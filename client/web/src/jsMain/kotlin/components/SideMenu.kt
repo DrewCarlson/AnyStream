@@ -113,6 +113,7 @@ fun SideMenu() {
             SideNavItem("Search", "bi-search", "/search", expanded)
 
             if (Permission.check(Permission.ViewCollection, permissions)) {
+                SideNavItem("Playlists", "bi-music-note-list", "/playlists", expanded)
                 libraries.forEach { library ->
                     SideNavItem(
                         text = library.name,

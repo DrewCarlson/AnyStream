@@ -25,9 +25,9 @@ that is hidden, as if it didn't exist.
 
 **Rules**
 
-- Tables with own content of users, like positions, keep it while a title is hidden. Filter it when it is read. The
-  history also outlives titles; limited users don't see those that are gone, because nothing tells their rating or
-  library anymore.
+- Tables with own content of users, like positions and playlists, keep it while a title is hidden. Filter it when it is
+  read. The history also outlives titles; limited users don't see those that are gone, because nothing tells their
+  rating or library anymore.
 - `StreamService.startPlayback` checks the access, and `endForbiddenSessions` ends what is playing after a change. The
   addresses of a stream only work as long as its session.
 - Images are loaded by players and browsers that can't send a header, so `/api/image` accepts the session as a cookie as

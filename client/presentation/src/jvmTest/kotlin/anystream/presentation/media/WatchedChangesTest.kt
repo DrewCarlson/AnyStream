@@ -25,6 +25,7 @@ import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
+import anystream.models.api.UpNext
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
 import anystream.presentation.changes
@@ -209,6 +210,54 @@ class WatchedChangesTest :
                 .watchedStatesWith(listOf(mark(season(1).id, true)))
                 .mapKeys { it.key.value }
                 .mapValues { it.value.unwatchedCount } shouldBe mapOf("show" to 2, "s1" to 0, "s2" to 2)
+        }
+
+        test("the watchlist is changed at once, which leaves the position alone") {
+            val server = FakeServer()
+
+            fun answer(inWatchlist: Boolean?) =
+                server.titleIs(
+                    TvShowResponse(
+                        show("show"),
+                        listOf(season(1)),
+                        upNext = UpNext(episode(1, 1), link(episode(1, 1)).id, watched(episode(1, 1), 10.minutes)),
+                        userStates = mapOf(show("show").id to UserMediaState(unwatchedCount = 3)),
+                        inWatchlist = inWatchlist,
+                    ),
+                )
+            answer(false)
+            val saved = CompletableDeferred<String>()
+            server.bodies["/api/watchlist/show"] = { saved.await() }
+            server.openTitle { models ->
+                val loaded = models.awaitModel<MediaScreenModel.Loaded>()
+                loaded.isInWatchlist shouldBe false
+                loaded.onSetInWatchlist(true)
+                val listed = models.awaitModel<MediaScreenModel.Loaded> { it.isInWatchlist == true }
+                listed.play shouldBe loaded.play
+                listed.play?.label shouldBe "Resume S1 E1"
+                listed.userStates shouldBe loaded.userStates
+
+                listed.onSetInWatchlist(false)
+                models.awaitModel<MediaScreenModel.Loaded> { it.isInWatchlist == false }
+                server.bodies["/api/watchlist/show"] = { error("offline") }
+                answer(true)
+                saved.complete("")
+                val failed = models.awaitModel<MediaScreenModel.Loaded> { it.feedback != null }
+                failed.feedback?.title shouldBe "Couldn't remove it from your watchlist"
+                failed.isInWatchlist shouldBe true
+            }
+        }
+
+        test("seasons, episodes and titles of older servers have no watchlist") {
+            val server = FakeServer()
+            listOf(
+                seasonWith(IntRange.EMPTY),
+                EpisodeResponse(episode(1, 1), show("show")),
+                TvShowResponse(show("show"), emptyList()),
+            ).forEach { response ->
+                server.titleIs(response)
+                server.openTitle { it.awaitModel<MediaScreenModel.Loaded>().isInWatchlist.shouldBeNull() }
+            }
         }
 
         test("older servers offer neither marks nor starting over") {

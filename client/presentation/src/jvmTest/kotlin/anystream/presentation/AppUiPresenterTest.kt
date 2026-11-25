@@ -26,6 +26,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.TagId
 import anystream.models.UserId
+import anystream.models.UserListId
 import anystream.models.UserMediaState
 import anystream.models.UserPublic
 import anystream.models.api.CurrentlyWatching
@@ -60,6 +61,9 @@ import anystream.presentation.pairing.PairingScannerScreenPresenter
 import anystream.presentation.person.PersonScreenModel
 import anystream.presentation.person.PersonScreenPresenter
 import anystream.presentation.player.VideoPlayerModel
+import anystream.presentation.playlist.PlaylistScreenModel
+import anystream.presentation.playlist.PlaylistScreenPresenter
+import anystream.presentation.playlist.PlaylistsScreenPresenter
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.profile.ProfileScreenPresenter
 import anystream.presentation.search.SearchScreenModel
@@ -191,6 +195,24 @@ class AppUiPresenterTest :
 
                 settings.navigate(Routes.Player(MediaLinkId("file")))
                 models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }.showNavigationRail shouldBe false
+            }
+        }
+
+        test("the player continues with the playlist it was opened from") {
+            val presenter = appUiPresenter(FakeServer())
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                val home = models.awaitModel<AppUiModel>()
+                home.onNavigateToRoot(Routes.Profile)
+                home.navigate(Routes.Playlists)
+                home.navigate(Routes.Playlist(UserListId("list")))
+                models.awaitModel<AppUiModel> { it.screen is PlaylistScreenModel }.selectedRoute shouldBe Routes.Profile
+                home.navigate(Routes.Player(MediaLinkId("first"), UserListId("list")))
+                val player = models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }.screen as VideoPlayerModel
+                player.onPlayEpisode(MediaLinkId("second"))
+                val next = models.awaitModel<AppUiModel> { (it.screen as? VideoPlayerModel)?.mediaLinkId == MediaLinkId("second") }
+                (next.screen as VideoPlayerModel).playlistId shouldBe UserListId("list")
+                next.goBack()
+                models.awaitModel<AppUiModel> { it.screen is PlaylistScreenModel }
             }
         }
 
@@ -425,6 +447,8 @@ private fun appUiPresenter(
         pairingScannerScreenPresenter = PairingScannerScreenPresenter(client),
         personScreenPresenter = PersonScreenPresenter(client),
         playbackSettingsScreenPresenter = PlaybackSettingsScreenPresenter(client),
+        playlistScreenPresenter = PlaylistScreenPresenter(client),
+        playlistsScreenPresenter = PlaylistsScreenPresenter(client),
         profileScreenPresenter = ProfileScreenPresenter(client),
         searchScreenPresenter = SearchScreenPresenter(client),
         welcomeScreenPresenter = WelcomeScreenPresenter(),

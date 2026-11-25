@@ -26,6 +26,7 @@ import anystream.models.UserMediaState
 import anystream.models.api.MediaLookupResponse
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.model.MenuOptionModel
+import anystream.presentation.playlist.PlaylistPickerModel
 import kotlin.time.Duration
 
 sealed interface MediaScreenModel : ScreenModel {
@@ -50,6 +51,13 @@ sealed interface MediaScreenModel : ScreenModel {
         val isWatched: Boolean? = null,
         /** Mark this title or one of its episodes, null when the server can't. */
         val onSetWatched: ((mediaId: MetadataId, isWatched: Boolean) -> Unit)? = null,
+        /** Null when it can't be added, like seasons and episodes. */
+        val isInWatchlist: Boolean? = null,
+        val onSetInWatchlist: (Boolean) -> Unit = {},
+        /** To add the title to a playlist, or its episodes. */
+        val onAddToPlaylist: () -> Unit = {},
+        /** Shown while a playlist is chosen. */
+        val playlistPicker: PlaylistPickerModel? = null,
         /** Plays from the beginning, null when it would do that anyway. */
         val onStartOver: (() -> Unit)? = null,
         /** Choose the file to play. */

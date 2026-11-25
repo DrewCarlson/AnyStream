@@ -159,6 +159,23 @@ The home screen lists what you started under "Continue watching" and the followi
 "Next up". A title can be removed from both without changing what you have watched, a show returns to "Next up" once you
 watch something of it again.
 
+## Watchlist
+
+"Add to watchlist" on the page of a movie or show remembers it for later. The home screen lists these titles with the
+last added first, and the menu of a card removes it again. Every user has their own watchlist, which works in the
+web client and the apps. Titles stay on it when they were watched, and also when their files are missing or deleted.
+
+## Playlists
+
+"Add to playlist" on the page of a movie or episode puts it at the end of one of your playlists, or of a new one. On the
+page of a season or show it adds all episodes that have a file, for shows without their specials. A title is in a
+playlist only once. The web client lists the playlists in its menu, the apps list them under "Profile".
+
+The menu of a title in a playlist moves it up, down or to an end, or removes it. "Play" continues with the first title
+that you haven't watched, and the player then goes on with the next title of the playlist instead of the next episode.
+Titles whose files are missing keep their place and are skipped. When you change a playlist while it is playing, the
+player notices it near the end of the current title. Nobody else can see your playlists.
+
 ## Limiting Users
 
 Administrators choose what a user can see in the web client under **Settings > Account & users**, or before they create

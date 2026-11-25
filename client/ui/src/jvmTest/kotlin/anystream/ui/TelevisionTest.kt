@@ -31,9 +31,11 @@ import anystream.models.LibraryQuery
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.ServerValidation
+import anystream.models.UserListId
 import anystream.models.UserMediaState
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.HistoryEntry
+import anystream.models.api.Playlist
 import anystream.models.api.SearchResponse
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
@@ -44,6 +46,13 @@ import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.library.label
+import anystream.presentation.media.MediaCardAction
+import anystream.presentation.media.MediaCardModel
+import anystream.presentation.media.PlayModel
+import anystream.presentation.media.PlaylistEdit
+import anystream.presentation.playlist.PlaylistPickerModel
+import anystream.presentation.playlist.PlaylistScreenModel
+import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.presentation.search.SearchScreenModel
 import anystream.routing.Routes
 import anystream.ui.home.HomeScreen
@@ -51,6 +60,8 @@ import anystream.ui.login.LoginScreen
 import anystream.ui.login.SignupScreen
 import anystream.ui.media.LibraryScreen
 import anystream.ui.media.MediaScreen
+import anystream.ui.playlist.PlaylistScreen
+import anystream.ui.playlist.PlaylistsScreen
 import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.HistoryScreen
 import anystream.ui.search.SearchScreen
@@ -209,6 +220,20 @@ class TelevisionTest :
             ScreenFixture { MediaScreen(movieModel.copy(play = null, onStartOver = null), {}, {}, {}, {}) }.use {
                 it.focused shouldBe "Mark as watched"
             }
+            val changes = mutableListOf<Boolean>()
+            val unavailable = movieModel.copy(
+                play = null,
+                onStartOver = null,
+                onSetWatched = null,
+                isWatched = null,
+                isInWatchlist = false,
+                onSetInWatchlist = { changes += it },
+            )
+            ScreenFixture { MediaScreen(unavailable, {}, {}, {}, {}) }.use { screen ->
+                screen.focused shouldBe "Add to watchlist"
+                screen.press(Key.DirectionCenter)
+                changes shouldBe listOf(true)
+            }
         }
 
         test("the buttons of an episode are reached to the right") {
@@ -270,6 +295,9 @@ class TelevisionTest :
                 "login" to { LoginScreen(loginModel, {}) },
                 "signup" to { SignupScreen(SignupScreenModel(), {}) },
                 "account" to { AccountScreen(AccountScreenModel(), {}) },
+                "history" to { HistoryScreen(HistoryScreenModel(emptyList()), {}, {}) },
+                "playlists" to { PlaylistsScreen(PlaylistsScreenModel.Loaded(emptyList(), {}), {}, {}) },
+                "playlist" to { PlaylistScreen(PlaylistScreenModel.NotFound, { _, _ -> }, {}, {}) },
             )
             listOf(true, false).forEach { isTelevision ->
                 ScreenFixture(isTelevision = isTelevision, screens = screens).use { screen ->
@@ -310,6 +338,101 @@ class TelevisionTest :
                 screen.focused shouldBe "Show 60 movies"
                 screen.press(Key.DirectionUp)
                 screen.focused shouldBe "1990s"
+            }
+        }
+
+        test("a playlist starts at the play button and moves titles with their menu") {
+            val played = mutableListOf<String>()
+            val states = List(4) { UserMediaState() }
+
+            fun cards(names: List<String>) =
+                names.mapIndexed { index, name ->
+                    MediaCardModel(
+                        metadataId = MetadataId(name),
+                        title = name,
+                        mediaLinkId = MediaLinkId(name).takeIf { name != "Missing" },
+                        state = states[index],
+                        actions = listOf(MediaCardAction.EditPlaylist(MetadataId(name), PlaylistEdit.MOVE_UP)),
+                    )
+                }
+            var model by mutableStateOf(
+                PlaylistScreenModel.Loaded(
+                    id = UserListId("list"),
+                    name = "Weekend",
+                    cards = cards(listOf("First", "Second", "Missing")),
+                    play = PlayModel(MediaLinkId("First"), "Resume", progress = 0.4f, remaining = null),
+                ),
+            )
+            model = model.copy(onEdit = { model = model.copy(cards = cards(listOf("Second", "First", "Missing"))) })
+            var opened: MetadataId? = null
+            ScreenFixture { PlaylistScreen(model, { file, list -> played += "$file in $list" }, { opened = it }, {}) }.use { screen ->
+                screen.focused shouldBe "Resume"
+                screen.press(Key.DirectionDown, times = 2)
+                screen.focused shouldBe "Second"
+                screen.press(Key.DirectionCenter)
+                played shouldBe listOf("Second in list")
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "More options for Second"
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "Move up"
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "More options for Second"
+                (screen.boundsOf("More options for Second").top < screen.boundsOf("More options for First").top).shouldBeTrue()
+                screen.press(Key.DirectionLeft)
+                screen.press(Key.DirectionDown, times = 2)
+                screen.focused shouldBe "Missing"
+                screen.press(Key.DirectionCenter)
+                opened shouldBe MetadataId("Missing")
+                played.size shouldBe 1
+            }
+        }
+
+        test("a title is added to a playlist with the remote") {
+            val chosen = mutableListOf<String>()
+            val picker = PlaylistPickerModel(
+                playlists = listOf(Playlist(UserListId("a"), "Weekend", 1), Playlist(UserListId("b"), "Later", 2)),
+                onSelect = { chosen += it.name },
+                onCreate = { chosen += "new $it" },
+            )
+            var model by mutableStateOf(movieModel)
+            model = model.copy(onAddToPlaylist = { model = model.copy(playlistPicker = picker) })
+            ScreenFixture { MediaScreen(model, {}, {}, {}, {}) }.use { screen ->
+                screen.press(Key.DirectionDown)
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Add to playlist"
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "Weekend"
+                screen.press(Key.DirectionDown)
+                screen.press(Key.DirectionCenter)
+                chosen shouldBe listOf("Later")
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "New playlist"
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "Name"
+                screen.press(Key.DirectionCenter)
+                screen.focusedNode!!.config[SemanticsActions.SetText].action!!(AnnotatedString(" Mine "))
+                screen.advance(100.milliseconds)
+                screen.press(Key.DirectionDown)
+                if (screen.focused == "Cancel") screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Add"
+                screen.press(Key.DirectionCenter)
+                chosen shouldBe listOf("Later", "new Mine")
+            }
+        }
+
+        test("the first playlist is created from an empty screen") {
+            val names = mutableListOf<String>()
+            ScreenFixture { PlaylistsScreen(PlaylistsScreenModel.Loaded(emptyList(), { names += it }), {}, {}) }.use { screen ->
+                screen.focused shouldBe "New playlist"
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "Name"
+            }
+            val model = PlaylistsScreenModel.Loaded(listOf(Playlist(UserListId("a"), "Weekend", 1)), {})
+            var opened: UserListId? = null
+            ScreenFixture { PlaylistsScreen(model, { opened = it }, {}) }.use { screen ->
+                screen.focused shouldBe "Weekend"
+                screen.press(Key.DirectionCenter)
+                opened shouldBe UserListId("a")
             }
         }
 

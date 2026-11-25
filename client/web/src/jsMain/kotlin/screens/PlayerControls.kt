@@ -27,9 +27,9 @@ import anystream.components.LinkedText
 import anystream.libs.VjsPlayer
 import anystream.models.MediaItem
 import anystream.models.MediaMarker
-import anystream.models.api.UpNext
 import anystream.playerMediaLinkId
 import anystream.presentation.player.AdjacentEpisodes
+import anystream.presentation.player.PlayNext
 import anystream.util.formatProgressAndRuntime
 import kotlinx.browser.document
 import kotlinx.browser.localStorage
@@ -118,7 +118,7 @@ fun PlaybackControls(
     duration: Duration,
     mediaItem: MediaItem?,
     episodes: AdjacentEpisodes,
-    onPlayEpisode: (UpNext) -> Unit,
+    onPlayEpisode: (PlayNext) -> Unit,
     onEnterMiniMode: () -> Unit,
     isChoosingTracks: Boolean,
     onToggleTracks: (() -> Unit)?,

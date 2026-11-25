@@ -1,0 +1,72 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.components
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import kotlinx.browser.document
+import org.jetbrains.compose.web.dom.Div
+import org.jetbrains.compose.web.dom.ElementBuilder
+import org.jetbrains.compose.web.dom.H2
+import org.jetbrains.compose.web.dom.TagElement
+import org.jetbrains.compose.web.dom.Text
+import org.w3c.dom.Element
+import org.w3c.dom.HTMLElement
+
+private val dialogBuilder = ElementBuilder.createBuilder<HTMLElement>("dialog")
+
+/** Keeps the keyboard inside until it is closed, also with Escape or a click next to it. The browser does most of it. */
+@Composable
+fun Dialog(
+    title: String,
+    onClose: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val currentOnClose by rememberUpdatedState(onClose)
+    var isPressedOutside by remember { mutableStateOf(false) }
+    TagElement(
+        elementBuilder = dialogBuilder,
+        applyAttrs = {
+            classes("as-modal", "as-dialog")
+            attr("aria-label", title)
+            // Selecting text with the mouse can end outside, which is also a click there.
+            onMouseDown { isPressedOutside = it.target == it.currentTarget }
+            onClick { if (isPressedOutside && it.target == it.currentTarget) currentOnClose() }
+            ref { element ->
+                val opener = document.activeElement as? HTMLElement
+                element.addEventListener("cancel", { event ->
+                    event.preventDefault()
+                    currentOnClose()
+                })
+                element.asDynamic().showModal()
+                onDispose { opener?.takeIf { it.isConnected }?.focus() }
+            }
+        },
+    ) {
+        Div({ classes("as-dialog-content") }) {
+            H2 { Text(title) }
+            content()
+        }
+    }
+}
+
+private val Element.isConnected: Boolean get() = asDynamic().isConnected as Boolean

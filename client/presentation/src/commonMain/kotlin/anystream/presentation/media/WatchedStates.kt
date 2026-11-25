@@ -35,6 +35,14 @@ internal val MediaLookupResponse.watchedStates: Map<MetadataId, UserMediaState>
         is EpisodeResponse -> userStates
     }
 
+/** Null for what can't be in there, and when the server is too old. */
+internal val MediaLookupResponse.inWatchlist: Boolean?
+    get() = when (this) {
+        is MovieResponse -> inWatchlist
+        is TvShowResponse -> inWatchlist
+        is SeasonResponse, is EpisodeResponse -> null
+    }
+
 /** Whether a change of one of [ids] is also one of this episode. Specials only belong to their season. */
 internal fun Episode.isPartOf(ids: Set<MetadataId>): Boolean = id in ids || seasonId in ids || (seasonNumber > 0 && showId in ids)
 

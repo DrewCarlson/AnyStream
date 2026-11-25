@@ -1,6 +1,6 @@
 /*
  * AnyStream
- * Copyright (C) 2021 AnyStream Maintainers
+ * Copyright (C) 2026 AnyStream Maintainers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -17,30 +17,79 @@
  */
 package anystream.presentation.player
 
+import anystream.client.AnyStreamClientException
 import anystream.client.api.LibraryApiClient
+import anystream.client.api.PlaylistsApiClient
 import anystream.models.Episode
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.UserListId
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
+import anystream.models.api.PlaylistItem
 import anystream.models.api.UpNext
 import anystream.presentation.media.toPlayModel
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 
-/** What can be played before and after an episode. */
+/** What can be played before and after an episode or a title of a playlist. */
 data class AdjacentEpisodes(
-    val previous: UpNext? = null,
-    val next: UpNext? = null,
+    val previous: PlayNext? = null,
+    val next: PlayNext? = null,
+) {
+    internal fun filter(isKept: (PlayNext) -> Boolean) = AdjacentEpisodes(previous?.takeIf(isKept), next?.takeIf(isKept))
+}
+
+/** @param kind what users read before the [title], like "Next episode". */
+data class PlayNext(
+    val mediaLinkId: MediaLinkId,
+    val title: String,
+    val kind: String = "episode",
 )
 
-val UpNext.title: String
-    get() = "S${episode.seasonNumber} E${episode.number} · ${episode.name}"
+private fun UpNext.toPlayNext() = PlayNext(mediaLinkId, "S${episode.seasonNumber} E${episode.number} · ${episode.name}")
 
 /** @param metadata of what is playing, only episodes have others around them. */
 suspend fun LibraryApiClient.findAdjacentEpisodes(metadata: MediaLookupResponse?): AdjacentEpisodes {
     if (metadata !is EpisodeResponse) return AdjacentEpisodes()
     return AdjacentEpisodes(
-        previous = metadata.previousPlayable ?: findPlayable(metadata.previousEpisode),
-        next = metadata.nextPlayable ?: findPlayable(metadata.nextEpisode),
+        previous = (metadata.previousPlayable ?: findPlayable(metadata.previousEpisode))?.toPlayNext(),
+        next = (metadata.nextPlayable ?: findPlayable(metadata.nextEpisode))?.toPlayNext(),
     )
+}
+
+/**
+ * What is around [mediaLinkId] in a playlist, without titles that have no file.
+ *
+ * @param known what was around it before. It stays when the playlist can't be loaded, and when [mediaLinkId] was removed
+ * from there, unless it was removed too or the playlist was deleted.
+ */
+suspend fun PlaylistsApiClient.findAdjacentTitles(
+    playlistId: UserListId,
+    mediaLinkId: MediaLinkId,
+    metadataId: MetadataId?,
+    known: AdjacentEpisodes = AdjacentEpisodes(),
+): AdjacentEpisodes {
+    val items = try {
+        get(playlistId).items
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        val isDeleted = (e as? AnyStreamClientException)?.response?.status == HttpStatusCode.NotFound
+        return if (isDeleted) AdjacentEpisodes() else known
+    }
+    // A file with several episodes plays only once, or it would lead back to itself.
+    val playable = items.filter { it.mediaLinkId != null }.distinctBy { it.mediaLinkId }
+    val index = playable.indexOfFirst { it.mediaLinkId == mediaLinkId }.takeIf { it >= 0 }
+        // Another version of it is playing.
+        ?: playable.indexOfFirst { it.metadataId == metadataId }.takeIf { it >= 0 }
+        ?: return known.filter { title -> playable.any { it.mediaLinkId == title.mediaLinkId } }
+    return AdjacentEpisodes(playable.getOrNull(index - 1)?.toPlayNext(), playable.getOrNull(index + 1)?.toPlayNext())
+}
+
+private fun PlaylistItem.toPlayNext(): PlayNext? {
+    val name = episode?.run { "$show · S$seasonNumber E$number · $title" } ?: title
+    return mediaLinkId?.let { PlayNext(it, name, kind = "title") }
 }
 
 /** Older servers only tell which episode it is, not whether it has a file. */

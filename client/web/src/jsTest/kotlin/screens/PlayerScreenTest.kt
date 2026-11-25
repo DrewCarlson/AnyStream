@@ -18,6 +18,7 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composition
+import androidx.compose.runtime.collectAsState
 import anystream.FakeApp
 import anystream.FakeRouter
 import anystream.FakeServer
@@ -31,7 +32,15 @@ import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
 import anystream.models.UserId
+import anystream.models.UserListId
 import anystream.models.VideoQuality
+import anystream.models.api.Playlist
+import anystream.models.api.PlaylistItem
+import anystream.models.api.PlaylistResponse
+import anystream.playFromPlaylist
+import anystream.playerMediaLinkId
+import anystream.playerPlaylist
+import anystream.playerStartOver
 import anystream.settle
 import anystream.waitUntil
 import io.ktor.websocket.Frame
@@ -39,6 +48,7 @@ import kotlinx.browser.document
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -94,6 +104,9 @@ class PlayerScreenTest {
         composition?.dispose()
         mediaPrototype.play = originalPlay
         root.remove()
+        playerStartOver.value = null
+        playerMediaLinkId.value = null
+        playerPlaylist.value = null
     }
 
     private fun buttons(text: String): List<HTMLElement> = root.all("button").filter { text in it.textContent.orEmpty() }
@@ -107,6 +120,53 @@ class PlayerScreenTest {
         waitUntil { document.getElementById(PLAYER_MENU_BUTTON) != null }
         (document.getElementById(PLAYER_MENU_BUTTON) as HTMLElement).click()
     }
+
+    private fun playlistIs(vararg titles: String) {
+        val items = titles.map { PlaylistItem(MetadataId(it), it, mediaLinkId = MediaLinkId("file-$it")) }
+        server.bodies["/api/playlists/list"] =
+            json.encodeToString(PlaylistResponse(Playlist(UserListId("list"), "List", items.size), items))
+    }
+
+    private fun playFrom(playlistId: UserListId) {
+        playFromPlaylist(MediaLinkId("file-A"), playlistId)
+        composition = renderComposable(root) {
+            FakeApp(server.client, FakeRouter()) { playerMediaLinkId.collectAsState().value?.let { PlayerScreen(it) } }
+        }
+    }
+
+    private fun connectPlayer() {
+        server.onPlayback = {
+            val reply = json.encodeToJsonElement(state).jsonObject + ("source" to json.encodeToJsonElement(source))
+            incoming.send(Frame.Text(JsonObject(reply).toString()))
+        }
+    }
+
+    @Test
+    fun aPlaylistThatWasChangedGoesOnAsItIsNow() =
+        runTest {
+            connectPlayer()
+            playlistIs("A", "B", "C")
+            playFrom(UserListId("list"))
+            waitUntil { plays > 0 && root.all("[aria-label*='title']").isNotEmpty() }
+            settle()
+            playlistIs("A", "C")
+            val video = root.querySelector("video") as HTMLMediaElement
+            js("Object").defineProperty(video, "ended", js("({ value: true })"))
+            video.dispatchEvent(Event("pause"))
+            waitUntil { root.all("[aria-label='Next title'] .fw-bold").singleOrNull()?.textContent == "C" }
+            assertEquals("C", root.all("[aria-label='Next title'] .fw-bold").single().textContent)
+        }
+
+    @Test
+    fun aPlaylistIsForgottenWhenSomethingElseIsPlayed() =
+        runTest {
+            playFrom(UserListId("list"))
+            settle()
+            assertEquals(UserListId("list"), playerPlaylist.value?.playlistId)
+            playerMediaLinkId.value = MediaLinkId("file-Y")
+            waitUntil { playerPlaylist.value == null }
+            assertEquals(null, playerPlaylist.value)
+        }
 
     /** The sleep timer pauses the video, then the server can't be reached for a moment. */
     private fun checkPlaysAfter(action: suspend () -> Unit): TestResult =

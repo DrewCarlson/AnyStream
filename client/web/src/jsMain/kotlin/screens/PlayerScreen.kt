@@ -33,18 +33,22 @@ import anystream.models.MediaMarkerType
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
+import anystream.models.UserListId
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MovieResponse
-import anystream.models.api.UpNext
 import anystream.models.toMediaItem
+import anystream.playFromPlaylist
 import anystream.playerMediaLinkId
+import anystream.playerPlaylist
 import anystream.playerStartOver
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.NextEpisodeOffer
+import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SkipOffer
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
 import anystream.presentation.player.findAdjacentEpisodes
+import anystream.presentation.player.findAdjacentTitles
 import anystream.presentation.player.findFinalCredits
 import anystream.util.BrowserMediaSession
 import anystream.util.PlaybackCheck
@@ -60,6 +64,7 @@ import kotlinx.browser.window
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -125,6 +130,16 @@ private fun HTMLVideoElement.awaitFrame(onFrame: () -> Unit) {
 
 @Composable
 fun PlayerScreen(mediaLinkId: MediaLinkId) {
+    // Playing the same file from somewhere else doesn't belong to the playlist.
+    val playlistId = playerPlaylist
+        .collectAsState()
+        .value
+        ?.takeIf { it.mediaLinkId == mediaLinkId }
+        ?.playlistId
+    LaunchedEffect(mediaLinkId) {
+        playerPlaylist.update { it?.takeIf { played -> played.mediaLinkId == mediaLinkId } }
+    }
+    DisposableEffect(Unit) { onDispose { playerPlaylist.value = null } }
     // The next episode stays small, everything else opens large.
     var miniMediaLinkId by remember { mutableStateOf<MediaLinkId?>(null) }
     val isInMiniMode = miniMediaLinkId == mediaLinkId
@@ -175,6 +190,7 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
             key(attempt) {
                 Player(
                     mediaLinkId = mediaLinkId,
+                    playlistId = playlistId,
                     resumePosition = resumePosition,
                     replaces = lastToken,
                     isInMiniMode = isInMiniMode,
@@ -202,7 +218,11 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                     onPlayEpisode = { episode ->
                         if (isInMiniMode) miniMediaLinkId = episode.mediaLinkId
                         speedMediaLinkId = episode.mediaLinkId
-                        playerMediaLinkId.value = episode.mediaLinkId
+                        if (playlistId == null) {
+                            playerMediaLinkId.value = episode.mediaLinkId
+                        } else {
+                            playFromPlaylist(episode.mediaLinkId, playlistId)
+                        }
                     },
                     onRetry = { position, token ->
                         attempts = PlaybackAttempts()
@@ -279,6 +299,7 @@ private fun HTMLElement.focusWithoutScrolling() {
 @Composable
 private fun Player(
     mediaLinkId: MediaLinkId,
+    playlistId: UserListId?,
     resumePosition: Duration?,
     replaces: String?,
     isInMiniMode: Boolean,
@@ -300,7 +321,7 @@ private fun Player(
     nextEpisodeOffer: NextEpisodeOffer,
     skipOffer: SkipOffer,
     lastSubtitles: MutableState<String?>,
-    onPlayEpisode: (UpNext) -> Unit,
+    onPlayEpisode: (PlayNext) -> Unit,
     onRetry: (position: Duration?, token: String?) -> Unit,
     onFallback: (position: Duration, token: String?, isPlaying: Boolean) -> Unit,
     onChoiceChange: (PlaybackAttempts, position: Duration?, token: String?, isPlaying: Boolean) -> Unit,
@@ -335,15 +356,28 @@ private fun Player(
     }
     var sessionHandle by remember { mutableStateOf<PlaybackSessionHandle?>(null) }
     var episodes by remember { mutableStateOf(AdjacentEpisodes()) }
-    val mediaItem by produceState<MediaItem?>(null) {
+    var hasEnded by remember { mutableStateOf(false) }
+    val mediaItem by produceState<MediaItem?>(null, playlistId) {
         val metadata = try {
             client.library.findMediaLink(mediaLinkId).metadata
         } catch (e: Throwable) {
             null
         }
-        value = (metadata as? MovieResponse)?.toMediaItem()
+        val item = (metadata as? MovieResponse)?.toMediaItem()
             ?: (metadata as? EpisodeResponse)?.toMediaItem(concise = true)
-        episodes = client.library.findAdjacentEpisodes(metadata)
+        value = item
+        episodes = if (playlistId == null) {
+            client.library.findAdjacentEpisodes(metadata)
+        } else {
+            client.playlists.findAdjacentTitles(playlistId, mediaLinkId, item?.mediaId)
+        }
+    }
+    LaunchedEffect(playlistId) {
+        if (playlistId == null) return@LaunchedEffect
+        // The user can change it while the player is small. Again at the end, as there can be more by then.
+        snapshotFlow { nextEpisodeOffer.isVisible to hasEnded }.collectLatest { (isOffered) ->
+            if (isOffered) episodes = client.playlists.findAdjacentTitles(playlistId, mediaLinkId, mediaItem?.mediaId, episodes)
+        }
     }
     // Browsers neither load nor draw everything in the background.
     var isVisible by remember { mutableStateOf(document["hidden"] != true) }
@@ -353,7 +387,6 @@ private fun Player(
         onDispose { document.removeEventListener("visibilitychange", listener) }
     }
     var hasStarted by remember { mutableStateOf(false) }
-    var hasEnded by remember { mutableStateOf(false) }
     var check by remember { mutableStateOf<PlaybackCheck?>(null) }
     var playbackState by remember { mutableStateOf<PlaybackState?>(null) }
     var source by remember { mutableStateOf<PlaybackSource?>(null) }
@@ -913,7 +946,7 @@ private fun NowPlaying(
     seeker: PlayerSeeker,
     onPlay: () -> Unit,
     onPause: () -> Unit,
-    onPlayEpisode: (UpNext) -> Unit,
+    onPlayEpisode: (PlayNext) -> Unit,
 ) {
     val client = LocalAnyStreamClient.current
     val session = remember { BrowserMediaSession() }

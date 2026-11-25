@@ -44,6 +44,8 @@ class MetadataDbQueries(
     private val userMediaStateQueries: UserMediaStateQueries,
 ) {
     private val extrasQueries = MediaExtrasQueries(db)
+    private val watchlistDao = WatchlistDao(db)
+    private val playlistDao = PlaylistDao(db)
 
     suspend fun findMovies(
         access: ContentAccess,
@@ -152,6 +154,7 @@ class MetadataDbQueries(
             ),
             extras = extras,
             libraryId = mediaLinkDao.findLibraryId(movieId, access),
+            inWatchlist = includePlaybackStateForUser?.let { watchlistDao.contains(it, movieId) },
         )
     }
 
@@ -251,6 +254,7 @@ class MetadataDbQueries(
             ),
             extras = extras,
             libraryId = mediaLinkDao.findLibraryId(showId, access),
+            inWatchlist = includePlaybackStateForUser?.let { watchlistDao.contains(it, showId) },
         )
     }
 
@@ -397,6 +401,55 @@ class MetadataDbQueries(
                 shows = listOf(showRecord.id),
             ),
         )
+    }
+
+    /** What [userId] wants to watch, last added first. */
+    suspend fun findWatchlist(
+        userId: UserId,
+        access: ContentAccess,
+    ): List<WatchlistItem> {
+        val titles = watchlistDao.findTitles(userId, access)
+        val files = findFilesToPlay(userId, titles.filter { it.mediaType == MediaType.MOVIE }.map(Metadata::id), access)
+        return titles.map { title ->
+            if (title.mediaType == MediaType.MOVIE) {
+                WatchlistItem(movie = title.toMovieModel(), mediaLinkId = files[title.id])
+            } else {
+                WatchlistItem(tvShow = title.toTvShowModel())
+            }
+        }
+    }
+
+    /** Null for an unknown playlist and the one of another user. */
+    suspend fun findPlaylist(
+        userId: UserId,
+        playlistId: UserListId,
+        access: ContentAccess,
+    ): PlaylistResponse? {
+        val playlist = playlistDao.find(userId, playlistId, access) ?: return null
+        val items = playlistDao.findItems(playlistId, access)
+        val ids = items.map(PlaylistItem::metadataId)
+        val files = findFilesToPlay(userId, ids, access)
+        return PlaylistResponse(
+            playlist = playlist,
+            items = items.map { PlaylistItem(it.metadataId, it.title, it.episode, it.year, files[it.metadataId]) },
+            userStates = userMediaStateQueries.findStates(userId, access, titles = ids),
+        )
+    }
+
+    /** For each of the movies and episodes [ids] that has a file. The one that was started is continued. */
+    private suspend fun findFilesToPlay(
+        userId: UserId,
+        ids: List<MetadataId>,
+        access: ContentAccess,
+    ): Map<MetadataId, MediaLinkId> {
+        if (ids.isEmpty()) return emptyMap()
+        val positions = playbackStatesDao.findByUserIdAndMetadataIds(userId, ids, access).latestByTitle()
+        return mediaLinkDao
+            .findByMetadataIds(ids, access)
+            .filter { it.descriptor.isMediaFileLink() }
+            .preferReady()
+            .groupBy { checkNotNull(it.metadataId) }
+            .mapValues { (id, files) -> (files.firstOrNull { it.id == positions[id]?.mediaLinkId } ?: files.first()).id }
     }
 
     suspend fun findRecentlyAddedMovies(

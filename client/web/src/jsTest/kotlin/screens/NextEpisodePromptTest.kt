@@ -17,11 +17,9 @@
  */
 package anystream.screens
 
-import anystream.models.Episode
 import anystream.models.MediaLinkId
-import anystream.models.MetadataId
-import anystream.models.api.UpNext
 import anystream.presentation.player.NextEpisodeOffer
+import anystream.presentation.player.PlayNext
 import kotlinx.browser.document
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
@@ -39,21 +37,7 @@ import kotlin.time.Duration.Companion.minutes
 
 @OptIn(DelicateCoroutinesApi::class)
 class NextEpisodePromptTest {
-    private val episode = UpNext(
-        episode = Episode(
-            id = MetadataId("next"),
-            showId = MetadataId("show"),
-            seasonId = MetadataId("season"),
-            name = "The Second One",
-            tmdbId = 2,
-            overview = "",
-            airDate = null,
-            number = 2,
-            seasonNumber = 1,
-            tmdbRating = null,
-        ),
-        mediaLinkId = MediaLinkId("next"),
-    )
+    private val episode = PlayNext(MediaLinkId("next"), "S1 E2 · The Second One")
 
     private fun HTMLElement.buttons() = querySelectorAll("button").asList().map { it as HTMLButtonElement }
 
@@ -82,7 +66,7 @@ class NextEpisodePromptTest {
     @Test
     fun skipsOnlyToExistingEpisodes() =
         GlobalScope.promise {
-            var played: UpNext? = null
+            var played: PlayNext? = null
             val root = document.createElement("div") as HTMLElement
             val composition = renderComposable(root) {
                 EpisodeSkipButton(null, isNext = false) { played = it }

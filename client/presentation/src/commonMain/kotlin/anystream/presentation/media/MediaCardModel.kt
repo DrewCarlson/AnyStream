@@ -28,6 +28,8 @@ import anystream.models.PlaybackState
 import anystream.models.TvShow
 import anystream.models.UserMediaState
 import anystream.models.api.NextUp
+import anystream.models.api.PlaylistItem
+import anystream.models.api.WatchlistItem
 import anystream.models.completedPercent
 import kotlin.math.roundToInt
 import kotlin.time.Duration
@@ -59,6 +61,14 @@ sealed interface MediaCardAction {
         override val label: String,
     ) : MediaCardAction
 
+    /** Changes the playlist that shows the title. */
+    data class EditPlaylist(
+        val metadataId: MetadataId,
+        val edit: PlaylistEdit,
+    ) : MediaCardAction {
+        override val label: String = edit.label
+    }
+
     /** Changes what is stored about the user. */
     sealed interface Change : MediaCardAction {
         val metadataId: MetadataId
@@ -71,11 +81,29 @@ sealed interface MediaCardAction {
         override val label: String = if (isWatched) "Mark as watched" else "Mark as unwatched"
     }
 
+    /** Only movies and shows can be in there. */
+    data class SetInWatchlist(
+        override val metadataId: MetadataId,
+        val isInWatchlist: Boolean,
+    ) : Change {
+        override val label: String = if (isInWatchlist) "Add to watchlist" else "Remove from watchlist"
+    }
+
     /** For episodes [metadataId] is the show. */
     data class RemoveFromWatching(
         override val metadataId: MetadataId,
         override val label: String,
     ) : Change
+}
+
+enum class PlaylistEdit(
+    val label: String,
+) {
+    MOVE_UP("Move up"),
+    MOVE_DOWN("Move down"),
+    MOVE_TO_TOP("Move to the top"),
+    MOVE_TO_END("Move to the end"),
+    REMOVE("Remove from playlist"),
 }
 
 /** For screen readers, null when there is nothing to tell. */
@@ -112,6 +140,11 @@ internal class CardFactory(
         show: TvShow,
         subtitle: String? = show.releaseYear,
     ): MediaCardModel = card(show.id, show.name, subtitle, mediaLinkId = null, isShow = true)
+
+    fun watchlistItem(item: WatchlistItem): MediaCardModel? {
+        val card = item.movie?.let { movie(it, item.mediaLinkId) } ?: item.tvShow?.let { show(it) } ?: return null
+        return card.copy(actions = card.actions + MediaCardAction.SetInWatchlist(card.metadataId, false))
+    }
 
     fun libraryItem(item: MediaItem): MediaCardModel {
         val isShow = item.mediaType == MediaType.TV_SHOW
@@ -151,6 +184,36 @@ internal class CardFactory(
             MediaCardAction.Open(show.id, "Go to show"),
         ) + changeWatched(episode.id),
     )
+
+    /** @param index in the playlist of [size] titles. */
+    fun playlistItem(
+        item: PlaylistItem,
+        index: Int,
+        size: Int,
+    ): MediaCardModel {
+        val id = item.metadataId
+        val episode = item.episode
+        val edits = listOfNotNull(
+            PlaylistEdit.MOVE_UP.takeIf { index > 0 },
+            PlaylistEdit.MOVE_DOWN.takeIf { index < size - 1 },
+            PlaylistEdit.MOVE_TO_TOP.takeIf { index > 1 },
+            PlaylistEdit.MOVE_TO_END.takeIf { index < size - 2 },
+            PlaylistEdit.REMOVE,
+        )
+        return MediaCardModel(
+            metadataId = id,
+            title = item.title,
+            subtitle = episode?.run { "$show · S$seasonNumber E$number" } ?: item.year?.toString(),
+            showId = episode?.showId,
+            mediaLinkId = item.mediaLinkId,
+            state = states[id],
+            actions = listOfNotNull(
+                item.mediaLinkId?.let { play(it, isResumed = states[id]?.progress != null) },
+                episode?.let { MediaCardAction.Open(it.showId, "Go to show") },
+                MediaCardAction.Open(id, if (episode == null) "Go to movie" else "Go to episode"),
+            ) + changeWatched(id) + edits.map { MediaCardAction.EditPlaylist(id, it) },
+        )
+    }
 
     fun resumedMovie(
         movie: Movie,

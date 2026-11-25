@@ -42,6 +42,10 @@ import anystream.presentation.pairing.PairingScannerScreenProps
 import anystream.presentation.person.PersonScreenPresenter
 import anystream.presentation.person.PersonScreenProps
 import anystream.presentation.player.VideoPlayerModel
+import anystream.presentation.playlist.PlaylistScreenPresenter
+import anystream.presentation.playlist.PlaylistScreenProps
+import anystream.presentation.playlist.PlaylistsScreenPresenter
+import anystream.presentation.playlist.PlaylistsScreenProps
 import anystream.presentation.profile.ProfileScreenPresenter
 import anystream.presentation.profile.ProfileScreenProps
 import anystream.presentation.search.SearchScreenPresenter
@@ -81,6 +85,8 @@ class AppUiPresenter(
     private val pairingScannerScreenPresenter: PairingScannerScreenPresenter,
     private val personScreenPresenter: PersonScreenPresenter,
     private val playbackSettingsScreenPresenter: PlaybackSettingsScreenPresenter,
+    private val playlistScreenPresenter: PlaylistScreenPresenter,
+    private val playlistsScreenPresenter: PlaylistsScreenPresenter,
     private val profileScreenPresenter: ProfileScreenPresenter,
     private val searchScreenPresenter: SearchScreenPresenter,
     private val welcomeScreenPresenter: WelcomeScreenPresenter,
@@ -214,8 +220,24 @@ class AppUiPresenter(
             is Routes.Player -> {
                 VideoPlayerModel(
                     mediaLinkId = route.mediaLinkId,
+                    playlistId = route.playlistId,
                     onClose = router::popCurrentRoute,
-                    onPlayEpisode = { router.replaceTop(Routes.Player(it)) },
+                    onPlayEpisode = { router.replaceTop(Routes.Player(it, route.playlistId)) },
+                )
+            }
+
+            Routes.Playlists -> {
+                playlistsScreenPresenter.model(PlaylistsScreenProps(lastLoaded))
+            }
+
+            is Routes.Playlist -> {
+                playlistScreenPresenter.model(
+                    PlaylistScreenProps(
+                        playlistId = route.playlistId,
+                        changes = changes,
+                        lastLoaded = lastLoaded,
+                        onDeleted = { router.replaceStack(listOf(Routes.Home, Routes.Profile, Routes.Playlists)) },
+                    ),
                 )
             }
 
@@ -236,6 +258,7 @@ class AppUiPresenter(
                     ProfileScreenProps(
                         onAccountClicked = { router.pushRoute(Routes.Account) },
                         onHistoryClicked = { router.pushRoute(Routes.History) },
+                        onPlaylistsClicked = { router.pushRoute(Routes.Playlists) },
                         onPlaybackSettingsClicked = { router.pushRoute(Routes.PlaybackSettings) },
                         onPairDeviceClicked = { router.pushRoute(Routes.PairingScanner) },
                     ),

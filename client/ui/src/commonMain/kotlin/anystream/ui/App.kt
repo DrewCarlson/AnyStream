@@ -47,6 +47,8 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.person.PersonScreenModel
 import anystream.presentation.player.VideoPlayerModel
+import anystream.presentation.playlist.PlaylistScreenModel
+import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.settings.PlaybackSettingsScreenModel
@@ -61,6 +63,8 @@ import anystream.ui.login.WelcomeScreen
 import anystream.ui.media.LibraryScreen
 import anystream.ui.media.MediaScreen
 import anystream.ui.person.PersonScreen
+import anystream.ui.playlist.PlaylistScreen
+import anystream.ui.playlist.PlaylistsScreen
 import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.DevicePairingScannerScreen
 import anystream.ui.profile.HistoryScreen
@@ -393,6 +397,29 @@ private fun DisplayScreenModel(
                 onMediaClick = { metadataId ->
                     appUiModel.navigate(Routes.Details(metadataId))
                 },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is PlaylistsScreenModel -> {
+            PlaylistsScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onPlaylistClick = { appUiModel.navigate(Routes.Playlist(it)) },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is PlaylistScreenModel -> {
+            PlaylistScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onPlayClick = { mediaLinkId, playlistId -> appUiModel.navigate(Routes.Player(mediaLinkId, playlistId)) },
+                onMetadataClick = { metadataId -> appUiModel.navigate(Routes.Details(metadataId)) },
                 onBackClick = { appUiModel.goBack() },
             )
         }

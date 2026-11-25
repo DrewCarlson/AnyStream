@@ -93,3 +93,11 @@ value class StreamEncodingId(
 ) : IdBase {
     override fun toString(): String = value
 }
+
+/** A playlist of a user, or their watchlist. */
+@JvmInline @Serializable
+value class UserListId(
+    override val value: String,
+) : IdBase {
+    override fun toString(): String = value
+}

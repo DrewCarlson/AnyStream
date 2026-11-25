@@ -38,6 +38,7 @@ internal fun HomeResponse.toSections(
     return listOf(
         HomeSection("Continue Watching", currentlyWatching.toCards(cards), isWatching = true),
         HomeSection("Next Up", nextUp.map(cards::nextUp), isWatching = true),
+        HomeSection("Watchlist", watchlist.mapNotNull(cards::watchlistItem)),
         HomeSection(
             title = "Recently Added Movies",
             cards = recentlyAdded.movies.map { (movie, link) -> cards.movie(movie, link?.id) },
@@ -62,9 +63,15 @@ private fun CurrentlyWatching.toCards(cards: CardFactory): List<MediaCardModel> 
         // Several files of the same title may have been started.
         .distinctBy(MediaCardModel::metadataId)
 
-/** Every change of a title also ends watching it. */
-internal fun HomeResponse.withoutWatching(ids: Set<MetadataId>): HomeResponse {
-    if (ids.isEmpty()) return this
+/**
+ * @param ids titles that were changed, which also ends watching them.
+ * @param unlistedIds what was removed from the watchlist.
+ */
+internal fun HomeResponse.without(
+    ids: Set<MetadataId>,
+    unlistedIds: Set<MetadataId>,
+): HomeResponse {
+    if (ids.isEmpty() && unlistedIds.isEmpty()) return this
     return HomeResponse(
         currentlyWatching = currentlyWatching.copy(
             playbackStates = currentlyWatching.playbackStates.filterNot { state ->
@@ -76,5 +83,6 @@ internal fun HomeResponse.withoutWatching(ids: Set<MetadataId>): HomeResponse {
         popular = popular,
         nextUp = nextUp.filterNot { it.show.id in ids || it.upNext.episode.isPartOf(ids) },
         userStates = userStates,
+        watchlist = watchlist.filterNot { it.metadataId in unlistedIds },
     )
 }

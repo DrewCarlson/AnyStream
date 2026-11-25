@@ -18,10 +18,13 @@
 package anystream.presentation.player
 
 import anystream.models.MediaLinkId
+import anystream.models.UserListId
 import anystream.presentation.core.ScreenModel
 
 data class VideoPlayerModel(
     val mediaLinkId: MediaLinkId,
+    /** Where the next title comes from, else it is the next episode. */
+    val playlistId: UserListId?,
     val onClose: () -> Unit,
     val onPlayEpisode: (mediaLinkId: MediaLinkId) -> Unit,
 ) : ScreenModel

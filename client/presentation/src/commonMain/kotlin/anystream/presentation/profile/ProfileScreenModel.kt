@@ -25,6 +25,7 @@ data class ProfileScreenModel(
     val serverUrl: String? = null,
     val onAccountClicked: () -> Unit = {},
     val onHistoryClicked: () -> Unit = {},
+    val onPlaylistsClicked: () -> Unit = {},
     val onPlaybackSettingsClicked: () -> Unit = {},
     val onPairDeviceClicked: () -> Unit = {},
     val onLogoutClicked: () -> Unit = {},

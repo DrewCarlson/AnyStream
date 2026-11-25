@@ -26,16 +26,19 @@ import anystream.models.api.NextUp
 import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
 import anystream.models.api.UpNext
+import anystream.models.api.WatchlistItem
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.home.HomeScreenPresenter
 import anystream.presentation.home.HomeScreenProps
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardAction.RemoveFromWatching
+import anystream.presentation.media.MediaCardAction.SetInWatchlist
 import anystream.presentation.media.MediaCardAction.SetWatched
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CompletableDeferred
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -54,6 +57,7 @@ private val states = mapOf(
 private fun home(
     isWatching: Boolean = true,
     userStates: Map<MetadataId, UserMediaState> = states,
+    watchlist: List<WatchlistItem> = emptyList(),
 ): HomeResponse {
     val state = watched(current, position = 10.minutes)
     return HomeResponse(
@@ -67,6 +71,7 @@ private fun home(
         popular = Popular(emptyMap(), emptyList()),
         nextUp = listOf(NextUp(nextShow, UpNext(next, link(next).id))),
         userStates = userStates,
+        watchlist = watchlist,
     )
 }
 
@@ -102,6 +107,34 @@ class HomeScreenPresenterTest :
                 loaded.cards("Next Up").single().mediaLinkId shouldBe link(next).id
                 loaded.cards("Recently Added TV").map { it.state?.unwatchedCount } shouldContainExactly listOf(3, 1)
             }
+        }
+
+        test("removing a title from the watchlist changes nothing else") {
+            val watchlist = listOf(currentShow, nextShow).map { WatchlistItem(tvShow = it) }
+            val server = FakeServer().apply { answerHome(home(watchlist = watchlist)) }
+            val saved = CompletableDeferred<String>()
+            server.bodies["/api/watchlist/current"] = { saved.await() }
+            val presenter = HomeScreenPresenter(server.client())
+            val props = HomeScreenProps(server.changes())
+            present({ presenter.model(props) }) { models ->
+                val loaded = models.awaitModel<HomeScreenModel.Loaded>()
+                loaded.sections.map { it.title } shouldContainExactly
+                    listOf("Continue Watching", "Next Up", "Watchlist", "Recently Added TV")
+                val remove = SetInWatchlist(currentShow.id, false)
+                val card = loaded.cards("Watchlist").first()
+                card.actions shouldContainExactly listOf(SetWatched(currentShow.id, true), remove)
+
+                loaded.onChange(remove)
+                val removed = models.awaitModel<HomeScreenModel.Loaded> { it.cards("Watchlist").size == 1 }
+                (removed.sections - loaded.sections.toSet()).map { it.title } shouldContainExactly listOf("Watchlist")
+                removed.userStates shouldBe loaded.userStates
+
+                server.answerHome(home(watchlist = watchlist.reversed()))
+                saved.complete("")
+                // It may have been added again on another device.
+                models.awaitModel<HomeScreenModel.Loaded> { it.watchlist == watchlist.reversed() }
+            }
+            server.requests.first { it.url.encodedPath == "/api/watchlist/current" }.method shouldBe HttpMethod.Delete
         }
 
         test("nothing can be changed on an older server") {

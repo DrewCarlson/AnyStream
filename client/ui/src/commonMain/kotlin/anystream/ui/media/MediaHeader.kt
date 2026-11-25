@@ -23,9 +23,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.*
@@ -280,6 +283,18 @@ private fun MediaActions(
                     },
                 )
             }
+            model.isInWatchlist?.let { isListed ->
+                ActionButton(
+                    text = if (isListed) "In watchlist" else "Add to watchlist",
+                    icon = if (isListed) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                    onClick = { model.onSetInWatchlist(!isListed) },
+                    isFirst = play == null && model.onStartOver == null && isWatched == null,
+                    modifier = Modifier.semantics {
+                        if (isListed) stateDescription = "Activate to remove"
+                    },
+                )
+            }
+            ActionButton("Add to playlist", Icons.AutoMirrored.Filled.PlaylistAdd, model.onAddToPlaylist)
             details.trailerUrl?.let { url ->
                 ActionButton("Trailer", Icons.Outlined.Movie, onClick = { onTrailerClick(url) })
             }

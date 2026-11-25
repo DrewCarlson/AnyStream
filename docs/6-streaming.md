@@ -176,7 +176,8 @@ On Windows, only the FFmpeg builds of Jellyfin can be paused. Others are stopped
 
 AnyStream tracks your playback position so you can resume where you left off. Playback state is saved after
 60 seconds of viewing. When you finish watching (90% or more of the media), the playback state is cleared
-and the media is marked as watched. TV shows then continue with the next episode.
+and the media is marked as watched. TV shows then continue with the next episode,
+and [playlists](2-library-management.md#playlists) with their next title.
 
 Near the end of an episode the player offers the next one that has a file, and starts it 10 seconds after the end
 unless you dismiss it. Nothing starts by itself while the player is paused or in the background, except when you let phones

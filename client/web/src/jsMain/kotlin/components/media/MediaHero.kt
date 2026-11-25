@@ -50,6 +50,9 @@ internal fun MediaHero(
     play: PlayModel?,
     isWatched: Boolean,
     onWatchedChange: (Boolean) -> Unit,
+    isInWatchlist: Boolean?,
+    onWatchlistChange: (Boolean) -> Unit,
+    onAddToPlaylist: () -> Unit,
     options: List<MenuOptionModel>,
     onFiles: () -> Unit,
 ) {
@@ -117,6 +120,15 @@ internal fun MediaHero(
                         description = if (isWatched) "Watched, mark as unwatched" else null,
                         isActive = isWatched,
                     ) { onWatchedChange(!isWatched) }
+                    if (isInWatchlist != null) {
+                        MediaAction(
+                            label = if (isInWatchlist) "In watchlist" else "Add to watchlist",
+                            icon = if (isInWatchlist) "bookmark-fill" else "bookmark",
+                            description = if (isInWatchlist) "In watchlist, remove from watchlist" else null,
+                            isActive = isInWatchlist,
+                        ) { onWatchlistChange(!isInWatchlist) }
+                    }
+                    MediaAction("Add to playlist", "plus-lg", onClick = onAddToPlaylist)
                     details.extras.trailerId?.let { id ->
                         A("https://www.youtube.com/watch?v=${encodeURIComponent(id)}", {
                             classes("as-media-action")

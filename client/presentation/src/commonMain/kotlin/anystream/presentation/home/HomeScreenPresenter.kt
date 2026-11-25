@@ -123,14 +123,16 @@ class HomeScreenPresenter(
                 if (state.home.isEmpty()) return HomeScreenModel.Empty
                 val pending = changes.since(state.revision)
                 val changedIds = pending.changedIds
+                val unlistedIds = changes.watchlistSince(state.revision).filterValues { !it }.keys
                 val userStates = pending.applyTo(state.home.userStates)
-                val home = remember(state, changedIds) { state.home.withoutWatching(changedIds) }
+                val home = remember(state, changedIds, unlistedIds) { state.home.without(changedIds, unlistedIds) }
                 HomeScreenModel.Loaded(
                     libraries = state.libraries,
                     currentlyWatching = home.currentlyWatching,
                     recentlyAdded = home.recentlyAdded,
                     popular = home.popular,
                     nextUp = home.nextUp,
+                    watchlist = home.watchlist,
                     userStates = userStates,
                     sections = remember(home, userStates) { home.toSections(state.libraries, userStates) },
                     isRefreshing = isRefreshing,
@@ -158,6 +160,7 @@ class HomeScreenPresenter(
     private fun HomeResponse.isEmpty(): Boolean =
         currentlyWatching.playbackStates.isEmpty() &&
             nextUp.isEmpty() &&
+            watchlist.isEmpty() &&
             recentlyAdded.movies.isEmpty() &&
             recentlyAdded.tvShows.isEmpty() &&
             popular.movies.isEmpty() &&
