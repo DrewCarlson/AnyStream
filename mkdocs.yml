@@ -54,6 +54,7 @@ nav:
       - Configure Server: installation/configure-server.md
   - Library Management: 2-library-management.md
   - Streaming and Transcoding: 6-streaming.md
+  - Backups and Maintenance: 7-maintenance.md
   - Clients and Mobile Apps: 3-clients-and-mobile.md
   - Connecting qBittorrent: 4-connecting-qbittorrent.md
   - OIDC Authentication: 5-oidc-authentication.md

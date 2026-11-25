@@ -28,6 +28,7 @@ import anystream.screens.admin.ActivityRoutes
 import anystream.screens.settings.library.LibrariesScreen
 import anystream.screens.settings.library.MediaLinkListScreen
 import anystream.screens.settings.sections.AccountSection
+import anystream.screens.settings.sections.AdvancedSection
 import anystream.screens.settings.sections.DownloadsSection
 import anystream.screens.settings.sections.HistorySection
 import anystream.screens.settings.sections.PlaybackSection
@@ -66,6 +67,10 @@ fun RouteBuilder.SettingsScreen(subscreen: String) {
 
             "playback" -> {
                 PlaybackSection()
+            }
+
+            "advanced" -> {
+                AdvancedSection()
             }
 
             else -> {

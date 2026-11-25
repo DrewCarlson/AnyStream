@@ -73,6 +73,11 @@ class MarkerScheduler(
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val wakeUps = Channel<Unit>(Channel.CONFLATED)
 
+    /** The path of the file that is being analyzed. */
+    @Volatile
+    var currentFile: String? = null
+        private set
+
     suspend fun run() {
         coroutineScope {
             launch {
@@ -150,7 +155,14 @@ class MarkerScheduler(
                 batch.all { file ->
                     work.awaitIdleProcessor()
                     currentCoroutineContext().ensureActive()
-                    isEnabled().also { if (it) process(file) }
+                    if (!isEnabled()) return@all false
+                    currentFile = file.filePath
+                    try {
+                        process(file)
+                    } finally {
+                        currentFile = null
+                    }
+                    true
                 }
             }
         }

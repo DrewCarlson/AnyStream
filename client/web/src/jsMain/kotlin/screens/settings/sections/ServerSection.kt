@@ -126,7 +126,7 @@ private fun networkSubtitle(net: NetworkStats): String {
         .joinToString(" · ")
 }
 
-private fun formatBytes(bytes: Long): String {
+internal fun formatBytes(bytes: Long): String {
     if (bytes <= 0L) return "0 B"
     val units = listOf("B", "KB", "MB", "GB", "TB", "PB")
     var value = bytes.toDouble()

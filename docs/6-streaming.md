@@ -196,7 +196,8 @@ Entries stay when a movie or its file is removed from the library.
 
 **Administrators can see what you watch.** Everyone with the **Configure the server** permission sees under
 **Settings > Server** what is playing right now, how much and when every user watched, and the titles that were watched
-the most. What you remove from your history also disappears from these statistics. Other users never see your history.
+the most. What you remove from your history also disappears from these statistics, but
+[backups](7-maintenance.md#backups) from before still contain it. Other users never see your history.
 
 When an administrator [limits what you see](2-library-management.md#limiting-users), your history doesn't show titles
 that are hidden, or that are gone from the library.

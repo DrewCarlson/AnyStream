@@ -1,0 +1,201 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.service.health
+
+import anystream.config.AnyStreamConfig
+import anystream.db.LibraryDao
+import anystream.db.SettingsDao
+import anystream.di.ServerScope
+import anystream.models.api.HealthCheck
+import anystream.models.api.HealthStatus
+import anystream.service.backup.DatabaseBackups
+import anystream.service.stream.preview.PreviewGenerator
+import anystream.service.tasks.ServerTasks
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.reactive.awaitFirstOrNull
+import org.jooq.DSLContext
+import org.slf4j.LoggerFactory
+import java.nio.file.FileSystem
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.Locale
+import kotlin.io.path.exists
+import kotlin.io.path.fileStore
+import kotlin.io.path.isDirectory
+import kotlin.io.path.isReadable
+import kotlin.io.path.isWritable
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
+
+private val TIMEOUT = 5.seconds
+private const val GIGABYTE = 1_000_000_000L
+private const val LITTLE_SPACE = 5 * GIGABYTE
+private const val TOO_LITTLE_SPACE = GIGABYTE / 5
+
+@SingleIn(ServerScope::class)
+@Inject
+class ServerHealth(
+    private val config: AnyStreamConfig,
+    private val db: DSLContext,
+    private val libraryDao: LibraryDao,
+    private val settings: SettingsDao,
+    private val backups: DatabaseBackups,
+    private val tasks: ServerTasks,
+    private val previewGenerator: PreviewGenerator,
+    private val fs: FileSystem,
+    scope: CoroutineScope,
+) {
+    private val logger = LoggerFactory.getLogger(this::class.java)
+    private val runner = CheckRunner(scope + Dispatchers.IO, TIMEOUT)
+
+    /** Whether the server can answer requests at all, nothing else would be solved by starting it again. */
+    suspend fun isAvailable(): Boolean = checkDatabase().status == HealthStatus.OK
+
+    suspend fun check(): List<HealthCheck> =
+        coroutineScope {
+            val database = async { checkDatabase() }
+            val checks = listOf(
+                async {
+                    check("FFmpeg", "ffmpeg") {
+                        if (previewGenerator.isAvailable()) {
+                            HealthStatus.OK to "Works"
+                        } else {
+                            HealthStatus.ERROR to "Can't be started from ${config.paths.ffmpeg}. Videos can't be analyzed or converted."
+                        }
+                    }
+                },
+                async { checkStorage("Data folder", "data", config.paths.data) },
+                async { checkStorage("Folder for conversions", "transcode", config.paths.transcode) },
+                async { check("Backups", "backups") { checkBackups() } },
+            )
+            val folders = if (database.await().status == HealthStatus.OK) checkLibraries() else emptyList()
+            listOf(database.await()) + checks.awaitAll() + folders
+        }
+
+    private suspend fun checkDatabase(): HealthCheck =
+        check("Database", "database") {
+            db.selectOne().awaitFirstOrNull()
+            HealthStatus.OK to "Works"
+        }
+
+    private suspend fun checkStorage(
+        name: String,
+        id: String,
+        path: Path,
+    ): HealthCheck =
+        check(name, id) {
+            // It is only created when it is needed.
+            val existing = generateSequence(path.toAbsolutePath()) { it.parent }.first { it.exists() }
+            val space = existing.fileStore().usableSpace
+            val free = "%.1f GB free in %s".format(Locale.ROOT, space.toDouble() / GIGABYTE, path)
+            when {
+                !existing.isWritable() -> HealthStatus.ERROR to "The server can't write to $path"
+                space < TOO_LITTLE_SPACE -> HealthStatus.ERROR to free
+                space < LITTLE_SPACE -> HealthStatus.WARNING to free
+                else -> HealthStatus.OK to free
+            }
+        }
+
+    private suspend fun checkLibraries(): List<HealthCheck> =
+        coroutineScope {
+            libraryDao
+                .fetchLibraryRootDirectories()
+                .map { root ->
+                    async {
+                        check("Library folder", "library ${root.id.value}") {
+                            val path = fs.getPath(root.filePath)
+                            when {
+                                !path.isDirectory() -> {
+                                    HealthStatus.ERROR to "$path is missing. Is its disk connected?"
+                                }
+
+                                !path.isReadable() -> {
+                                    HealthStatus.ERROR to "The server can't read $path"
+                                }
+
+                                Files.newDirectoryStream(path).use { it.none() } -> {
+                                    HealthStatus.WARNING to
+                                        "$path is empty. Is its disk connected?"
+                                }
+
+                                else -> {
+                                    HealthStatus.OK to path.toString()
+                                }
+                            }
+                        }
+                    }
+                }.awaitAll()
+        }
+
+    private suspend fun checkBackups(): Pair<HealthStatus, String> {
+        val interval = settings.getDuration("backups.interval", 24.hours)
+        val state = backups.get()
+        val problem = tasks.backupProblem
+        val now = Clock.System.now()
+        // Without copied files, and those from when the clock was wrong.
+        val last = state.backups.firstOrNull { it.reason != null && it.createdAt <= now }?.createdAt
+        return when {
+            state.lastRestore?.problem != null -> {
+                HealthStatus.ERROR to "The database was not restored. ${state.lastRestore?.problem}"
+            }
+
+            !interval.isPositive() -> {
+                HealthStatus.WARNING to "Automatic backups are turned off"
+            }
+
+            problem != null -> {
+                HealthStatus.ERROR to "The last automatic backup to ${state.folder} failed. $problem"
+            }
+
+            // The first one is made soon after the server started.
+            last == null -> {
+                HealthStatus.OK to "There is no backup yet"
+            }
+
+            now - last > interval * 2 + 1.hours -> {
+                HealthStatus.WARNING to "The newest backup is older than it should be"
+            }
+
+            else -> {
+                HealthStatus.OK to "Up to date"
+            }
+        }
+    }
+
+    private suspend fun check(
+        name: String,
+        id: String,
+        block: suspend () -> Pair<HealthStatus, String>,
+    ): HealthCheck {
+        val result = runner.run(id, block)
+            ?: return HealthCheck(name, HealthStatus.ERROR, "No answer after ${TIMEOUT.inWholeSeconds} seconds")
+        val (status, message) = result.getOrElse {
+            logger.warn("The check '{}' failed", id, it)
+            HealthStatus.ERROR to (it.message ?: it.toString())
+        }
+        return HealthCheck(name, status, message)
+    }
+}

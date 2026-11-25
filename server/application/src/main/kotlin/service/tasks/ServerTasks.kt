@@ -1,0 +1,242 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.service.tasks
+
+import anystream.db.SettingsDao
+import anystream.di.ServerScope
+import anystream.jobs.MarkerScheduler
+import anystream.jobs.PreviewActivityTracker
+import anystream.library.LibraryMaintenance
+import anystream.metadata.core.RefreshScheduler
+import anystream.models.api.BackupReason
+import anystream.models.api.ServerTask
+import anystream.service.backup.DatabaseBackups
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
+import org.slf4j.LoggerFactory
+import java.io.File
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+
+private val DEFAULT_BACKUP_INTERVAL = 24.hours
+private const val DEFAULT_KEPT_BACKUPS = 7
+
+/** Changed settings and a changed clock are noticed after this time. */
+private val MAX_WAIT = 1.minutes
+
+/** Runs the regular work of the server, and tells what became of it. */
+@SingleIn(ServerScope::class)
+@Inject
+class ServerTasks(
+    private val backups: DatabaseBackups,
+    private val settings: SettingsDao,
+    private val libraryMaintenance: LibraryMaintenance,
+    private val refreshScheduler: RefreshScheduler,
+    private val previewActivity: PreviewActivityTracker,
+    private val markerScheduler: MarkerScheduler,
+) {
+    private val start = TimeSource.Monotonic.markNow()
+
+    private val backup =
+        ScheduledTask(
+            id = "backup",
+            name = "Back up the database",
+            description = "Saves users, settings, titles and what was watched. The oldest automatic backups are deleted.",
+            findWait = { sinceLastStart ->
+                val interval = settings.getDuration("backups.interval", DEFAULT_BACKUP_INTERVAL)
+                val sinceLastBackup = backups.findLastScheduled()?.let { Clock.System.now() - it }
+                findBackupWait(interval, sinceLastBackup, sinceLastStart, start.elapsedNow())
+            },
+        ) { backups.create(BackupReason.SCHEDULED, settings.getInt("backups.kept", DEFAULT_KEPT_BACKUPS)) }
+
+    private val tasks = listOf(
+        backup,
+        ScheduledTask(
+            id = "libraries",
+            name = "Check the libraries",
+            description = "Scans libraries that are due or whose disk is back, and removes files that are missing for a long time. " +
+                "Scans all libraries when you start it.",
+            findWait = { sinceLastStart -> sinceLastStart?.let { 1.hours - it } ?: ZERO },
+        ) { isRequested -> libraryMaintenance.tick(scansAll = isRequested) },
+        ScheduledTask(
+            id = "metadata",
+            name = "Refresh metadata",
+            description = "Looks for titles whose descriptions, ratings and pictures are old.",
+            findWait = { sinceLastStart -> sinceLastStart?.let { 1.minutes - it } ?: ZERO },
+        ) { refreshScheduler.tick() },
+    )
+
+    /** Why the last automatic backup failed. */
+    val backupProblem: String? get() = backup.problem
+
+    suspend fun run() = coroutineScope { tasks.forEach { launch { it.run() } } }
+
+    suspend fun get(): List<ServerTask> = tasks.map { it.toView() } + listOf(findMarkerTask(), findPreviewTask())
+
+    /** Returns false when there is no such task. One that is already running isn't started again. */
+    fun start(id: String): Boolean = tasks.firstOrNull { it.id == id }?.apply { request() } != null
+
+    private fun findMarkerTask(): ServerTask {
+        val file = markerScheduler.currentFile
+        return ServerTask(
+            id = "markers",
+            name = "Find intros and credits",
+            description = "Works on one video after the other when no stream needs the processor.",
+            isRunning = file != null,
+            canStart = false,
+            detail = file?.let { File(it).name },
+            lastStartedAt = null,
+        )
+    }
+
+    private fun findPreviewTask(): ServerTask {
+        val current = previewActivity.snapshot()
+        return ServerTask(
+            id = "previews",
+            name = "Create pictures for seeking",
+            description = "Works on one video after the other when no stream needs the processor.",
+            isRunning = current.isNotEmpty(),
+            canStart = false,
+            detail = current.firstOrNull()?.fileName,
+            lastStartedAt = null,
+        )
+    }
+}
+
+/**
+ * Null when backups are turned off. The first one waits until the server has settled, and a failed one
+ * isn't tried again at once.
+ */
+internal fun findBackupWait(
+    interval: Duration,
+    sinceLastBackup: Duration?,
+    sinceLastAttempt: Duration?,
+    sinceServerStart: Duration,
+): Duration? {
+    if (!interval.isPositive()) return null
+    val untilDue = sinceLastBackup?.let { interval - it } ?: ZERO
+    val untilAllowed = sinceLastAttempt?.let { 1.hours - it } ?: (10.minutes - sinceServerStart)
+    return maxOf(untilDue, untilAllowed, ZERO)
+}
+
+/**
+ * Doesn't depend on the clock, which can be corrected at any time.
+ *
+ * @param clock only for what users see.
+ * @param findWait how long to wait from now on, null for never.
+ */
+internal class ScheduledTask(
+    val id: String,
+    private val name: String,
+    private val description: String,
+    private val clock: Clock = Clock.System,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val findWait: suspend (sinceLastStart: Duration?) -> Duration?,
+    private val work: suspend (isRequested: Boolean) -> Unit,
+) {
+    private data class State(
+        val isRunning: Boolean = false,
+        val startedAt: Instant? = null,
+        val start: TimeMark? = null,
+        val duration: Duration? = null,
+        val problem: String? = null,
+    )
+
+    private val logger = LoggerFactory.getLogger(ServerTasks::class.java)
+    private val requests = Channel<Unit>(Channel.CONFLATED)
+
+    @Volatile
+    private var state = State()
+
+    /** The channel is already empty before the task starts. */
+    @Volatile
+    private var isRequested = false
+
+    val problem: String? get() = state.problem
+
+    fun request() {
+        if (state.isRunning) return
+        isRequested = true
+        requests.trySend(Unit)
+    }
+
+    suspend fun run() {
+        while (true) {
+            val wait = findNextWait()
+            val isRequested = select {
+                requests.onReceive { true }
+                onTimeout((wait ?: MAX_WAIT).coerceIn(ZERO, MAX_WAIT)) { false }
+            }
+            if (isRequested || (wait != null && wait <= MAX_WAIT)) runNow(isRequested)
+        }
+    }
+
+    private suspend fun findNextWait(): Duration? =
+        try {
+            findWait(state.start?.elapsedNow())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn("Failed to find out when to run the task '{}'", id, e)
+            null
+        }
+
+    private suspend fun runNow(isRequested: Boolean) {
+        val startedAt = clock.now()
+        val start = timeSource.markNow()
+        state = state.copy(isRunning = true, startedAt = startedAt, start = start)
+        this.isRequested = false
+        val problem = try {
+            work(isRequested)
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.error("The task '{}' failed", id, e)
+            e.message ?: e.toString()
+        }
+        state = State(startedAt = startedAt, start = start, duration = start.elapsedNow(), problem = problem)
+    }
+
+    suspend fun toView(): ServerTask {
+        val current = state
+        return ServerTask(
+            id = id,
+            name = name,
+            description = description,
+            isRunning = current.isRunning || isRequested,
+            canStart = true,
+            lastStartedAt = current.startedAt,
+            lastDuration = current.duration,
+            problem = current.problem,
+            nextStartAt = if (current.isRunning) null else findNextWait()?.let { clock.now() + it },
+        )
+    }
+}

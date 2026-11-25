@@ -17,8 +17,10 @@
  */
 package anystream.service.stats
 
+import anystream.config.AnyStreamConfig
 import anystream.library.observability.NotificationBus
 import anystream.models.api.Notification
+import anystream.service.logs.LogRedactor
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.LoggerContext
 import ch.qos.logback.classic.spi.LoggingEvent
@@ -32,7 +34,7 @@ class ServerLogNotifierTest :
         test("log producer emits formatted messages and excludes transport feedback") {
             val bus = NotificationBus()
             val context = LoggerContext()
-            val appender = NotificationLogAppender(bus).apply {
+            val appender = NotificationLogAppender(bus, LogRedactor(AnyStreamConfig())).apply {
                 this.context = context
                 start()
             }

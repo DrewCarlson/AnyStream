@@ -121,6 +121,7 @@ dependencies {
     testImplementation(libsCommon.coroutines.test)
     testImplementation(libsCommon.ktor.server.tests)
     testImplementation(projects.server.dbModels.testing)
+    testImplementation(libsServer.flyway.core)
 }
 
 tasks.getByName<JavaExec>("run") {

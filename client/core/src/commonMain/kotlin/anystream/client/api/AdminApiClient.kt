@@ -1,18 +1,45 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
 package anystream.client.api
 
+import anystream.models.api.BackupsResponse
+import anystream.models.api.DatabaseBackup
+import anystream.models.api.HealthCheck
 import anystream.models.api.Notification
 import anystream.models.api.PlaybackSessions
 import anystream.models.api.PlaybackStats
+import anystream.models.api.ServerLogEntry
 import anystream.models.api.ServerStats
+import anystream.models.api.ServerTask
 import io.ktor.client.call.body
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
+import io.ktor.client.request.post
+import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+
+private const val BACKUPS = "/api/admin/backups"
 
 class AdminApiClient(
     private val core: AnyStreamApiCore,
@@ -40,6 +67,38 @@ class AdminApiClient(
     suspend fun getPlaybackStats(days: Int): PlaybackStats {
         return core.http.get("/api/admin/playback-stats") { parameter("days", days) }.bodyOrThrow()
     }
+
+    suspend fun getHealth(): List<HealthCheck> = core.http.get("/api/admin/health").bodyOrThrow()
+
+    /** The messages the server remembers since the one with the id [after], the oldest first. */
+    suspend fun getLogs(
+        after: Long = 0,
+        onlyProblems: Boolean = false,
+    ): List<ServerLogEntry> =
+        core.http
+            .get("/api/admin/logs") {
+                parameter("after", after)
+                parameter("onlyProblems", onlyProblems)
+            }.bodyOrThrow()
+
+    suspend fun getTasks(): List<ServerTask> = core.http.get("/api/admin/tasks").bodyOrThrow()
+
+    suspend fun startTask(id: String) = core.http.post("/api/admin/tasks/$id/start").orThrow()
+
+    suspend fun getBackups(): BackupsResponse = core.http.get(BACKUPS).bodyOrThrow()
+
+    /** Can take minutes for a large database, like [prepareRestore]. */
+    suspend fun createBackup(): DatabaseBackup = core.http.post(BACKUPS).bodyOrThrow()
+
+    suspend fun deleteBackup(name: String) = core.http.delete(backupPath(name)).orThrow()
+
+    /** The backup replaces the database when the server starts the next time, unless it is cancelled before. */
+    suspend fun prepareRestore(name: String) = core.http.post("${backupPath(name)}/restore").orThrow()
+
+    suspend fun cancelRestore() = core.http.delete("$BACKUPS/restore").orThrow()
+
+    /** Downloads need the session as a header. */
+    fun backupPath(name: String): String = "$BACKUPS/${name.encodeURLPathPart()}"
 
     /** Server log lines as a stream of [Notification.ServerLog] payloads. */
     val logs: Flow<Notification.ServerLog>

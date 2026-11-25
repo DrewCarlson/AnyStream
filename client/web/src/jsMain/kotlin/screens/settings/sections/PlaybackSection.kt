@@ -159,7 +159,7 @@ private fun SkipModeRow() {
 }
 
 @Composable
-private fun <T> SelectRow(
+internal fun <T> SelectRow(
     label: String,
     description: String,
     options: List<Pair<T, String>>,

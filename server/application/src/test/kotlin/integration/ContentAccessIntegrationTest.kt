@@ -112,6 +112,9 @@ class ContentAccessIntegrationTest :
                         "/api/history",
                         "/api/playlists",
                         "/api/playlists/{playlistId}",
+                        "/api/admin/backups/{name}",
+                        "/api/admin/logs",
+                        "/api/admin/playback-stats",
                     ),
                 )
 
@@ -127,6 +130,7 @@ class ContentAccessIntegrationTest :
                     .filter { (path, body) -> content.hiddenIds.any { it in path } && body !in setOf("[]", "{}", "null") }
                     .map { it.first }
                     .shouldBeEmpty()
+                shown.map { it.first }.filter { it.startsWith("/api/admin/") }.shouldBeEmpty()
                 shown.flatMap { (path, body) -> content.visibleIds.filter { it in body || it in path } }.toSet() shouldBe content.visibleIds
 
                 // The same requests would have found them.

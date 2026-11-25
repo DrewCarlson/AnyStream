@@ -20,49 +20,38 @@ package anystream.service.stats
 import anystream.di.ServerScope
 import anystream.library.observability.NotificationBus
 import anystream.models.api.Notification
-import ch.qos.logback.classic.Logger
-import ch.qos.logback.classic.LoggerContext
+import anystream.service.logs.LogRedactor
+import anystream.service.logs.attachAppender
+import anystream.service.logs.isTransportLog
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.AppenderBase
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import org.slf4j.LoggerFactory
 
 @SingleIn(ServerScope::class)
 @Inject
 class ServerLogNotifier(
     bus: NotificationBus,
+    redactor: LogRedactor,
     scope: CoroutineScope,
 ) {
     init {
-        val context = LoggerFactory.getILoggerFactory() as LoggerContext
-        val root = context.getLogger(Logger.ROOT_LOGGER_NAME)
-        val appender = NotificationLogAppender(bus).apply {
-            this.context = context
-            name = "notifications"
-            start()
-        }
-        root.addAppender(appender)
-        scope.coroutineContext[Job]?.invokeOnCompletion {
-            root.detachAppender(appender)
-            appender.stop()
-        }
+        attachAppender(scope, "notifications", NotificationLogAppender(bus, redactor))
     }
 }
 
 internal class NotificationLogAppender(
     private val bus: NotificationBus,
+    private val redactor: LogRedactor,
 ) : AppenderBase<ILoggingEvent>() {
     override fun append(event: ILoggingEvent) {
-        // Exclude transport logs to prevent feedback loops and token exposure.
-        if (event.loggerName.startsWith("io.ktor.") || event.loggerName.startsWith("io.netty.")) return
+        if (event.isTransportLog) return
         bus.tryEmit(
             Notification.ServerLog(
                 level = event.level.levelStr,
                 timestamp = event.timeStamp,
-                message = event.formattedMessage,
+                message = redactor.redact(event.formattedMessage),
                 markers = event.markerList?.map { it.name }.orEmpty(),
             ),
         )

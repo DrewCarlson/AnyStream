@@ -26,13 +26,11 @@ import anystream.models.MetadataTarget
 import anystream.models.RefreshDepth
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.future.await
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.minutes
 
 /**
  * Sink for scheduled refresh commands. Tests provide a recording stub; in
@@ -63,10 +61,7 @@ class RefreshScheduler(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
-    /**
-     * Single tick of the scheduler. Public to allow targeted testing without
-     * spinning a coroutine loop.
-     */
+    /** Called every minute. */
     suspend fun tick(
         nowEpochMillis: Long = System.currentTimeMillis(),
         batchSize: Int = 20,
@@ -103,21 +98,6 @@ class RefreshScheduler(
         return dispatched
     }
 
-    /**
-     * Run forever, polling at [interval]. Cancellable from the caller's
-     * coroutine scope.
-     */
-    suspend fun run(interval: Duration = DEFAULT_INTERVAL) {
-        while (true) {
-            try {
-                tick()
-            } catch (t: Throwable) {
-                logger.warn("Scheduler tick failed", t)
-            }
-            delay(interval)
-        }
-    }
-
     private fun targetFor(
         id: MetadataId,
         type: MediaType,
@@ -130,7 +110,6 @@ class RefreshScheduler(
         }
 
     companion object {
-        val DEFAULT_INTERVAL: Duration = 1.minutes
         private val RETRY_DELAY: Duration = 1.days
     }
 }

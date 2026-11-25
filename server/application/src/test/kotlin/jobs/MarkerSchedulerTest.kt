@@ -46,6 +46,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
@@ -155,6 +156,7 @@ class MarkerSchedulerTest :
                     block()
                 } finally {
                     job.cancelAndJoin()
+                    scheduler.currentFile.shouldBeNull()
                 }
             }
 

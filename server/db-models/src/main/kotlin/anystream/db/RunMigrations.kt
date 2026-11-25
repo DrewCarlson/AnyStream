@@ -19,41 +19,51 @@ package anystream.db
 
 import org.flywaydb.core.Flyway
 import org.flywaydb.core.api.FlywayException
+import org.flywaydb.core.api.MigrationState
 import org.slf4j.Logger
 import javax.sql.DataSource
 
 fun runMigrations(
     connectionString: String,
     logger: Logger? = null,
-): Boolean {
-    val flyway = Flyway
-        .configure()
-        .loggers("slf4j")
-        .dataSource("$connectionString?foreign_keys=on;", null, null)
-        .load()
-    return try {
-        flyway.migrate()
-        true
-    } catch (e: FlywayException) {
-        logger?.error("Database migrations failed", e)
-        false
-    }
-}
+): Boolean = createFlyway(connectionString).tryMigrate(logger)
 
 fun runMigrations(
     dataSource: DataSource,
     logger: Logger? = null,
-): Boolean {
-    val flyway = Flyway
+): Boolean =
+    Flyway
         .configure()
         .loggers("slf4j")
         .dataSource(dataSource)
         .load()
-    return try {
-        flyway.migrate()
+        .tryMigrate(logger)
+
+/** Whether an older version of the server created the database, false when it is still empty. */
+fun hasPendingMigrations(connectionString: String): Boolean =
+    createFlyway(connectionString).info().run { current() != null && pending().isNotEmpty() }
+
+/** Whether the database is empty or something else. */
+internal fun isWithoutMigrations(connectionString: String): Boolean = createFlyway(connectionString).info().current() == null
+
+/** Whether a newer version of the server changed the database, which this one can't undo. */
+internal fun hasUnknownMigrations(connectionString: String): Boolean =
+    createFlyway(connectionString).info().all().any { it.state in UNKNOWN_STATES }
+
+private val UNKNOWN_STATES = setOf(MigrationState.FUTURE_SUCCESS, MigrationState.FUTURE_FAILED)
+
+private fun createFlyway(connectionString: String): Flyway =
+    Flyway
+        .configure()
+        .loggers("slf4j")
+        .dataSource("$connectionString?foreign_keys=on;", null, null)
+        .load()
+
+private fun Flyway.tryMigrate(logger: Logger?): Boolean =
+    try {
+        migrate()
         true
     } catch (e: FlywayException) {
         logger?.error("Database migrations failed", e)
         false
     }
-}

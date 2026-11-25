@@ -65,8 +65,10 @@ import org.jooq.impl.DefaultConfiguration
 import java.nio.file.FileSystem
 import java.nio.file.FileSystems
 import java.nio.file.Files
+import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createFile
+import kotlin.io.path.deleteRecursively
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -89,6 +91,7 @@ import kotlin.time.TimeSource
  * }
  * ```
  */
+@OptIn(ExperimentalPathApi::class)
 fun integrationTest(
     libraryFileTree: String? = null,
     oidc: AnyStreamConfig.Oidc = AnyStreamConfig.Oidc(enable = false),
@@ -105,9 +108,9 @@ fun integrationTest(
     val librariesConfig = libraryFileTree?.let { seedTree(fs, it) }
         ?: AnyStreamConfig.LibrariesConfig()
 
-    val dbFile = Files.createTempFile("anystream-it-", ".db")
-    Files.deleteIfExists(dbFile)
-    val databaseUrl = "jdbc:sqlite:${dbFile.toAbsolutePath()}"
+    // Backups are next to the database.
+    val dbFolder = Files.createTempDirectory("anystream-it-")
+    val databaseUrl = "jdbc:sqlite:${dbFolder.toAbsolutePath().resolve("anystream.db")}"
 
     getPath = { fs.getPath(it) }
     val testConfig = AnyStreamConfig(
@@ -159,7 +162,7 @@ fun integrationTest(
     } finally {
         (dataSource as AutoCloseable).close()
         runCatching { fs.close() }
-        runCatching { Files.deleteIfExists(dbFile) }
+        runCatching { dbFolder.deleteRecursively() }
         getPath = { FileSystems.getDefault().getPath(it) }
     }
 }

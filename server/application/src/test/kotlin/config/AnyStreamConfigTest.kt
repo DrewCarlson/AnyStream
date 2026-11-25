@@ -106,6 +106,16 @@ class AnyStreamConfigTest {
     }
 
     @Test
+    fun `PORT and HOST env still work with a generated file`() {
+        val generated = yaml.encodeToString(AnyStreamConfig.serializer(), AnyStreamConfig())
+        fakeEnv["PORT"] = "9000"
+        fakeEnv["HOST"] = "127.0.0.1"
+        val config = yaml.decodeFromString(AnyStreamConfig.serializer(), generated)
+        assertEquals(9000, config.port)
+        assertEquals("127.0.0.1", config.host)
+    }
+
+    @Test
     fun `HARDWARE_ENCODING env still works with a generated file`() {
         val generated = yaml.encodeToString(AnyStreamConfig.serializer(), AnyStreamConfig())
         fakeEnv["HARDWARE_ENCODING"] = "false"

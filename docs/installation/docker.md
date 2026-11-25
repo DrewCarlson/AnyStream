@@ -100,7 +100,7 @@ The following environment variables can be set on the AnyStream container:
 | `PORT`           | `8888`                        | The port the server listens on.                                           |
 | `DATA_PATH`      | `/app/storage/`               | Where AnyStream stores its data inside the container.                     |
 | `DATABASE_URL`   | `/app/storage/anystream.db`   | The file path for the SQLite database.                                    |
-| `CONFIG_PATH`    | `/app/storage/anystream.conf` | Path to a configuration file. Mount your config file into this location.  |
+| `CONFIG_PATH`    | `/app/storage/anystream.yml`  | Path to a configuration file. Mount your config file into this location.  |
 | `FFMPEG_PATH`    | `/usr/lib/jellyfin-ffmpeg`    | Path to FFmpeg binaries (pre-installed in the image).                     |
 | `BASE_URL`       | (none)                        | Public URL when behind a reverse proxy (e.g. `https://stream.example.com`). |
 | `TRANSCODE_PATH` | `/tmp`                        | Directory for temporary transcode files.                                  |
@@ -118,6 +118,37 @@ The following environment variables can be set on the AnyStream container:
 | `/app/storage`   | Persistent data directory (database, config, images).         |
 | `/app/media`     | Your media library (mount your movies, TV shows, music here). |
 | `/app/downloads` | Download directory (shared with qBittorrent if used).         |
+
+### Health
+
+Docker asks the server every 30 seconds whether it works and shows the answer in `docker ps`. See
+[Backups and Maintenance](../7-maintenance.md#health) for what is checked.
+
+It asks `127.0.0.1` at the port of the `PORT` environment variable, so a server that works is shown as unhealthy when:
+
+- the config file has another `port`. The file wins over the variable, so remove `port` from it or use the same value.
+  Files that older versions created contain it.
+- `HOST`, or `host` in the config file, is one specific address. Then nothing answers at `127.0.0.1`.
+
+Use your own health check in these cases, or turn it off with `--no-healthcheck`. With Docker Compose:
+
+```yaml
+    healthcheck:
+      disable: true
+```
+
+### Backups
+
+The server keeps backups of its database in `/app/storage/backups`. Mount another disk there to keep them apart:
+
+```yaml
+    volumes:
+      - /path/to/anystream:/app/storage
+      - /path/to/backups:/app/storage/backups
+```
+
+The folder must be writable for the user of the container (UID 1000). Docker creates missing folders for root, so create
+it yourself. The server doesn't start with a new version when it can't save the database there before.
 
 ### Hardware Encoding
 

@@ -34,9 +34,7 @@ import anystream.models.api.MissingFilesResponse
 import anystream.models.api.RemoveMissingFilesResponse
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import java.nio.file.FileSystem
@@ -64,20 +62,11 @@ class LibraryMaintenance(
     /** When the library folders were scanned as a whole, scans of folders in them don't count. */
     private val scannedAt = HashMap<DirectoryId, Long>()
 
-    suspend fun run() {
-        while (true) {
-            try {
-                tick(System.currentTimeMillis())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logger.error("Failed to check the libraries", e)
-            }
-            delay(1.hours)
-        }
-    }
-
-    internal suspend fun tick(now: Long) {
+    /** Called every hour. With [scansAll] the libraries are scanned even when they aren't due. */
+    suspend fun tick(
+        now: Long = System.currentTimeMillis(),
+        scansAll: Boolean = false,
+    ) {
         val missing = mediaLinkDao.findMissing()
         val keptDays = settings.getInt("libraries.trash_days", DEFAULT_KEPT_DAYS)
         if (keptDays > 0) {
@@ -92,10 +81,10 @@ class LibraryMaintenance(
             // Renamed files are only recognized by a stored version, so don't wait for it after an update.
             val isVersionMissing = root.id !in scannedAt && mediaLinkDao.hasUnknownVersion(root.filePath)
             val lastScan = scannedAt.getOrPut(root.id) { root.lastScannedAt ?: now }
-            val isDue = interval.isPositive() && now - lastScan >= interval.inWholeMilliseconds
+            val isDue = scansAll || (interval.isPositive() && now - lastScan >= interval.inWholeMilliseconds)
             if (!isDue && !isVersionMissing && missing.none { it.isBackIn(fs.getPath(root.filePath)) }) continue
             scannedAt[root.id] = now
-            coordinator.submit(LibraryCommand.RescanDirectory(root.id), cause = RunCause.SCHEDULE)
+            coordinator.submit(LibraryCommand.RescanDirectory(root.id), cause = if (scansAll) RunCause.USER else RunCause.SCHEDULE)
         }
     }
 

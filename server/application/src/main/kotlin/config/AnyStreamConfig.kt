@@ -41,13 +41,15 @@ private fun env(name: String): String? = envLookup(name)?.takeIf { it.isNotBlank
 @Poko
 @Serializable
 class AnyStreamConfig(
+    // Not part of the generated file, where they would hide later changes of the environment variables.
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val port: Int = env("PORT")?.toIntOrNull() ?: 8888,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val host: String = env("HOST") ?: "0.0.0.0",
     @SerialName("base_url")
     val baseUrl: String? = env("BASE_URL"),
     val web: WebConfig = WebConfig(),
     val paths: PathsConfig = PathsConfig(),
-    // Not part of the generated file, where it would hide later changes of the environment variable.
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val transcoding: TranscodingConfig = TranscodingConfig(),
     @EncodeDefault(EncodeDefault.Mode.NEVER)

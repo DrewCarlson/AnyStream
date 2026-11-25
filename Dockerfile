@@ -37,4 +37,8 @@ RUN addgroup --gid "$PGID" "$user" \
     && adduser  --gecos '' --uid "$PUID" --gid "$PGID" --disabled-password --shell /bin/bash "$user"
 USER $user
 
+# Backups before an update can take a while before the server answers.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=10m --retries=3 \
+    CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/api/health" || exit 1
+
 ENTRYPOINT ["./install/anystream-server/bin/anystream"]

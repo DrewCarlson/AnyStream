@@ -119,13 +119,13 @@ groups of an OIDC provider.
 
 The available permissions are:
 
-| Permission           | Description                                                          |
-|----------------------|----------------------------------------------------------------------|
-| Administrator        | Everything below, and manage users.                                  |
-| Watch                | Browse and stream media from the library.                            |
-| Manage libraries     | Add, remove, and scan library directories.                           |
-| Manage downloads     | View, add, pause, resume, and delete torrents in qBittorrent.        |
-| Configure the server | Access admin settings, view active sessions and server logs.         |
+| Permission           | Description                                                                                   |
+|----------------------|-----------------------------------------------------------------------------------------------|
+| Administrator        | Everything below, manage users, and create and restore backups.                               |
+| Watch                | Browse and stream media from the library.                                                     |
+| Manage libraries     | Add, remove, and scan library directories.                                                    |
+| Manage downloads     | View, add, pause, resume, and delete torrents in qBittorrent.                                 |
+| Configure the server | Access admin settings, view active sessions, statistics of all users, health, tasks and logs. |
 
 ## Managing Users
 

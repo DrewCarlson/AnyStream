@@ -28,12 +28,12 @@ import anystream.jobs.MarkerScheduler
 import anystream.jobs.PreviewScheduler
 import anystream.library.LibraryBootstrap
 import anystream.library.LibraryCoordinator
-import anystream.library.LibraryMaintenance
 import anystream.library.watcher.FileSystemWatcher
 import anystream.library.workers.WorkerSupervisor
 import anystream.metadata.core.RefreshCommandSink
-import anystream.metadata.core.RefreshScheduler
 import anystream.routes.RoutingControllers
+import anystream.service.backup.DatabaseBackups
+import anystream.service.logs.ServerLogs
 import anystream.service.stats.ServerTrafficMeter
 import anystream.service.stream.KillableFFmpeg
 import anystream.service.stream.MediaFileProbe
@@ -43,6 +43,7 @@ import anystream.service.stream.encoding.EncoderDetector
 import anystream.service.stream.markers.MarkerDetector
 import anystream.service.stream.preview.PreviewGenerator
 import anystream.service.stream.subtitle.SubtitleExtractor
+import anystream.service.tasks.ServerTasks
 import anystream.service.user.OidcProviderService
 import anystream.util.SqlSessionStorage
 import com.github.kokorin.jaffree.ffprobe.FFprobe
@@ -74,10 +75,11 @@ interface ServerGraph {
     val http: HttpClient
     val libraryBootstrap: LibraryBootstrap
     val libraryCoordinator: LibraryCoordinator
-    val libraryMaintenance: LibraryMaintenance
     val workerSupervisor: WorkerSupervisor
     val fileSystemWatcher: FileSystemWatcher
-    val refreshScheduler: RefreshScheduler
+    val databaseBackups: DatabaseBackups
+    val serverTasks: ServerTasks
+    val serverLogs: ServerLogs
     val previewScheduler: PreviewScheduler
     val markerScheduler: MarkerScheduler
     val sessionStorage: SqlSessionStorage

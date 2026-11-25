@@ -148,6 +148,13 @@ class LibraryMaintenanceTest :
             mediaLinkDao.findByFilePath("/movies/Other.mkv")?.id shouldBe id
         }
 
+        test("all library folders are scanned when a user asks for it") {
+            val root = scannedRoot()
+            set("libraries.scan_interval", "\"0\"")
+            maintenance.tick(now, scansAll = true)
+            coVerify(exactly = 1) { coordinator.submit(LibraryCommand.RescanDirectory(root.id), any(), RunCause.USER) }
+        }
+
         test("a library folder is scanned when a missing file is back") {
             val root = scannedRoot()
             val file = fs.getPath("/movies/A.mkv")

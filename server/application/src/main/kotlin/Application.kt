@@ -129,7 +129,13 @@ fun Application.module(serverGraph: ServerGraph) {
     val config = serverGraph.config
     val applicationScope = this as CoroutineScope
 
-    check(runMigrations(config.databaseUrl, log))
+    // Remembers messages from the time it is created.
+    serverGraph.serverLogs
+    serverGraph.databaseBackups.restorePrepared()
+    check(serverGraph.databaseBackups.update { runMigrations(config.databaseUrl, log) }) {
+        val copy = serverGraph.databaseBackups.findBeforeUpdate()
+        "The database could not be updated." + copy?.let { " $it is a copy from before." }.orEmpty()
+    }
     logConfiguration(config)
     runCatching { serverGraph.processRegistry.killOrphans() }
     runBlocking {
@@ -147,8 +153,7 @@ fun Application.module(serverGraph: ServerGraph) {
     applicationScope.launch {
         serverGraph.workerSupervisor.start()
         serverGraph.fileSystemWatcher.start()
-        launch(Dispatchers.IO) { serverGraph.refreshScheduler.run() }
-        launch(Dispatchers.IO) { serverGraph.libraryMaintenance.run() }
+        launch(Dispatchers.IO) { serverGraph.serverTasks.run() }
     }
     // The first player would have to wait for the result otherwise.
     applicationScope.launch { serverGraph.encoderDetector.findEncoders() }
