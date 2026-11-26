@@ -147,7 +147,7 @@ internal fun PosterCard(
 internal fun WatchingCard(
     card: MediaCardModel,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
-    onMenuClick: () -> Unit,
+    onMenuClick: (() -> Unit)?,
     width: Dp,
     modifier: Modifier = Modifier,
     isFirst: Boolean = false,
@@ -169,7 +169,7 @@ internal fun WatchingCard(
                 .clip(cardShape)
                 .cardClickable(
                     title = card.title,
-                    subtitle = listOfNotNull(card.subtitle, remaining).joinToString(),
+                    subtitle = listOfNotNull(card.subtitle, remaining).joinToString().ifEmpty { null },
                     state = card.state,
                     onClick = card.mediaLinkId?.let { { onPlayClick(it) } },
                     onClickLabel = if (card.state?.progress == null) "Play" else "Resume",

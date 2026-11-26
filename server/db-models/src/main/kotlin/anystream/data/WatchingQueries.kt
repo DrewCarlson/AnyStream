@@ -33,11 +33,13 @@ import anystream.models.api.CurrentlyWatching
 import anystream.models.api.NextUp
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.future.await
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.name
 import org.jooq.impl.DSL.row
 import org.jooq.impl.DSL.rowNumber
 import org.jooq.impl.DSL.select
+import kotlin.time.Instant
 
 /** What a user can continue with, among the titles that they can see. */
 @SingleIn(ServerScope::class)
@@ -71,10 +73,10 @@ class WatchingQueries(
             .sortedByDescending(PlaybackState::updatedAt)
             .distinctBy { showIds[it.metadataId] ?: it.metadataId }
             .take(watchingLimit)
-        val nextEpisodeIds = if (nextUpLimit == 0) {
+        val nextEpisodes = if (nextUpLimit == 0) {
             emptyList()
         } else {
-            findNextEpisodeIds(
+            findNextEpisodes(
                 userId = userId,
                 access = access,
                 finished = finished.map(PlaybackState::id),
@@ -82,6 +84,7 @@ class WatchingQueries(
                 limit = nextUpLimit,
             )
         }
+        val nextEpisodeIds = nextEpisodes.map { (id, _) -> id }
 
         val titles = metadataDao
             .findAllByIds(watching.map(PlaybackState::metadataId) + nextEpisodeIds)
@@ -113,25 +116,25 @@ class WatchingQueries(
                     .distinct()
                     .map(Metadata::toTvSeasonModel),
             ),
-            nextUp = nextEpisodeIds.mapNotNull { id ->
+            nextUp = nextEpisodes.mapNotNull { (id, watchedAt) ->
                 val (episode, show) = episodeAndShow(id) ?: return@mapNotNull null
-                findPlayable(listOf(episode), playableLinks, emptyList())?.let { NextUp(show, it) }
+                findPlayable(listOf(episode), playableLinks, emptyList())?.let { NextUp(show, it, watchedAt) }
             },
         )
     }
 
     /**
-     * The episode after the one watched last of each show, the show watched last comes first.
+     * The episode after the one watched last of each show with the time of that, the show watched last comes first.
      *
      * @param finished positions at the end of an episode whose player is still open.
      */
-    private suspend fun findNextEpisodeIds(
+    private suspend fun findNextEpisodes(
         userId: UserId,
         access: ContentAccess,
         finished: List<PlaybackStateId>,
         excludedShows: List<MetadataId>,
         limit: Int,
-    ): List<MetadataId> {
+    ): List<Pair<MetadataId, Instant>> {
         val watched = name("watched").fields("id", "at").`as`(
             select(WATCHED_MEDIA.METADATA_ID, WATCHED_MEDIA.WATCHED_AT)
                 .from(WATCHED_MEDIA)
@@ -194,13 +197,17 @@ class WatchingQueries(
                     HIDDEN_NEXT_UP.HIDDEN_AT.isNull.or(HIDDEN_NEXT_UP.HIDDEN_AT.lt(lastAt)),
                 ),
         )
+        val nextId = next.field(METADATA.ID)!!
+        val nextAt = next.field("at", WATCHED_MEDIA.WATCHED_AT.dataType)!!
         return db
             .with(watched, last, next)
-            .select(next.field(METADATA.ID))
+            .select(nextId, nextAt)
             .from(next)
             .where(next.field("place", Int::class.java)!!.eq(1))
-            .orderBy(next.field("at")!!.desc())
+            .orderBy(nextAt.desc())
             .limit(limit)
-            .awaitInto()
+            .fetchAsync()
+            .await()
+            .map { it[nextId]!! to it[nextAt]!! }
     }
 }

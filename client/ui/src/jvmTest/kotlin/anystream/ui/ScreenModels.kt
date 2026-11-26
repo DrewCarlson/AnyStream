@@ -29,7 +29,6 @@ import anystream.models.Person
 import anystream.models.TagId
 import anystream.models.TvSeason
 import anystream.models.TvShow
-import anystream.models.api.CurrentlyWatching
 import anystream.models.api.MovieResponse
 import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
@@ -80,7 +79,6 @@ private fun cards(name: String) = (1..12).map { card("$name $it") }
 
 internal val homeModel = HomeScreenModel.Loaded(
     libraries = emptyList(),
-    currentlyWatching = CurrentlyWatching(emptyList(), emptyMap(), emptyMap(), emptyList()),
     recentlyAdded = RecentlyAdded(emptyMap(), emptyList()),
     popular = Popular((1..5).associate { movie("$it") to null }, emptyList()),
     sections = listOf(

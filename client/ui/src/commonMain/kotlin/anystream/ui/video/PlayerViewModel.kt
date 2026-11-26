@@ -25,9 +25,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import anystream.models.MediaItem
 import anystream.models.MediaLinkId
+import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
-import anystream.presentation.player.NextEpisodeOffer
 import anystream.presentation.player.SleepTimer
+import anystream.presentation.player.UpNextOffer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -53,12 +54,14 @@ internal data class PlayedMedia(
  *
  * It also decides what is played next while the app isn't visible, as nothing is composed then.
  *
+ * @param findContinueWatching what the user can choose from after this media.
  * @param reloadEpisodes what is around the media now, null when that doesn't change while it is playing.
  */
 internal class PlayerViewModel(
     val playerHandle: PlayerHandle,
     private val loadMedia: (MediaLinkId) -> Flow<PlayedMedia>,
     private val findArtworkUrl: (MediaItem) -> String?,
+    private val findContinueWatching: suspend (MediaItem?) -> List<MediaCardModel> = { emptyList() },
     private val reloadEpisodes: (suspend (MediaLinkId, PlayedMedia) -> AdjacentEpisodes)? = null,
 ) : ViewModel() {
     val sleepTimer = SleepTimer(viewModelScope, onSleep = playerHandle::pause)
@@ -66,7 +69,11 @@ internal class PlayerViewModel(
     var media by mutableStateOf(PlayedMedia())
         private set
 
-    var nextOffer by mutableStateOf(NextEpisodeOffer())
+    /** Empty until it is needed. */
+    var continueWatching by mutableStateOf(emptyList<MediaCardModel>())
+        private set
+
+    var nextOffer by mutableStateOf(UpNextOffer())
         private set
 
     /** Tells the navigation which episode has started. */
@@ -75,6 +82,7 @@ internal class PlayerViewModel(
     private var mediaLinkId: MediaLinkId? = null
     private var mediaJob: Job? = null
     private var reloadJob: Job? = null
+    private var continueWatchingJob: Job? = null
 
     /** Whether the episodes were loaded again since the end. */
     private var isReloadedAtEnd = false
@@ -94,6 +102,14 @@ internal class PlayerViewModel(
         }.distinctUntilChanged()
             .onEach { (isOffered) -> if (isOffered) reload() }
             .launchIn(viewModelScope)
+        snapshotFlow { nextOffer.isVisible }
+            .onEach { if (it) loadContinueWatching() }
+            .launchIn(viewModelScope)
+    }
+
+    private fun loadContinueWatching() {
+        continueWatchingJob?.cancel()
+        continueWatchingJob = viewModelScope.launch { continueWatching = findContinueWatching(media.item) }
     }
 
     /** The player reports the end of the previous episode until the next one is loading. */
@@ -122,8 +138,10 @@ internal class PlayerViewModel(
     fun load(mediaLinkId: MediaLinkId) {
         if (mediaLinkId == this.mediaLinkId) return
         this.mediaLinkId = mediaLinkId
-        nextOffer = NextEpisodeOffer()
+        nextOffer = UpNextOffer()
         reloadJob?.cancel()
+        continueWatchingJob?.cancel()
+        continueWatching = emptyList()
         isReloadedAtEnd = false
         show(PlayedMedia())
         playerHandle.loadMediaLink(mediaLinkId)

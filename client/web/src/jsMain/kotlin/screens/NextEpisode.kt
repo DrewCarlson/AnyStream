@@ -22,19 +22,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import anystream.presentation.player.NEXT_EPISODE_COUNTDOWN
-import anystream.presentation.player.NextEpisodeOffer
 import anystream.presentation.player.PlayNext
+import anystream.presentation.player.UpNextOffer
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 
-/** Shows [offer] above the controls, and starts [next] at the end unless the user objects. */
+/** Calls [onPlay] after the count down of [offer] unless the user objects. */
 @Composable
-fun NextEpisodePrompt(
-    offer: NextEpisodeOffer,
-    next: PlayNext,
+fun CountDownEffect(
+    offer: UpNextOffer,
     canCountDown: Boolean,
-    isInMiniMode: Boolean,
     onPlay: () -> Unit,
 ) {
     val isCountingDown = canCountDown && offer.isVisible
@@ -45,14 +43,22 @@ fun NextEpisodePrompt(
             currentOnPlay()
         }
     }
+}
+
+/** Shows [offer] above the small player, the large one has the [UpNextScreen]. */
+@Composable
+fun NextEpisodePrompt(
+    offer: UpNextOffer,
+    next: PlayNext,
+    onPlay: () -> Unit,
+) {
     if (!offer.isVisible) return
     Div({
-        classes(if (isInMiniMode) "position-fixed" else "position-absolute", "end-0", "rounded", "shadow", "text-white", "mx-3", "p-3")
+        classes("position-fixed", "end-0", "rounded", "shadow", "text-white", "mx-3", "p-3")
         attr("role", "region")
         attr("aria-label", "Next ${next.kind}")
         style {
-            // Above the controls, also while they are hidden, so it doesn't move away from the mouse.
-            property("bottom", if (isInMiniMode) "132px" else "calc(var(--as-player-controls) + 16px)")
+            property("bottom", "132px")
             property("z-index", 2)
             property("width", "min(320px, calc(100vw - 32px))")
             backgroundColor(rgba(24, 26, 32, .95))

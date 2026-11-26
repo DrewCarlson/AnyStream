@@ -27,4 +27,6 @@ data class VideoPlayerModel(
     val playlistId: UserListId?,
     val onClose: () -> Unit,
     val onPlayEpisode: (mediaLinkId: MediaLinkId) -> Unit,
+    /** Plays something that has nothing to do with the playlist. */
+    val onPlayOther: (mediaLinkId: MediaLinkId) -> Unit,
 ) : ScreenModel

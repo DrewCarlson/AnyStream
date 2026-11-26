@@ -26,8 +26,11 @@ import anystream.models.MetadataId
 import anystream.models.UserListId
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
+import anystream.models.api.NextUp
 import anystream.models.api.PlaylistItem
 import anystream.models.api.UpNext
+import anystream.presentation.media.CardFactory
+import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.toPlayModel
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
@@ -40,21 +43,28 @@ data class AdjacentEpisodes(
     internal fun filter(isKept: (PlayNext) -> Boolean) = AdjacentEpisodes(previous?.takeIf(isKept), next?.takeIf(isKept))
 }
 
-/** @param kind what users read before the [title], like "Next episode". */
+/**
+ * @param kind what users read before the [title], like "Next episode".
+ * @param card the same with its picture, only for what comes next.
+ */
 data class PlayNext(
     val mediaLinkId: MediaLinkId,
     val title: String,
     val kind: String = "episode",
+    val card: MediaCardModel? = null,
 )
 
-private fun UpNext.toPlayNext() = PlayNext(mediaLinkId, "S${episode.seasonNumber} E${episode.number} · ${episode.name}")
+private fun UpNext.toPlayNext(card: MediaCardModel? = null) =
+    PlayNext(mediaLinkId, "S${episode.seasonNumber} E${episode.number} · ${episode.name}", card = card)
 
 /** @param metadata of what is playing, only episodes have others around them. */
 suspend fun LibraryApiClient.findAdjacentEpisodes(metadata: MediaLookupResponse?): AdjacentEpisodes {
     if (metadata !is EpisodeResponse) return AdjacentEpisodes()
     return AdjacentEpisodes(
         previous = (metadata.previousPlayable ?: findPlayable(metadata.previousEpisode))?.toPlayNext(),
-        next = (metadata.nextPlayable ?: findPlayable(metadata.nextEpisode))?.toPlayNext(),
+        next = (metadata.nextPlayable ?: findPlayable(metadata.nextEpisode))?.let {
+            it.toPlayNext(CardFactory(metadata.userStates).nextUp(NextUp(metadata.show, it)))
+        },
     )
 }
 
@@ -84,12 +94,13 @@ suspend fun PlaylistsApiClient.findAdjacentTitles(
         // Another version of it is playing.
         ?: playable.indexOfFirst { it.metadataId == metadataId }.takeIf { it >= 0 }
         ?: return known.filter { title -> playable.any { it.mediaLinkId == title.mediaLinkId } }
-    return AdjacentEpisodes(playable.getOrNull(index - 1)?.toPlayNext(), playable.getOrNull(index + 1)?.toPlayNext())
+    return AdjacentEpisodes(playable.getOrNull(index - 1)?.toPlayNext(), playable.getOrNull(index + 1)?.toPlayNext(isNext = true))
 }
 
-private fun PlaylistItem.toPlayNext(): PlayNext? {
+private fun PlaylistItem.toPlayNext(isNext: Boolean = false): PlayNext? {
     val name = episode?.run { "$show · S$seasonNumber E$number · $title" } ?: title
-    return mediaLinkId?.let { PlayNext(it, name, kind = "title") }
+    val card = CardFactory(emptyMap()).playlistItem(this, index = 0, size = 1).copy(actions = emptyList())
+    return mediaLinkId?.let { PlayNext(it, name, kind = "title", card = card.takeIf { isNext }) }
 }
 
 /** Older servers only tell which episode it is, not whether it has a file. */

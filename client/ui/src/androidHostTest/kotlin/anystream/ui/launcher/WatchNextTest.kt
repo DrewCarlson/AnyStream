@@ -93,16 +93,17 @@ class WatchNextTest {
             ),
             recentlyAdded = RecentlyAdded(mapOf(movie to null), emptyList()),
             popular = Popular(emptyMap(), emptyList()),
-            nextUp = listOf(NextUp(show, UpNext(episode(2), MediaLinkId("file")))),
+            nextUp = listOf(NextUp(show, UpNext(episode(2), MediaLinkId("file")), watchedAt = now + 1.minutes)),
             // The user hasn't started it.
             watchlist = listOf(WatchlistItem(movie = movie("listed"))),
         )
         val position = WatchNextEntry.Position(10.minutes, 90.minutes, now)
         assertEquals(
             listOf(
+                // The show was watched after both.
+                WatchNextEntry(MetadataId("e2"), "Show", "", show.id, episode(2)),
                 WatchNextEntry(MetadataId("e1"), "Show", "", show.id, episode(1), position),
                 WatchNextEntry(movie.id, "Movie", "", movie.id, position = position),
-                WatchNextEntry(MetadataId("e2"), "Show", "", show.id, episode(2)),
             ),
             home.toWatchNext(),
         )

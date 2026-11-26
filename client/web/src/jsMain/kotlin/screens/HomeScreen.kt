@@ -21,19 +21,18 @@ import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.components.*
 import anystream.models.*
-import anystream.models.api.CurrentlyWatching
-import anystream.models.api.NextUp
 import anystream.models.api.WatchlistItem
 import anystream.playerMediaLinkId
 import anystream.presentation.home.HomeScreenModel
+import anystream.presentation.home.HomeSection
 import anystream.presentation.media.MediaCardAction
+import anystream.presentation.media.MediaCardModel
 import anystream.state.PlaybackEndEffect
 import anystream.state.WatchStates
 import anystream.state.rememberWatchStates
 import app.softwork.routingcompose.Router
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
-import kotlin.time.Duration.Companion.minutes
 
 @Composable
 fun HomeScreen(screenModel: HomeScreenModel) {
@@ -80,8 +79,7 @@ private fun HomeContent(model: HomeScreenModel.Loaded) {
     PlaybackEndEffect(model.onRefresh)
     Div({ classes("as-home-content") }) {
         H1({ classes("visually-hidden") }) { Text("Home") }
-        ContinueWatching(model.currentlyWatching, states, menu)
-        NextUp(model.nextUp, states, menu)
+        ContinueWatching(model.sections.filter(HomeSection::isWatching).flatMap(HomeSection::cards), states, menu)
         Watchlist(model.watchlist, states, menu) { model.onChange(MediaCardAction.SetInWatchlist(it, false)) }
         Movies("Recently added movies", model.recentlyAdded.movies, states, menu)
         Shows("Recently added TV", model.recentlyAdded.tvShows, states, menu)
@@ -91,100 +89,38 @@ private fun HomeContent(model: HomeScreenModel.Loaded) {
     }
 }
 
+/** What was watched last comes first, with the next episodes of shows. */
 @Composable
 private fun ContinueWatching(
-    watching: CurrentlyWatching,
+    cards: List<MediaCardModel>,
     states: WatchStates,
     menu: ContextMenuState,
-) {
-    val items = watching.playbackStates.filter { state ->
-        val movie = watching.movies[state.id]
-        val episode = watching.tvShows[state.id]
-        when {
-            movie != null -> !states.isChanged(movie.id)
-
-            // Any change of the show or episode forgets the position.
-            episode != null -> !states.isChanged(episode.first.id) && !states.isChanged(episode.second.id)
-
-            else -> false
-        }
-    }
-    MediaShelf("Continue watching", items, key = { it.id.value }) { state ->
-        val onPlay = { playerMediaLinkId.value = state.mediaLinkId }
-        val movie = watching.movies[state.id]
-        val episode = watching.tvShows[state.id]
-        if (movie != null) {
-            PosterCard(
-                title = movie.title,
-                url = "/media/${movie.id}",
-                images = listOf(CardImage(movie.id, ImageType.BACKDROP), CardImage(movie.id)),
-                menu = menu,
-                subtitle = movie.releaseYear,
-                detail = state.timeLeft(),
-                progress = state.completedPercent,
-                isWide = true,
-                onPlay = onPlay,
-                menuItems = states.cardMenu(movie.id, movie.title, movie.id, "Continue watching"),
-            )
-        } else if (episode != null) {
-            EpisodeCard(
-                show = episode.second,
-                episode = episode.first,
-                states = states,
-                menu = menu,
-                listName = "Continue watching",
-                detail = state.timeLeft(),
-                progress = state.completedPercent,
-                onPlay = onPlay,
-            )
-        }
-    }
-}
-
-@Composable
-private fun NextUp(
-    nextUp: List<NextUp>,
-    states: WatchStates,
-    menu: ContextMenuState,
-) {
-    val items = nextUp.filter { !states.isChanged(it.upNext.episode.id) && !states.isChanged(it.show.id) }
-    MediaShelf("Next up", items, key = { it.show.id.value }) { item ->
-        EpisodeCard(
-            show = item.show,
-            episode = item.upNext.episode,
-            states = states,
-            menu = menu,
-            listName = "Next up",
-            onPlay = { playerMediaLinkId.value = item.upNext.mediaLinkId },
-        )
-    }
-}
-
-@Composable
-private fun EpisodeCard(
-    show: TvShow,
-    episode: Episode,
-    states: WatchStates,
-    menu: ContextMenuState,
-    listName: String,
-    detail: String? = null,
-    progress: Float? = null,
-    onPlay: () -> Unit,
 ) {
     val router = Router.current
-    PosterCard(
-        title = show.name,
-        url = "/media/${episode.id}",
-        titleUrl = "/media/${show.id}",
-        images = listOf(CardImage(episode.id), CardImage(show.id, ImageType.BACKDROP), CardImage(show.id)),
-        menu = menu,
-        subtitle = "S${episode.seasonNumber} E${episode.number} · ${episode.name}",
-        detail = detail,
-        progress = progress,
-        isWide = true,
-        onPlay = onPlay,
-        menuItems = states.cardMenu(episode.id, episode.name, show.id, listName) { router.navigate("/media/${show.id}") },
-    )
+    // Any change of the show or episode forgets the position.
+    val items = cards.filter { card -> listOfNotNull(card.metadataId, card.showId).none(states::isChanged) }
+    MediaShelf("Continue watching", items, key = { it.metadataId.value }) { card ->
+        val showId = card.showId
+        PosterCard(
+            title = card.title,
+            url = "/media/${card.metadataId}",
+            titleUrl = "/media/${showId ?: card.metadataId}",
+            images = card.wideImages,
+            menu = menu,
+            subtitle = card.subtitle,
+            detail = card.timeLeft,
+            progress = card.state?.progress,
+            isWide = true,
+            onPlay = card.mediaLinkId?.let { { playerMediaLinkId.value = it } },
+            menuItems = states.cardMenu(
+                id = card.metadataId,
+                title = card.subtitle?.takeIf { showId != null } ?: card.title,
+                watchingId = showId ?: card.metadataId,
+                listName = "Continue watching",
+                onOpenShow = showId?.let { { router.navigate("/media/$it") } },
+            ),
+        )
+    }
 }
 
 @Composable
@@ -261,13 +197,6 @@ private fun ShowCard(
         state = states[show.id],
         menuItems = states.cardMenu(show.id, show.name) + menuItems,
     )
-}
-
-/** Null for an unknown runtime. */
-private fun PlaybackState.timeLeft(): String? {
-    if (!runtime.isPositive()) return null
-    val left = runtime - position
-    return if (left < 1.minutes) "Less than a minute left" else "${left.asFriendlyString()} left"
 }
 
 @Composable

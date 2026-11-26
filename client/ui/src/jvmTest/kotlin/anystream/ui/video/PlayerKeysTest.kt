@@ -63,26 +63,26 @@ class PlayerKeysTest :
     FunSpec({
         test("every key does what fits to the focus") {
             val ok = listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Spacebar)
-            // In the order of PlayerFocus: player, seek bar, controls, skip button, next episode, panel.
-            val table = ok.associateWith { listOf(TOGGLE_PLAYING, TOGGLE_PLAYING, null, null, null, null) } + mapOf(
-                Key.DirectionLeft to listOf(BACKWARD, BACKWARD, null, BACKWARD, null, null),
-                Key.DirectionRight to listOf(FORWARD, FORWARD, null, FORWARD, null, null),
-                Key.DirectionUp to listOf(SHOW_CONTROLS, null, null, SHOW_CONTROLS, SHOW_CONTROLS, null),
-                Key.DirectionDown to listOf(SHOW_CONTROLS, null, null, SHOW_CONTROLS, SHOW_CONTROLS, null),
-                Key.Tab to listOf(SHOW_CONTROLS, null, null, null, null, null),
-                Key.MediaRewind to List(5) { BACKWARD } + null,
-                Key.MediaFastForward to List(5) { FORWARD } + null,
-                Key.MediaPlayPause to List(6) { TOGGLE_PLAYING },
-                Key.MediaPlay to List(6) { PLAY },
-                Key.MediaPause to List(6) { PAUSE },
-                Key.MediaPrevious to List(6) { PREVIOUS_EPISODE },
-                Key.MediaNext to List(6) { NEXT_EPISODE },
-                Key.F to List(6) { TOGGLE_FULLSCREEN },
-                Key.Escape to List(6) { BACK },
-                Key.Back to List(6) { BACK },
-                Key.VolumeUp to List(6) { null },
-                Key.A to List(6) { null },
-                Key.Unknown to List(6) { null },
+            // In the order of PlayerFocus: player, seek bar, controls, skip button, panel.
+            val table = ok.associateWith { listOf(TOGGLE_PLAYING, TOGGLE_PLAYING, null, null, null) } + mapOf(
+                Key.DirectionLeft to listOf(BACKWARD, BACKWARD, null, BACKWARD, null),
+                Key.DirectionRight to listOf(FORWARD, FORWARD, null, FORWARD, null),
+                Key.DirectionUp to listOf(SHOW_CONTROLS, null, null, SHOW_CONTROLS, null),
+                Key.DirectionDown to listOf(SHOW_CONTROLS, null, null, SHOW_CONTROLS, null),
+                Key.Tab to listOf(SHOW_CONTROLS, null, null, null, null),
+                Key.MediaRewind to List(4) { BACKWARD } + null,
+                Key.MediaFastForward to List(4) { FORWARD } + null,
+                Key.MediaPlayPause to List(5) { TOGGLE_PLAYING },
+                Key.MediaPlay to List(5) { PLAY },
+                Key.MediaPause to List(5) { PAUSE },
+                Key.MediaPrevious to List(5) { PREVIOUS_EPISODE },
+                Key.MediaNext to List(5) { NEXT_EPISODE },
+                Key.F to List(5) { TOGGLE_FULLSCREEN },
+                Key.Escape to List(5) { BACK },
+                Key.Back to List(5) { BACK },
+                Key.VolumeUp to List(5) { null },
+                Key.A to List(5) { null },
+                Key.Unknown to List(5) { null },
             )
             table.forEach { (key, actions) ->
                 withClue(key) { PlayerFocus.entries.map { playerAction(key, it) } shouldBe actions }

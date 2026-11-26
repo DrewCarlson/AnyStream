@@ -303,7 +303,7 @@ class PlaylistPresentersTest :
             around("file-c") shouldBe ("file-b" to null)
             around("other-version", title = "b") shouldBe ("double" to "file-c")
             around("removed", title = "removed") shouldBe (null to null)
-            playlists.findAdjacentTitles(id, MediaLinkId("file-a"), null).next shouldBe
+            playlists.findAdjacentTitles(id, MediaLinkId("file-a"), null).next?.copy(card = null) shouldBe
                 PlayNext(MediaLinkId("double"), "Show · S1 E1 · Pilot", kind = "title")
             server.bodies.remove(PATH)
             playlists.findAdjacentTitles(id, MediaLinkId("file-a"), null) shouldBe AdjacentEpisodes()
@@ -318,7 +318,7 @@ class PlaylistPresentersTest :
             )
 
             suspend fun reload() = playlists.findAdjacentTitles(id, MediaLinkId("file-b"), MetadataId("b"), known)
-            reload() shouldBe known
+            reload().run { copy(next = next?.copy(card = null)) } shouldBe known
             server.bodies[PATH] = { json.encodeToString(playlist(item("a"), item("b"), item("d"), item("c"))) }
             reload().next?.mediaLinkId shouldBe MediaLinkId("file-d")
             server.bodies[PATH] = { json.encodeToString(playlist(item("d"), item("c"))) }

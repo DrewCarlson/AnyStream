@@ -36,20 +36,23 @@ import anystream.models.PlaybackState
 import anystream.models.UserListId
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MovieResponse
+import anystream.models.findCreditsStart
 import anystream.models.toMediaItem
 import anystream.playFromPlaylist
 import anystream.playerMediaLinkId
 import anystream.playerPlaylist
 import anystream.playerStartOver
+import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
-import anystream.presentation.player.NextEpisodeOffer
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SkipOffer
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
+import anystream.presentation.player.UpNextOffer
 import anystream.presentation.player.findAdjacentEpisodes
 import anystream.presentation.player.findAdjacentTitles
-import anystream.presentation.player.findFinalCredits
+import anystream.presentation.player.findContinueWatching
+import anystream.presentation.player.upNextCards
 import anystream.util.BrowserMediaSession
 import anystream.util.PlaybackCheck
 import anystream.util.PlayerSeeker
@@ -96,6 +99,8 @@ private const val LARGE_PLAYER = "Large player"
 private val HINT_TIME = 1.5.seconds
 
 private val POINTER_EVENTS = listOf("pointerdown", "pointermove", "pointerup")
+
+private const val KEEP_WATCHING = "Keep watching"
 
 private const val ERROR_DECODE = 3
 
@@ -183,7 +188,7 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                 lastToken = token ?: lastToken
                 attempt += 1
             }
-            val nextEpisodeOffer = remember { NextEpisodeOffer() }
+            val upNextOffer = remember { UpNextOffer() }
             val skipOffer = remember { SkipOffer() }
             val lastSubtitles = remember { mutableStateOf<String?>(null) }
             // Every attempt gets a new session and video element.
@@ -212,7 +217,7 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                     onSpeedChange = { speed = it },
                     sleepTimer = sleepTimer,
                     isAsleep = isAsleep,
-                    nextEpisodeOffer = nextEpisodeOffer,
+                    upNextOffer = upNextOffer,
                     skipOffer = skipOffer,
                     lastSubtitles = lastSubtitles,
                     onPlayEpisode = { episode ->
@@ -318,7 +323,7 @@ private fun Player(
     onSpeedChange: (Float) -> Unit,
     sleepTimer: SleepTimer,
     isAsleep: MutableState<Boolean>,
-    nextEpisodeOffer: NextEpisodeOffer,
+    upNextOffer: UpNextOffer,
     skipOffer: SkipOffer,
     lastSubtitles: MutableState<String?>,
     onPlayEpisode: (PlayNext) -> Unit,
@@ -375,7 +380,7 @@ private fun Player(
     LaunchedEffect(playlistId) {
         if (playlistId == null) return@LaunchedEffect
         // The user can change it while the player is small. Again at the end, as there can be more by then.
-        snapshotFlow { nextEpisodeOffer.isVisible to hasEnded }.collectLatest { (isOffered) ->
+        snapshotFlow { upNextOffer.isVisible to hasEnded }.collectLatest { (isOffered) ->
             if (isOffered) episodes = client.playlists.findAdjacentTitles(playlistId, mediaLinkId, mediaItem?.mediaId, episodes)
         }
     }
@@ -403,6 +408,14 @@ private fun Player(
             lastPosition = position
         }
     }
+    val continueWatching by produceState(emptyList<MediaCardModel>()) {
+        snapshotFlow { upNextOffer.isVisible }.collectLatest { isOffered ->
+            if (isOffered) value = client.library.findContinueWatching(mediaItem?.mediaId)
+        }
+    }
+    val upNext = remember(episodes.next, continueWatching) { upNextCards(episodes.next, continueWatching) }
+    val canShowUpNext = upNextOffer.isVisible && errorMessage == null && !isChoosingTracks
+    val isUpNext = canShowUpNext && !isInMiniMode && (episodes.next != null || upNext.isNotEmpty())
     val areControlsVisible by remember {
         derivedStateOf {
             isActive || !playerIsPlaying || isChoosingTracks || seeker.isMoving
@@ -497,14 +510,14 @@ private fun Player(
             val position = lastPosition ?: ZERO
             val knownDuration = if (lastPosition == null) ZERO else duration
             val markers = source?.markers.orEmpty()
-            nextEpisodeOffer.update(position, knownDuration, hasEnded, markers.findFinalCredits(knownDuration))
+            upNextOffer.update(position, knownDuration, hasEnded, markers.findCreditsStart(knownDuration))
             val skipped = skipOffer.update(
                 markers = markers,
                 position = position,
                 duration = knownDuration,
                 // The small player always shows them.
                 areControlsVisible = areControlsVisible && !currentIsInMiniMode,
-                hasNextEpisode = episodes.next != null,
+                hasUpNext = episodes.next != null,
                 mode = client.playbackPreferences.skipMode,
             )
             if (skipped != null) skipTo(skipped.end)
@@ -533,7 +546,10 @@ private fun Player(
     val onPictureClick = { if (isChoosingTracks) isChoosingTracks = false else togglePlayback() }
     // Otherwise the finger only shows the controls.
     var isTap by remember { mutableStateOf(false) }
-    Div({ classes("as-player-video") }) {
+    Div({
+        classes("as-player-video")
+        if (isUpNext) classes("is-up-next")
+    }) {
         if (isInMiniMode) {
             Button({
                 classes("as-player-expand")
@@ -541,6 +557,13 @@ private fun Player(
                 attr("aria-label", LARGE_PLAYER)
                 onClick { onMiniModeChange(false) }
             }) { I({ classes("bi", "bi-chevron-up") }) }
+        } else if (isUpNext) {
+            Button({
+                classes("as-player-expand")
+                title(KEEP_WATCHING)
+                attr("aria-label", KEEP_WATCHING)
+                onClick { upNextOffer.dismiss() }
+            }) { I({ classes("bi", "bi-arrows-angle-expand") }) }
         }
         Video({
             id("player")
@@ -780,7 +803,7 @@ private fun Player(
         onPlayEpisode = onPlayEpisode,
     )
 
-    if (!isInMiniMode) {
+    if (!isInMiniMode && !isUpNext) {
         SubtitleOverlay(cues, isRaised = areControlsVisible)
         if (isChoosingTracks) {
             TracksMenu(
@@ -845,25 +868,41 @@ private fun Player(
         )
     }
 
-    val offeredEpisode = episodes.next?.takeIf { errorMessage == null && !isChoosingTracks }
-    offeredEpisode?.also { next ->
-        NextEpisodePrompt(
-            offer = nextEpisodeOffer,
-            next = next,
-            canCountDown = hasEnded && isVisible && !isAsleep.value && sleep?.time != SleepTime.END,
-            isInMiniMode = isInMiniMode,
+    episodes.next?.also { next ->
+        CountDownEffect(
+            offer = upNextOffer,
+            canCountDown = hasEnded && canShowUpNext && isVisible && !isAsleep.value && sleep?.time != SleepTime.END,
             onPlay = { onPlayEpisode(next) },
+        )
+        if (isInMiniMode && canShowUpNext) NextEpisodePrompt(upNextOffer, next) { onPlayEpisode(next) }
+    }
+    if (isUpNext) {
+        UpNextScreen(
+            next = episodes.next,
+            cards = upNext,
+            secondsLeft = upNextOffer.secondsLeft,
+            startsNext = sleep?.time != SleepTime.END,
+            onPlayNext = { episodes.next?.let(onPlayEpisode) },
+            onPlay = { card ->
+                val next = episodes.next
+                if (next != null && next.mediaLinkId == card.mediaLinkId) {
+                    onPlayEpisode(next)
+                } else {
+                    playerMediaLinkId.value = card.mediaLinkId
+                }
+            },
+            onClose = { playerMediaLinkId.value = null },
         )
     }
     SkipButton(
         marker = skipOffer.marker.takeIf {
-            errorMessage == null && !isChoosingTracks && (offeredEpisode == null || !nextEpisodeOffer.isVisible)
+            errorMessage == null && !isChoosingTracks && !isUpNext && (episodes.next == null || !upNextOffer.isVisible)
         },
         isInMiniMode = isInMiniMode,
         onSkip = { skipTo(it.end) },
     )
 
-    player?.takeIf { errorMessage == null }?.also { currentPlayer ->
+    player?.takeIf { errorMessage == null && !isUpNext }?.also { currentPlayer ->
         PlaybackControls(
             isVisible = isInMiniMode || areControlsVisible,
             player = currentPlayer,

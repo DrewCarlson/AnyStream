@@ -36,12 +36,16 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -58,13 +62,16 @@ import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.toMediaItem
+import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
-import anystream.presentation.player.NextEpisodeOffer
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
+import anystream.presentation.player.UpNextOffer
 import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.player.findAdjacentEpisodes
 import anystream.presentation.player.findAdjacentTitles
+import anystream.presentation.player.findContinueWatching
+import anystream.presentation.player.upNextCards
 import anystream.ui.LocalAppGraph
 import anystream.ui.util.EnableFullscreen
 import anystream.ui.util.PLAYER_CONTROLS_VISIBILITY
@@ -90,6 +97,15 @@ private enum class Controls { NONE, POSITION, ALL }
 internal fun VideoPlayer(
     model: VideoPlayerModel,
     modifier: Modifier = Modifier,
+) = key(model.playlistId) {
+    // Leaving a playlist for something else needs another view model.
+    VideoPlayerContent(model, modifier)
+}
+
+@Composable
+private fun VideoPlayerContent(
+    model: VideoPlayerModel,
+    modifier: Modifier = Modifier,
 ) {
     val appGraph = LocalAppGraph.current
     // Scoped to this screen so leaving it disposes the player, but config changes do not.
@@ -101,6 +117,7 @@ internal fun VideoPlayer(
             playerHandle = appGraph.playerHandle(),
             loadMedia = { client.loadPlayedMedia(it, model.playlistId) },
             findArtworkUrl = { images.url("poster", it.rootMetadataId ?: it.mediaId, ARTWORK_WIDTH) },
+            findContinueWatching = { client.library.findContinueWatching(it?.mediaId) },
             // The user can change a playlist meanwhile.
             reloadEpisodes = model.playlistId?.let { playlistId ->
                 { id, media -> client.playlists.findAdjacentTitles(playlistId, id, media.item?.mediaId, media.episodes) }
@@ -122,7 +139,9 @@ internal fun VideoPlayer(
         episodes = media.episodes,
         onClose = model.onClose,
         onPlayEpisode = playerViewModel::playEpisode,
+        onPlayOther = model.onPlayOther,
         modifier = modifier,
+        continueWatching = playerViewModel.continueWatching,
         sleepTimer = playerViewModel.sleepTimer,
         nextOffer = playerViewModel.nextOffer,
         skipMode = remember(model.mediaLinkId) { appGraph.client.playbackPreferences.skipMode },
@@ -131,7 +150,10 @@ internal fun VideoPlayer(
     }
 }
 
-/** @param picture draws what [playerHandle] plays. */
+/**
+ * @param continueWatching what else can be watched next.
+ * @param picture draws what [playerHandle] plays.
+ */
 @Composable
 internal fun PlayerScreen(
     playerHandle: PlayerHandle,
@@ -140,9 +162,11 @@ internal fun PlayerScreen(
     episodes: AdjacentEpisodes,
     onClose: () -> Unit,
     onPlayEpisode: (MediaLinkId) -> Unit,
+    onPlayOther: (MediaLinkId) -> Unit,
     sleepTimer: SleepTimer,
-    nextOffer: NextEpisodeOffer,
+    nextOffer: UpNextOffer,
     modifier: Modifier = Modifier,
+    continueWatching: List<MediaCardModel> = emptyList(),
     skipMode: SkipMode = SkipMode.BUTTON,
     isTelevision: Boolean = isTelevision(),
     isScreenReaderOn: Boolean = isScreenReaderOn(),
@@ -170,8 +194,12 @@ internal fun PlayerScreen(
     val isInPictureInPicture by playerHandle.isInPictureInPicture.collectAsState()
     val hasEnded = playerState == PlayerHandle.State.ENDED
     val hasPanel = isChoosingTracks || errorMessage != null
+    val upNext = remember(episodes.next, continueWatching) { upNextCards(episodes.next, continueWatching) }
+    val isUpNext = nextOffer.isVisible && (episodes.next != null || upNext.isNotEmpty()) && !hasPanel && !isInPictureInPicture
+    // A space bar that has just paused the video must not press what appears.
+    var usesKeysForUpNext by remember(isUpNext) { mutableStateOf(isTelevision) }
     val controls = when {
-        hasPanel || isInPictureInPicture -> Controls.NONE
+        hasPanel || isUpNext || isInPictureInPicture -> Controls.NONE
         isScreenReaderOn -> Controls.ALL
         else -> requestedControls
     }
@@ -300,6 +328,9 @@ internal fun PlayerScreen(
         }
     }
 
+    var playerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var smallPicture by remember { mutableStateOf<Rect?>(null) }
+
     // References to functions in here equal each other, whatever they have captured.
     val currentOnAction by rememberUpdatedState { action: PlayerAction, isRepeat: Boolean -> onAction(action, isRepeat) }
     val keys = remember { PlayerKeys { action, isRepeat -> currentOnAction(action, isRepeat) } }
@@ -309,15 +340,20 @@ internal fun PlayerScreen(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
+            .onPlaced { playerCoordinates = it }
             .focusRequester(pictureFocus)
             .onFocusChanged(focus::onPlayerFocusChanged)
             .onPreviewKeyEvent { event ->
-                if (event.key.isNavigation) usesKeys = true
+                val isSpaceOnPicture = event.key == Key.Spacebar && focus.current == PlayerFocus.PLAYER
+                if (event.key.isNavigation) {
+                    usesKeys = true
+                    if (isUpNext && !isSpaceOnPicture) usesKeysForUpNext = true
+                }
                 interactions++
                 val target = when {
-                    hasPanel -> PlayerFocus.PANEL
+                    hasPanel || (isUpNext && !isSpaceOnPicture) -> PlayerFocus.PANEL
 
-                    // The arrows reach everything around an offer, too.
+                    // The arrows reach everything around the button, too.
                     controls == Controls.ALL && focus.isInPrompt -> PlayerFocus.CONTROLS
 
                     else -> focus.current
@@ -372,12 +408,12 @@ internal fun PlayerScreen(
                 }
             },
     ) {
-        picture()
+        Box(Modifier.shrinksTo(smallPicture, isSmall = isUpNext)) { picture() }
 
         var controlsHeight by remember { mutableStateOf(0.dp) }
-        Subtitles(cues = cues, bottomInset = if (controls == Controls.NONE) 0.dp else controlsHeight)
+        if (!isUpNext) Subtitles(cues = cues, bottomInset = if (controls == Controls.NONE) 0.dp else controlsHeight)
 
-        if (playerState == PlayerHandle.State.BUFFERING && !isInPictureInPicture) {
+        if (playerState == PlayerHandle.State.BUFFERING && !isInPictureInPicture && !isUpNext) {
             CircularProgressIndicator(color = Color.White)
         }
 
@@ -406,6 +442,7 @@ internal fun PlayerScreen(
                 mediaLinkId = mediaLinkId,
                 next = episodes.next,
                 nextOffer = nextOffer,
+                isUpNextShown = isUpNext,
                 startsNext = sleep?.time != SleepTime.END,
                 // No panel is shown there, and it must not keep the next episode from starting.
                 isBlocked = hasPanel && !isInPictureInPicture,
@@ -420,6 +457,31 @@ internal fun PlayerScreen(
                 },
                 onPlayNext = { episodes.next?.let { onPlayEpisode(it.mediaLinkId) } },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = controlsHeight),
+            )
+        }
+
+        if (isUpNext) {
+            UpNextScreen(
+                next = episodes.next,
+                cards = upNext,
+                secondsLeft = nextOffer.secondsLeft,
+                startsNext = sleep?.time != SleepTime.END,
+                isTelevision = isTelevision,
+                takesFocus = usesKeysForUpNext,
+                onPlacePicture = { picture ->
+                    smallPicture = playerCoordinates?.takeIf { it.isAttached }?.localBoundingBoxOf(picture)
+                },
+                onKeepWatching = nextOffer::dismiss,
+                onPlayNext = { episodes.next?.let { onPlayEpisode(it.mediaLinkId) } },
+                onPlay = { card ->
+                    val mediaLinkId = card.mediaLinkId
+                    if (mediaLinkId == episodes.next?.mediaLinkId) {
+                        mediaLinkId?.let(onPlayEpisode)
+                    } else {
+                        mediaLinkId?.let(onPlayOther)
+                    }
+                },
+                onClose = onClose,
             )
         }
 

@@ -21,20 +21,20 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import anystream.models.COMPLETE_PERCENT
+import anystream.models.findCreditsStart
 import kotlinx.coroutines.delay
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 const val NEXT_EPISODE_COUNTDOWN = 10
 
-private val OFFER_TIME = 30.seconds
-
-/** Of the runtime, for short episodes. */
-private const val OFFER_SHARE = 0.03
-
-/** Decides when to offer the next episode, create one for every episode that is played. */
+/**
+ * Decides when to show what is up next around the video, which gets small and goes on. Create one for everything
+ * that is played. When the user dismisses it to watch the rest, nothing starts by itself either.
+ */
 @Stable
-class NextEpisodeOffer {
+class UpNextOffer {
     private var isNearEnd by mutableStateOf(false)
     var isDismissed by mutableStateOf(false)
         private set
@@ -49,7 +49,7 @@ class NextEpisodeOffer {
      * Has to be called with every progress of the player.
      *
      * @param duration zero while it is unknown.
-     * @param creditsStart see [findFinalCredits].
+     * @param creditsStart see [findCreditsStart].
      */
     fun update(
         position: Duration,
@@ -58,9 +58,7 @@ class NextEpisodeOffer {
         creditsStart: Duration? = null,
     ) {
         val isKnown = duration.isPositive()
-        val offerTime = minOf(OFFER_TIME, duration * OFFER_SHARE)
-        val isInCredits = creditsStart != null && position >= creditsStart
-        isNearEnd = hasEnded || (isKnown && (isInCredits || duration - position <= offerTime))
+        isNearEnd = hasEnded || (isKnown && position >= (creditsStart ?: (duration * COMPLETE_PERCENT.toDouble())))
         // The user went back to watch the end again.
         if (isKnown && !isNearEnd) isDismissed = false
     }

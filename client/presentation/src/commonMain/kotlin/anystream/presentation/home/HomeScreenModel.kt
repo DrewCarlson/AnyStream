@@ -20,8 +20,6 @@ package anystream.presentation.home
 import anystream.models.Library
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
-import anystream.models.api.CurrentlyWatching
-import anystream.models.api.NextUp
 import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
 import anystream.models.api.WatchlistItem
@@ -34,13 +32,11 @@ sealed interface HomeScreenModel : ScreenModel {
 
     data class Loaded(
         val libraries: List<Library>,
-        val currentlyWatching: CurrentlyWatching,
         val recentlyAdded: RecentlyAdded,
         val popular: Popular,
-        val nextUp: List<NextUp> = emptyList(),
         val watchlist: List<WatchlistItem> = emptyList(),
         val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
-        /** All of the above except [libraries] as rows of cards. */
+        /** What can be continued and all of the above except [libraries] as rows of cards. */
         val sections: List<HomeSection> = emptyList(),
         val isRefreshing: Boolean = false,
         val onRefresh: () -> Unit = {},

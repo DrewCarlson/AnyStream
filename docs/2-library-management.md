@@ -155,9 +155,9 @@ Every user has their own watched state. A title is marked as watched when you fi
 and whole shows can be marked as watched or unwatched in their menu or on their page. Marking a show leaves its specials
 alone, they don't count as unwatched either.
 
-The home screen lists what you started under "Continue watching" and the following episodes of your shows under
-"Next up". A title can be removed from both without changing what you have watched, a show returns to "Next up" once you
-watch something of it again.
+The home screen lists what you started and the following episodes of your shows under "Continue watching", what you
+watched last comes first. A title can be removed from it without changing what you have watched, a show returns once you
+watch something of it again. The player shows the same list [when the credits start](6-streaming.md#playback-state).
 
 ## Watchlist
 

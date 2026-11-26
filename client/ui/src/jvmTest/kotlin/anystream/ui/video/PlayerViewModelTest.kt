@@ -20,6 +20,8 @@ package anystream.ui.video
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.ViewModelStore
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SleepTime
@@ -60,6 +62,7 @@ class PlayerViewModelTest :
                     }
                 },
                 findArtworkUrl = { null },
+                findContinueWatching = { listOf(MediaCardModel(MetadataId("other"), "Other")) },
                 reloadEpisodes = reloadEpisodes,
             ).also {
                 store.put("player", it)
@@ -180,6 +183,17 @@ class PlayerViewModelTest :
                 end()
                 waitUntil { model.media.episodes.next == episode(4) }
                 opened shouldBe emptyList()
+            }
+        }
+
+        test("what can be continued is loaded when it is shown, and again for the next title") {
+            withModel(isInBackground = false) {
+                model.continueWatching shouldBe emptyList()
+                model.nextOffer.update(position = 37.minutes, duration = 40.minutes, hasEnded = false)
+                Snapshot.sendApplyNotifications()
+                waitUntil { model.continueWatching.size == 1 }
+                model.load(MediaLinkId("2"))
+                model.continueWatching shouldBe emptyList()
             }
         }
 

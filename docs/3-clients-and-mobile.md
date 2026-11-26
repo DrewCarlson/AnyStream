@@ -87,8 +87,8 @@ When you go back, the title you came from is still selected.
 
 #### Continue watching from the launcher
 
-The row of your TV for what to watch next (**Continue watching** or **Play Next**) shows what you have started, followed
-by the next episodes of your shows. Selecting one plays it from where you left off. The row is updated whenever you open
+The row of your TV for what to watch next (**Continue watching** or **Play Next**) shows what you have started
+and the next episodes of your shows, like the home screen. Selecting one plays it from where you left off. The row is updated whenever you open
 or leave the app, so something watched on another device appears after the next start.
 
 A title that you remove from the row only returns after you have watched it again. The row belongs to the user who is

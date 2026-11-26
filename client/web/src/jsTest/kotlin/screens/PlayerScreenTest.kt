@@ -153,8 +153,8 @@ class PlayerScreenTest {
             val video = root.querySelector("video") as HTMLMediaElement
             js("Object").defineProperty(video, "ended", js("({ value: true })"))
             video.dispatchEvent(Event("pause"))
-            waitUntil { root.all("[aria-label='Next title'] .fw-bold").singleOrNull()?.textContent == "C" }
-            assertEquals("C", root.all("[aria-label='Next title'] .fw-bold").single().textContent)
+            waitUntil { root.all(".as-up-next-title").singleOrNull()?.textContent == "C" }
+            assertEquals("C", root.all(".as-up-next-title").single().textContent)
         }
 
     @Test

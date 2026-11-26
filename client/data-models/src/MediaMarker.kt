@@ -39,6 +39,13 @@ data class MediaMarker(
     val title: String? = null,
 )
 
+/** Before that they are part of the opening, or of the first episodes in a file with several. */
+private const val CREDITS_SHARE = 0.8
+
+/** Where the credits start, null when they aren't known. From there on a title counts as watched. */
+fun List<MediaMarker>.findCreditsStart(duration: Duration): Duration? =
+    filter { it.type == MediaMarkerType.CREDITS && duration.isPositive() && it.start >= duration * CREDITS_SHARE }.minOfOrNull { it.start }
+
 /** Leaves out markers of types that this version doesn't know. */
 internal object MediaMarkersSerializer : KSerializer<List<MediaMarker>> {
     @Serializable

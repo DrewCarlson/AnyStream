@@ -24,6 +24,7 @@ import anystream.models.MediaMarkerType.CHAPTER
 import anystream.models.MediaMarkerType.CREDITS
 import anystream.models.MediaMarkerType.INTRO
 import anystream.models.MediaMarkerType.RECAP
+import anystream.models.findCreditsStart
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
@@ -41,10 +42,10 @@ class SkipOfferTest :
             position: Double,
             markers: List<MediaMarker>,
             areControlsVisible: Boolean = false,
-            hasNextEpisode: Boolean = false,
+            hasUpNext: Boolean = false,
             duration: Int = 1000,
         ): MediaMarkerType? {
-            update(markers, position.seconds, duration.seconds, areControlsVisible, hasNextEpisode)
+            update(markers, position.seconds, duration.seconds, areControlsVisible, hasUpNext)
             return marker?.type
         }
 
@@ -162,17 +163,19 @@ class SkipOfferTest :
         test("the next episode takes the place of final credits") {
             val final = listOf(marker(CREDITS, 900, 1000))
             SkipOffer().updateAt(901.0, final) shouldBe CREDITS
-            SkipOffer().updateAt(901.0, final, areControlsVisible = true, hasNextEpisode = true) shouldBe null
-            final.findFinalCredits(1000.seconds) shouldBe 900.seconds
-            // Chapters are often a bit shorter or longer than the video.
-            final.findFinalCredits(1009.seconds) shouldBe 900.seconds
-            final.findFinalCredits(999.seconds) shouldBe 900.seconds
+            SkipOffer().updateAt(901.0, final, areControlsVisible = true, hasUpNext = true) shouldBe null
 
             val followed = listOf(marker(CREDITS, 900, 960))
-            SkipOffer().updateAt(901.0, followed, hasNextEpisode = true) shouldBe CREDITS
-            followed.findFinalCredits(1000.seconds) shouldBe null
-            final.findFinalCredits(0.seconds) shouldBe null
-            intro.findFinalCredits(160.seconds) shouldBe null
+            SkipOffer().updateAt(901.0, followed, hasUpNext = true) shouldBe CREDITS
+        }
+
+        test("credits that are followed by most of a video are no reason to finish it") {
+            listOf(marker(CREDITS, 900, 960), marker(CREDITS, 970, 1000)).findCreditsStart(1000.seconds) shouldBe 900.seconds
+            // Two episodes in one file.
+            listOf(marker(CREDITS, 480, 500), marker(CREDITS, 960, 1000)).findCreditsStart(1000.seconds) shouldBe 960.seconds
+            listOf(marker(CREDITS, 10, 40)).findCreditsStart(1000.seconds) shouldBe null
+            listOf(marker(CREDITS, 900, 1000)).findCreditsStart(0.seconds) shouldBe null
+            intro.findCreditsStart(160.seconds) shouldBe null
         }
 
         test("the end of the video limits what can be skipped") {

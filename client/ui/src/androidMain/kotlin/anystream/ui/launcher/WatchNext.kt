@@ -45,20 +45,28 @@ internal data class WatchNextEntry(
     )
 }
 
-/** The most important first. */
+/** In the order of the home screen, what was watched last comes first. */
 internal fun HomeResponse.toWatchNext(): List<WatchNextEntry> {
     val watching = currentlyWatching.playbackStates.mapNotNull { state ->
         val position = WatchNextEntry.Position(state.position, state.runtime, state.updatedAt)
-        currentlyWatching.movies[state.id]?.let { WatchNextEntry(it.id, it.title, it.overview, it.id, position = position) }
+        currentlyWatching.movies[state.id]?.let {
+            state.updatedAt to
+                WatchNextEntry(it.id, it.title, it.overview, it.id, position = position)
+        }
             ?: currentlyWatching.tvShows[state.id]?.let { (episode, show) ->
-                WatchNextEntry(episode.id, show.name, episode.overview, show.id, episode, position)
+                state.updatedAt to WatchNextEntry(episode.id, show.name, episode.overview, show.id, episode, position)
             }
     }
     val next = nextUp.map {
         val episode = it.upNext.episode
-        WatchNextEntry(episode.id, it.show.name, episode.overview, it.show.id, episode)
+        (it.watchedAt ?: Instant.DISTANT_PAST) to WatchNextEntry(episode.id, it.show.name, episode.overview, it.show.id, episode)
     }
-    return (watching + next).distinctBy(WatchNextEntry::id).take(MAX_ENTRIES)
+    return (watching + next)
+        .sortedByDescending { (watchedAt, _) ->
+            watchedAt
+        }.map { (_, entry) -> entry }
+        .distinctBy(WatchNextEntry::id)
+        .take(MAX_ENTRIES)
 }
 
 /** An entry that the launcher has. */

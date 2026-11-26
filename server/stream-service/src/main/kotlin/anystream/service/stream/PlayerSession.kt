@@ -25,6 +25,8 @@ import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.PlaybackSessionId
 import anystream.models.PlaybackState
+import anystream.models.findCreditsStart
+import anystream.models.isComplete
 import anystream.service.stream.encoding.SessionQualities
 import anystream.service.stream.markers.createMarkers
 import kotlinx.coroutines.Job
@@ -76,6 +78,12 @@ class PlayerSession internal constructor(
 
     /** Whether image subtitles can be chosen, by starting another session. */
     val canBurnSubtitles: Boolean get() = mediaFile.info.canBurnSubtitles
+
+    private val creditsStart: Duration? by lazy { markers.findCreditsStart(mediaFile.info.runtime) }
+
+    /** Whether the credits have started, or only a small part is left when it isn't known where they are. */
+    internal val isComplete: Boolean
+        get() = state.isComplete || creditsStart?.let { state.position >= it } == true
 
     /** Set until the player has moved on from it, guarded like the stored positions. */
     internal var watchedChange: WatchedChange? = null

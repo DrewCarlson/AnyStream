@@ -58,6 +58,7 @@ private fun home(
     isWatching: Boolean = true,
     userStates: Map<MetadataId, UserMediaState> = states,
     watchlist: List<WatchlistItem> = emptyList(),
+    nextWatchedAt: Instant? = null,
 ): HomeResponse {
     val state = watched(current, position = 10.minutes)
     return HomeResponse(
@@ -69,7 +70,7 @@ private fun home(
         ),
         recentlyAdded = RecentlyAdded(emptyMap(), listOf(currentShow, nextShow)),
         popular = Popular(emptyMap(), emptyList()),
-        nextUp = listOf(NextUp(nextShow, UpNext(next, link(next).id))),
+        nextUp = listOf(NextUp(nextShow, UpNext(next, link(next).id), nextWatchedAt)),
         userStates = userStates,
         watchlist = watchlist,
     )
@@ -89,9 +90,9 @@ class HomeScreenPresenterTest :
             val props = HomeScreenProps(server.changes())
             present({ presenter.model(props) }) { models ->
                 val loaded = models.awaitModel<HomeScreenModel.Loaded>()
-                loaded.sections.map { it.title } shouldContainExactly listOf("Continue Watching", "Next Up", "Recently Added TV")
+                loaded.sections.map { it.title } shouldContainExactly listOf("Continue Watching", "Recently Added TV")
 
-                val started = loaded.cards("Continue Watching").single()
+                val (started, upNext) = loaded.cards("Continue Watching")
                 started.title shouldBe "current"
                 started.subtitle shouldBe "S1 E2 · Episode 2"
                 started.mediaLinkId shouldBe link(current).id
@@ -104,9 +105,28 @@ class HomeScreenPresenterTest :
                     SetWatched(current.id, true),
                     RemoveFromWatching(currentShow.id, "Remove from Continue Watching"),
                 )
-                loaded.cards("Next Up").single().mediaLinkId shouldBe link(next).id
+                upNext.mediaLinkId shouldBe link(next).id
+                upNext.actions.last() shouldBe RemoveFromWatching(nextShow.id, "Remove from Continue Watching")
                 loaded.cards("Recently Added TV").map { it.state?.unwatchedCount } shouldContainExactly listOf(3, 1)
             }
+        }
+
+        test("what was watched last comes first, whether it was finished or not") {
+            suspend fun order(nextWatchedAt: Instant?): List<MetadataId> {
+                val server = FakeServer().apply { answerHome(home(nextWatchedAt = nextWatchedAt)) }
+                val presenter = HomeScreenPresenter(server.client())
+                val props = HomeScreenProps(server.changes())
+                var ids = emptyList<MetadataId>()
+                present({ presenter.model(props) }) { models ->
+                    ids = models.awaitModel<HomeScreenModel.Loaded>().cards("Continue Watching").map { it.metadataId }
+                }
+                return ids
+            }
+            val startedAt = watched(current, position = 10.minutes).updatedAt
+            order(startedAt + 1.minutes) shouldContainExactly listOf(next.id, current.id)
+            order(startedAt - 1.minutes) shouldContainExactly listOf(current.id, next.id)
+            // Older servers don't tell.
+            order(null) shouldContainExactly listOf(current.id, next.id)
         }
 
         test("removing a title from the watchlist changes nothing else") {
@@ -119,7 +139,7 @@ class HomeScreenPresenterTest :
             present({ presenter.model(props) }) { models ->
                 val loaded = models.awaitModel<HomeScreenModel.Loaded>()
                 loaded.sections.map { it.title } shouldContainExactly
-                    listOf("Continue Watching", "Next Up", "Watchlist", "Recently Added TV")
+                    listOf("Continue Watching", "Watchlist", "Recently Added TV")
                 val remove = SetInWatchlist(currentShow.id, false)
                 val card = loaded.cards("Watchlist").first()
                 card.actions shouldContainExactly listOf(SetWatched(currentShow.id, true), remove)
@@ -145,7 +165,7 @@ class HomeScreenPresenterTest :
                 val loaded = models.awaitModel<HomeScreenModel.Loaded>()
                 loaded
                     .cards("Continue Watching")
-                    .single()
+                    .first()
                     .state
                     ?.progress shouldBe 0.25f
                 loaded.sections
@@ -166,7 +186,7 @@ class HomeScreenPresenterTest :
             present({ presenter.model(props) }) { models ->
                 models.awaitModel<HomeScreenModel.Loaded>().onChange(SetWatched(current.id, true))
                 models
-                    .awaitModel<HomeScreenModel.Loaded> { it.cards("Continue Watching").isEmpty() }
+                    .awaitModel<HomeScreenModel.Loaded> { it.cards("Continue Watching").none { card -> card.metadataId == current.id } }
                     .userStates[current.id]
                     ?.isWatched shouldBe true
 
@@ -180,7 +200,7 @@ class HomeScreenPresenterTest :
                 models
                     .awaitModel<HomeScreenModel.Loaded> { it.userStates == watched }
                     .cards("Continue Watching")
-                    .shouldBeEmpty()
+                    .map { it.metadataId } shouldContainExactly listOf(next.id)
             }
         }
 
@@ -196,7 +216,7 @@ class HomeScreenPresenterTest :
             present({ presenter.model(props) }) { models ->
                 val loaded = models.awaitModel<HomeScreenModel.Loaded>()
                 loaded.onChange(RemoveFromWatching(nextShow.id, ""))
-                models.awaitModel<HomeScreenModel.Loaded> { it.cards("Next Up").isEmpty() }
+                models.awaitModel<HomeScreenModel.Loaded> { it.cards("Continue Watching").size == 1 }
                 answer.complete("")
                 val undone = models.awaitModel<HomeScreenModel.Loaded> { it.message != null }
                 undone.sections shouldBe loaded.sections

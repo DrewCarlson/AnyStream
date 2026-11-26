@@ -21,22 +21,16 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -52,13 +46,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -66,11 +56,10 @@ import androidx.lifecycle.compose.currentStateAsState
 import anystream.client.SkipMode
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarkerType
-import anystream.presentation.player.NEXT_EPISODE_COUNTDOWN
-import anystream.presentation.player.NextEpisodeOffer
+import anystream.models.findCreditsStart
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SkipOffer
-import anystream.presentation.player.findFinalCredits
+import anystream.presentation.player.UpNextOffer
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_next
 import kotlinx.coroutines.flow.collect
@@ -81,10 +70,11 @@ import org.jetbrains.compose.resources.painterResource
 import kotlin.time.Duration
 
 /**
- * Offers to skip an intro, recap or credits, or [next] at the end of what [playerHandle] plays, which starts
- * unless the user objects. It has to be created again for everything that is played.
+ * Offers to skip an intro, recap or credits, and starts [next] at the end of what [playerHandle] plays unless
+ * the user objects. It has to be created again for everything that is played.
  *
  * @param nextOffer belongs to what is played, like the prompt.
+ * @param isUpNextShown see [UpNextScreen], which takes the place of the button.
  * @param startsNext whether [next] may start by itself.
  * @param isBlocked while something else needs the attention of the user.
  * @param onSkip has to seek to this position.
@@ -95,7 +85,8 @@ internal fun PlayerPrompt(
     playerHandle: PlayerHandle,
     mediaLinkId: MediaLinkId,
     next: PlayNext?,
-    nextOffer: NextEpisodeOffer,
+    nextOffer: UpNextOffer,
+    isUpNextShown: Boolean,
     startsNext: Boolean,
     isBlocked: Boolean,
     isInPictureInPicture: Boolean,
@@ -123,14 +114,14 @@ internal fun PlayerPrompt(
             playerHandle.markersFlow,
             snapshotFlow { (currentNext != null) to currentAreControlsVisible },
         ) { (position, duration, state), markers, (hasNext, areControlsVisible) ->
-            nextOffer.update(position, duration, state == PlayerHandle.State.ENDED, markers.findFinalCredits(duration))
+            nextOffer.update(position, duration, state == PlayerHandle.State.ENDED, markers.findCreditsStart(duration))
             skipOffer
                 .update(
                     markers = markers,
                     position = position,
                     duration = duration,
                     areControlsVisible = areControlsVisible,
-                    hasNextEpisode = hasNext,
+                    hasUpNext = hasNext,
                     mode = skipMode,
                     // A player that is still opening the media would ignore the new position.
                     canSkip = state == PlayerHandle.State.READY,
@@ -142,7 +133,7 @@ internal fun PlayerPrompt(
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val isInForeground = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     val offered = next?.takeIf { nextOffer.isVisible && !isBlocked }
-    val skipped = skipOffer.marker?.takeIf { offered == null && !isBlocked }
+    val skipped = skipOffer.marker?.takeIf { !isUpNextShown && !isBlocked }
     val isCountingDown = offered != null && startsNext && playerState == PlayerHandle.State.ENDED && isPlaying && isInForeground
     val currentOnPlay by rememberUpdatedState(onPlayNext)
     LaunchedEffect(isCountingDown) {
@@ -155,18 +146,6 @@ internal fun PlayerPrompt(
     val focusRequester = remember { FocusRequester() }
     // They leave at once, a button that fades out could still be pressed.
     Box(modifier.playerPadding(WindowInsetsSides.Horizontal, isTelevision).padding(horizontal = 16.dp)) {
-        AnimatedVisibility(visible = offered != null && !isInPictureInPicture, enter = fadeIn(), exit = ExitTransition.None) {
-            if (offered == null) return@AnimatedVisibility
-            NextEpisodeCard(
-                next = offered,
-                secondsLeft = nextOffer.secondsLeft,
-                onPlay = onPlayNext,
-                onDismiss = nextOffer::dismiss,
-                focusRequester = focusRequester,
-                modifier = Modifier.onFocusChanged { focus.onPartFocusChanged(PlayerFocus.NEXT_EPISODE, it.hasFocus) },
-            )
-            if (takesFocus) LaunchedEffect(Unit) { focusRequester.requestFocus() }
-        }
         AnimatedVisibility(visible = skipped != null && !isInPictureInPicture, enter = fadeIn(), exit = ExitTransition.None) {
             if (skipped == null) return@AnimatedVisibility
             Button(
@@ -179,7 +158,7 @@ internal fun PlayerPrompt(
             ) { Text("Skip ${skipped.type.partName}", color = Color.White) }
             if (takesFocus) LaunchedEffect(skipped) { focusRequester.requestFocus() }
         }
-        val notice = skipOffer.skipped?.takeIf { offered == null && skipped == null && !isBlocked && !isInPictureInPicture }
+        val notice = skipOffer.skipped?.takeIf { !isUpNextShown && skipped == null && !isBlocked && !isInPictureInPicture }
         if (notice != null) {
             Text(
                 text = "Skipped ${notice.type.partName}",
@@ -195,51 +174,6 @@ internal fun PlayerPrompt(
 }
 
 private val MediaMarkerType.partName: String get() = name.lowercase()
-
-@Composable
-private fun NextEpisodeCard(
-    next: PlayNext,
-    secondsLeft: Int?,
-    onPlay: () -> Unit,
-    onDismiss: () -> Unit,
-    focusRequester: FocusRequester,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .widthIn(max = 320.dp)
-            .background(Color(0xFF181A20).copy(alpha = 0.9f), RoundedCornerShape(12.dp))
-            // Taps next to the buttons don't toggle the controls.
-            .pointerInput(Unit) { detectTapGestures {} }
-            .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp),
-    ) {
-        // Screen readers would read every second.
-        val announcement = if (secondsLeft == null) "Next ${next.kind}" else "Next ${next.kind} in $NEXT_EPISODE_COUNTDOWN seconds"
-        Text(
-            text = if (secondsLeft == null) "Next ${next.kind}" else "Next ${next.kind} in $secondsLeft s",
-            color = Color.White.copy(alpha = 0.7f),
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.clearAndSetSemantics {
-                contentDescription = announcement
-                liveRegion = LiveRegionMode.Polite
-            },
-        )
-        Text(
-            text = next.title,
-            color = Color.White,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onPlay, modifier = Modifier.focusRequester(focusRequester).focusBorder(ButtonDefaults.shape)) {
-                Text("Play now", color = Color.White)
-            }
-            TextButton(onClick = onDismiss, modifier = Modifier.focusBorder(ButtonDefaults.shape)) { Text("Dismiss", color = Color.White) }
-        }
-    }
-}
 
 /** Keeps its place without an [episode], so the other controls stay in the center. */
 @Composable

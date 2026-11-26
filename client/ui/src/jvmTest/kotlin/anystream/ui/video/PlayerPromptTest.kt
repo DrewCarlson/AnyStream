@@ -29,8 +29,8 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import anystream.client.SkipMode
 import anystream.models.MediaLinkId
-import anystream.presentation.player.NextEpisodeOffer
 import anystream.presentation.player.PlayNext
+import anystream.presentation.player.UpNextOffer
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +59,7 @@ private class Prompt(
     startsNext: Boolean = true,
 ) {
     var starts = 0
-    private val nextOffer = NextEpisodeOffer()
+    private val nextOffer = UpNextOffer()
     private val playerHandle = StubPlayerHandle(position).apply {
         stateFlow.value = state
         playWhenReadyFlow.value = playWhenReady
@@ -75,6 +75,7 @@ private class Prompt(
                     mediaLinkId = mediaLinkId,
                     next = next,
                     nextOffer = nextOffer,
+                    isUpNextShown = false,
                     startsNext = startsNext,
                     isBlocked = isBlocked,
                     isInPictureInPicture = isInPictureInPicture,

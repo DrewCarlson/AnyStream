@@ -83,6 +83,7 @@ class WatchedStateTest :
         ) = home(user, limit).nextUp.map {
             it.show.id shouldBe it.upNext.episode.showId
             it.upNext.playbackState.shouldBeNull()
+            it.watchedAt.shouldNotBeNull()
             it.upNext.episode.id.value
         }
 

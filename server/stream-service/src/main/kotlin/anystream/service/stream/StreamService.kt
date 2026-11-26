@@ -407,7 +407,7 @@ class StreamService(
     /** Whether the position of [session] isn't stored because the user changed what is stored about it. */
     private fun isForgotten(session: PlayerSession): Boolean {
         val change = session.watchedChange ?: return false
-        val isAtEnd = change.isAtEnd && session.state.isComplete
+        val isAtEnd = change.isAtEnd && session.isComplete
         val hasMovedOn = (session.state.position - change.position).absoluteValue.isPastThreshold()
         session.watchedChange = change.copy(isAtEnd = isAtEnd).takeIf { isAtEnd || change.isWatched || !hasMovedOn }
         return session.watchedChange != null
@@ -422,7 +422,7 @@ class StreamService(
         metadataIds: Collection<MetadataId>,
         isWatched: Boolean,
         store: suspend () -> Unit,
-    ) = change(userId, metadataIds, store) { WatchedChange(it.state.position, isWatched, it.state.isComplete) }
+    ) = change(userId, metadataIds, store) { WatchedChange(it.state.position, isWatched, it.isComplete) }
 
     /**
      * Forget positions with [store]. Players that are open for them still mark what is watched to the end,
@@ -437,7 +437,7 @@ class StreamService(
         WatchedChange(
             position = session.state.position,
             isWatched = previous?.isWatched == true,
-            isAtEnd = previous?.isAtEnd == true && session.state.isComplete,
+            isAtEnd = previous?.isAtEnd == true && session.isComplete,
         )
     }
 
@@ -510,7 +510,7 @@ class StreamService(
     }
 
     private suspend fun completeIfWatched(session: PlayerSession) {
-        if (!session.state.isComplete) return
+        if (!session.isComplete) return
         stateLock.withLock {
             if (session.watchedChange?.isAtEnd != true) queries.completePlayback(session.state.withCurrentTitle())
         }

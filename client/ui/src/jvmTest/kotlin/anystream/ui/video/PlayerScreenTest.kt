@@ -20,6 +20,7 @@ package anystream.ui.video
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -28,6 +29,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -45,13 +48,15 @@ import anystream.models.AudioTrack
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
+import anystream.models.MetadataId
 import anystream.models.VideoQuality
+import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
-import anystream.presentation.player.NextEpisodeOffer
 import anystream.presentation.player.PLAYBACK_SPEEDS
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
+import anystream.presentation.player.UpNextOffer
 import anystream.ui.theme.AppTheme
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
@@ -89,14 +94,20 @@ internal class PlayerScreenFixture(
     skipMode: SkipMode = SkipMode.BUTTON,
     isScreenReaderOn: Boolean = false,
     episodes: AdjacentEpisodes = AdjacentEpisodes(episode(1), episode(3)),
+    continueWatching: List<MediaCardModel> = emptyList(),
     val player: StubPlayerHandle = StubPlayerHandle(),
 ) : AutoCloseable {
     var closes = 0
+    val playedOthers = mutableListOf<MediaLinkId>()
+
+    /** Where it is drawn, and how often it was created. */
+    var picture = Rect.Zero
+    var pictures = 0
     val playedEpisodes = mutableListOf<MediaLinkId>()
     private val scheduler = TestCoroutineScheduler()
     private val timerScope = CoroutineScope(StandardTestDispatcher(scheduler))
     val sleepTimer = SleepTimer(timerScope, onSleep = player::pause)
-    private val nextOffer = NextEpisodeOffer()
+    private val nextOffer = UpNextOffer()
     private val lifecycleOwner = object : LifecycleOwner {
         override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
     }
@@ -110,12 +121,17 @@ internal class PlayerScreenFixture(
                     episodes = episodes,
                     onClose = { closes++ },
                     onPlayEpisode = { playedEpisodes += it },
+                    onPlayOther = { playedOthers += it },
+                    continueWatching = continueWatching,
                     sleepTimer = sleepTimer,
                     nextOffer = nextOffer,
                     skipMode = skipMode,
                     isTelevision = isTelevision,
                     isScreenReaderOn = isScreenReaderOn,
-                ) { Box(Modifier.fillMaxSize()) }
+                ) {
+                    LaunchedEffect(Unit) { pictures++ }
+                    Box(Modifier.fillMaxSize().onGloballyPositioned { picture = it.boundsInRoot() })
+                }
             }
         }
     }
@@ -219,14 +235,11 @@ class PlayerScreenTest :
         test("everything can be reached with the arrows") {
             PlayerScreenFixture(isTelevision = true, width = 960, height = 540).use { screen ->
                 screen.player.pause()
-                screen.player.seekTo(39.minutes + 50.seconds)
                 screen.player.tracksFlow.value = PlayerTracks.State(audio = listOf(AudioTrack(0, "aac"), AudioTrack(1, "ac3")))
                 screen.press(Key.DirectionUp)
                 screen.focused shouldBe "Play"
                 screen.press(Key.DirectionUp)
                 screen.focused shouldBe "Position"
-                screen.press(Key.DirectionUp)
-                screen.focused shouldBe PLAY_NEXT
                 val reached = mutableSetOf<String?>()
                 screen.press(Key.DirectionUp)
                 reached += screen.focused
@@ -375,44 +388,88 @@ class PlayerScreenTest :
             }
         }
 
-        test("the next episode gets the focus on a TV and leaves it again") {
+        test("what is up next takes the keys of a TV, and the small picture goes on in full size") {
             PlayerScreenFixture(isTelevision = true).use { screen ->
-                screen.advance(6.seconds)
-                screen.player.seekTo(39.minutes + 50.seconds)
-                screen.advance(500.milliseconds)
-                screen.names shouldContain PLAY_NEXT
-                screen.press(Key.DirectionRight, Key.DirectionCenter)
-                screen.advance(200.milliseconds)
+                screen.press(Key.DirectionUp)
+                screen.player.seekTo(37.minutes)
+                screen.advance(1.seconds)
+                screen.areControlsVisible shouldBe false
+                screen.focused shouldBe PLAY_NEXT
+                screen.press(Key.DirectionLeft)
+                screen.focused shouldBe KEEP_WATCHING
+                screen.press(Key.DirectionCenter)
+                screen.advance(1.seconds)
                 screen.names shouldNotContain PLAY_NEXT
-                screen.playedEpisodes.shouldBeEmpty()
+                screen.player.playWhenReadyFlow.value shouldBe true
+                // The keys belong to the picture again.
                 screen.press(Key.DirectionCenter)
                 screen.player.playWhenReadyFlow.value shouldBe false
-
                 screen.player.play()
-                screen.advance(6.seconds)
+                screen.player.stateFlow.value = PlayerHandle.State.ENDED
+                screen.advance(15.seconds)
+                screen.playedEpisodes.shouldBeEmpty()
+
+                screen.player.stateFlow.value = PlayerHandle.State.READY
                 screen.player.seekTo(10.minutes)
                 screen.advance(100.milliseconds)
-                screen.player.seekTo(39.minutes + 50.seconds)
-                screen.advance(500.milliseconds)
+                screen.player.seekTo(37.minutes)
+                screen.advance(1.seconds)
                 screen.press(Key.DirectionCenter)
                 screen.playedEpisodes shouldBe listOf(MediaLinkId("3"))
             }
         }
 
-        test("the next episode doesn't take the focus from the controls or a keyboard") {
-            PlayerScreenFixture(isTelevision = true).use { screen ->
-                screen.press(Key.DirectionUp)
-                screen.player.seekTo(39.minutes + 50.seconds)
-                screen.advance(500.milliseconds)
-                screen.names shouldContain PLAY_NEXT
-                screen.focused shouldBe "Pause"
+        test("the picture moves into the corner while it goes on, and the next episode starts at the end") {
+            PlayerScreenFixture().use { screen ->
+                val full = screen.picture
+                screen.player.seekTo(36.minutes - 1.seconds)
+                screen.advance(1.seconds)
+                screen.picture shouldBe full
+                screen.player.seekTo(36.minutes)
+                screen.advance(1.seconds)
+                screen.names shouldContain "Up next"
+                screen.picture shouldBe screen.boundsOf(KEEP_WATCHING)
+                (screen.picture.width < full.width / 2 && screen.picture.left < 40f && screen.picture.top < 40f) shouldBe true
+                screen.pictures shouldBe 1
+                screen.player.playWhenReadyFlow.value shouldBe true
+                screen.advance(15.seconds)
+                screen.playedEpisodes.shouldBeEmpty()
+
+                screen.player.stateFlow.value = PlayerHandle.State.ENDED
+                screen.advance(9.seconds)
+                screen.playedEpisodes.shouldBeEmpty()
+                screen.advance(2.seconds)
+                screen.playedEpisodes shouldBe listOf(MediaLinkId("3"))
             }
+        }
+
+        test("something else to continue with is played instead, also after a movie") {
+            val others = listOf("a", "b").map { MediaCardModel(MetadataId(it), it, mediaLinkId = MediaLinkId("file-$it")) }
+            listOf(AdjacentEpisodes(), AdjacentEpisodes(next = episode(3).copy(card = others[0]))).forEach { episodes ->
+                PlayerScreenFixture(width = 960, height = 540, episodes = episodes, continueWatching = others).use { screen ->
+                    screen.player.seekTo(37.minutes)
+                    screen.advance(1.seconds)
+                    (PLAY_NEXT in screen.names) shouldBe (episodes.next != null)
+                    screen.names.count { it == "a" } shouldBe 1
+                    screen.click(screen.boundsOf("b").center)
+                    screen.playedOthers shouldBe listOf(MediaLinkId("file-b"))
+                    screen.playedEpisodes.shouldBeEmpty()
+                }
+            }
+        }
+
+        test("the space bar still pauses next to what is up next, the arrows go there") {
             PlayerScreenFixture().use { screen ->
                 screen.player.seekTo(39.minutes + 50.seconds)
                 screen.advance(6.seconds)
                 screen.press(Key.Spacebar)
                 screen.playedEpisodes.shouldBeEmpty()
                 screen.player.playWhenReadyFlow.value shouldBe false
+                screen.press(Key.Spacebar)
+                screen.player.playWhenReadyFlow.value shouldBe true
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe PLAY_NEXT
+                screen.playedEpisodes.shouldBeEmpty()
             }
         }
 

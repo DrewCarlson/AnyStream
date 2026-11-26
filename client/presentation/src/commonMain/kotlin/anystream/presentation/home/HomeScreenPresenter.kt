@@ -128,10 +128,8 @@ class HomeScreenPresenter(
                 val home = remember(state, changedIds, unlistedIds) { state.home.without(changedIds, unlistedIds) }
                 HomeScreenModel.Loaded(
                     libraries = state.libraries,
-                    currentlyWatching = home.currentlyWatching,
                     recentlyAdded = home.recentlyAdded,
                     popular = home.popular,
-                    nextUp = home.nextUp,
                     watchlist = home.watchlist,
                     userStates = userStates,
                     sections = remember(home, userStates) { home.toSections(state.libraries, userStates) },

@@ -41,7 +41,7 @@ import kotlin.time.Duration.Companion.seconds
 
 private object Screen : ScreenModel
 
-private val player = VideoPlayerModel(MediaLinkId("file"), playlistId = null, onClose = {}, onPlayEpisode = {})
+private val player = VideoPlayerModel(MediaLinkId("file"), playlistId = null, onClose = {}, onPlayEpisode = {}, onPlayOther = {})
 
 private fun uiModel(
     vararg keys: String,

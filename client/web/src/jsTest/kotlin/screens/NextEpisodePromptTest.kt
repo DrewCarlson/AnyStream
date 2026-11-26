@@ -17,9 +17,10 @@
  */
 package anystream.screens
 
+import androidx.compose.runtime.Composable
 import anystream.models.MediaLinkId
-import anystream.presentation.player.NextEpisodeOffer
 import anystream.presentation.player.PlayNext
+import anystream.presentation.player.UpNextOffer
 import kotlinx.browser.document
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
@@ -41,26 +42,33 @@ class NextEpisodePromptTest {
 
     private fun HTMLElement.buttons() = querySelectorAll("button").asList().map { it as HTMLButtonElement }
 
-    @Test
-    fun offersTheNextEpisode() =
+    private fun checkPrompt(content: @Composable (UpNextOffer, onPlay: () -> Unit) -> Unit) =
         GlobalScope.promise {
-            val offer = NextEpisodeOffer().apply { update(40.minutes, 40.minutes, hasEnded = true) }
+            val offer = UpNextOffer().apply { update(40.minutes, 40.minutes, hasEnded = true) }
             var starts = 0
             val root = document.createElement("div") as HTMLElement
             val composition = renderComposable(root) {
-                NextEpisodePrompt(offer, episode, canCountDown = true, isInMiniMode = false) { starts += 1 }
+                CountDownEffect(offer, canCountDown = true) { starts += 1 }
+                content(offer) { starts += 1 }
             }
             delay(100.milliseconds)
-            assertTrue("Next episode in 10 s" in root.textContent.orEmpty())
+            assertTrue("in 10 s" in root.textContent.orEmpty())
             assertTrue("S1 E2 · The Second One" in root.textContent.orEmpty())
             root.buttons().first { it.textContent == "Play now" }.click()
             assertEquals(1, starts)
-
-            root.buttons().first { it.textContent == "Dismiss" }.click()
+            offer.dismiss()
             delay(100.milliseconds)
-            assertEquals("", root.textContent)
             assertEquals(null, offer.secondsLeft)
             composition.dispose()
+        }
+
+    @Test
+    fun offersTheNextEpisodeInTheSmallPlayer() = checkPrompt { offer, onPlay -> NextEpisodePrompt(offer, episode, onPlay) }
+
+    @Test
+    fun offersTheNextEpisodeInTheLargePlayer() =
+        checkPrompt { offer, onPlay ->
+            UpNextScreen(episode, emptyList(), offer.secondsLeft, startsNext = true, onPlayNext = onPlay, onPlay = {}, onClose = {})
         }
 
     @Test

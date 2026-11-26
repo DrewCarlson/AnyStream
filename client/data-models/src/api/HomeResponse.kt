@@ -20,6 +20,7 @@ package anystream.models.api
 import anystream.models.*
 import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.Serializable
+import kotlin.time.Instant
 
 @Poko
 @Serializable
@@ -62,6 +63,8 @@ class Popular(
 class NextUp(
     val show: TvShow,
     val upNext: UpNext,
+    /** When the user watched something of the show last, null for older servers. */
+    val watchedAt: Instant? = null,
 )
 
 /** Either a movie or a show. */

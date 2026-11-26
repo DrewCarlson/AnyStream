@@ -23,6 +23,8 @@ import anystream.components.activity.BiIcon
 import anystream.models.ImageType
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
+import anystream.models.asFriendlyString
+import anystream.presentation.media.MediaCardModel
 import anystream.state.LocalMediaImageVersions
 import anystream.state.WatchStates
 import app.softwork.routingcompose.Router
@@ -31,6 +33,7 @@ import org.jetbrains.compose.web.css.width
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLAnchorElement
 import org.w3c.dom.HTMLElement
+import kotlin.time.Duration.Companion.minutes
 
 internal data class CardImage(
     val id: MetadataId,
@@ -187,8 +190,22 @@ internal fun WatchedOverlay(
     }
 }
 
+/** Of something that can be continued. */
+internal val MediaCardModel.wideImages: List<CardImage>
+    get() = showId.let { showId ->
+        if (showId == null) {
+            listOf(CardImage(metadataId, ImageType.BACKDROP), CardImage(metadataId))
+        } else {
+            listOf(CardImage(metadataId), CardImage(showId, ImageType.BACKDROP), CardImage(showId))
+        }
+    }
+
+/** Null for an unknown runtime. */
+internal val MediaCardModel.timeLeft: String?
+    get() = remaining?.let { if (it < 1.minutes) "Less than a minute left" else "${it.asFriendlyString()} left" }
+
 @Composable
-private fun PosterImage(
+internal fun PosterImage(
     images: List<CardImage>,
     title: String,
     width: Int,

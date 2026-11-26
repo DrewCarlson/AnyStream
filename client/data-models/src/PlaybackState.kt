@@ -20,7 +20,8 @@ package anystream.models
 val PlaybackState.completedPercent: Float
     get() = (position / runtime).coerceIn(0.0, 1.0).toFloat()
 
-private const val COMPLETE_PERCENT = 0.9f
+/** Of the runtime, when it isn't known where the credits start. */
+const val COMPLETE_PERCENT = 0.9f
 
 /** Only the credits are left, never true for an unknown runtime. */
 val PlaybackState.isComplete: Boolean

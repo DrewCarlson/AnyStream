@@ -228,23 +228,21 @@ internal class CardFactory(
         actions = listOf(
             play(playbackState.mediaLinkId, isResumed = true),
             MediaCardAction.Open(movie.id, "Go to movie"),
-        ) + changeWatched(movie.id) + removeFromWatching(movie.id, "Continue Watching"),
+        ) + changeWatched(movie.id) + removeFromWatching(movie.id),
     )
 
     fun resumedEpisode(
         episode: Episode,
         show: TvShow,
         playbackState: PlaybackState,
-    ) = nextEpisode(episode, show, playbackState.mediaLinkId, "Continue Watching", playbackState)
+    ) = nextEpisode(episode, show, playbackState.mediaLinkId, playbackState)
 
-    fun nextUp(nextUp: NextUp): MediaCardModel =
-        nextUp.upNext.run { nextEpisode(episode, nextUp.show, mediaLinkId, "Next Up", playbackState) }
+    fun nextUp(nextUp: NextUp): MediaCardModel = nextUp.upNext.run { nextEpisode(episode, nextUp.show, mediaLinkId, playbackState) }
 
     private fun nextEpisode(
         episode: Episode,
         show: TvShow,
         mediaLinkId: MediaLinkId,
-        section: String,
         playbackState: PlaybackState?,
     ) = MediaCardModel(
         metadataId = episode.id,
@@ -258,7 +256,7 @@ internal class CardFactory(
             play(mediaLinkId, isResumed = playbackState != null),
             MediaCardAction.Open(show.id, "Go to show"),
             MediaCardAction.Open(episode.id, "Go to episode"),
-        ) + changeWatched(episode.id) + removeFromWatching(show.id, section),
+        ) + changeWatched(episode.id) + removeFromWatching(show.id),
     )
 
     private fun play(
@@ -279,10 +277,8 @@ internal class CardFactory(
         }
     }
 
-    private fun removeFromWatching(
-        id: MetadataId,
-        section: String,
-    ): List<MediaCardAction> = if (states.isEmpty()) emptyList() else listOf(MediaCardAction.RemoveFromWatching(id, "Remove from $section"))
+    private fun removeFromWatching(id: MetadataId): List<MediaCardAction> =
+        if (states.isEmpty()) emptyList() else listOf(MediaCardAction.RemoveFromWatching(id, "Remove from Continue Watching"))
 }
 
 private fun UserMediaState?.resumedAt(playbackState: PlaybackState): UserMediaState =

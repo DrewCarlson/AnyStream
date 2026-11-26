@@ -593,6 +593,20 @@ class StreamServiceTest :
             service.stopAll()
         }
 
+        test("a title counts as watched when it is left during the credits") {
+            val file = tempfile(suffix = ".mkv").toPath().apply { writeText("video") }
+            val storage = FakeQueries(createMediaLink("$file"))
+            storage.detectedMarkers[file.fileVersion()] = listOf(MediaMarker(MediaMarkerType.CREDITS, 85.minutes, 95.minutes))
+            val service = serviceFor(storage = storage)
+            listOf(84.minutes to 0, 85.minutes to 1).forEach { (position, completed) ->
+                val session = service.start()
+                service.updatePosition(session, position)
+                service.closeSession(session)
+                storage.completed.size shouldBe completed
+            }
+            service.stopAll()
+        }
+
         test("a player that retries replaces its previous stream") {
             val encoder = FakeEncoder(autoFinish = false)
             val service = serviceFor(encoder)

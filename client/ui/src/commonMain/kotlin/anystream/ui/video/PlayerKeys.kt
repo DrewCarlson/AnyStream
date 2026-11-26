@@ -60,9 +60,8 @@ internal enum class PlayerFocus {
     SEEK_BAR,
     CONTROLS,
     SKIP_BUTTON,
-    NEXT_EPISODE,
 
-    /** Something in front of the player, like the playback options or an error. */
+    /** Something in front of the player, like the playback options, an error or what is up next. */
     PANEL,
 }
 
@@ -80,7 +79,7 @@ internal class PlayerFocusState {
 
     val isInControls: Boolean get() = current == PlayerFocus.CONTROLS || current == PlayerFocus.SEEK_BAR
 
-    val isInPrompt: Boolean get() = current == PlayerFocus.SKIP_BUTTON || current == PlayerFocus.NEXT_EPISODE
+    val isInPrompt: Boolean get() = current == PlayerFocus.SKIP_BUTTON
 
     /** @param state of the element around all parts. */
     fun onPlayerFocusChanged(state: FocusState) {
@@ -136,7 +135,7 @@ internal val Key.isNavigation: Boolean
 private val PlayerFocus.isPicture: Boolean get() = this == PlayerFocus.PLAYER || this == PlayerFocus.SEEK_BAR
 
 private val PlayerFocus.isOutsideControls: Boolean
-    get() = this == PlayerFocus.PLAYER || this == PlayerFocus.SKIP_BUTTON || this == PlayerFocus.NEXT_EPISODE
+    get() = this == PlayerFocus.PLAYER || this == PlayerFocus.SKIP_BUTTON
 
 /** Only Android does this by itself. Has to be called for keys that nothing else has used. */
 internal fun FocusManager.moveFocus(event: KeyEvent): Boolean {

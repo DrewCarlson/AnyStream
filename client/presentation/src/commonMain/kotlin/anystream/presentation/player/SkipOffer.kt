@@ -38,10 +38,6 @@ private val NOTICE_TIME = 5.seconds
 /** Credits are followed by nothing when less than this remains, like the logo of a studio. */
 private val END_TOLERANCE = 10.seconds
 
-/** Where the credits start when nothing follows them, for [NextEpisodeOffer.update]. */
-fun List<MediaMarker>.findFinalCredits(duration: Duration): Duration? =
-    filter { it.type == MediaMarkerType.CREDITS && it.isAtEnd(duration) }.minOfOrNull { it.start }
-
 private fun MediaMarker.isAtEnd(duration: Duration): Boolean = duration.isPositive() && end >= duration - END_TOLERANCE
 
 /** Decides when to offer skipping an intro, recap or credits, create one for every video that is played. */
@@ -65,7 +61,7 @@ class SkipOffer {
      * whenever the controls are visible. When the user goes back into it, only the controls bring it back.
      *
      * @param duration zero while it is unknown.
-     * @param hasNextEpisode then [NextEpisodeOffer] takes the place of the credits.
+     * @param hasUpNext then [UpNextOffer] takes the place of the credits.
      * @param canSkip false while the player would ignore a new position, nothing is skipped automatically until then.
      * @return what has to be skipped now with [SkipMode.AUTOMATIC], once for each like the offer.
      */
@@ -74,7 +70,7 @@ class SkipOffer {
         position: Duration,
         duration: Duration,
         areControlsVisible: Boolean,
-        hasNextEpisode: Boolean,
+        hasUpNext: Boolean,
         mode: SkipMode = SkipMode.BUTTON,
         canSkip: Boolean = true,
     ): MediaMarker? {
@@ -93,7 +89,7 @@ class SkipOffer {
         }
         val current = markers
             .filter { it.type != MediaMarkerType.CHAPTER && position >= it.start }
-            .filterNot { hasNextEpisode && it.type == MediaMarkerType.CREDITS && it.isAtEnd(duration) }
+            .filterNot { hasUpNext && it.type == MediaMarkerType.CREDITS && it.isAtEnd(duration) }
             .filter { minOf(it.end, duration) - position >= MIN_SKIPPED_TIME }
             .maxByOrNull { it.start }
         val starting = current?.takeIf { position < it.start + OFFER_TIME }

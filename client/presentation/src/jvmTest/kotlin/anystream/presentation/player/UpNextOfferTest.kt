@@ -31,27 +31,24 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class NextEpisodeOfferTest :
+class UpNextOfferTest :
     FunSpec({
-        test("the next episode is offered in the last seconds") {
+        test("what is up next is shown in the last tenth") {
             fun isOffered(
                 position: Duration,
                 duration: Duration,
                 hasEnded: Boolean = false,
-            ) = NextEpisodeOffer().apply { update(position, duration, hasEnded) }.isVisible
+            ) = UpNextOffer().apply { update(position, duration, hasEnded) }.isVisible
 
-            isOffered(39.minutes + 29.seconds, 40.minutes) shouldBe false
-            isOffered(39.minutes + 30.seconds, 40.minutes) shouldBe true
-            // The last 30 seconds would be too much of it.
-            isOffered(4.minutes + 50.seconds, 5.minutes) shouldBe false
-            isOffered(4.minutes + 51.seconds, 5.minutes) shouldBe true
+            isOffered(36.minutes - 1.seconds, 40.minutes) shouldBe false
+            isOffered(36.minutes, 40.minutes) shouldBe true
             isOffered(ZERO, ZERO) shouldBe false
             // Some files are shorter than they claim.
-            isOffered(39.minutes, 40.minutes, hasEnded = true) shouldBe true
+            isOffered(30.minutes, 40.minutes, hasEnded = true) shouldBe true
         }
 
         test("a dismissed offer only returns after going back") {
-            val offer = NextEpisodeOffer()
+            val offer = UpNextOffer()
             offer.update(299.seconds, 300.seconds, hasEnded = false)
             offer.dismiss()
             offer.isVisible shouldBe false
@@ -66,8 +63,8 @@ class NextEpisodeOfferTest :
             offer.isVisible shouldBe true
         }
 
-        test("the next episode is offered during the credits") {
-            val offer = NextEpisodeOffer()
+        test("the credits decide when they are known, also before and after the last tenth") {
+            val offer = UpNextOffer()
 
             fun update(position: Duration) = offer.update(position, 40.minutes, hasEnded = false, creditsStart = 38.minutes)
             update(38.minutes - 1.seconds)
@@ -81,16 +78,17 @@ class NextEpisodeOfferTest :
             update(37.minutes)
             update(38.minutes)
             offer.isVisible shouldBe true
+            UpNextOffer().apply { update(30.minutes, 40.minutes, hasEnded = false, creditsStart = 30.minutes) }.isVisible shouldBe true
 
             // The position isn't real while something is loading.
-            val loading = NextEpisodeOffer()
+            val loading = UpNextOffer()
             loading.update(39.minutes, ZERO, hasEnded = false, creditsStart = 38.minutes)
             loading.isVisible shouldBe false
         }
 
         test("it counts down 10 seconds, and starts over when it was interrupted") {
             runTest {
-                val offer = NextEpisodeOffer()
+                val offer = UpNextOffer()
                 val interrupted = launch { offer.countDown() }
                 runCurrent()
                 offer.secondsLeft shouldBe 10

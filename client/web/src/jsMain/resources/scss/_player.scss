@@ -4,6 +4,7 @@ $player-bar: rgba(35, 36, 38, .6);
 .as-player {
   // The height of the controls, other things are shown above them.
   --as-player-controls: 100px;
+  --as-up-next-width: min(45vw, 72vh);
   position: absolute;
   inset: 0;
   z-index: 100;
@@ -33,6 +34,60 @@ $player-bar: rgba(35, 36, 38, .6);
 .as-player-video {
   width: 100%;
   height: 100%;
+}
+
+// Stays the same element, so the video goes on while it moves into the corner.
+.as-player:not(.as-player-mini) .as-player-video {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  transition: top .35s, left .35s, width .35s, height .35s;
+  &.is-up-next {
+    top: 24px;
+    left: 24px;
+    width: var(--as-up-next-width);
+    height: calc(var(--as-up-next-width) * 9 / 16);
+    border-radius: 12px;
+    overflow: hidden;
+    .as-player-expand {
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-end;
+      padding: 12px;
+      background: none;
+      opacity: 1;
+      .bi { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: rgba(0, 0, 0, .6); }
+      &:hover { background: rgba(0, 0, 0, .3); }
+    }
+  }
+}
+
+.as-up-next {
+  position: absolute;
+  inset: 0;
+  padding: 24px 0;
+  overflow-y: auto;
+  .as-shelf { padding-top: 32px; }
+}
+.as-up-next-details {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: calc(var(--as-up-next-width) * 9 / 16);
+  padding: 0 80px 0 calc(var(--as-up-next-width) + 48px);
+  h1 { margin: 0; font-size: 28px; }
+}
+.as-up-next-title { font-size: 18px; font-weight: 600; }
+.as-up-next-close { position: absolute; top: 20px; right: 20px; }
+.as-up-next-card {
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+  .as-poster-caption { width: 100%; }
+  &:hover .as-poster { box-shadow: 0 0 0 2px white; }
 }
 
 .as-player-mini .as-player-video {
@@ -211,7 +266,12 @@ $player-bar: rgba(35, 36, 38, .6);
 }
 
 @media (max-width: 767px) {
-  .as-player { --as-player-controls: 144px; }
+  .as-player { --as-player-controls: 144px; --as-up-next-width: min(60vw, 72vh); }
+  // The picture is above them, on a phone there is no space next to it.
+  @media (orientation: portrait) {
+    .as-up-next-details { min-height: 0; padding: calc(var(--as-up-next-width) * 9 / 16 + 16px) 24px 0; h1 { font-size: 22px; } }
+    .as-up-next .as-shelf { padding-top: 16px; }
+  }
   .as-player-volume { display: none; }
   .as-player:not(.as-player-mini) .as-player-controls {
     grid-template: "info info" "buttons extras" / auto minmax(0, 1fr);
@@ -225,6 +285,16 @@ $player-bar: rgba(35, 36, 38, .6);
   }
 }
 
+// The list has to fit below the picture on a phone in landscape.
+@media (max-height: 480px) {
+  .as-player { --as-up-next-width: 52vh; }
+  .as-up-next { padding: 16px 0; .as-shelf { padding-top: 0; } }
+  .as-player:not(.as-player-mini) .as-player-video.is-up-next { top: 16px; }
+  .as-up-next-details { gap: 4px; h1 { font-size: 20px; } }
+  .as-up-next-title { font-size: 15px; }
+  .as-poster-card.as-up-next-card { --poster-width: 180px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .as-player-top-bar, .as-player-controls, .as-seek-buffered, .as-seek-played { transition: none; }
+  .as-player:not(.as-player-mini) .as-player-video, .as-player-top-bar, .as-player-controls, .as-seek-buffered, .as-seek-played { transition: none; }
 }

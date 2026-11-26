@@ -29,6 +29,8 @@ import anystream.presentation.show
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 
+private fun AdjacentEpisodes.withoutCards() = copy(next = next?.copy(card = null))
+
 class AdjacentEpisodesTest :
     FunSpec({
         test("episodes without a file are skipped by the server") {
@@ -40,7 +42,9 @@ class AdjacentEpisodesTest :
                 previousPlayable = UpNext(episode(1, 1), link(episode(1, 1)).id),
                 nextPlayable = UpNext(episode(2, 1), link(episode(2, 1)).id),
             )
-            FakeServer().client().library.findAdjacentEpisodes(metadata) shouldBe
+            val found = FakeServer().client().library.findAdjacentEpisodes(metadata)
+            found.next?.card?.run { listOf(title, subtitle, showId) } shouldBe listOf("show", "S2 E1 · Episode 1", show("show").id)
+            found.withoutCards() shouldBe
                 AdjacentEpisodes(
                     previous = PlayNext(link(episode(1, 1)).id, "S1 E1 · Episode 1"),
                     next = PlayNext(link(episode(2, 1)).id, "S2 E1 · Episode 1"),
@@ -58,7 +62,11 @@ class AdjacentEpisodesTest :
             respond(EpisodeResponse(next, show("show"), listOf(link(next))))
             respond(EpisodeResponse(previous, show("show"), listOf(link(previous, descriptor = Descriptor.SUBTITLE))))
             val metadata = EpisodeResponse(episode(1, 2), show("show"), previousEpisode = previous, nextEpisode = next)
-            server.client().library.findAdjacentEpisodes(metadata) shouldBe
+            server
+                .client()
+                .library
+                .findAdjacentEpisodes(metadata)
+                .withoutCards() shouldBe
                 AdjacentEpisodes(next = PlayNext(link(next).id, "S1 E3 · Episode 3"))
         }
 

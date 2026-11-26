@@ -21,11 +21,11 @@ import anystream.models.Library
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
-import anystream.models.api.CurrentlyWatching
 import anystream.models.api.HomeResponse
 import anystream.presentation.media.CardFactory
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.isPartOf
+import kotlin.time.Instant
 
 /** Only sections with content, in the order they are shown. */
 internal fun HomeResponse.toSections(
@@ -36,8 +36,7 @@ internal fun HomeResponse.toSections(
 
     fun library(kind: MediaKind) = libraries.firstOrNull { it.mediaKind == kind }
     return listOf(
-        HomeSection("Continue Watching", currentlyWatching.toCards(cards), isWatching = true),
-        HomeSection("Next Up", nextUp.map(cards::nextUp), isWatching = true),
+        HomeSection("Continue Watching", toContinueWatching(cards), isWatching = true),
         HomeSection("Watchlist", watchlist.mapNotNull(cards::watchlistItem)),
         HomeSection(
             title = "Recently Added Movies",
@@ -54,14 +53,23 @@ internal fun HomeResponse.toSections(
     ).filter { it.cards.isNotEmpty() }
 }
 
-private fun CurrentlyWatching.toCards(cards: CardFactory): List<MediaCardModel> =
-    playbackStates
-        .mapNotNull { state ->
-            movies[state.id]?.let { cards.resumedMovie(it, state) }
+/** What was started and the next episodes of shows, what was watched last comes first. */
+internal fun HomeResponse.toContinueWatching(cards: CardFactory): List<MediaCardModel> {
+    val started = currentlyWatching.run {
+        playbackStates.mapNotNull { state ->
+            val card = movies[state.id]?.let { cards.resumedMovie(it, state) }
                 ?: tvShows[state.id]?.let { (episode, show) -> cards.resumedEpisode(episode, show, state) }
+            card?.let { state.updatedAt to it }
         }
+    }
+    // Older servers don't tell the time, then these come last.
+    val next = nextUp.map { (it.watchedAt ?: Instant.DISTANT_PAST) to cards.nextUp(it) }
+    return (started + next)
+        .sortedByDescending { (watchedAt, _) -> watchedAt }
+        .map { (_, card) -> card }
         // Several files of the same title may have been started.
         .distinctBy(MediaCardModel::metadataId)
+}
 
 /**
  * @param ids titles that were changed, which also ends watching them.
