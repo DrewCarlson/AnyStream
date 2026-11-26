@@ -43,6 +43,7 @@ import kotlinx.coroutines.ensureActive
 data class LoginScreenProps(
     val supportsPairing: Boolean,
     val serverUrl: String,
+    val linkedServer: String? = null,
     val onServerUrlChange: (String) -> Unit,
     val onLoginComplete: () -> Unit,
     val serverValidation: ServerValidation,
@@ -158,6 +159,7 @@ class LoginScreenPresenter(
 
         return LoginScreenModel(
             serverUrl = props.serverUrl,
+            linkedServer = props.linkedServer,
             username = username,
             password = password,
             pairingCode = pairingCode,

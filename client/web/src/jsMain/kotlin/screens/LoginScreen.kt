@@ -21,7 +21,9 @@ import androidx.compose.runtime.Composable
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.LoginScreenModel.State
 import anystream.presentation.auth.login.message
+import anystream.routing.ReturnAddress
 import anystream.screens.auth.*
+import anystream.util.findAppLink
 import app.softwork.routingcompose.Router
 import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.dom.*
@@ -97,6 +99,11 @@ fun LoginScreen(model: LoginScreenModel) {
                 Text("New here? ")
                 AuthLink("Create an account") {
                     if (model.state == State.IDLE) router.navigate("/signup")
+                }
+            }
+            findAppLink(ReturnAddress.current)?.let { link ->
+                Div({ classes("as-auth-footer", "as-app-link") }) {
+                    A(link, { classes("as-auth-link") }) { Text("Open in the app") }
                 }
             }
         },

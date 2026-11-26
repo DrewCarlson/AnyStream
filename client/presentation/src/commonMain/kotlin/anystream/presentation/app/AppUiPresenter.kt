@@ -19,11 +19,14 @@ package anystream.presentation.app
 
 import androidx.compose.runtime.*
 import anystream.client.AnyStreamClient
+import anystream.models.MetadataId
 import anystream.presentation.account.AccountScreenPresenter
 import anystream.presentation.account.AccountScreenProps
 import anystream.presentation.auth.AuthScreenPresenter
 import anystream.presentation.auth.AuthScreenProps
 import anystream.presentation.auth.AuthScreenType
+import anystream.presentation.auth.login.LoginScreenModel
+import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
@@ -34,6 +37,7 @@ import anystream.presentation.home.HomeScreenProps
 import anystream.presentation.library.LibraryScreenPresenter
 import anystream.presentation.library.LibraryScreenProps
 import anystream.presentation.library.LibrarySessions
+import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
 import anystream.presentation.media.WatchedChanges
@@ -56,11 +60,14 @@ import anystream.presentation.settings.PlaybackSettingsScreenProps
 import anystream.presentation.welcome.WelcomeScreenPresenter
 import anystream.presentation.welcome.WelcomeScreenProps
 import anystream.routing.CommonRouter
+import anystream.routing.DeepLinks
 import anystream.routing.Routes
+import anystream.routing.toServerAddress
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
 
 data class AppUiProps(
     val externalRouter: CommonRouter? = null,
@@ -76,6 +83,7 @@ private val TABS = listOf(Routes.Home, Routes.Search, Routes.Profile)
 @Inject
 class AppUiPresenter(
     private val client: AnyStreamClient,
+    private val deepLinks: DeepLinks,
     private val accountScreenPresenter: AccountScreenPresenter,
     private val historyScreenPresenter: HistoryScreenPresenter,
     private val homeScreenPresenter: HomeScreenPresenter,
@@ -128,17 +136,48 @@ class AppUiPresenter(
         val lastLoaded = remember(userId) { mutableMapOf<String, LastLoaded>() }
         SideEffect { lastLoaded.keys.retainAll(screenKeys) }
 
+        var linkedServer by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(userId) { if (userId != null) linkedServer = null }
+
         // Nothing of another user stays, but signing in has to finish.
         val screen = key(userId.takeUnless { Routes.isOnboardingRoute(currentRoute) }) {
             produceScreenModel(
-                props = props,
+                props = if (linkedServer == null) props else props.copy(serverUrl = linkedServer),
                 route = currentRoute,
+                linkedServer = linkedServer,
                 router = router,
                 searchSession = searchSession,
                 librarySessions = librarySessions,
                 changes = changes,
                 lastLoaded = lastLoaded.getOrPut(screenKeys.last(), ::LastLoaded),
             )
+        }
+
+        var playedId by remember(userId) { mutableStateOf<MetadataId?>(null) }
+        val linkPrompt = openLinks(
+            props = props,
+            currentRoute = currentRoute,
+            router = router,
+            linkedServer = linkedServer,
+            isSigningIn = (screen as? LoginScreenModel)?.isInputLocked == true || (screen as? SignupScreenModel)?.isInputLocked == true,
+            onSwitchServer = { server ->
+                linkedServer = server
+                if (userId != null) scope.launch { client.user.logout() }
+                if (currentRoute == Routes.Welcome) router.replaceStack(Routes.LOGIN_STACK)
+            },
+            onPlay = { id ->
+                playedId = id
+                // What to play can have changed, and a player that is open has to start again.
+                lastLoaded.keys.removeAll { it.endsWith("/${Routes.Details(id).path}") }
+            },
+        )
+        // The details know which file to play and where to continue.
+        val linkedDetails = screen as? MediaScreenModel.Loaded
+        LaunchedEffect(playedId, currentRoute, linkedDetails != null) {
+            val isOpen = currentRoute == Routes.Details(playedId ?: return@LaunchedEffect)
+            if (isOpen && linkedDetails == null) return@LaunchedEffect
+            playedId = null
+            if (isOpen) linkedDetails?.play?.let { router.pushRoute(Routes.Player(it.mediaLinkId)) }
         }
 
         return AppUiModel(
@@ -153,13 +192,63 @@ class AppUiPresenter(
             onNavigateToRoot = { route -> router.replaceStack(listOf(Routes.Home, route).distinct()) },
             navigate = router::pushRoute,
             goBack = router::popCurrentRoute,
+            linkPrompt = linkPrompt,
         )
+    }
+
+    /**
+     * Opens links once the user is signed in. They can come from anywhere, so using another server is up to the user.
+     *
+     * @param linkedServer the one from a link where the user wants to sign in.
+     * @param isSigningIn then the server can't change, or it would get the session of the other one.
+     */
+    @Composable
+    private fun openLinks(
+        props: AppUiProps,
+        currentRoute: Routes,
+        router: CommonRouter,
+        linkedServer: String?,
+        isSigningIn: Boolean,
+        onSwitchServer: (String) -> Unit,
+        onPlay: (MetadataId) -> Unit,
+    ): LinkPrompt? {
+        val currentOnPlay by rememberUpdatedState(onPlay)
+        val pending by deepLinks.pending.collectAsState()
+        val link = pending ?: return null
+        val isSignedIn = props.authState is AuthState.Authed
+        val currentServer = props.serverUrl
+        // It is still being read from the storage.
+        if (isSignedIn && currentServer == null) return null
+
+        val server = link.server
+        if (server != null && server != currentServer?.toServerAddress()) {
+            if (isSigningIn || (!isSignedIn && server == linkedServer)) return null
+            return LinkPrompt(
+                server = server,
+                currentServer = currentServer.takeIf { isSignedIn },
+                onSwitchServer = { onSwitchServer(server) },
+                onOpenHere = if (isSignedIn) ({ deepLinks.finish(link, next = link.copy(server = null)) }) else null,
+                onDismiss = { deepLinks.finish(link) },
+            )
+        }
+
+        // Signing in ends with its own navigation.
+        val canOpen = isSignedIn && !Routes.isOnboardingRoute(currentRoute)
+        LaunchedEffect(link, canOpen) {
+            if (!canOpen) return@LaunchedEffect
+            if (currentRoute is Routes.Player) router.popCurrentRoute()
+            router.pushRoute(Routes.Details(link.metadataId))
+            if (link.isPlaying) currentOnPlay(link.metadataId)
+            deepLinks.finish(link)
+        }
+        return null
     }
 
     @Composable
     private fun produceScreenModel(
         props: AppUiProps,
         route: Routes,
+        linkedServer: String?,
         router: CommonRouter,
         searchSession: SearchSession,
         librarySessions: LibrarySessions,
@@ -180,6 +269,7 @@ class AppUiPresenter(
                         authType = authType,
                         inviteCode = props.inviteCode,
                         serverUrl = props.serverUrl.orEmpty(),
+                        linkedServer = linkedServer,
                         onAuthComplete = {
                             router.replaceStack(listOf(Routes.Home))
                         },

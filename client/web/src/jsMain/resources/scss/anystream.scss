@@ -2006,6 +2006,11 @@ $as-auth-qr-padding: 10px;
   color: rgba(255, 255, 255, 0.72);
 }
 
+// Only phones and tablets have the app.
+@media not all and (pointer: coarse) {
+  .as-app-link { display: none !important; }
+}
+
 .as-auth-link {
   color: $primary;
   cursor: pointer;

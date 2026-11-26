@@ -72,6 +72,7 @@ import anystream.presentation.search.SearchScreenPresenter
 import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.presentation.settings.PlaybackSettingsScreenPresenter
 import anystream.presentation.welcome.WelcomeScreenPresenter
+import anystream.routing.DeepLinks
 import anystream.routing.Routes
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
@@ -88,7 +89,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
-private val authed = AuthState.Authed(UserPublic(UserId("user"), "user", "User"), emptySet())
+internal val authed = AuthState.Authed(UserPublic(UserId("user"), "user", "User"), emptySet())
 
 class AppUiPresenterTest :
     FunSpec({
@@ -427,12 +428,14 @@ private fun AppUiModel.resultIds() =
 
 private fun AppUiModel.hasResults() = (screen as? SearchScreenModel)?.state is State.Loaded
 
-private fun appUiPresenter(
+internal fun appUiPresenter(
     server: FakeServer,
     client: AnyStreamClient = server.client(),
+    deepLinks: DeepLinks = DeepLinks(),
 ): AppUiPresenter {
     return AppUiPresenter(
         client = client,
+        deepLinks = deepLinks,
         accountScreenPresenter = AccountScreenPresenter(client),
         historyScreenPresenter = HistoryScreenPresenter(client),
         homeScreenPresenter = HomeScreenPresenter(client),

@@ -18,6 +18,8 @@
 package anystream.client.api
 
 import anystream.models.IdBase
+import io.ktor.client.request.get
+import io.ktor.client.statement.readRawBytes
 import kotlinx.coroutines.flow.Flow
 
 class ImagesApiClient(
@@ -29,6 +31,16 @@ class ImagesApiClient(
         width: Int = 0,
     ): String {
         return "${core.serverUrl}/api/image/${id.value}/$imageType.jpg?width=$width"
+    }
+
+    suspend fun load(
+        imageType: String,
+        id: IdBase,
+        width: Int = 0,
+    ): ByteArray {
+        val response = core.http.get(buildImageUrl(imageType, id, width))
+        response.orThrow()
+        return response.readRawBytes()
     }
 
     /** The headers to load an image with, since not every user can see it. Only the server gets the session. */

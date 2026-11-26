@@ -32,7 +32,21 @@ data class AppUiModel(
     val onNavigateToRoot: (Routes) -> Unit,
     val navigate: (Routes) -> Unit,
     val goBack: () -> Boolean,
+    /** What to ask because of a link, in front of [screen]. */
+    val linkPrompt: LinkPrompt? = null,
 ) {
     val canGoBack: Boolean
         get() = screenKeys.size > 1
 }
+
+/** A link leads to another server than the one that is used, which can also be another address of the same one. */
+data class LinkPrompt(
+    val server: String,
+    /** Where the user is signed in, null if nowhere. */
+    val currentServer: String?,
+    /** Leads to the login of [server]. */
+    val onSwitchServer: () -> Unit,
+    /** Uses [currentServer], null without one. */
+    val onOpenHere: (() -> Unit)?,
+    val onDismiss: () -> Unit,
+)

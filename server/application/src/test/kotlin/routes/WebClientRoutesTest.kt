@@ -26,6 +26,7 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
@@ -66,6 +67,22 @@ class WebClientRoutesTest :
                     client.get(icon).bodyAsBytes() shouldBe publicFiles.resolve(icon.removePrefix("/")).readBytes()
                 }
                 client.get("/media/some-id").bodyAsText() shouldBe "<title>app</title>"
+            }
+        }
+
+        test("browsers ask for a new page but keep files that never change") {
+            val webFiles = tempdir()
+            webFiles.resolve("index.html").writeText("<title>app</title>")
+            webFiles.resolve("assets").mkdir()
+            webFiles.resolve("assets/index-abc.js").writeText("app")
+            testApplication {
+                application {
+                    installWebClientRoutes(AnyStreamConfig(web = AnyStreamConfig.WebConfig(path = webFiles.toPath())))
+                }
+                listOf("/", "/media/some-id", "/assets/index-old.js").forEach {
+                    client.get(it).headers[HttpHeaders.CacheControl] shouldBe "no-cache"
+                }
+                client.get("/assets/index-abc.js").headers[HttpHeaders.CacheControl] shouldBe "max-age=31536000"
             }
         }
 

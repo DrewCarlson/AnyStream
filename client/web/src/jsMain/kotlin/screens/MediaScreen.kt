@@ -41,6 +41,10 @@ fun MediaScreen(screenModel: MediaScreenModel) {
             MediaPageLoading("Loading media details")
         }
 
+        MediaScreenModel.NotFound -> {
+            MediaPageError("This title isn't available", "It was removed or isn't shared with you.", onRetry = null)
+        }
+
         is MediaScreenModel.LoadingFailed -> {
             MediaPageError("Couldn't load this title", "Check your connection and try again.", screenModel.onRetry)
         }
@@ -149,6 +153,7 @@ private fun MediaDetailsPage(
             onWatchlistChange = model.onSetInWatchlist,
             onAddToPlaylist = model.onAddToPlaylist,
             options = model.menuOptions,
+            shareUrl = model.shareUrl,
             onFiles = ::openFiles,
         )
         Div({ classes("as-media-body") }) {

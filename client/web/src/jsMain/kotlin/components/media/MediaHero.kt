@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.components.ContextMenuItem
 import anystream.components.LinkedText
+import anystream.components.LocalToaster
 import anystream.components.rememberContextMenuState
 import anystream.models.*
 import anystream.models.api.EpisodeResponse
@@ -32,6 +33,8 @@ import anystream.presentation.model.MenuOptionModel
 import anystream.startOver
 import anystream.state.LocalMediaImageVersions
 import anystream.util.clockTimeAfter
+import anystream.util.findAppLink
+import anystream.util.shareLink
 import anystream.util.toAddressQuery
 import app.softwork.routingcompose.Router
 import js.uri.encodeURIComponent
@@ -54,8 +57,10 @@ internal fun MediaHero(
     onWatchlistChange: (Boolean) -> Unit,
     onAddToPlaylist: () -> Unit,
     options: List<MenuOptionModel>,
+    shareUrl: String?,
     onFiles: () -> Unit,
 ) {
+    val toaster = LocalToaster.current
     var selectedFile by remember { mutableStateOf<MediaLinkId?>(null) }
     val current = selectedFile?.let { play?.forFile(it) } ?: play
     val streams = details.response.streamEncodings[current?.mediaLinkId].orEmpty()
@@ -138,6 +143,13 @@ internal fun MediaHero(
                         }) {
                             MediaIcon("film")
                             Span { Text("Trailer") }
+                        }
+                    }
+                    shareUrl?.let { url -> MediaAction("Share", "share") { shareLink(details.title, url, toaster) } }
+                    findAppLink("/media/${details.item.mediaId}")?.let { link ->
+                        A(link, { classes("as-media-action", "as-app-link") }) {
+                            MediaIcon("phone")
+                            Span { Text("Open in the app") }
                         }
                     }
                     if (options.isNotEmpty()) MediaMenu(details, current, options, onFiles)

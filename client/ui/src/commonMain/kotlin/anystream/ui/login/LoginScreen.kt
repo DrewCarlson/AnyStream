@@ -231,7 +231,8 @@ internal fun FormBody(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxSize(),
     ) {
-        var serverUrlValue by remember { mutableStateOf(TextFieldValue(model.serverUrl)) }
+        // The model can be behind what is typed, so only a link replaces it.
+        var serverUrlValue by remember(model.linkedServer) { mutableStateOf(TextFieldValue(model.serverUrl)) }
 
         OutlineTextField(
             textFieldValue = serverUrlValue,

@@ -12,6 +12,7 @@ struct AnyStreamApp: App {
                 .background(Color("dark1"))
                 .preferredColorScheme(.dark)
                 .statusBar(hidden: isStatusBarHidden)
+                .onOpenURL { Main_iosKt.openLink(url: $0.absoluteString) }
         }
     }
 }

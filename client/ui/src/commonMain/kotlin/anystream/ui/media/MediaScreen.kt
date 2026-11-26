@@ -54,6 +54,7 @@ import anystream.ui.playlist.PlaylistPicker
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.rememberLinkSharing
 import anystream.ui.util.screenEndMargin
 import kotlinx.coroutines.launch
 
@@ -96,6 +97,14 @@ fun MediaScreen(
 
         MediaScreenModel.Loading -> {
             MediaStatusScreen(onBackClick = onBackClick, modifier = modifier)
+        }
+
+        MediaScreenModel.NotFound -> {
+            MediaStatusScreen(
+                onBackClick = onBackClick,
+                modifier = modifier,
+                message = "This title was removed or isn't shared with you.",
+            )
         }
 
         is MediaScreenModel.LoadingFailed -> {
@@ -151,6 +160,20 @@ private fun MediaDetails(
         }
         Unit
     }
+    val sharing = rememberLinkSharing()
+    val share = model.shareUrl?.let { url ->
+        sharing?.run {
+            ShareAction(label) {
+                val message = try {
+                    share(details.title, url)
+                    confirmation
+                } catch (_: Exception) {
+                    "Couldn't share the link"
+                }
+                if (message != null) scope.launch { snackbarState.showSnackbar(message) }
+            }
+        }
+    }
 
     model.playlistPicker?.let { PlaylistPicker(it) }
     BoxWithConstraints(
@@ -174,6 +197,7 @@ private fun MediaDetails(
                     isWide = isWide,
                     onPlayClick = onPlayClick,
                     onTrailerClick = onTrailerClick,
+                    share = share,
                     onMetadataClick = onMetadataClick,
                 )
             }

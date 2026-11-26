@@ -55,6 +55,7 @@ import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.presentation.welcome.WelcomeScreenModel
 import anystream.routing.Routes
 import anystream.ui.components.BottomNavigation
+import anystream.ui.components.LinkPromptDialog
 import anystream.ui.components.SideNavigation
 import anystream.ui.home.HomeScreen
 import anystream.ui.login.LoginScreen
@@ -221,6 +222,7 @@ fun App(
                         }
                     }
                 }
+                appUiModel.linkPrompt?.let { LinkPromptDialog(it) }
             }
         }
     }

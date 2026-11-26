@@ -40,7 +40,6 @@ import io.ktor.server.auth.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
 import io.ktor.server.plugins.autohead.*
-import io.ktor.server.plugins.cachingheaders.*
 import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.plugins.compression.*
 import io.ktor.server.plugins.conditionalheaders.*
@@ -205,18 +204,6 @@ fun Application.module(serverGraph: ServerGraph) {
 
     install(CallLogging) {
         level = Level.TRACE
-    }
-
-    install(CachingHeaders) {
-        options { _, outgoingContent ->
-            when (outgoingContent.contentType?.withoutParameters()) {
-                /*ContentType.Text.CSS -> CachingOptions(
-                    CacheControl.MaxAge(maxAgeSeconds = 24 * 60 * 60),
-                    expires = null as? GMTDate?
-                )*/
-                else -> null
-            }
-        }
     }
 
     install(WebSockets) {

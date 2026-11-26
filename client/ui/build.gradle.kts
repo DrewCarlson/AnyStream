@@ -81,6 +81,7 @@ kotlin {
                     implementation(libsAndroid.androidx.activity.ktx)
                     implementation(libsAndroid.androidx.activity.compose)
                     implementation(libsAndroid.androidx.browser)
+                    implementation(libsAndroid.androidx.tvprovider)
                 }
             }
         }

@@ -18,6 +18,7 @@
 package anystream.ui.auth
 
 import anystream.client.AnyStreamClient
+import anystream.client.SessionDataStore
 import anystream.presentation.auth.BaseOidcLauncher
 import anystream.presentation.auth.OidcLauncher
 import anystream.presentation.auth.OidcLauncher.Companion.MOBILE_CALLBACK_URI
@@ -35,8 +36,9 @@ import platform.darwin.NSObject
 @Inject
 class IosOidcLauncher(
     private val client: AnyStreamClient,
-) : BaseOidcLauncher() {
-    override fun launchOidcLogin() {
+    dataStore: SessionDataStore,
+) : BaseOidcLauncher(dataStore) {
+    override fun openLogin() {
         val urlString = client.user.getOidcLoginUrl(MOBILE_CALLBACK_URI)
         val url = NSURL.URLWithString(urlString) ?: return
         val session = ASWebAuthenticationSession(

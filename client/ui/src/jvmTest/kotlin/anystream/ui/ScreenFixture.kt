@@ -189,6 +189,8 @@ internal class ScreenFixture(
 
     val focused: String? get() = focusedNode?.name
 
+    val fields: List<SemanticsNode> get() = nodes.filter { SemanticsProperties.EditableText in it.config }
+
     fun node(name: String): SemanticsNode = nodes.first { it.name == name }
 
     fun boundsOf(name: String): Rect = node(name).boundsInRoot

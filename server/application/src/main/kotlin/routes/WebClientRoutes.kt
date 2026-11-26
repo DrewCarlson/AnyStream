@@ -18,8 +18,13 @@
 package anystream.routes
 
 import anystream.config.AnyStreamConfig
+import io.ktor.http.CacheControl
+import io.ktor.http.ContentType
+import io.ktor.http.content.CachingOptions
 import io.ktor.server.application.*
 import io.ktor.server.http.content.*
+import io.ktor.server.plugins.cachingheaders.CachingHeaders
+import io.ktor.server.request.path
 import io.ktor.server.routing.*
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.exists
@@ -27,10 +32,25 @@ import kotlin.io.path.exists
 /** Where the build puts the web client into the jar. */
 private const val WEB_CLIENT_RESOURCES = "anystream-client-web"
 
+/** The build puts files here whose names change with their content. */
+private const val HASHED_FILES = "/assets/"
+
 fun Application.installWebClientRoutes(config: AnyStreamConfig) {
     if (!config.web.enable) {
         log.debug("Web client disabled, this instance will serve the API only.")
         return
+    }
+    install(CachingHeaders) {
+        options { call, content ->
+            when {
+                // Without this, browsers can keep using the page of an older version, which is also sent for missing files.
+                content.contentType?.withoutParameters() == ContentType.Text.Html -> CachingOptions(CacheControl.NoCache(null))
+
+                call.request.path().startsWith(HASHED_FILES) -> CachingOptions(CacheControl.MaxAge(365 * 24 * 60 * 60))
+
+                else -> null
+            }
+        }
     }
     val webPath = config.web.path?.takeIf { it.exists() }
     if (webPath != null) {

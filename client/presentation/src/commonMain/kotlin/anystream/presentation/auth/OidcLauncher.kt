@@ -17,11 +17,16 @@
  */
 package anystream.presentation.auth
 
+import anystream.client.SessionDataStore
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.onEach
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 interface OidcLauncher {
     fun observeOidcResult(): Flow<OidcLaunchResult>
@@ -37,13 +42,38 @@ interface OidcLauncher {
     }
 }
 
-abstract class BaseOidcLauncher : OidcLauncher {
+private const val STARTED_KEY = "OIDC_LOGIN_STARTED"
+
+/** As long as the server waits. */
+private val LOGIN_TIMEOUT = 10.minutes
+
+abstract class BaseOidcLauncher(
+    // The app can be ended while the browser is open.
+    private val dataStore: SessionDataStore,
+) : OidcLauncher {
     private val oidcResult = MutableSharedFlow<OidcLaunchResult>(replay = 1)
 
+    protected abstract fun openLogin()
+
+    final override fun launchOidcLogin() {
+        dataStore.write(STARTED_KEY, "${Clock.System.now().epochSeconds}")
+        openLogin()
+    }
+
+    /** Any page can open the address with a code, which would sign the user in as somebody else. */
+    private fun isExpectingResult(): Boolean {
+        val startedAt = dataStore.read(STARTED_KEY)?.toLongOrNull() ?: return false
+        return Clock.System.now() - Instant.fromEpochSeconds(startedAt) in Duration.ZERO..LOGIN_TIMEOUT
+    }
+
     internal fun extractAuthResult(urlString: String): OidcLaunchResult? {
-        val url = Url(urlString)
-        val code = url.parameters["code"]
-        val isNewUser = url.parameters["isNewUser"]?.toBoolean()
+        val parameters = try {
+            Url(urlString).parameters
+        } catch (_: Exception) {
+            return null
+        }
+        val code = parameters["code"]
+        val isNewUser = parameters["isNewUser"]?.toBoolean()
         return when {
             code != null && isNewUser != null -> {
                 OidcLaunchResult.LoginComplete(code, isNewUser)
@@ -64,7 +94,8 @@ abstract class BaseOidcLauncher : OidcLauncher {
     }
 
     override fun onAuthResult(urlString: String): Boolean {
-        val result = extractAuthResult(urlString) ?: return false
+        val result = extractAuthResult(urlString)?.takeIf { isExpectingResult() } ?: return false
+        dataStore.remove(STARTED_KEY)
         oidcResult.tryEmit(result)
         return true
     }

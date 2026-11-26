@@ -76,10 +76,12 @@ internal suspend fun waitUntil(condition: () -> Boolean) {
 
 internal fun Element.all(selector: String) = querySelectorAll(selector).asList().map { it as HTMLElement }
 
-internal class FakeRouter : Router {
+internal class FakeRouter(
+    private val path: String = "/",
+) : Router {
     val opened = mutableListOf<String>()
 
-    override val currentPath get() = Path("/", null)
+    override val currentPath get() = Path(path, null)
 
     override fun navigate(
         to: String,

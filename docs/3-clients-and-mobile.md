@@ -53,6 +53,25 @@ Open **Settings > Account & users** in the web client, or **Profile > Account** 
 
 Devices that signed in before the server remembered them get their name the next time they are used.
 
+## Links to Titles
+
+**Share** on the page of a movie, show, season or episode gives you a link like `https://media.example.com/media/…`. In
+the desktop app, and in browsers without a share menu, it is copied. TVs have no such button.
+
+- The link contains the address of the server that you use yourself. Someone outside of your network can only open it
+  when you use an address that works there.
+- It opens the web client. Those who aren't signed in reach the title after signing in, and only see it when they are
+  allowed to.
+- On phones and tablets, the web client has **Open in the app** beside it, and below the login.
+
+The Android and iOS apps open links like `anystream://open/media/{id}?server={address}`, where `server` is optional.
+Because anyone can write such links, they never play, change or sign in to anything:
+
+- `anystream://open/play/{id}` also only shows the title, unless it comes from the launcher of your TV.
+- When you are signed out, the title opens after you sign in.
+- For another server than the one you use, the app asks before it contacts it. **Open here** is for another address of
+  the same server, **Sign out and switch** leads to the login of the other one. Only sign in to servers that you know.
+
 ## Android
 
 An Android client is available that provides a native experience for phones, tablets, and Google TV devices.
@@ -65,6 +84,16 @@ title is slightly larger and has a border. Hold **OK** on a title for more optio
 keyboard when you press **OK**.
 
 When you go back, the title you came from is still selected.
+
+#### Continue watching from the launcher
+
+The row of your TV for what to watch next (**Continue watching** or **Play Next**) shows what you have started, followed
+by the next episodes of your shows. Selecting one plays it from where you left off. The row is updated whenever you open
+or leave the app, so something watched on another device appears after the next start.
+
+A title that you remove from the row only returns after you have watched it again. The row belongs to the user who is
+signed in, everyone who uses the TV can see it, and signing out empties it. It needs Android 8 or newer, and not every
+TV has such a row.
 
 ### Device Pairing
 

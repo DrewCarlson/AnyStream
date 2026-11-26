@@ -28,7 +28,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import anystream.presentation.auth.OidcLauncher
 import anystream.ui.App
+import anystream.ui.launcher.WatchNextPublisher
 
 class LeanbackActivity : MainActivity()
 
@@ -46,7 +48,7 @@ open class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         // Started again from the recent apps, the intent has been handled before.
         val isFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (savedInstanceState == null && !isFromHistory) handleAuthResult(intent)
+        if (savedInstanceState == null && !isFromHistory) openLink(intent)
         onBackPressedDispatcher.addCallback(this) {
             if (!app.appModels.value.appUiModel
                     .goBack()
@@ -66,6 +68,12 @@ open class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         appGraph.activityProvider.set(this)
+        appGraph.watchNextPublisher.refresh()
+    }
+
+    override fun onStop() {
+        appGraph.watchNextPublisher.refresh()
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -75,14 +83,15 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleAuthResult(intent)
+        openLink(intent)
     }
 
-    private fun handleAuthResult(intent: Intent) {
-        intent.data?.let { uri ->
-            if (uri.scheme == "anystream") {
-                appGraph.oidcLauncher.onAuthResult(uri.toString())
-            }
+    private fun openLink(intent: Intent) {
+        val url = intent.dataString ?: return
+        if (url.startsWith(OidcLauncher.MOBILE_CALLBACK_URI)) {
+            appGraph.oidcLauncher.onAuthResult(url)
+        } else {
+            appGraph.deepLinks.open(url, canPlay = intent.action == WatchNextPublisher.ACTION_RESUME)
         }
     }
 }

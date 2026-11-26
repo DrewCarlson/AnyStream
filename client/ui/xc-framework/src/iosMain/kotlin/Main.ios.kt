@@ -26,9 +26,16 @@ import anystream.ui.util.SystemBarControllerExport
 import dev.zacsweers.metro.createGraphFactory
 import platform.UIKit.UIViewController
 
+private val appGraph by lazy { createGraphFactory<IosAppGraph.Factory>().create() }
+
+/** Can be called before there is a view controller, when the link starts the app. */
+@Suppress("Unused") // called from Swift
+fun openLink(url: String) {
+    appGraph.deepLinks.open(url)
+}
+
 @Suppress("FunctionName", "Unused") // called from Swift
 fun MainViewController(statusBarController: SystemBarControllerExport): UIViewController {
-    val appGraph = createGraphFactory<IosAppGraph.Factory>().create()
     val actualSystemBarController = object : SystemBarController {
         override fun setSystemBars(hidden: Boolean) {
             statusBarController.setSystemBars(hidden)

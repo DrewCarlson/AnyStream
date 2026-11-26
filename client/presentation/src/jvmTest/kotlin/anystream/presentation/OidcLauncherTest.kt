@@ -1,0 +1,80 @@
+/*
+ * AnyStream
+ * Copyright (C) 2021 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation
+
+import anystream.client.SessionDataStore
+import anystream.presentation.auth.BaseOidcLauncher
+import anystream.presentation.auth.OidcLaunchResult
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.flow.first
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
+
+private const val RESULT = "anystream://auth/callback?code=secret&isNewUser=false"
+
+class OidcLauncherTest :
+    FunSpec({
+        class Store : SessionDataStore {
+            val data = mutableMapOf<String, String>()
+
+            override fun write(
+                key: String,
+                value: String,
+            ) {
+                data[key] = value
+            }
+
+            override fun read(key: String): String? = data[key]
+
+            override fun remove(key: String) {
+                data -= key
+            }
+        }
+
+        class Launcher(
+            store: SessionDataStore,
+        ) : BaseOidcLauncher(store) {
+            override fun openLogin() = Unit
+        }
+
+        test("a login ends once, also after the app was started again") {
+            val store = Store()
+            Launcher(store).launchOidcLogin()
+            val launcher = Launcher(store)
+            launcher.onAuthResult("anystream://auth/callback") shouldBe false
+            launcher.onAuthResult(RESULT) shouldBe true
+            launcher.observeOidcResult().first() shouldBe OidcLaunchResult.LoginComplete("secret", isNewUser = false)
+            launcher.onAuthResult(RESULT) shouldBe false
+        }
+
+        test("a link can't sign in when no login was started or long ago") {
+            val store = Store()
+            val launcher = Launcher(store)
+            launcher.onAuthResult(RESULT) shouldBe false
+            launcher.launchOidcLogin()
+            store.data.keys.forEach { store.data[it] = "${(Clock.System.now() - 11.minutes).epochSeconds}" }
+            launcher.onAuthResult(RESULT) shouldBe false
+        }
+
+        test("a broken address is no result") {
+            val launcher = Launcher(Store())
+            launcher.launchOidcLogin()
+            launcher.onAuthResult("anystream://auth/callback?code=%zz&isNewUser=false") shouldBe false
+        }
+    })

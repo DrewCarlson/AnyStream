@@ -17,13 +17,16 @@
  */
 package anystream.client.api
 
+import anystream.client.AnyStreamClientException
 import anystream.client.api.ImagesApiClient
 import anystream.models.MetadataId
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.cancel
 
@@ -56,6 +59,22 @@ class SessionHeaderTest :
                 images.headersFor("https://other.invalid/api/image/movie/poster.jpg") shouldBe emptyMap()
                 core.sessionManager.clear()
                 images.headersFor(images.buildImageUrl("poster", MetadataId("movie"))) shouldBe emptyMap()
+            } finally {
+                core.http.close()
+                core.scope.cancel()
+                engine.close()
+            }
+        }
+
+        test("images can be loaded as the user, and a missing one fails") {
+            val (core, engine) = fakeCore { request ->
+                request.headers["as-user-session"] shouldBe "test-token"
+                if ("movie" in request.url.encodedPath) respond("picture") else respond("", HttpStatusCode.NotFound)
+            }
+            try {
+                val images = ImagesApiClient(core)
+                images.load("backdrop", MetadataId("movie"), width = 640).decodeToString() shouldBe "picture"
+                shouldThrow<AnyStreamClientException> { images.load("backdrop", MetadataId("other")) }
             } finally {
                 core.http.close()
                 core.scope.cancel()

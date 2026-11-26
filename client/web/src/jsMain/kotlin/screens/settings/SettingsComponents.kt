@@ -19,11 +19,14 @@ package anystream.screens.settings
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import anystream.LocalAnyStreamClient
+import anystream.models.Permission
 import app.softwork.routingcompose.Router
 import kotlinx.browser.document
 import org.jetbrains.compose.web.attributes.disabled
@@ -34,17 +37,21 @@ data class SettingsSectionDef(
     val key: String,
     val label: String,
     val icon: String,
-)
+    /** One of these is needed to use it, none for what is about the users themselves. */
+    val permissions: Set<Permission> = emptySet(),
+) {
+    fun isVisibleTo(user: Set<Permission>): Boolean = permissions.isEmpty() || permissions.any { Permission.check(it, user) }
+}
 
 val SETTINGS_SECTIONS = listOf(
-    SettingsSectionDef("server", "Server", "bi-hdd-network"),
-    SettingsSectionDef("library", "Libraries", "bi-folder"),
+    SettingsSectionDef("server", "Server", "bi-hdd-network", setOf(Permission.ConfigureSystem)),
+    SettingsSectionDef("library", "Libraries", "bi-folder", setOf(Permission.ManageCollection, Permission.ConfigureSystem)),
     SettingsSectionDef("profiles", "Account & users", "bi-person"),
     SettingsSectionDef("history", "History", "bi-clock-history"),
-    SettingsSectionDef("downloads", "Downloads", "bi-cloud-arrow-down"),
+    SettingsSectionDef("downloads", "Downloads", "bi-cloud-arrow-down", setOf(Permission.ManageTorrents)),
     SettingsSectionDef("playback", "Playback", "bi-play-circle"),
-    SettingsSectionDef("network", "Network", "bi-wifi"),
-    SettingsSectionDef("advanced", "Advanced", "bi-shield-check"),
+    SettingsSectionDef("network", "Network", "bi-wifi", setOf(Permission.ConfigureSystem)),
+    SettingsSectionDef("advanced", "Advanced", "bi-shield-check", setOf(Permission.ConfigureSystem)),
 )
 
 @Composable
@@ -88,11 +95,13 @@ private fun SettingsNav(activeKey: String) {
             ?.scrollIntoView(js("({block: 'nearest', inline: 'nearest'})"))
     }
     val router = Router.current
+    val client = LocalAnyStreamClient.current
+    val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
     Nav({
         classes("as-settings-nav")
         style { gap(2.px) }
     }) {
-        SETTINGS_SECTIONS.forEach { section ->
+        SETTINGS_SECTIONS.filter { it.isVisibleTo(permissions.orEmpty()) }.forEach { section ->
             SettingsNavButton(
                 label = section.label,
                 icon = section.icon,

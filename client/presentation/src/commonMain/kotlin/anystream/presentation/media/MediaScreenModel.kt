@@ -62,9 +62,14 @@ sealed interface MediaScreenModel : ScreenModel {
         val onStartOver: (() -> Unit)? = null,
         /** Choose the file to play. */
         val onSelectFile: (MediaLinkId) -> Unit = {},
+        /** The address of this title in the web client, for everyone who can use the server. */
+        val shareUrl: String? = null,
         val feedback: CommandFeedback? = null,
         val onFeedbackShown: () -> Unit = {},
     ) : MediaScreenModel
+
+    /** It was removed, or the user may not see it. */
+    data object NotFound : MediaScreenModel
 
     data class LoadingFailed(
         val onRetry: () -> Unit,

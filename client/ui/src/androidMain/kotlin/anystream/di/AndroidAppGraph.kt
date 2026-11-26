@@ -19,6 +19,7 @@ package anystream.di
 
 import android.content.Context
 import anystream.client.CoreBindings
+import anystream.ui.launcher.WatchNextPublisher
 import anystream.ui.util.ActivityProvider
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
@@ -31,6 +32,7 @@ import dev.zacsweers.metro.Provides
 interface AndroidAppGraph : AppGraph {
     val context: Context
     val activityProvider: ActivityProvider
+    val watchNextPublisher: WatchNextPublisher
 
     @DependencyGraph.Factory
     fun interface Factory {

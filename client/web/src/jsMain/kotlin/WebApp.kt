@@ -52,6 +52,7 @@ import anystream.screens.*
 import anystream.screens.PlaylistScreen
 import anystream.screens.PlaylistsScreen
 import anystream.screens.admin.SystemSettingsScreen
+import anystream.screens.settings.SETTINGS_SECTIONS
 import anystream.screens.settings.SettingsScreen
 import anystream.state.LocalMediaImageVersions
 import anystream.state.MediaImageVersions
@@ -226,7 +227,10 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                     isWebExclusiveRoute = true
                     SettingsScreen(subScreen)
                 }
-                noMatch { redirect("/settings/server") }
+                noMatch {
+                    val permissions = client.user.userPermissions()
+                    redirect("/settings/${SETTINGS_SECTIONS.first { it.isVisibleTo(permissions) }.key}")
+                }
             }
             route("admin") {
                 route("settings") {
@@ -255,6 +259,9 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                 noMatch { redirect("/home") }
             }
             noMatch { redirect(if (client.user.isAuthenticated()) "/home" else "/login") }
+
+            // Otherwise the login stays alive behind these pages, with everything that was entered.
+            if (isWebExclusiveRoute && Routes.isOnboardingRoute(currentRoute)) currentRoute = Routes.Home
 
             val launchInviteCode = remember { Url(window.location.href).parameters["inviteCode"] }
             val webRouter = WebRouter(Router.current)
@@ -324,9 +331,9 @@ private fun ScreenContainer(
         }
     }
 
-    remember(isAuthenticated, currentPath) {
+    LaunchedEffect(isAuthenticated, currentPath) {
         if (!isAuthenticated && !authRoutes.any { currentPath.startsWith(it) }) {
-            router.navigate("/login")
+            WebRouter(router).replaceStack(Routes.LOGIN_STACK)
         }
     }
 }

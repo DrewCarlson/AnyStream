@@ -246,4 +246,31 @@ class WatchedScreensTest {
             settle()
             assertEquals("Mark watched", button().textContent)
         }
+
+    @Test
+    fun detailsCanBeSharedAndOpenedInTheApp() =
+        runTest {
+            server.bodies["/api/media/show"] =
+                json.encodeToString<MediaLookupResponse>(TvShowResponse(show, emptyList(), userStates = states))
+            val navigator = window.navigator.asDynamic()
+            val shared = mutableListOf<String>()
+            val share = { data: dynamic ->
+                shared += "${data.title} ${data.url}"
+                kotlin.js.Promise.resolve(Unit)
+            }
+            val property = js("({ configurable: true })")
+            property.value = share
+            js("Object").defineProperty(navigator, "share", property)
+            val presenter = MediaScreenPresenter(server.client)
+            val props = MediaScreenProps(show.id, WatchedChanges(server.client, MainScope()))
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) { MediaScreen(presenter.model(props)) }
+            }
+            settle()
+            root.all(".as-media-actions button").first { it.textContent == "Share" }.click()
+            assertEquals(listOf("${show.name} https://test.invalid/media/show"), shared)
+            val link = root.all(".as-media-actions a").single { it.textContent == "Open in the app" }
+            assertEquals("anystream://open/media/show", link.getAttribute("href")!!.substringBefore('?'))
+            js("Reflect").deleteProperty(navigator, "share")
+        }
 }

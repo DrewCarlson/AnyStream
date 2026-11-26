@@ -35,7 +35,13 @@ class WebRouter(
     }
 
     override fun replaceStack(routes: List<Routes>) {
-        router.navigate("/${routes.last().path}")
+        // Links lead to their page once the user has signed in.
+        val address = when (routes) {
+            Routes.LOGIN_STACK -> null.also { ReturnAddress.keep(router.currentPath.toString()) }
+            listOf(Routes.Home) -> ReturnAddress.take()
+            else -> null
+        }
+        router.navigate(address ?: "/${routes.last().path}", replace = true)
     }
 
     override fun popCurrentRoute(): Boolean {

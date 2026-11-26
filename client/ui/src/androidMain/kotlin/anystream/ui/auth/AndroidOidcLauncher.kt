@@ -20,6 +20,7 @@ package anystream.ui.auth
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.net.toUri
 import anystream.client.AnyStreamClient
+import anystream.client.SessionDataStore
 import anystream.presentation.auth.BaseOidcLauncher
 import anystream.presentation.auth.OidcLauncher
 import anystream.presentation.auth.OidcLauncher.Companion.MOBILE_CALLBACK_URI
@@ -39,8 +40,9 @@ import dev.zacsweers.metro.binding
 class AndroidOidcLauncher(
     private val activityProvider: ActivityProvider,
     private val client: AnyStreamClient,
-) : BaseOidcLauncher() {
-    override fun launchOidcLogin() {
+    dataStore: SessionDataStore,
+) : BaseOidcLauncher(dataStore) {
+    override fun openLogin() {
         val activity = activityProvider.activity ?: return
         val url = client.user.getOidcLoginUrl(MOBILE_CALLBACK_URI)
         CustomTabsIntent

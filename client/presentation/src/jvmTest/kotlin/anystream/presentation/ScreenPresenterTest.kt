@@ -162,6 +162,17 @@ class ScreenPresenterTest :
             }
         }
 
+        test("details that were removed or are hidden can't be loaded again") {
+            val server = FakeServer()
+            server.missing += "/api/media/a"
+
+            val presenter = MediaScreenPresenter(server.client())
+            val props = MediaScreenProps(MetadataId("a"), server.changes())
+            present({ presenter.model(props) }) { models ->
+                models.awaitModel<MediaScreenModel.NotFound>()
+            }
+        }
+
         test("details shows loading instead of the previous title") {
             val server = FakeServer()
             val secondTitle = CompletableDeferred<String>()

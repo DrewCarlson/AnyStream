@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.AnyStreamClientException
 import anystream.client.util.CommandAction
 import anystream.client.util.CommandFeedback
 import anystream.client.util.FeedbackLevel
@@ -47,9 +48,11 @@ import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.model.MenuOptionModel
 import anystream.presentation.playlist.producePlaylistPicker
+import anystream.routing.Routes
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filterNotNull
@@ -74,6 +77,8 @@ class MediaScreenPresenter(
             val response: MediaLookupResponse,
             val revision: Int,
         ) : DataState()
+
+        data object NotFound : DataState()
 
         data object LoadingFailed : DataState()
     }
@@ -101,9 +106,10 @@ class MediaScreenPresenter(
                 isUpToDate = true
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
                 if (isUpToDate) return@LaunchedEffect
-                state = DataState.LoadingFailed
+                val isMissing = (e as? AnyStreamClientException)?.response?.status == HttpStatusCode.NotFound
+                state = if (isMissing) DataState.NotFound else DataState.LoadingFailed
             }
             props.lastLoaded.content = state
         }
@@ -111,6 +117,7 @@ class MediaScreenPresenter(
         return when (val state = state) {
             is DataState.Loaded -> produceLoadedState(state.response, state.revision, changes, props.onPlay)
             DataState.Loading -> MediaScreenModel.Loading
+            DataState.NotFound -> MediaScreenModel.NotFound
             DataState.LoadingFailed -> MediaScreenModel.LoadingFailed(onRetry)
         }
     }
@@ -195,6 +202,7 @@ class MediaScreenPresenter(
             playlistPicker = playlistPicker,
             onStartOver = play?.takeIf { canMark }?.run { resumedId?.let { { startOver(it, mediaLinkId) } } },
             onSelectFile = { selectedFile = it },
+            shareUrl = client.core.serverUrl?.let { "$it/${Routes.Details(details.mediaId).path}" },
             feedback = feedback ?: changes.message?.let { failedFeedback(it.removeSuffix(".")) },
             onFeedbackShown = { if (feedback != null) feedback = null else changes.message = null },
         )

@@ -18,6 +18,7 @@
 package anystream.presentation.auth
 
 import anystream.client.AnyStreamClient
+import anystream.client.SessionDataStore
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -35,7 +36,8 @@ import kotlinx.coroutines.flow.onStart
 @Inject
 class JsOidcLauncher(
     private val client: AnyStreamClient,
-) : BaseOidcLauncher() {
+    dataStore: SessionDataStore,
+) : BaseOidcLauncher(dataStore) {
     override fun observeOidcResult(): Flow<OidcLaunchResult> {
         return super
             .observeOidcResult()
@@ -48,7 +50,7 @@ class JsOidcLauncher(
             }
     }
 
-    override fun launchOidcLogin() {
+    override fun openLogin() {
         val redirectUrl = window.location.href
         window.location.href = client.user.getOidcLoginUrl(redirectUrl)
     }

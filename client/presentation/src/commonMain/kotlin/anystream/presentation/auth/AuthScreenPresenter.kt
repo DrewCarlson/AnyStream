@@ -39,6 +39,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.onEach
 import kotlin.collections.filterIsInstance
@@ -49,6 +50,7 @@ private val SERVER_URL_DEBOUNCE = 500.milliseconds
 
 data class AuthScreenProps(
     val serverUrl: String,
+    val linkedServer: String? = null,
     val authType: AuthScreenType,
     val inviteCode: String?,
     val onAuthComplete: (isNewUser: Boolean) -> Unit,
@@ -116,14 +118,20 @@ class AuthScreenPresenter(
                     ?.firstOrNull()
             }
         }
+        // Its result must not be sent to a server that was entered or linked meanwhile.
+        var oidcServer by remember { mutableStateOf<String?>(null) }
         val onStartOidcAuth by produceState<(() -> Unit)?>(null, authProviders) {
             if (oidcProvider == null) return@produceState
-            value = { oidcLauncher.launchOidcLogin() }
+            value = {
+                oidcServer = client.core.serverUrl
+                oidcLauncher.launchOidcLogin()
+            }
         }
         LaunchedEffect(Unit) {
             oidcLauncher
                 .observeOidcResult()
                 .filterIsInstance<OidcLaunchResult.LoginComplete>() // TODO: Handle oidc error type
+                .filter { oidcServer == null || oidcServer == client.core.serverUrl }
                 .onEach { result ->
                     if (client.user.completeOidcAuth(result.code)) {
                         props.onAuthComplete(result.isNewUser)
@@ -137,6 +145,7 @@ class AuthScreenPresenter(
                     LoginScreenProps(
                         supportsPairing = true, // TODO:
                         serverUrl = serverUrl,
+                        linkedServer = props.linkedServer,
                         onServerUrlChange = { serverUrl = it },
                         onLoginComplete = { props.onAuthComplete(false) },
                         serverValidation = serverValidation,

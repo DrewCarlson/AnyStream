@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Movie
@@ -74,6 +75,11 @@ import anystream.ui.util.screenEndMargin
 import coil3.compose.AsyncImage
 import org.jetbrains.compose.resources.painterResource
 
+internal class ShareAction(
+    val label: String,
+    val onClick: () -> Unit,
+)
+
 /** The backdrop with the poster, the title and the actions in front of it. */
 @Composable
 internal fun MediaHeader(
@@ -81,6 +87,7 @@ internal fun MediaHeader(
     isWide: Boolean,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onTrailerClick: (url: String) -> Unit,
+    share: ShareAction?,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
 ) {
     val details = model.details
@@ -127,11 +134,11 @@ internal fun MediaHeader(
                     MediaMetadata(details, onMetadataClick)
                     if (isWide) {
                         MediaSummary(details)
-                        MediaActions(model, isWide, onPlayClick, onTrailerClick, Modifier.padding(top = 8.dp))
+                        MediaActions(model, isWide, onPlayClick, onTrailerClick, share, Modifier.padding(top = 8.dp))
                     }
                 }
             }
-            if (!isWide) MediaActions(model, isWide, onPlayClick, onTrailerClick)
+            if (!isWide) MediaActions(model, isWide, onPlayClick, onTrailerClick, share)
         }
     }
 }
@@ -248,6 +255,7 @@ private fun MediaActions(
     isWide: Boolean,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onTrailerClick: (url: String) -> Unit,
+    share: ShareAction?,
     modifier: Modifier = Modifier,
 ) {
     val details = model.details
@@ -298,6 +306,7 @@ private fun MediaActions(
             details.trailerUrl?.let { url ->
                 ActionButton("Trailer", Icons.Outlined.Movie, onClick = { onTrailerClick(url) })
             }
+            share?.let { ActionButton(it.label, Icons.Default.Share, it.onClick) }
         }
     }
 }

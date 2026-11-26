@@ -18,6 +18,7 @@
 package anystream.ui.auth
 
 import anystream.client.AnyStreamClient
+import anystream.client.SessionDataStore
 import anystream.presentation.auth.BaseOidcLauncher
 import anystream.presentation.auth.OidcLaunchResult
 import anystream.presentation.auth.OidcLauncher
@@ -46,10 +47,11 @@ import java.util.concurrent.atomic.AtomicReference
 @Inject
 class DesktopOidcLauncher(
     private val client: AnyStreamClient,
-) : BaseOidcLauncher() {
+    dataStore: SessionDataStore,
+) : BaseOidcLauncher(dataStore) {
     private val serverReference = AtomicReference<EmbeddedServer<*, *>?>(null)
 
-    override fun launchOidcLogin() {
+    override fun openLogin() {
         if (!Desktop.isDesktopSupported() || !Desktop
                 .getDesktop()
                 .isSupported(Desktop.Action.BROWSE)

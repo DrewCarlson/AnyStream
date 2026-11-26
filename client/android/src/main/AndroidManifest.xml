@@ -58,6 +58,14 @@
                     android:host="auth"
                     android:path="/callback" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="anystream"
+                    android:host="open" />
+            </intent-filter>
         </activity>
         <activity
             android:name=".LeanbackActivity"
@@ -70,6 +78,13 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <!-- Android 13 blocks the launcher without it. Not BROWSABLE, so web pages can't play anything. -->
+            <intent-filter>
+                <action android:name="anystream.action.RESUME" />
+                <data
+                    android:scheme="anystream"
+                    android:host="open" />
             </intent-filter>
         </activity>
     </application>

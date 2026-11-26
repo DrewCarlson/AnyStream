@@ -455,6 +455,7 @@ private fun ProfileRow(
     expanded: Boolean,
 ) {
     val client = LocalAnyStreamClient.current
+    val router = Router.current
     val scope = rememberCoroutineScope()
     val authMutex = remember { Mutex() }
     var menuVisible by remember { mutableStateOf(false) }
@@ -531,6 +532,8 @@ private fun ProfileRow(
             ProfileMenu(
                 element = element,
                 onLogout = {
+                    // The next user doesn't need the page of this one.
+                    router.navigate("/login")
                     scope.launch {
                         authMutex.withLock {
                             client.user.logout()
@@ -587,7 +590,7 @@ private fun ProfileMenu(
                 {
                     classes("nav-link", "fs-6")
                     onClick {
-                        router.navigate("/settings/server")
+                        router.navigate("/settings")
                         onClose()
                     }
                 },
