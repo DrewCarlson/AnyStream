@@ -134,6 +134,7 @@ class AdvancedSectionTest {
     @Test
     fun theNewestMessageIsFirst() =
         check {
+            waitUntil { root.all("ul[aria-label='Messages of the server'] li").size == 2 }
             val rows = root.all("ul[aria-label='Messages of the server'] li").map { it.textContent.orEmpty() }
             assertEquals(2, rows.size)
             assertContains(rows.first(), "newer")

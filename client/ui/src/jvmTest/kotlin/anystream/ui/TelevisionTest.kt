@@ -65,6 +65,7 @@ import anystream.ui.playlist.PlaylistsScreen
 import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.HistoryScreen
 import anystream.ui.search.SearchScreen
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -470,10 +471,10 @@ class TelevisionTest :
                 screen.names shouldContain "Enter the address of your server to get a code."
 
                 model = loginModel.copy(pairingCode = "code")
-                // The code is drawn in the background.
-                repeat(50) {
+                // It is created in the background.
+                eventually(1.minutes) {
                     screen.advance(20.milliseconds)
-                    Thread.sleep(10)
+                    screen.names shouldContain "QR Code image to login using another device."
                 }
                 screen.names shouldContain "Scan to sign in"
                 val address = screen.boundsOf("Server URL")

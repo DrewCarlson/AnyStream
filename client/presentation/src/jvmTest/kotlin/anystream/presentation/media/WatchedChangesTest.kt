@@ -151,7 +151,7 @@ class WatchedChangesTest :
                 setWatched(secondEpisode, true)
             }
             first.complete("")
-            withTimeout(5.seconds) { while (server.marks().size < 2) delay(5.milliseconds) }
+            server.marks() shouldContainExactly listOf("PUT /api/media/s1e1/watched", "PUT /api/media/s1e2/watched")
         }
 
         test("marking a show covers its regular seasons with files") {

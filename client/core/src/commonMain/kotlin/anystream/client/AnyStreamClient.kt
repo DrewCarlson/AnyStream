@@ -30,6 +30,8 @@ import anystream.client.api.StreamApiClient
 import anystream.client.api.TorrentsApiClient
 import anystream.client.api.UserApiClient
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.Json
 
 val json = Json {
@@ -46,11 +48,14 @@ class AnyStreamClient(
     httpClient: HttpClient,
     private val sessionManager: SessionManager,
     private val dataStore: SessionDataStore,
+    /** For what the client loads by itself. */
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     val core = AnyStreamApiCore(
         serverUrl = serverUrl,
         httpClient = httpClient,
         sessionManager = sessionManager,
+        dispatcher = dispatcher,
     )
 
     val user = UserApiClient(core = core)

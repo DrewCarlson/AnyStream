@@ -40,7 +40,10 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.awt.Color
 import java.awt.Font
@@ -61,6 +64,10 @@ import kotlin.time.DurationUnit.SECONDS
 private const val VIDEO = "-f lavfi -i color=black:s=64x36:r=5"
 private const val X264 = "-c:v libx264 -preset ultrafast -shortest"
 
+/** Creating the files takes most of the time. */
+private suspend fun <T> Int.inParallel(create: suspend (index: Int) -> T): List<T> =
+    coroutineScope { List(this@inParallel) { async(Dispatchers.Default) { create(it) } }.awaitAll() }
+
 @EnabledIf(FFmpegInstalled::class)
 class MarkerDetectorTest :
     FunSpec({
@@ -77,7 +84,7 @@ class MarkerDetectorTest :
         ) = encodeAudio(ffmpeg, dir.resolve(name), audio, options)
 
         suspend fun MarkerDetector.findMarkers(files: List<Path>): List<List<MediaMarker>> {
-            val sounds = files.map { EpisodeSound.fromByteArray(listen(it).toByteArray()) }
+            val sounds = files.size.inParallel { EpisodeSound.fromByteArray(listen(files[it]).toByteArray()) }
             return sounds.map { compare(it, sounds - it) }
         }
 
@@ -100,7 +107,8 @@ class MarkerDetectorTest :
                 "-af volume=-6dB -ar 44100 -c:a libmp3lame -b:a 96k",
             )
             val offsets = listOf(0.0, 12.345, 70.01, 33.3)
-            val files = offsets.mapIndexed { index, offset ->
+            val files = offsets.size.inParallel { index ->
+                val offset = offsets[index]
                 val seed = 10 * (index + 1)
                 encode(
                     "it's [$index], 100%.mkv",
@@ -117,7 +125,7 @@ class MarkerDetectorTest :
         test("episodes without common music have no markers") {
             // Other songs at the same place, and something short that all of them have.
             val logo = createMusic(seed = 3, length = 8.0)
-            val files = List(4) { index ->
+            val files = 4.inParallel { index ->
                 val seed = 100 * (index + 1)
                 encode(
                     "other$index.mka",
@@ -129,7 +137,7 @@ class MarkerDetectorTest :
         }
 
         test("one other episode with the same music is not enough") {
-            val files = List(4) { index ->
+            val files = 4.inParallel { index ->
                 val music = if (index < 2) theme else createMusic(index + 50, 40.0)
                 encode("pair$index.mka", listOf(createSpeech(index + 200, 20.0 + index), music, createSpeech(index + 300, 200.0)))
             }
@@ -140,8 +148,8 @@ class MarkerDetectorTest :
             val cue = createMusic(seed = 4, length = 40.0)
             val opening = createMusic(seed = 5, length = 25.0)
 
-            fun createSeason(episodes: Int) =
-                List(episodes) { index ->
+            suspend fun createSeason(episodes: Int) =
+                episodes.inParallel { index ->
                     val seed = 600 + 10 * index
                     val scene = if (index in 1..3) cue else createSpeech(seed + 2, 40.0)
                     val story = listOf(createSpeech(seed, 115.0 + 8 * index), scene, createSpeech(seed + 1, 230.0))
@@ -156,7 +164,7 @@ class MarkerDetectorTest :
 
         test("an intro that some episodes don't have wins over the shorter logo of all") {
             val logo = createMusic(seed = 6, length = 16.0)
-            val files = List(6) { index ->
+            val files = 6.inParallel { index ->
                 val seed = 700 + 10 * index
                 val opening = if (index == 5) createSpeech(seed, 40.0) else theme
                 encode("logo$index.mka", listOf(logo, createSpeech(seed + 1, 10.0 + index), opening, createSpeech(seed + 2, 130.0)))
@@ -171,7 +179,7 @@ class MarkerDetectorTest :
             val opening = createMusic(seed = 5, length = 25.0)
             listOf(4 to true, 5 to true, 6 to false).forEach { (episodes, isBefore) ->
                 val withCue = if (episodes == 6) 1..3 else 0..<3
-                val files = List(episodes) { index ->
+                val files = episodes.inParallel { index ->
                     val seed = 800 + 10 * index
                     val scene = if (index in withCue) cue else createSpeech(seed + 2, 40.0)
                     val parts = if (isBefore) listOf(scene, opening) else listOf(opening, scene)
@@ -189,9 +197,9 @@ class MarkerDetectorTest :
 
         test("a longer version of the intro that only some episodes have is skipped up to where the others end") {
             val short = theme.copyOf(theme.size / 2)
-            val files = listOf(20, 40, 20, 40, 20, 40).mapIndexed { index, length ->
+            val files = 6.inParallel { index ->
                 val seed = 800 + 10 * index
-                val opening = if (length == 40) theme else short
+                val opening = if (index % 2 == 0) short else theme
                 encode("version$index.mka", listOf(createSpeech(seed, 5.0 + index), opening, createSpeech(seed + 1, 130.0)))
             }
             detector.findMarkers(files).forEachIndexed { index, markers ->
@@ -201,12 +209,12 @@ class MarkerDetectorTest :
 
         test("copies of the same episode have no intro") {
             val audio = listOf(theme, createSpeech(400, 220.0), ending)
-            detector.findMarkers(List(3) { encode("copy$it.mka", audio) }).flatten().shouldBeEmpty()
+            detector.findMarkers(3.inParallel { encode("copy$it.mka", audio) }).flatten().shouldBeEmpty()
         }
 
         test("positions are those of the player, also when the audio starts later or has gaps") {
             val audio = listOf(createSpeech(500, 20.0), theme, createSpeech(501, 200.0), ending)
-            val reference = List(2) { index ->
+            val reference = 2.inParallel { index ->
                 encode("start$index.mka", listOf(createSpeech(510 + index, 5.0), theme, createSpeech(520 + index, 200.0), ending))
             }
             val late = "-af asetpts=PTS+7.5/TB"
@@ -295,16 +303,8 @@ class MarkerDetectorTest :
         fun Random.nextName() =
             List(2) { List(nextInt(4, 10)) { 'a' + nextInt(26) }.joinToString("").replaceFirstChar { it.uppercase() } }.joinToString(" ")
 
-        /** Five pictures per second, of which every tenth is a keyframe. The inputs are [0:v], [1:v] and so on. */
-        fun createFilm(
-            name: String,
-            filter: String,
-            length: Int,
-            options: String = "-pix_fmt yuv420p",
-            /** Instead of the first one. */
-            picture: Path? = null,
-        ): Path {
-            val names = picture ?: createPicture("credits.png", 6000) {
+        val names by lazy {
+            createPicture("credits.png", 6000) {
                 val random = Random(3)
                 font = Font(Font.SANS_SERIF, Font.PLAIN, 26)
                 for (y in 40 until 6000 step 45) {
@@ -312,12 +312,16 @@ class MarkerDetectorTest :
                     drawString(random.nextName(), 700, y)
                 }
             }
-            val cards = createPicture("cards.png", 14_400) {
+        }
+        val cards by lazy {
+            createPicture("cards.png", 14_400) {
                 font = Font(Font.SERIF, Font.PLAIN, 40)
                 for (y in 360 until 14_400 step 720) drawString("Name $y", 540, y)
             }
-            // A wide picture of a stage in the dark.
-            val stage = createPicture("stage.png", 720) {
+        }
+        // A wide picture of a stage in the dark.
+        val stage by lazy {
+            createPicture("stage.png", 720) {
                 val random = Random(1)
                 for (y in 92 until 628) {
                     for (x in 0 until 1280) {
@@ -329,9 +333,10 @@ class MarkerDetectorTest :
                 color = Color(220, 210, 180)
                 fillRect(600, 300, 60, 130)
             }
-            val file = dir.createDirectories().resolve(name)
-            // Lit windows alternate with the dark like letters do.
-            val city = createPicture("city.png", 720) {
+        }
+        // Lit windows alternate with the dark like letters do.
+        val city by lazy {
+            createPicture("city.png", 720) {
                 val random = Random(2)
                 for (x in 0 until 1280 step 150) {
                     for (y in 200 + random.nextInt(200) until 680 step 26) {
@@ -341,7 +346,19 @@ class MarkerDetectorTest :
                     }
                 }
             }
-            val pictures = listOf(names, cards, stage, city).flatMap { listOf("-loop", "1", "-r", "5", "-i", "$it") }
+        }
+
+        /** Five pictures per second, of which every tenth is a keyframe. The inputs are [0:v], [1:v] and so on. */
+        fun createFilm(
+            name: String,
+            filter: String,
+            length: Int,
+            options: String = "-pix_fmt yuv420p",
+            /** Instead of the first one. */
+            picture: Path? = null,
+        ): Path {
+            val file = dir.createDirectories().resolve(name)
+            val pictures = listOf(picture ?: names, cards, stage, city).flatMap { listOf("-loop", "1", "-r", "5", "-i", "$it") }
             val command = listOf("$ffmpeg", "-y", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=5") +
                 pictures + listOf("-filter_complex", filter, "-t", "$length") +
                 "-c:v libx264 -preset ultrafast -g 10".split(" ") + options.split(" ") + "$file"
@@ -350,6 +367,10 @@ class MarkerDetectorTest :
             check(process.waitFor() == 0) { output }
             return file
         }
+
+        /** From their names and filters. */
+        suspend fun List<Pair<String, String>>.createFilms(length: Int): List<Path> =
+            size.inParallel { createFilm(this[it].first, this[it].second, length) }
 
         fun credits(
             start: Int,
@@ -368,7 +389,8 @@ class MarkerDetectorTest :
         ) = toDouble(SECONDS) shouldBe (expected.toDouble() plusOrMinus tolerance)
 
         test("credits of films are found by their text on black") {
-            val untilEnd = detector.findFilmCredits(createFilm("end.mkv", credits(500, 700), 600)).shouldNotBeNull()
+            val (whole, withScene) = listOf("end.mkv" to credits(500, 700), "scene.mkv" to credits(490, 570)).createFilms(600)
+            val untilEnd = detector.findFilmCredits(whole).shouldNotBeNull()
             untilEnd.type shouldBe CREDITS
             untilEnd.start.shouldBeAround(500, tolerance = 3.0)
             // The last keyframe can be earlier, players only need to know that nothing follows.
@@ -376,21 +398,26 @@ class MarkerDetectorTest :
             untilEnd.end.shouldBeAround(600, tolerance = 2.0)
 
             // Nothing of the scene after them may be skipped.
-            val scene = detector.findFilmCredits(createFilm("scene.mkv", credits(490, 570), 600)).shouldNotBeNull()
+            val scene = detector.findFilmCredits(withScene).shouldNotBeNull()
             scene.start.shouldBeAround(490, tolerance = 3.0)
             (scene.end <= 570.seconds) shouldBe true
             scene.end.shouldBeAround(570, tolerance = 4.0)
         }
 
         test("a dark scene with something bright is not taken for credits") {
-            detector.findFilmCredits(createFilm("stage.mkv", stage(810, 900), 1000)).shouldBeNull()
+            val moving = "[4]scroll=horizontal=0.001[c];[0][c]overlay=enable='gt(t,810)':shortest=0"
+            val films = listOf(
+                "stage.mkv" to stage(810, 900),
+                "city.mkv" to moving,
+                // Right before them, and longer than they are.
+                "stage900.mkv" to "${stage(810, 900)}[s];${credits(900, 1000, "s")}",
+                "stage930.mkv" to "${stage(805, 915)}[s];${credits(930, 1000, "s")}",
+                // After them, where the end can't be told from something that follows.
+                "stage-after.mkv" to "${stage(900, 1000)}[s];${credits(810, 900, "s")}",
+            ).createFilms(1000)
+            films.take(2).forEach { withClue(it) { detector.findFilmCredits(it).shouldBeNull() } }
 
-            val city = "[4]scroll=horizontal=0.001[c];[0][c]overlay=enable='gt(t,810)':shortest=0"
-            detector.findFilmCredits(createFilm("city.mkv", city, 1000)).shouldBeNull()
-
-            // Right before them, and longer than they are.
-            mapOf(stage(810, 900) to 900, stage(805, 915) to 930).forEach { (scene, start) ->
-                val film = createFilm("stage$start.mkv", "$scene[s];${credits(start, 1000, "s")}", 1000)
+            listOf(films[2] to 900, films[3] to 930).forEach { (film, start) ->
                 withClue(start) {
                     detector.findFilmCredits(film).shouldNotBeNull().run {
                         this.start.shouldBeAround(start, tolerance = 3.0)
@@ -399,9 +426,7 @@ class MarkerDetectorTest :
                 }
             }
 
-            // After them, where the end can't be told from something that follows.
-            val after = createFilm("stage-after.mkv", "${stage(900, 1000)}[s];${credits(810, 900, "s")}", 1000)
-            detector.findFilmCredits(after).shouldNotBeNull().run {
+            detector.findFilmCredits(films[4]).shouldNotBeNull().run {
                 start.shouldBeAround(810, tolerance = 3.0)
                 (end <= 900.seconds) shouldBe true
                 end.shouldBeAround(900, tolerance = 4.0)
@@ -467,9 +492,11 @@ class MarkerDetectorTest :
 
         test("dark, short and other endings are no credits") {
             val dark = "[0]eq=brightness=-0.35:contrast=0.4"
-            detector.findFilmCredits(createFilm("dark.mkv", dark, 300)).shouldBeNull()
-            detector.findFilmCredits(createFilm("black.mkv", "[0]drawbox=t=fill:color=black:enable='gt(t,200)'", 300)).shouldBeNull()
-            detector.findFilmCredits(createFilm("short.mkv", credits(260, 400), 300)).shouldBeNull()
-            detector.findFilmCredits(createFilm("bright.mkv", "[0]null", 300)).shouldBeNull()
+            listOf(
+                "dark.mkv" to dark,
+                "black.mkv" to "[0]drawbox=t=fill:color=black:enable='gt(t,200)'",
+                "short.mkv" to credits(260, 400),
+                "bright.mkv" to "[0]null",
+            ).createFilms(300).forEach { withClue(it) { detector.findFilmCredits(it).shouldBeNull() } }
         }
     })

@@ -289,6 +289,7 @@ class MetadataRefresherTest :
                         updatedAt = now,
                     ),
                 )
+
                 suspend fun save(content: Byte) =
                     imageStore.save(
                         metadataId,

@@ -22,9 +22,9 @@ import anystream.commands.RejectionReason
 import anystream.db.bindTestDatabase
 import anystream.library.jobs.CommandTarget
 import anystream.library.jobs.JobState
-import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.TargetKind
+import anystream.library.jobs.testNewJobRow
 import anystream.models.DirectoryId
 import anystream.models.LibraryTarget
 import anystream.models.MediaLinkId

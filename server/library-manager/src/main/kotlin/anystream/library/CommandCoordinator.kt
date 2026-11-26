@@ -230,12 +230,19 @@ class CommandCoordinator(
         fun stageFor(command: LibraryCommand): Stage =
             when (command) {
                 is LibraryCommand.AddLibraryRoot -> Stage.DISCOVER
+
                 is LibraryCommand.RemoveLibraryRoot -> Stage.DISCOVER
+
                 is LibraryCommand.RescanDirectory -> Stage.DISCOVER
+
                 is LibraryCommand.CancelDirectory -> Stage.DISCOVER
+
                 is LibraryCommand.IdentifyTarget -> Stage.IDENTIFY
+
                 is LibraryCommand.RematchMediaLink -> Stage.IDENTIFY
+
                 is LibraryCommand.RefreshMetadata -> Stage.REFRESH_METADATA
+
                 // The provider has to be asked for the addresses of the images first.
                 is LibraryCommand.RefetchImages -> Stage.REFRESH_METADATA
             }

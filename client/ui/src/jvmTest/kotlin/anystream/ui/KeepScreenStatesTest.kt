@@ -32,12 +32,10 @@ import app.cash.molecule.RecompositionMode
 import app.cash.molecule.launchMolecule
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
-import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.minutes
 
 private object Screen : ScreenModel
 
@@ -60,35 +58,34 @@ private fun uiModel(
 class KeepScreenStatesTest :
     FunSpec({
         test("open screens keep their state and closed ones forget it") {
-            val scope = CoroutineScope(Dispatchers.Default)
-            var model by mutableStateOf(uiModel("home"))
-            var scrollPosition by mutableIntStateOf(0)
-            val shown = scope.launchMolecule(RecompositionMode.Immediate) {
-                val current = model
-                var position = -1
-                KeepScreenStates(current) {
-                    var state by rememberSaveable { mutableIntStateOf(0) }
-                    if (scrollPosition > 0) {
-                        state = scrollPosition
-                        scrollPosition = 0
+            runTest {
+                var model by mutableStateOf(uiModel("home"))
+                var scrollPosition by mutableIntStateOf(0)
+                val shown = backgroundScope.launchMolecule(RecompositionMode.Immediate) {
+                    val current = model
+                    var position = -1
+                    KeepScreenStates(current) {
+                        var state by rememberSaveable { mutableIntStateOf(0) }
+                        if (scrollPosition > 0) {
+                            state = scrollPosition
+                            scrollPosition = 0
+                        }
+                        position = state
                     }
-                    position = state
+                    current.screenKeys to position
                 }
-                current.screenKeys to position
-            }
 
-            suspend fun open(
-                next: AppUiModel,
-                scrollTo: Int = 0,
-            ): Int {
-                Snapshot.withMutableSnapshot {
-                    model = next
-                    scrollPosition = scrollTo
+                suspend fun open(
+                    next: AppUiModel,
+                    scrollTo: Int = 0,
+                ): Int {
+                    Snapshot.withMutableSnapshot {
+                        model = next
+                        scrollPosition = scrollTo
+                    }
+                    return withTimeout(1.minutes) { shown.first { it.first == next.screenKeys } }.second
                 }
-                return withTimeout(5.seconds) { shown.first { it.first == next.screenKeys } }.second
-            }
 
-            try {
                 open(uiModel("home", "show"))
                 open(uiModel("home"), scrollTo = 7)
                 open(uiModel("home", "show"), scrollTo = 3)
@@ -96,8 +93,6 @@ class KeepScreenStatesTest :
                 open(uiModel("home", "show")) shouldBe 3
                 open(uiModel("home")) shouldBe 7
                 open(uiModel("home", "show")) shouldBe 0
-            } finally {
-                scope.cancel()
             }
         }
     })

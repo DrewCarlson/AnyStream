@@ -64,6 +64,7 @@ import io.ktor.util.date.GMTDate
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.InternalAPI
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -83,12 +84,13 @@ class AnyStreamApiCore(
     serverUrl: String?,
     httpClient: HttpClient,
     internal val sessionManager: SessionManager,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     companion object {
         const val SESSION_KEY = "as-user-session"
     }
 
-    internal val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    internal val scope = CoroutineScope(dispatcher + SupervisorJob())
     private val serverUrlInternal = MutableStateFlow(serverUrl)
 
     val serverUrlFlow: StateFlow<String?> = serverUrlInternal.asStateFlow()

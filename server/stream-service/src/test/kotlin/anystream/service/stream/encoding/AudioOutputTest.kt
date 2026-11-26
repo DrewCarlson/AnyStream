@@ -149,7 +149,10 @@ class AudioEncodingTest :
             val tones = channels.joinToString("|") { "${level(it)}*sin(2*PI*t*${if (it == "FC") 1000 else 300})" }
             val file = dir.resolve(name).toString()
             val source = "aevalsrc=$tones:c=$layout:s=48000:d=12"
-            run("$FFMPEG_DIR/ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", source, *options, file)
+            val command = arrayOf("$FFMPEG_DIR/ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", source, *options, file)
+            // The DTS encoder of ffmpeg 8.1 crashes now and then, which only these files need.
+            repeat(4) { if (runCatching { run(*command) }.isSuccess) return file }
+            run(*command)
             return file
         }
 

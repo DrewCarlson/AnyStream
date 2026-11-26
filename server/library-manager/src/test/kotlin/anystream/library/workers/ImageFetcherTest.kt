@@ -24,11 +24,11 @@ import anystream.db.bindTestDatabase
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_IMAGE
 import anystream.library.jobs.JobPayload
-import anystream.library.jobs.testNewJobRow
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.encode
+import anystream.library.jobs.testNewJobRow
 import anystream.library.observability.testNotificationBus
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.PendingImageDownload

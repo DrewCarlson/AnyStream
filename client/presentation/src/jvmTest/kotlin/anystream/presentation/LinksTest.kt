@@ -322,6 +322,7 @@ class LinksTest :
             server.bodies["/api/users/auth-types"] = { "[]" }
             server.bodies["/api/users/session"] = {
                 answer.await()
+                server.session.writeToken("new-token")
                 val user = UserPublic(UserId("user"), "user", "User")
                 json.encodeToString<CreateSessionResponse>(CreateSessionResponse.Success(user, emptySet()))
             }

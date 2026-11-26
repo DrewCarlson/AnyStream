@@ -168,7 +168,7 @@ private class Pairing {
 
 /** The side of the server. */
 private class PairingSession : WebSocketSession {
-    override val coroutineContext: CoroutineContext = Dispatchers.Default + Job()
+    override val coroutineContext: CoroutineContext = Dispatchers.Unconfined + Job()
     override val incoming = Channel<Frame>(Channel.UNLIMITED)
     override val outgoing = Channel<Frame>(Channel.UNLIMITED)
     override val extensions: List<WebSocketExtension<*>> = emptyList()

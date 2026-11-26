@@ -54,6 +54,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.request.HttpRequestData
@@ -67,11 +68,11 @@ import io.ktor.websocket.WebSocketSession
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
-import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.minutes
 
 private val movies = Library(LibraryId("movies"), MediaKind.MOVIE, "Movies")
 private val newLibrary = Library(LibraryId("new"), MediaKind.MOVIE, "New")
@@ -196,22 +197,18 @@ internal fun details(id: String): String =
 
 private fun emptyMovies(): String = json.encodeToString(MoviesResponse(emptyList(), emptyMap(), 0, 0, 0))
 
+/** In the virtual time of [present], so a slow computer doesn't matter. */
 internal suspend inline fun <reified T : Any> StateFlow<Any>.awaitModel(crossinline predicate: (T) -> Boolean = { true }): T =
-    withTimeout(5.seconds) { first { it is T && predicate(it) } as T }
+    withTimeout(1.minutes) { first { it is T && predicate(it) } as T }
 
-internal suspend fun present(
+/** Runs [model] and [block] on the same thread like the apps do, nothing changes until [block] waits. */
+internal fun present(
     model: @Composable () -> Any,
     block: suspend (StateFlow<Any>) -> Unit,
-) {
-    val scope = CoroutineScope(Dispatchers.Default)
-    try {
-        block(scope.launchMolecule(RecompositionMode.Immediate, body = model))
-    } finally {
-        scope.cancel()
-    }
-}
+) = runTest { block(backgroundScope.launchMolecule(RecompositionMode.Immediate, body = model)) }
 
-internal fun FakeServer.changes(client: AnyStreamClient = client()) = WatchedChanges(client, CoroutineScope(Dispatchers.Default))
+/** What the server answers continues on the thread that asked. */
+internal fun FakeServer.changes(client: AnyStreamClient = client()) = WatchedChanges(client, CoroutineScope(Dispatchers.Unconfined))
 
 /** Answers with the registered [bodies] by path, and an error for any other path. */
 internal class FakeServer(
@@ -251,11 +248,12 @@ internal class FakeServer(
             sessionManager.writeToken("test-token")
             sessionManager.writeUser(UserPublic(UserId("user"), "user", "User"))
         }
-        val engine = MockEngine { request ->
+        val config = MockEngineConfig().apply { dispatcher = Dispatchers.Unconfined }
+        config.addHandler { request ->
             requests += request
             sockets[request.url.encodedPath]?.let { connect ->
                 val session = connect()
-                return@MockEngine HttpResponseData(
+                return@addHandler HttpResponseData(
                     statusCode = HttpStatusCode.SwitchingProtocols,
                     requestTime = GMTDate(),
                     headers = Headers.Empty,
@@ -277,9 +275,10 @@ internal class FakeServer(
         }
         return AnyStreamClient(
             serverUrl = "https://test.local",
-            httpClient = HttpClient(engine) { install(WebSockets) },
+            httpClient = HttpClient(MockEngine(config)) { install(WebSockets) },
             sessionManager = sessionManager,
             dataStore = dataStore,
+            dispatcher = Dispatchers.Unconfined,
         )
     }
 }
