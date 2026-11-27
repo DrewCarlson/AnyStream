@@ -52,6 +52,8 @@ import anystream.presentation.playlist.PlaylistsScreenPresenter
 import anystream.presentation.playlist.PlaylistsScreenProps
 import anystream.presentation.profile.ProfileScreenPresenter
 import anystream.presentation.profile.ProfileScreenProps
+import anystream.presentation.profile.ProfilesScreenPresenter
+import anystream.presentation.profile.ProfilesScreenProps
 import anystream.presentation.search.SearchScreenPresenter
 import anystream.presentation.search.SearchScreenProps
 import anystream.presentation.search.SearchSession
@@ -96,6 +98,7 @@ class AppUiPresenter(
     private val playlistScreenPresenter: PlaylistScreenPresenter,
     private val playlistsScreenPresenter: PlaylistsScreenPresenter,
     private val profileScreenPresenter: ProfileScreenPresenter,
+    private val profilesScreenPresenter: ProfilesScreenPresenter,
     private val searchScreenPresenter: SearchScreenPresenter,
     private val welcomeScreenPresenter: WelcomeScreenPresenter,
 ) : Presenter<AppUiProps, AppUiModel> {
@@ -140,7 +143,8 @@ class AppUiPresenter(
         LaunchedEffect(userId) { if (userId != null) linkedServer = null }
 
         // Nothing of another user stays, but signing in has to finish.
-        val screen = key(userId.takeUnless { Routes.isOnboardingRoute(currentRoute) }) {
+        val screenUserId = userId.takeUnless { Routes.isOnboardingRoute(currentRoute) }
+        val screen = key(screenUserId) {
             produceScreenModel(
                 props = if (linkedServer == null) props else props.copy(serverUrl = linkedServer),
                 route = currentRoute,
@@ -182,6 +186,7 @@ class AppUiPresenter(
 
         return AppUiModel(
             screen = screen,
+            userId = screenUserId,
             showBottomNavigation = currentRoute in TABS,
             showNavigationRail = !Routes.isOnboardingRoute(currentRoute) &&
                 currentRoute !is Routes.Player &&
@@ -347,11 +352,23 @@ class AppUiPresenter(
             Routes.Profile -> {
                 profileScreenPresenter.model(
                     ProfileScreenProps(
+                        onSwitchProfileClicked = { router.pushRoute(Routes.Profiles) },
                         onAccountClicked = { router.pushRoute(Routes.Account) },
                         onHistoryClicked = { router.pushRoute(Routes.History) },
                         onPlaylistsClicked = { router.pushRoute(Routes.Playlists) },
                         onPlaybackSettingsClicked = { router.pushRoute(Routes.PlaybackSettings) },
                         onPairDeviceClicked = { router.pushRoute(Routes.PairingScanner) },
+                    ),
+                )
+            }
+
+            Routes.Profiles -> {
+                profilesScreenPresenter.model(
+                    ProfilesScreenProps(
+                        onSwitched = {
+                            deepLinks.clear()
+                            router.replaceStack(listOf(Routes.Home))
+                        },
                     ),
                 )
             }

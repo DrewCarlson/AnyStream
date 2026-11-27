@@ -124,16 +124,22 @@ class UserService(
     suspend fun getManagedUsers(): List<ManagedUser> {
         val permissions = queries.fetchPermissions()
         val limits = userAccessDao.fetchLimits()
-        return queries.fetchUsers().sortedBy { it.username }.map { user ->
+        val users = queries.fetchUsers()
+        val usernames = users.associate { it.id to it.username }
+        // Profiles come after the user who manages them.
+        val order = compareBy<User>({ usernames[it.householdId ?: it.id] }, { it.householdId != null }, { it.displayName })
+        return users.sortedWith(order).map { user ->
             ManagedUser(
                 user = user.toPublic(),
                 permissions = permissions[user.id].orEmpty(),
-                authSource = user.authSource,
+                // Older clients can't read the other one.
+                authSource = if (user.authSource == AuthSource.MANAGED) AuthSource.INTERNAL else user.authSource,
                 isDisabled = user.disabled == true,
                 createdAt = user.createdAt,
                 lastLoginAt = user.lastLoginAt,
                 arePermissionsManaged = user.permissionsManaged == true,
                 access = limits[user.id] ?: ContentAccess.All,
+                managedBy = user.householdId,
             )
         }
     }
@@ -145,11 +151,13 @@ class UserService(
         adminId: UserId,
     ): ManageUserResult =
         manageUser(userId, adminId) { user ->
-            // The groups of the provider would replace them at the next login.
-            if (user.authSource == AuthSource.OIDC) {
-                ManageUserResult.Refused(ChangeUserError.Reason.MANAGED_BY_PROVIDER)
-            } else {
-                queries.managePermissions(userId, permissions, isOidcEnabled).toResult()
+            when (user.authSource) {
+                // The groups of the provider would replace them at the next login.
+                AuthSource.OIDC -> ManageUserResult.Refused(ChangeUserError.Reason.MANAGED_BY_PROVIDER)
+
+                AuthSource.MANAGED -> ManageUserResult.Refused(ChangeUserError.Reason.MANAGED_PROFILE)
+
+                else -> queries.managePermissions(userId, permissions, isOidcEnabled).toResult()
             }
         }
 
@@ -171,6 +179,10 @@ class UserService(
             when {
                 user.authSource == AuthSource.OIDC -> {
                     ManageUserResult.Refused(ChangeUserError.Reason.MANAGED_BY_PROVIDER)
+                }
+
+                user.authSource == AuthSource.MANAGED -> {
+                    ManageUserResult.Refused(ChangeUserError.Reason.MANAGED_PROFILE)
                 }
 
                 error != null -> {
@@ -306,7 +318,7 @@ class UserService(
             else -> {
                 val user = linkedUser ?: username
                     ?.let { queries.fetchUserByUsername(it) }
-                    ?.takeIf { it.authSource != AuthSource.INTERNAL && !queries.hasIdentity(it.id) }
+                    ?.takeIf { it.authSource in setOf(AuthSource.OIDC, AuthSource.BOTH) && !queries.hasIdentity(it.id) }
                 if (user != null) applyOidcPermissions(user, emptySet())
                 return OidcLoginResult.Denied("You are not a member of a group that can access AnyStream.")
             }
@@ -448,12 +460,13 @@ class UserService(
         sessionId: SessionId?,
         clientAddress: ClientAddress,
     ): LoginResult {
+        val username = body.username.lowercase()
+        // Managed profiles have a longer username, as they never log in with it.
+        if (pairingCodes[body.password] != null) return approvePairing(body.password, username, sessionId)
+
         if (body.username.run { isBlank() || length !in USERNAME_LENGTH_MIN..USERNAME_LENGTH_MAX }) {
             return refuseLogin(CreateSessionResponse.Error(CreateSessionResponse.UsernameError.INVALID))
         }
-
-        val username = body.username.lowercase()
-        if (pairingCodes[body.password] != null) return approvePairing(body.password, username, sessionId)
 
         if (body.password.run { isBlank() || length !in PASSWORD_LENGTH_MIN..PASSWORD_LENGTH_MAX }) {
             return refuseLogin(CreateSessionResponse.Error(passwordError = CreateSessionResponse.PasswordError.INVALID))
@@ -500,7 +513,7 @@ class UserService(
             pairingCodes.fail(code)
             return refuseLogin(CreateSessionResponse.Error(passwordError = CreateSessionResponse.PasswordError.INCORRECT))
         }
-        val login = UserLogin(user, session.permissions)
+        val login = UserLogin(user, session.permissions, session.ownerPermissions)
         pairingCodes.authorize(code, PairingApproval(login, sessionId))
         return LoginResult.Paired(login)
     }
@@ -509,14 +522,21 @@ class UserService(
         require(password.length in PASSWORD_LENGTH_MIN..PASSWORD_LENGTH_MAX) {
             "Expected password to be in $PASSWORD_LENGTH_MIN..$PASSWORD_LENGTH_MAX but was ${password.length}"
         }
-        val salt = secureRandom.nextBytes(SALT_BYTES)
-        return OpenBSDBCrypt.generate(password.encodeToByteArray(), salt, BCRYPT_COST)
+        return hashSecret(password)
     }
 
     fun verifyPassword(
         checkPassword: String,
         hashString: String,
     ): Boolean {
-        return OpenBSDBCrypt.checkPassword(hashString, checkPassword.toCharArray())
+        return isSecretOf(checkPassword, hashString)
     }
 }
+
+internal fun hashSecret(secret: String): String =
+    OpenBSDBCrypt.generate(secret.encodeToByteArray(), secureRandom.nextBytes(SALT_BYTES), BCRYPT_COST)
+
+internal fun isSecretOf(
+    secret: String,
+    hash: String,
+): Boolean = OpenBSDBCrypt.checkPassword(hash, secret.toCharArray())

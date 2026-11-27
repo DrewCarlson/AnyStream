@@ -89,6 +89,11 @@ class DeepLinks {
         return true
     }
 
+    /** For another person, who has not opened it. */
+    internal fun clear() {
+        _pending.value = null
+    }
+
     /** Another link can have replaced [link]. */
     internal fun finish(
         link: DeepLink,

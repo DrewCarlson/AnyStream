@@ -538,7 +538,7 @@ private suspend fun IntegrationTestScope.signup(
         setBody(CreateUserBody(username, PASSWORD, inviteCode))
     }
 
-private suspend fun IntegrationTestScope.signupInvited(
+internal suspend fun IntegrationTestScope.signupInvited(
     admin: String,
     username: String,
     permission: Permission = Permission.ViewCollection,
@@ -558,7 +558,7 @@ private suspend fun IntegrationTestScope.createInvite(
 private suspend fun IntegrationTestScope.getInvites(session: String): List<InviteCode> =
     client.get("/api/users/invite") { withSession(session) }.body()
 
-private suspend fun IntegrationTestScope.login(
+internal suspend fun IntegrationTestScope.login(
     username: String,
     password: String = PASSWORD,
     session: String? = null,
@@ -574,18 +574,18 @@ private suspend fun IntegrationTestScope.login(
         setBody(CreateSessionBody(username, password))
     }
 
-private suspend fun IntegrationTestScope.sessionStatus(session: String): HttpStatusCode =
+internal suspend fun IntegrationTestScope.sessionStatus(session: String): HttpStatusCode =
     client.get("/api/users/session") { withSession(session) }.status
 
-private suspend fun IntegrationTestScope.getDevices(session: String): List<UserDevice> =
+internal suspend fun IntegrationTestScope.getDevices(session: String): List<UserDevice> =
     client.get("/api/users/session/list") { withSession(session) }.body()
 
-private suspend fun IntegrationTestScope.signOutDevice(
+internal suspend fun IntegrationTestScope.signOutDevice(
     session: String,
     id: String,
 ): HttpStatusCode = client.delete("/api/users/session/list/$id") { withSession(session) }.status
 
-private suspend fun IntegrationTestScope.disableUser(
+internal suspend fun IntegrationTestScope.disableUser(
     session: String,
     userId: UserId,
 ): HttpResponse =
@@ -595,7 +595,7 @@ private suspend fun IntegrationTestScope.disableUser(
         setBody(true)
     }
 
-private suspend fun IntegrationTestScope.resetPassword(
+internal suspend fun IntegrationTestScope.resetPassword(
     session: String,
     userId: UserId,
     password: String,
@@ -607,18 +607,18 @@ private suspend fun IntegrationTestScope.resetPassword(
     }
 
 /** Connected once the first message arrived. */
-private suspend fun IntegrationTestScope.openNotifications(session: String): DefaultWebSocketSession =
+internal suspend fun IntegrationTestScope.openNotifications(session: String): DefaultWebSocketSession =
     app.createClient { install(WebSockets) }.webSocketSession("/api/ws/notifications").also {
         it.send(session)
         it.incoming.receive()
     }
 
-private suspend fun IntegrationTestScope.deleteUser(
+internal suspend fun IntegrationTestScope.deleteUser(
     session: String,
     userId: UserId,
 ): HttpResponse = client.delete("/api/users/${userId.value}") { withSession(session) }
 
-private suspend fun IntegrationTestScope.updateUser(
+internal suspend fun IntegrationTestScope.updateUser(
     session: String,
     body: UpdateUserBody,
 ): HttpResponse =
@@ -628,12 +628,13 @@ private suspend fun IntegrationTestScope.updateUser(
         setBody(body)
     }
 
-private suspend fun IntegrationTestScope.openPairing(): WebSocketSession =
+internal suspend fun IntegrationTestScope.openPairing(): WebSocketSession =
     app.createClient { install(WebSockets) }.webSocketSession("/api/ws/users/pair")
 
-private suspend fun WebSocketSession.receiveMessage(): PairingMessage = json.decodeFromString((incoming.receive() as Frame.Text).readText())
+internal suspend fun WebSocketSession.receiveMessage(): PairingMessage =
+    json.decodeFromString((incoming.receive() as Frame.Text).readText())
 
-private suspend fun IntegrationTestScope.pair(message: PairingMessage.Authorized): HttpResponse =
+internal suspend fun IntegrationTestScope.pair(message: PairingMessage.Authorized): HttpResponse =
     client.post("/api/users/session/paired") {
         url.parameters.append("pairingCode", message.pairingCode)
         url.parameters.append("secret", message.secret)

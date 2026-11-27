@@ -25,17 +25,18 @@ import anystream.db.tables.references.USER_PERMISSION
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
-import anystream.models.LibraryId
 import anystream.models.PERMISSIONS_TO_SEE_EVERYTHING
 import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.canSeeEverything
+import anystream.models.intersection
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.Field
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
@@ -49,13 +50,24 @@ import org.jooq.kotlin.coroutines.transactionCoroutine
 class UserAccessDao(
     private val db: DSLContext,
 ) {
-    /** What applies to a user who signed in with [permissions]. */
+    /** What applies to a user who signed in with [permissions]. Profiles don't see more than the user who manages them. */
     suspend fun findAccess(
         userId: UserId,
         permissions: Set<Permission>,
-    ): ContentAccess = if (permissions.canSeeEverything) ContentAccess.All else fetchLimits(userId)
+    ): ContentAccess {
+        if (permissions.canSeeEverything) return ContentAccess.All
+        val limitedOwner = select(USER.HOUSEHOLD_ID).from(USER).where(USER.ID.eq(userId)).andNot(seesEverything(USER.HOUSEHOLD_ID))
+        return fetchLimits(USER_ACCESS.USER_ID.eq(userId).or(USER_ACCESS.USER_ID.`in`(limitedOwner))).values.intersection()
+    }
 
-    /** What an administrator chose for the user, also while their permissions make it irrelevant. */
+    private fun seesEverything(userId: Field<out UserId?>): Condition =
+        exists(
+            selectOne()
+                .from(USER_PERMISSION)
+                .where(USER_PERMISSION.USER_ID.eq(userId.coerce(USER.ID)), USER_PERMISSION.VALUE.`in`(PERMISSIONS_TO_SEE_EVERYTHING)),
+        )
+
+    /** What was chosen for the user, also while their permissions make it irrelevant. */
     suspend fun fetchLimits(userId: UserId): ContentAccess = fetchLimits(USER_ACCESS.USER_ID.eq(userId))[userId] ?: ContentAccess.All
 
     /** Of all users who have any. */
@@ -79,21 +91,16 @@ class UserAccessDao(
                 )
             }.toMap()
 
-    /** What every user can see at least, for requests that don't tell who sent them. */
+    /**
+     * What every user can see at least, for requests that don't tell who sent them. Managed profiles don't count,
+     * otherwise every user could hide pictures from the others.
+     */
     suspend fun findCommonAccess(): ContentAccess {
-        val seesEverything = exists(
-            selectOne()
-                .from(USER_PERMISSION)
-                .where(USER_PERMISSION.USER_ID.eq(USER.ID), USER_PERMISSION.VALUE.`in`(PERMISSIONS_TO_SEE_EVERYTHING)),
-        )
-        val limitedUsers = select(USER.ID).from(USER).where(USER.DISABLED.isFalse).andNot(seesEverything)
-        val limits = fetchLimits(USER_ACCESS.USER_ID.`in`(limitedUsers)).values
-        val ageLimits = limits.filter { it.maxAge != null }
-        return ContentAccess(
-            libraryIds = limits.mapNotNull { it.libraryIds }.reduceOrNull(Set<LibraryId>::intersect),
-            maxAge = ageLimits.mapNotNull { it.maxAge }.minOrNull(),
-            allowsUnrated = ageLimits.isNotEmpty() && ageLimits.all { it.allowsUnrated },
-        )
+        val limitedUsers = select(USER.ID)
+            .from(USER)
+            .where(USER.DISABLED.isFalse, USER.HOUSEHOLD_ID.isNull)
+            .andNot(seesEverything(USER.ID))
+        return fetchLimits(USER_ACCESS.USER_ID.`in`(limitedUsers)).values.intersection()
     }
 
     /** @return false when there is no such user. */

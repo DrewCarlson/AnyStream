@@ -20,6 +20,7 @@ package anystream.client
 import anystream.client.api.ActivityApiClient
 import anystream.client.api.AdminApiClient
 import anystream.client.api.AnyStreamApiCore
+import anystream.client.api.HouseholdApiClient
 import anystream.client.api.ImagesApiClient
 import anystream.client.api.LibraryApiClient
 import anystream.client.api.MetadataRefreshApiClient
@@ -59,6 +60,7 @@ class AnyStreamClient(
     )
 
     val user = UserApiClient(core = core)
+    val household = HouseholdApiClient(core = core)
     val stream = StreamApiClient(core = core)
     val playbackPreferences = PlaybackPreferences(dataStore = dataStore)
     val notifications = NotificationsClient(core = core)

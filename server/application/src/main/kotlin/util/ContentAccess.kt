@@ -20,8 +20,11 @@ package anystream.util
 import anystream.data.UserSession
 import anystream.db.UserAccessDao
 import anystream.models.ContentAccess
+import anystream.models.MAX_CONTENT_AGE
 import io.ktor.server.auth.principal
 import io.ktor.server.routing.RoutingContext
+
+val ContentAccess.isValid: Boolean get() = maxAge.let { it == null || it in 0..MAX_CONTENT_AGE }
 
 suspend fun UserAccessDao.findAccess(session: UserSession): ContentAccess = findAccess(session.userId, session.permissions)
 

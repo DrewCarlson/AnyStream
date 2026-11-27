@@ -10,7 +10,9 @@ every query that returns something of a library for a user takes it as a paramet
 - For work of the server itself, like scans: `ContentAccess.All`
 
 Read it for each request instead of keeping it, so that a change applies at once. Users with the permission to manage
-libraries or the server get `ContentAccess.All`.
+libraries or the server get `ContentAccess.All`. For a household profile, `findAccess` combines its limits with those of
+the user who manages it (`user.household_id`), while `fetchLimits` returns only its own, for changing them. After a change for that user, also call `endForbiddenSessions` for their
+profiles.
 
 **Filtering a query**
 
@@ -32,7 +34,8 @@ that is hidden, as if it didn't exist.
   addresses of a stream only work as long as its session.
 - Images are loaded by players and browsers that can't send a header, so `/api/image` accepts the session as a cookie as
   well. Its name ends with the port, because all servers on a host share their cookies. Without a session,
-  `findCommonAccess` only allows what no limited user is barred from.
+  `findCommonAccess` only allows what no limited user is barred from. Household profiles don't count there, because every
+  user can limit their own. Apps that are old enough to need it don't know profiles.
 - `metadata.min_age` is derived from the rating and its country by `findMinimumAge`. All ages are updated at startup, so
   changing the table there is enough.
 

@@ -53,6 +53,7 @@ import anystream.presentation.media.PlaylistEdit
 import anystream.presentation.playlist.PlaylistPickerModel
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
+import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.search.SearchScreenModel
 import anystream.routing.Routes
 import anystream.ui.home.HomeScreen
@@ -64,6 +65,7 @@ import anystream.ui.playlist.PlaylistScreen
 import anystream.ui.playlist.PlaylistsScreen
 import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.HistoryScreen
+import anystream.ui.profile.ProfilesScreen
 import anystream.ui.search.SearchScreen
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.withClue
@@ -296,6 +298,7 @@ class TelevisionTest :
                 "login" to { LoginScreen(loginModel, {}) },
                 "signup" to { SignupScreen(SignupScreenModel(), {}) },
                 "account" to { AccountScreen(AccountScreenModel(), {}) },
+                "profiles" to { ProfilesScreen(ProfilesScreenModel.Loaded(emptyList(), null), {}) },
                 "history" to { HistoryScreen(HistoryScreenModel(emptyList()), {}, {}) },
                 "playlists" to { PlaylistsScreen(PlaylistsScreenModel.Loaded(emptyList(), {}), {}, {}) },
                 "playlist" to { PlaylistScreen(PlaylistScreenModel.NotFound, { _, _ -> }, {}, {}) },

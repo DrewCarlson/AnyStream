@@ -18,23 +18,21 @@
 package anystream.ui.profile
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import anystream.presentation.profile.ProfileScreenModel
+import anystream.ui.components.Avatar
 import anystream.ui.components.isQrScannerSupported
 import anystream.ui.generated.resources.*
 import anystream.ui.util.LocalKeyFocus
@@ -60,12 +58,7 @@ fun ProfileScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Spacer(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
-            )
+            Avatar(model.user, size = 28.dp)
 
             Column {
                 Text(
@@ -73,7 +66,7 @@ fun ProfileScreen(
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
-                listOfNotNull(model.user?.username, model.serverUrl).forEach { detail ->
+                listOfNotNull(model.user?.takeUnless { it.isManaged }?.username, model.serverUrl).forEach { detail ->
                     Text(
                         text = detail,
                         style = MaterialTheme.typography.bodyMedium,
@@ -84,10 +77,15 @@ fun ProfileScreen(
         }
 
         ProfileOption(
+            label = "Switch profile",
+            icon = Res.drawable.ic_curved_profile,
+            onClick = model.onSwitchProfileClicked,
+            isFirst = true,
+        )
+        ProfileOption(
             label = "Account",
             icon = Res.drawable.ic_curved_password,
             onClick = model.onAccountClicked,
-            isFirst = true,
         )
         ProfileOption(
             label = "History",

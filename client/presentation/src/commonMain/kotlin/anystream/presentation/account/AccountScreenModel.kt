@@ -34,6 +34,8 @@ data class AccountScreenModel(
     val devices: List<UserDevice>? = null,
     val hasFailedToLoad: Boolean = false,
     val hasFailedToSignOut: Boolean = false,
+    /** Managed profiles never have one. */
+    val hasPassword: Boolean = true,
     val isChangingPassword: Boolean = false,
     /** Another object for each attempt. */
     val passwordResult: PasswordResult? = null,
@@ -56,14 +58,17 @@ internal val UpdateUserError.PasswordError.message: String
         UpdateUserError.PasswordError.NO_PASSWORD -> "Your account has no password here, you sign in with another service."
     }
 
-internal fun tooManyAttemptsMessage(wait: Duration): String =
-    "Too many wrong passwords. Try again " +
+internal fun tooManyAttemptsMessage(
+    wait: Duration,
+    secrets: String = "passwords",
+): String =
+    "Too many wrong $secrets. Try again " +
         if (wait <= 1.minutes) "in a minute." else "in ${(wait + 59.seconds).inWholeMinutes} minutes."
 
 val UserDevice.title: String
     get() = name ?: client ?: "Unknown device"
 
-/** The app and when it was used, like "Android · 3 hours ago". */
+/** Who uses it and with which app, and when it was used, like "Lea · Android · 3 hours ago". */
 fun UserDevice.details(now: Instant): String {
     val lastSeenAt = lastSeenAt
     val age = now - (lastSeenAt ?: signedInAt)
@@ -80,7 +85,7 @@ fun UserDevice.details(now: Instant): String {
         else -> ago(age.inWholeDays, "day")
     }
     val used = if (isCurrent || lastSeenAt != null) time else "Signed in ${time.replaceFirstChar(Char::lowercase)}"
-    return listOfNotNull(client.takeIf { name != null }, used).joinToString(" · ")
+    return listOfNotNull(profileName, client.takeIf { name != null }, used).joinToString(" · ")
 }
 
 private fun ago(

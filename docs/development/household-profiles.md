@@ -1,0 +1,30 @@
+# Household Profiles
+
+A profile is a row in `user` with `household_id`, the id of the user who manages it, and `AuthSource.MANAGED`. It has no
+password and only `ViewCollection`. Its username is its id, which is longer than a login accepts. Everything that belongs
+to a user therefore works for profiles without a change, and deleting the user who manages them deletes them too.
+
+**Switching**
+
+`POST /api/household/switch` ends the session of the request and creates another one in the same transaction, so a token
+can only be replaced once. The next token is in the body, as the session header of the answer still has the one before.
+
+The session of a profile keeps the permissions with which the user signed in (`UserSession.ownerPermissions`). Switching
+back returns these, never more. Ending the sessions of a user, for example after a new password, also ends those of their
+profiles: use `selectHousehold` in such queries.
+
+**Clients**
+
+Nothing of the user before may be shown to or sent for the next one:
+
+- `SessionManager` stores the token, user and permissions as one value, and `replace` changes them in one step. An answer
+  to a request with an older token doesn't change the session.
+- The old token is already unknown to the server before the next one arrives. `SessionManager.replacing` keeps other
+  requests, also those of other tabs, from signing the user out during that time.
+- Key everything that is remembered outside of a screen by the id of the user, not by whether somebody is signed in. Store
+  the id beside what is cached on the device, like the libraries and the launcher row of Android TV.
+- The web client loads the page again, also in the other tabs.
+
+**Older apps**
+
+They decode `AuthSource` strictly, so `MANAGED` is never sent. `GET /api/users/admin` has `INTERNAL` and `managedBy`.

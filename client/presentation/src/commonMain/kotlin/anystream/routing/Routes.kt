@@ -92,6 +92,10 @@ sealed class Routes {
         override val path: String = "profile"
     }
 
+    data object Profiles : Routes() {
+        override val path: String = "profiles"
+    }
+
     data object Account : Routes() {
         override val path: String = "settings/account"
     }
@@ -126,6 +130,7 @@ sealed class Routes {
                 is Playlist,
                 Playlists,
                 Profile,
+                Profiles,
                 Search,
                 -> false
             }

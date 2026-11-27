@@ -20,6 +20,7 @@ package anystream.models.api
 import anystream.models.AuthSource
 import anystream.models.ContentAccess
 import anystream.models.Permission
+import anystream.models.UserId
 import anystream.models.UserPublic
 import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.Serializable
@@ -44,6 +45,8 @@ class UserDevice(
     val lastSeenAt: Instant? = null,
     /** Whether it is the one that asks. */
     val isCurrent: Boolean = false,
+    /** The name of the managed profile that uses it, null for the user themself. */
+    val profileName: String? = null,
 )
 
 /** What administrators see of a user. */
@@ -60,6 +63,8 @@ class ManagedUser(
     val arePermissionsManaged: Boolean = false,
     /** Doesn't apply while the [permissions] let them see everything. */
     val access: ContentAccess = ContentAccess.All,
+    /** Who manages this profile, null for users who sign in by themselves. */
+    val managedBy: UserId? = null,
 )
 
 @Poko
@@ -90,5 +95,8 @@ class ChangeUserError(
 
         /** The user logs in with OIDC, whose provider decides about it. */
         MANAGED_BY_PROVIDER,
+
+        /** Profiles that another user manages can only watch, and don't sign in. */
+        MANAGED_PROFILE,
     }
 }

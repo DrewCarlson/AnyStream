@@ -79,6 +79,9 @@ class UserApiClient(
             .distinctUntilChanged()
     val permissions: Flow<Set<Permission>?> = core.sessionManager.permissionsFlow
     val user: Flow<UserPublic?> = core.sessionManager.userFlow
+
+    /** The user with their permissions, null when signed out. */
+    val login: Flow<Pair<UserPublic, Set<Permission>>?> = core.sessionManager.loginFlow
     val token: String?
         get() = core.sessionManager.fetchToken()
 
@@ -97,6 +100,9 @@ class UserApiClient(
     fun authedUser(): UserPublic? {
         return core.sessionManager.fetchUser()
     }
+
+    /** Another tab of the browser changed what is stored. */
+    fun reloadSession() = core.sessionManager.reload()
 
     suspend fun createUser(
         username: String,

@@ -131,20 +131,6 @@ class UserDao(
         }
     }
 
-    private suspend fun DSLContext.insertUser(
-        user: User,
-        permissions: Set<Permission>,
-    ): User {
-        val newUser: User = newRecordAsync(
-            USER,
-            UserRecord(user.copy(disabled = false, permissionsManaged = false, loginVersion = 0)),
-        )
-        batchInsert(permissions.map { UserPermissionRecord(newUser.id, it) })
-            .executeAsync()
-            .await()
-        return newUser
-    }
-
     suspend fun updateDisplayName(
         userId: UserId,
         displayName: String,
@@ -214,14 +200,17 @@ class UserDao(
         }
     }
 
-    /** Deletes the sessions of the user, and refuses those of logins that are not finished yet. */
+    /**
+     * Deletes the sessions of the user, and refuses those of logins that are not finished yet. This includes the profiles
+     * they manage, which could switch back to them.
+     */
     private suspend fun DSLContext.endLogins(
         userId: UserId,
         keepSession: SessionId? = null,
     ) {
         refuseUnfinishedLogins(userId)
         deleteFrom(SESSION)
-            .where(SESSION.USER_ID.eq(userId))
+            .where(SESSION.USER_ID.`in`(selectHousehold(userId)))
             .run { if (keepSession == null) this else and(SESSION.ID.ne(keepSession)) }
             .awaitFirstOrNull()
     }
@@ -229,7 +218,7 @@ class UserDao(
     private suspend fun DSLContext.refuseUnfinishedLogins(userId: UserId) {
         update(USER)
             .set(USER.LOGIN_VERSION, USER.LOGIN_VERSION.plus(1))
-            .where(USER.ID.eq(userId))
+            .where(isInHousehold(userId))
             .awaitFirstOrNull()
     }
 
@@ -293,7 +282,7 @@ class UserDao(
             tx.refuseUnfinishedLogins(userId)
             tx
                 .deleteFrom(SESSION)
-                .where(SESSION.USER_ID.eq(userId))
+                .where(SESSION.USER_ID.`in`(selectHousehold(userId)))
                 .and(SESSION.DATA.contains("\"${Permission.Global.serializer().descriptor.serialName}\""))
                 .awaitFirstOrNull()
             tx.deleteInvites(userId)
@@ -416,7 +405,7 @@ class UserDao(
         return db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
             if (tx.isLastAdmin(userId, isOidcEnabled)) return@transactionCoroutine DeleteUserResult.LAST_ADMIN
-            // Their sessions, permissions and invites reference them.
+            // The profiles they manage, their sessions, permissions and invites reference them.
             val isDeleted = tx
                 .deleteFrom(USER)
                 .where(USER.ID.eq(userId))
@@ -424,4 +413,19 @@ class UserDao(
             if (isDeleted) DeleteUserResult.DELETED else DeleteUserResult.NOT_FOUND
         }
     }
+}
+
+/** Has to run in a transaction. */
+internal suspend fun DSLContext.insertUser(
+    user: User,
+    permissions: Set<Permission>,
+): User {
+    val newUser: User = newRecordAsync(
+        USER,
+        UserRecord(user.copy(disabled = false, permissionsManaged = false, loginVersion = 0)),
+    )
+    batchInsert(permissions.map { UserPermissionRecord(newUser.id, it) })
+        .executeAsync()
+        .await()
+    return newUser
 }

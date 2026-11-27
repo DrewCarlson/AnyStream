@@ -29,6 +29,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 
 data class ProfileScreenProps(
+    val onSwitchProfileClicked: () -> Unit,
     val onAccountClicked: () -> Unit,
     val onHistoryClicked: () -> Unit,
     val onPlaylistsClicked: () -> Unit,
@@ -54,6 +55,7 @@ class ProfileScreenPresenter(
         return ProfileScreenModel(
             user = user,
             serverUrl = serverUrl,
+            onSwitchProfileClicked = props.onSwitchProfileClicked,
             onAccountClicked = props.onAccountClicked,
             onHistoryClicked = props.onHistoryClicked,
             onPlaylistsClicked = props.onPlaylistsClicked,

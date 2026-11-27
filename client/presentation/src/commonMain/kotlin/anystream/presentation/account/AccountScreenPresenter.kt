@@ -50,6 +50,7 @@ class AccountScreenPresenter(
     @Composable
     override fun model(props: AccountScreenProps): AccountScreenModel {
         val scope = rememberCoroutineScope()
+        val hasPassword = remember { client.user.authedUser()?.isManaged != true }
         var loads by remember { mutableIntStateOf(0) }
         var devices by remember { mutableStateOf<List<UserDevice>?>(null) }
         var hasFailedToLoad by remember { mutableStateOf(false) }
@@ -92,6 +93,7 @@ class AccountScreenPresenter(
             devices = devices,
             hasFailedToLoad = hasFailedToLoad,
             hasFailedToSignOut = hasFailedToSignOut,
+            hasPassword = hasPassword,
             isChangingPassword = isChangingPassword,
             passwordResult = passwordResult,
             onRetry = { loads += 1 },

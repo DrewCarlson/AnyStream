@@ -21,6 +21,7 @@ import anystream.config.AnyStreamConfig
 import anystream.data.UserLogin
 import anystream.data.UserSession
 import anystream.db.DeleteUserResult
+import anystream.db.HouseholdDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.json
@@ -37,6 +38,7 @@ import anystream.service.user.isTrustedRedirect
 import anystream.util.SqlSessionStorage
 import anystream.util.TrustedProxies
 import anystream.util.clientDevice
+import anystream.util.isValid
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -80,6 +82,7 @@ class UserRoutes(
     private val config: AnyStreamConfig,
     private val oidcProviderService: OidcProviderService,
     private val userAccessDao: UserAccessDao,
+    private val householdDao: HouseholdDao,
     private val streamService: StreamService,
 ) : RoutingController {
     override fun init(parent: Route) {
@@ -357,8 +360,9 @@ class UserRoutes(
     suspend fun RoutingContext.listDevices() {
         val session = call.sessions.get<UserSession>()!!
         val current = currentSessionId()
-        val devices = sessionStorage
-            .fetchSessions(session.userId)
+        val sessions = sessionStorage.fetchSessions(session.userId)
+        val profiles = if (sessions.all { it.userId == session.userId }) emptyList() else householdDao.fetchMembers(session.userId)
+        val devices = sessions
             .map {
                 UserDevice(
                     id = it.publicId,
@@ -367,6 +371,7 @@ class UserRoutes(
                     signedInAt = it.createdAt,
                     lastSeenAt = it.lastSeenAt,
                     isCurrent = it.id == current,
+                    profileName = profiles.firstOrNull { profile -> profile.id == it.userId && profile.id != session.userId }?.displayName,
                 )
             }.sortedWith(compareByDescending(UserDevice::isCurrent).thenByDescending { it.lastSeenAt ?: it.signedInAt })
         call.respond(devices)
@@ -468,12 +473,13 @@ class UserRoutes(
         val access = runCatching { call.receive<ContentAccess>() }.getOrNull()?.takeIf { it.isValid }
             ?: return call.respond(UnprocessableEntity)
         val isKnown = withContext(NonCancellable) {
-            userAccessDao.save(userId, access).also { if (it) streamService.endForbiddenSessions(userId) }
+            userAccessDao.save(userId, access).also {
+                // It also limits the profiles that the user manages.
+                householdDao.fetchMembers(userId).forEach { member -> streamService.endForbiddenSessions(member.id) }
+            }
         }
         call.respond(if (isKnown) OK else NotFound)
     }
-
-    private val ContentAccess.isValid: Boolean get() = maxAge.let { it == null || it in 0..MAX_CONTENT_AGE }
 
     suspend fun RoutingContext.resetPassword() {
         val body = runCatching { call.receive<ResetPasswordBody>() }.getOrNull() ?: return call.respond(UnprocessableEntity)

@@ -98,6 +98,9 @@ internal class FakeRouter(
 /** Answers with [bodies] by path, and with an error for any other path. Accepts every change that isn't [refused]. */
 internal class FakeServer {
     val bodies = mutableMapOf<String, String>()
+
+    /** What changes return by path. */
+    val results = mutableMapOf<String, String>()
     val requests = mutableListOf<String>()
     var refused = emptySet<String>()
 
@@ -140,7 +143,7 @@ internal class FakeServer {
                     changes += request.body.toByteArray().decodeToString()
                     beforeChange()
                 }
-                val body = if (request.method == HttpMethod.Get) bodies[path] else "".takeIf { path !in refused }
+                val body = if (request.method == HttpMethod.Get) bodies[path] else results[path].orEmpty().takeIf { path !in refused }
                 respond(
                     content = body.orEmpty(),
                     status = if (body == null) HttpStatusCode.InternalServerError else HttpStatusCode.OK,

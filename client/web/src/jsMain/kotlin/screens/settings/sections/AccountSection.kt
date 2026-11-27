@@ -55,8 +55,10 @@ fun AccountSection() {
     ) {
         SettingsSubheading("Signed in devices")
         DeviceList(model)
-        SettingsSubheading("Change password")
-        PasswordForm(model)
+        if (model.hasPassword) {
+            SettingsSubheading("Change password")
+            PasswordForm(model)
+        }
     }
 }
 

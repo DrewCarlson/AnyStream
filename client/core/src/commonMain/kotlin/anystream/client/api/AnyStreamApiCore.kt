@@ -166,16 +166,12 @@ class AnyStreamApiCore(
                 }
             }
             responsePipeline.intercept(HttpResponsePipeline.Receive) {
-                context.response.headers[SESSION_KEY]?.let { token ->
-                    if (token != sessionManager.fetchToken()) {
-                        sessionManager.writeToken(token)
-                    }
-                }
-                // An answer for the session before must not end the one that replaced it.
+                // An answer for the session before must not change the one that replaced it.
                 val sentToken = context.request.headers[SESSION_KEY]
-                if (context.response.status == Unauthorized && sentToken != null && sentToken == sessionManager.fetchToken()) {
-                    sessionManager.clear()
+                context.response.headers[SESSION_KEY]?.let { token ->
+                    if (token != sentToken) sessionManager.replaceToken(sentToken, token)
                 }
+                if (context.response.status == Unauthorized && sentToken != null) sessionManager.expire(sentToken)
             }
         }
     }

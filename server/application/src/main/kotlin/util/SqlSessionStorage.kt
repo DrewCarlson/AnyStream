@@ -79,10 +79,30 @@ class SqlSessionStorage(
         login: UserLogin,
         device: ClientDevice?,
     ): SessionId? {
+        val session = createSession(login, device)
+        return session.id.takeIf { sessionsDao.insert(session, login.user.loginVersion ?: 0) }
+    }
+
+    /** Like [create], and ends the session [previous] in the same moment. Also returns null when that has ended before. */
+    suspend fun replace(
+        previous: SessionId,
+        login: UserLogin,
+        device: ClientDevice?,
+    ): SessionId? {
+        val session = createSession(login, device)
+        if (!sessionsDao.replace(previous, session, login.user.loginVersion ?: 0)) return null
+        notifyEnded()
+        return session.id
+    }
+
+    private fun createSession(
+        login: UserLogin,
+        device: ClientDevice?,
+    ): Session {
         val userId = login.user.id
-        val session = Session(
+        return Session(
             id = SessionId(secureRandom.nextBytes(SESSION_ID_BYTES).toHexString()),
-            data = Serializer.serialize(UserSession(userId, login.permissions)),
+            data = Serializer.serialize(UserSession(userId, login.permissions, ownerPermissions = login.ownerPermissions)),
             userId = userId,
             publicId = secureRandom.nextBytes(PUBLIC_ID_BYTES).toHexString(),
             deviceName = device?.name,
@@ -90,7 +110,6 @@ class SqlSessionStorage(
             createdAt = Clock.System.now(),
             lastSeenAt = Clock.System.now(),
         )
-        return session.id.takeIf { sessionsDao.insert(session, login.user.loginVersion ?: 0) }
     }
 
     override suspend fun write(

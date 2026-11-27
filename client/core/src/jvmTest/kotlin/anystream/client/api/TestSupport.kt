@@ -32,6 +32,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.ByteReadChannel
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Build an [AnyStreamApiCore] backed by a [MockEngine] that runs the supplied
@@ -70,7 +71,7 @@ internal fun MockRequestHandleScope.respondJson(
     )
 
 internal class InMemoryDataStore : SessionDataStore {
-    private val map = mutableMapOf<String, String>()
+    private val map = ConcurrentHashMap<String, String>()
 
     override fun read(key: String): String? = map[key]
 

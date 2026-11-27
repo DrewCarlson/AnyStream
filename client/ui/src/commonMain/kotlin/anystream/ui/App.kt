@@ -50,6 +50,7 @@ import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.presentation.profile.ProfileScreenModel
+import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.presentation.welcome.WelcomeScreenModel
@@ -70,6 +71,7 @@ import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.DevicePairingScannerScreen
 import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.ProfileScreen
+import anystream.ui.profile.ProfilesScreen
 import anystream.ui.search.SearchScreen
 import anystream.ui.settings.LeaveActionRow
 import anystream.ui.settings.MaxQualityRow
@@ -217,8 +219,10 @@ fun App(
                             ).padding(end = if (isTelevision && hasNavigationRail && !hasEndMargin) TV_SIDE_MARGIN - 16.dp else 0.dp)
                             .fillMaxSize(),
                     ) {
-                        KeepScreenStates(appUiModel) {
-                            RememberFocus { DisplayScreenModel(appUiModel, padding, scrollToTopRequests) }
+                        key(appUiModel.userId) {
+                            KeepScreenStates(appUiModel) {
+                                RememberFocus { DisplayScreenModel(appUiModel, padding, scrollToTopRequests) }
+                            }
                         }
                     }
                 }
@@ -335,6 +339,16 @@ private fun DisplayScreenModel(
                 modifier = Modifier
                     .padding(padding)
                     .consumeWindowInsets(padding),
+            )
+        }
+
+        is ProfilesScreenModel -> {
+            ProfilesScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(padding)
+                    .consumeWindowInsets(padding),
+                onBackClick = { appUiModel.goBack() },
             )
         }
 

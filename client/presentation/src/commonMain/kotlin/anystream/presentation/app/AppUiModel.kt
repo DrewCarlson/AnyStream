@@ -17,6 +17,7 @@
  */
 package anystream.presentation.app
 
+import anystream.models.UserId
 import anystream.presentation.core.ScreenModel
 import anystream.routing.Routes
 
@@ -32,6 +33,8 @@ data class AppUiModel(
     val onNavigateToRoot: (Routes) -> Unit,
     val navigate: (Routes) -> Unit,
     val goBack: () -> Boolean,
+    /** Who sees [screen]. Nothing of it stays for someone else. */
+    val userId: UserId? = null,
     /** What to ask because of a link, in front of [screen]. */
     val linkPrompt: LinkPrompt? = null,
 ) {

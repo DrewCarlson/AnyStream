@@ -186,6 +186,9 @@ A change applies at once and ends what is playing if it is no longer allowed. Us
 always see everything. Older versions of the apps load pictures without telling who is signed in, so they only show those
 of titles that no user is barred from.
 
+Users can limit their own [household profiles](3-clients-and-mobile.md#household-profiles), for example for children.
+The limits of the user who manages a profile apply to it as well.
+
 ## Metadata Updates
 
 After an update of AnyStream that adds more details, existing titles are refreshed one after the other, starting with

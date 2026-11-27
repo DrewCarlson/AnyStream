@@ -101,6 +101,7 @@ fun forcedTypes(): List<ForcedType> =
         forcedTypeEnum("anystream.models.MediaKind", "media_kind"),
         forcedTypeEnum("anystream.models.Descriptor", "descriptor"),
         forcedTypeEnum("anystream.models.AuthSource", "user.auth_source"),
+        forcedTypeEnum("anystream.models.AvatarColor", "user.avatar_color"),
         forcedTypeEnum("anystream.models.TagType", "tag.type"),
         forcedTypeEnum("anystream.models.CreditType", "metadata_credit.type"),
         forcedTypeEnum("anystream.models.CreditJob", "metadata_credit.job"),
@@ -112,6 +113,7 @@ fun forcedTypes(): List<ForcedType> =
             userType = "anystream.models.UserId",
             includeExpression = listOf(
                 "user.id",
+                "user.household_id",
                 "user_permission.user_id",
                 "user_identity.user_id",
                 "session.user_id",

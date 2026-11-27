@@ -31,7 +31,11 @@ import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.exists
+import org.jooq.impl.DSL.noCondition
+import org.jooq.impl.DSL.selectOne
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Instant
 
@@ -52,10 +56,11 @@ class SessionsDao(
         return db.fetchCountAsync(SESSION, SESSION.ID.eq(id)) > 0
     }
 
+    /** Also those of the profiles that the user manages, like in [deleteOfUser] and [deleteOthers]. */
     suspend fun fetchSessions(userId: UserId): List<Session> {
         return db
             .selectFrom(SESSION)
-            .where(SESSION.USER_ID.eq(userId))
+            .where(SESSION.USER_ID.`in`(selectHousehold(userId)))
             .awaitInto()
     }
 
@@ -67,18 +72,37 @@ class SessionsDao(
         session: Session,
         loginVersion: Int,
     ): Boolean {
+        return db.transactionCoroutine { configuration -> configuration.dsl().insert(session, loginVersion, noCondition()) }
+    }
+
+    /** Like [insert] in place of the session [previous]. Also returns false when that has ended, so it is only replaced once. */
+    suspend fun replace(
+        previous: SessionId,
+        session: Session,
+        loginVersion: Int,
+    ): Boolean {
         return db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            val isAllowed = tx
-                .update(USER)
-                .set(USER.LAST_LOGIN_AT, session.createdAt)
-                .where(USER.ID.eq(session.userId))
-                .and(USER.DISABLED.isFalse)
-                .and(USER.LOGIN_VERSION.eq(loginVersion))
-                .awaitFirstOrNull() == 1
-            if (isAllowed) tx.insertInto(SESSION).set(SessionRecord(session)).awaitFirstOrNull()
-            isAllowed
+            val isReplaced = tx.insert(session, loginVersion, exists(selectOne().from(SESSION).where(SESSION.ID.eq(previous))))
+            if (isReplaced) tx.deleteFrom(SESSION).where(SESSION.ID.eq(previous)).awaitFirstOrNull()
+            isReplaced
         }
+    }
+
+    private suspend fun DSLContext.insert(
+        session: Session,
+        loginVersion: Int,
+        condition: Condition,
+    ): Boolean {
+        val isAllowed = update(USER)
+            .set(USER.LAST_LOGIN_AT, session.createdAt)
+            .where(USER.ID.eq(session.userId))
+            .and(USER.DISABLED.isFalse)
+            .and(USER.LOGIN_VERSION.eq(loginVersion))
+            .and(condition)
+            .awaitFirstOrNull() == 1
+        if (isAllowed) insertInto(SESSION).set(SessionRecord(session)).awaitFirstOrNull()
+        return isAllowed
     }
 
     /** Keeps what is known about the device when it no longer tells. */
@@ -110,7 +134,7 @@ class SessionsDao(
     ): Boolean {
         return db
             .deleteFrom(SESSION)
-            .where(SESSION.USER_ID.eq(userId))
+            .where(SESSION.USER_ID.`in`(selectHousehold(userId)))
             .and(SESSION.PUBLIC_ID.eq(publicId))
             .awaitFirstOrNull() == 1
     }
@@ -121,7 +145,7 @@ class SessionsDao(
     ) {
         db
             .deleteFrom(SESSION)
-            .where(SESSION.USER_ID.eq(userId))
+            .where(SESSION.USER_ID.`in`(selectHousehold(userId)))
             .and(SESSION.ID.ne(keep))
             .awaitFirstOrNull()
     }

@@ -88,8 +88,10 @@ internal fun AccountScreen(
         ) {
             SettingsHeading("Signed in devices")
             DeviceList(model)
-            SettingsHeading("Change password", Modifier.padding(top = 16.dp))
-            PasswordForm(model)
+            if (model.hasPassword) {
+                SettingsHeading("Change password", Modifier.padding(top = 16.dp))
+                PasswordForm(model)
+            }
         }
     }
 }

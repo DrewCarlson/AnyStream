@@ -26,6 +26,7 @@ import androidx.tvprovider.media.tv.TvContractCompat.PreviewPrograms
 import androidx.tvprovider.media.tv.TvContractCompat.WatchNextPrograms
 import androidx.tvprovider.media.tv.WatchNextProgram
 import anystream.client.AnyStreamClient
+import anystream.client.SessionDataStore
 import anystream.models.MetadataId
 import anystream.ui.util.isTelevision
 import dev.zacsweers.metro.AppScope
@@ -42,6 +43,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -51,19 +54,28 @@ import kotlin.time.Instant
 
 private const val ARTWORK_WIDTH = 640
 private val ARTWORK_TIMEOUT = 5.seconds
+private const val PUBLISHED_FOR_KEY = "launcher_user"
 
-/** Shows what the user can continue in the launcher of a TV, and nothing after signing out. */
+/** Shows what the user can continue in the launcher of a TV, and nothing of who used it before. */
 @SingleIn(AppScope::class)
 @Inject
 class WatchNextPublisher(
     private val context: Context,
     private val client: AnyStreamClient,
+    private val dataStore: SessionDataStore,
 ) {
     private val refreshes = MutableStateFlow(0)
     private val job = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch(start = CoroutineStart.LAZY) {
-        combine(client.user.authenticated, refreshes) { isSignedIn, _ -> isSignedIn }.collectLatest { isSignedIn ->
+        val userIds = client.user.user
+            .map { it?.id }
+            .distinctUntilChanged()
+        combine(userIds, refreshes) { userId, _ -> userId }.collectLatest { userId ->
             try {
-                publish(if (isSignedIn) client.library.getHomeData().toWatchNext() else emptyList())
+                // Not only once the next one is loaded, or without the server the wrong ones would stay.
+                if (isOfSomeoneElse(dataStore.read(PUBLISHED_FOR_KEY), userId)) publish(emptyList())
+                if (userId == null) return@collectLatest
+                dataStore.write(PUBLISHED_FOR_KEY, userId.value)
+                publish(client.library.getHomeData().toWatchNext())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

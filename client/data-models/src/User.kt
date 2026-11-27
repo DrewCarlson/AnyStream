@@ -31,19 +31,46 @@ class UserPublic(
     val id: UserId,
     val username: String,
     val displayName: String,
+    /** Null when the user didn't choose one. */
+    @Serializable(AvatarColorSerializer::class)
+    val avatarColor: AvatarColor? = null,
+    /** Another user manages this profile, which can't sign in. Its [username] is only its id. */
+    val isManaged: Boolean = false,
 )
 
 enum class AuthSource {
     INTERNAL,
     OIDC,
     BOTH,
+
+    /** A profile without a login of its own. Never sent, because older apps can't read it. */
+    MANAGED,
 }
+
+/** Behind the first letter of a name, which is white. */
+enum class AvatarColor(
+    val label: String,
+    val rgb: Int,
+) {
+    BLUE("Blue", 0x1D64C8),
+    TEAL("Teal", 0x0B7285),
+    GREEN("Green", 0x2B7A35),
+    ORANGE("Orange", 0xB3500B),
+    RED("Red", 0xC22F2F),
+    PINK("Pink", 0xB8327A),
+    PURPLE("Purple", 0x7A43C0),
+    GRAY("Gray", 0x5C6670),
+}
+
+internal object AvatarColorSerializer : TolerantEnumSerializer<AvatarColor>(AvatarColor.entries)
 
 fun User.toPublic(): UserPublic {
     return UserPublic(
         id = id,
         username = username,
         displayName = displayName,
+        avatarColor = avatarColor,
+        isManaged = householdId != null,
     )
 }
 

@@ -42,6 +42,16 @@ data class ContentAccess(
     }
 }
 
+/** What is allowed by all of them. */
+fun Collection<ContentAccess>.intersection(): ContentAccess {
+    val ageLimits = filter { it.maxAge != null }
+    return ContentAccess(
+        libraryIds = mapNotNull { it.libraryIds }.reduceOrNull(Set<LibraryId>::intersect),
+        maxAge = ageLimits.mapNotNull { it.maxAge }.minOrNull(),
+        allowsUnrated = ageLimits.isNotEmpty() && ageLimits.all { it.allowsUnrated },
+    )
+}
+
 /** Each lets a user manage content or the server, where they reach every file. Limits don't apply to them. */
 val PERMISSIONS_TO_SEE_EVERYTHING = setOf(Permission.Global, Permission.ManageCollection, Permission.ConfigureSystem)
 

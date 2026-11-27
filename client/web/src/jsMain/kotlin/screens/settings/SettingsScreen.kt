@@ -32,6 +32,7 @@ import anystream.screens.settings.sections.AdvancedSection
 import anystream.screens.settings.sections.DownloadsSection
 import anystream.screens.settings.sections.HistorySection
 import anystream.screens.settings.sections.PlaybackSection
+import anystream.screens.settings.sections.ProfilesSection
 import anystream.screens.settings.sections.ServerSection
 import app.softwork.routingcompose.RouteBuilder
 import org.jetbrains.compose.web.dom.Div
@@ -53,7 +54,8 @@ fun RouteBuilder.SettingsScreen(subscreen: String) {
             }
 
             "profiles" -> {
-                AccountSection()
+                ProfilesSection()
+                Div({ classes("mt-5") }) { AccountSection() }
                 UserManager()
             }
 

@@ -18,6 +18,8 @@
 package anystream
 
 import androidx.compose.runtime.Composition
+import anystream.client.SessionDataStore
+import anystream.client.SessionManager
 import anystream.client.api.AnyStreamApiCore
 import anystream.client.json
 import anystream.di.JsAppGraph
@@ -97,9 +99,11 @@ class WebAppTest {
         return Response(body.takeIf { method != "HEAD" }, ResponseInit(status = if (body == null) 500 else 200, headers = headers))
     }
 
+    private var restarts = 0
+
     private fun open(address: String): JsAppGraph {
         window.history.replaceState(null, "", address)
-        return createGraphFactory<JsAppGraph.Factory>().create().also { composition = webApp(it) }
+        return createGraphFactory<JsAppGraph.Factory>().create().also { composition = webApp(it, startOver = { restarts++ }) }
     }
 
     @Test
@@ -127,6 +131,42 @@ class WebAppTest {
             assertEquals("/login", address)
             assertEquals(listOf("" to false, "" to false), fields.map { it.value to it.disabled })
         }
+
+    @Test
+    fun anotherProfileStartsOverInEveryTab() =
+        runTest {
+            val app = open("/search")
+            waitUntil { fields.size == 2 }
+            logIn()
+            assertEquals(0, restarts)
+
+            // Another tab switched to it.
+            val child = UserPublic(UserId("child"), "child", "Child")
+            SessionManager(TabStorage).replace("child-token", child, setOf(Permission.ViewCollection))
+            window.dispatchEvent(Event("storage"))
+            waitUntil { restarts == 1 }
+            assertEquals(1, restarts)
+            assertEquals("child-token", app.client.user.token)
+            assertEquals(child, app.client.user.authedUser())
+
+            // It also signs out there.
+            SessionManager(TabStorage).clear()
+            window.dispatchEvent(Event("storage"))
+            waitUntil { address == "/login" }
+            assertEquals("/login", address)
+            assertEquals(1, restarts)
+        }
+
+    private object TabStorage : SessionDataStore {
+        override fun read(key: String): String? = localStorage.getItem(key)
+
+        override fun write(
+            key: String,
+            value: String,
+        ) = localStorage.setItem(key, value)
+
+        override fun remove(key: String) = localStorage.removeItem(key)
+    }
 
     private suspend fun logIn() {
         fields.zip(listOf("alice", "secret")).forEach { (field, value) ->

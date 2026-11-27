@@ -126,7 +126,9 @@ fun UserManagerScreen(currentUser: UserId) {
         key(user.user.id) {
             UserRow(
                 user = user,
+                owner = loaded.firstOrNull { it.user.id == user.managedBy }?.user?.displayName,
                 libraries = libraries,
+                hasProfiles = loaded.any { it.managedBy == user.user.id },
                 isCurrent = user.user.id == currentUser,
                 isBusy = isBusy,
                 onChangePermissions = {
@@ -184,7 +186,10 @@ fun UserManagerScreen(currentUser: UserId) {
 @Composable
 private fun UserRow(
     user: ManagedUser,
+    /** Who manages this profile, null for users who sign in by themselves. */
+    owner: String?,
     libraries: List<Library>,
+    hasProfiles: Boolean,
     isCurrent: Boolean,
     isBusy: Boolean,
     onChangePermissions: (Set<Permission>) -> Unit,
@@ -206,8 +211,8 @@ private fun UserRow(
                     user.permissions.labels() + if (isProviderDeciding) " with password, or as in the identity provider" else ""
                 Text(
                     listOfNotNull(
-                        "@${user.user.username}",
-                        permissions,
+                        if (owner == null) "@${user.user.username}" else "Profile of $owner",
+                        permissions.takeIf { owner == null },
                         user.access.label(user.permissions, libraries),
                         lastLogin,
                     ).joinToString(" · "),
@@ -219,7 +224,9 @@ private fun UserRow(
                 P { Text("Another administrator can change your permissions or disable your account.") }
                 return@Div
             }
-            if (user.authSource == AuthSource.OIDC) {
+            if (owner != null) {
+                P { Text("$owner manages this profile, which doesn't see more than they do.") }
+            } else if (user.authSource == AuthSource.OIDC) {
                 P { Text("This user signs in with your identity provider, which decides about the permissions and the password.") }
             } else {
                 // Start with what the server has after each change.
@@ -258,11 +265,17 @@ private fun UserRow(
                     isEnabled = !isBusy,
                 ) { onChangeDisabled(!user.isDisabled) }
                 SettingsButton("Delete", "Delete $name", isEnabled = !isBusy, isDangerous = true) {
-                    if (window.confirm("Delete $name and everything they have watched? This can't be undone.")) onDelete()
+                    val who = if (hasProfiles) "$name, their profiles" else name
+                    if (window.confirm("Delete $who and everything they have watched? This can't be undone.")) onDelete()
                 }
             }
-            Small({ classes("text-secondary") }) {
-                Text("New permissions or a new password sign $name out everywhere. Disabled users keep their history, but can't sign in.")
+            if (owner == null) {
+                Small({ classes("text-secondary") }) {
+                    Text(
+                        "New permissions or a new password sign $name out everywhere. " +
+                            "Disabled users keep their history, but can't sign in.",
+                    )
+                }
             }
         }
     }
@@ -377,7 +390,7 @@ private fun PermissionChoice(
 private val AGES = listOf(0, 6, 10, 12, 13, 14, 15, 16, 17, 18)
 
 @Composable
-private fun AccessChoice(
+internal fun AccessChoice(
     title: String,
     access: ContentAccess,
     permissions: Set<Permission>,
@@ -437,7 +450,7 @@ private fun LabeledCheckbox(
 private fun ageLabel(age: Int): String = if (age == 0) "For all ages" else "Up to $age years"
 
 /** Null without limits that apply. */
-private fun ContentAccess.label(
+internal fun ContentAccess.label(
     permissions: Set<Permission>,
     libraries: List<Library>,
 ): String? {
@@ -467,4 +480,5 @@ private val ChangeUserError.Reason.message: String
         ChangeUserError.Reason.LAST_ADMIN -> "The last administrator who can sign in must stay one"
         ChangeUserError.Reason.OWN_ACCOUNT -> "Another administrator has to change your account"
         ChangeUserError.Reason.MANAGED_BY_PROVIDER -> "The identity provider decides about this user"
+        ChangeUserError.Reason.MANAGED_PROFILE -> "The profile only watches, and has no password"
     }

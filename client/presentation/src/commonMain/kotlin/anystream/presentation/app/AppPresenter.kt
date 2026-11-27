@@ -28,7 +28,7 @@ import anystream.presentation.core.Presenter
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 
 @SingleIn(AppScope::class)
 @Inject
@@ -45,11 +45,7 @@ class AppPresenter(
             )
         }
         val authState by remember {
-            combine(
-                client.user.user,
-                client.user.permissions,
-                ::userDetailsToAuthState,
-            )
+            client.user.login.map { login -> userDetailsToAuthState(login?.first, login?.second) }
         }.collectAsState(initialAuthState)
         val serverUrl by client.core.serverUrlFlow.collectAsState()
         val appUiModel = appUiPresenter.model(

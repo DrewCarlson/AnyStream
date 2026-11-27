@@ -90,6 +90,7 @@ import org.drewcarlson.ktor.permissions.PermissionAuthorization
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.net.Socket
 import java.nio.file.FileSystems
@@ -323,7 +324,7 @@ class OriginalFileRouteTest :
                 startReading(play()) { input ->
                     // Longer than the default write timeout of the server.
                     delay(12.seconds)
-                    val received = 1024 + input.readAllBytes().size
+                    val received = 1024 + input.copyTo(OutputStream.nullOutputStream())
                     (received > LARGE_SIZE) shouldBe true
                 }
             }

@@ -20,6 +20,7 @@ package anystream.service.user
 import anystream.config.AnyStreamConfig
 import anystream.data.UserLogin
 import anystream.db.DeleteUserResult
+import anystream.db.HouseholdDao
 import anystream.db.InviteCodeDao
 import anystream.db.SessionsDao
 import anystream.db.UserAccessDao
@@ -253,6 +254,28 @@ class UserServiceOidcTest :
                 sessions.find(viewer).shouldNotBeNull().permissions shouldBe setOf(Permission.ViewCollection)
                 dao.fetchPermissions(user.id) shouldBe setOf(Permission.ViewCollection)
             }
+        }
+
+        test("a former administrator doesn't become one again by switching back from a profile") {
+            val user = insertUser("linked", AuthSource.INTERNAL, Permission.ViewCollection)
+            val service = service(linkByUsername = true)
+            val login = service.loginWithOidc(identity("subject", "linked", ADMINS)).shouldBeInstanceOf<OidcLoginResult.Success>().login
+            val profile = HouseholdDao(db)
+                .insertProfile(
+                    createUserObject(1).copy(passwordHash = null, authSource = AuthSource.MANAGED, householdId = user.id),
+                    ContentAccess.All,
+                ).shouldNotBeNull()
+            val viewer = setOf(Permission.ViewCollection)
+            val switched = sessions.create(UserLogin(profile, viewer, ownerPermissions = login.permissions), null).shouldNotBeNull()
+            val watching = sessions.create(UserLogin(profile, viewer, ownerPermissions = viewer), null).shouldNotBeNull()
+
+            // The provider can't take over a profile, whatever name it sends.
+            service.loginWithOidc(identity("other", profile.username)).shouldBeInstanceOf<OidcLoginResult.Denied>()
+            sessions.find(switched).shouldNotBeNull()
+            service.loginWithOidc(identity("subject", "linked", VIEWERS)).shouldBeInstanceOf<OidcLoginResult.Success>()
+
+            sessions.find(switched) shouldBe null
+            sessions.find(watching).shouldNotBeNull()
         }
 
         test("a linked account keeps the administrator permission it has in AnyStream") {

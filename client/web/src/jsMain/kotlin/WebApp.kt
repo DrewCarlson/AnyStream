@@ -66,6 +66,7 @@ import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.HTMLDivElement
+import org.w3c.dom.events.Event
 
 val playerMediaLinkId = MutableStateFlow<MediaLinkId?>(null)
 
@@ -129,6 +130,27 @@ private fun ShareSessionWithImages(client: AnyStreamClient) {
     }
 }
 
+/** Pages keep what they have loaded, so another profile starts with new ones. Also when it was chosen in another tab. */
+@Composable
+private fun StartOverForOtherUsers(
+    client: AnyStreamClient,
+    startOver: () -> Unit,
+) {
+    DisposableEffect(client) {
+        val listener: (Event) -> Unit = { client.user.reloadSession() }
+        window.addEventListener("storage", listener)
+        onDispose { window.removeEventListener("storage", listener) }
+    }
+    LaunchedEffect(client) {
+        var last = client.user.authedUser()?.id
+        client.user.user.map { it?.id }.collect { next ->
+            // After a logout the login leads to a new page.
+            if (last != null && next != null && next != last) startOver()
+            last = next
+        }
+    }
+}
+
 /** Tells the user when a run they started finishes with files that need attention. */
 @Composable
 private fun RunResultToasts(client: AnyStreamClient) {
@@ -158,30 +180,33 @@ private fun RunResultToasts(client: AnyStreamClient) {
     }
 }
 
-fun webApp(appGraph: JsAppGraph) =
-    renderComposable(rootElementId = "root") {
-        Div(
-            attrs = {
-                id("main-panel")
-                classes("d-flex", "flex-column", "h-100", "w-100")
-            },
+fun webApp(
+    appGraph: JsAppGraph,
+    startOver: () -> Unit = { window.location.assign("/home") },
+) = renderComposable(rootElementId = "root") {
+    Div(
+        attrs = {
+            id("main-panel")
+            classes("d-flex", "flex-column", "h-100", "w-100")
+        },
+    ) {
+        val toaster = remember { Toaster() }
+        val imageVersions = remember { MediaImageVersions() }
+        imageVersions.Bind(appGraph.client)
+        ManageNotificationsClient(appGraph.client)
+        ShareSessionWithImages(appGraph.client)
+        StartOverForOtherUsers(appGraph.client, startOver)
+        CompositionLocalProvider(
+            LocalAnyStreamClient provides appGraph.client,
+            LocalMediaImageVersions provides imageVersions,
         ) {
-            val toaster = remember { Toaster() }
-            val imageVersions = remember { MediaImageVersions() }
-            imageVersions.Bind(appGraph.client)
-            ManageNotificationsClient(appGraph.client)
-            ShareSessionWithImages(appGraph.client)
-            CompositionLocalProvider(
-                LocalAnyStreamClient provides appGraph.client,
-                LocalMediaImageVersions provides imageVersions,
-            ) {
-                ToasterContainer(toaster) {
-                    RunResultToasts(appGraph.client)
-                    ContentContainer(appGraph = appGraph)
-                }
+            ToasterContainer(toaster) {
+                RunResultToasts(appGraph.client)
+                ContentContainer(appGraph = appGraph)
             }
         }
     }
+}
 
 @Composable
 private fun ContentContainer(appGraph: JsAppGraph) {

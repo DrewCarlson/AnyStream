@@ -19,6 +19,7 @@ package anystream.ui.launcher
 
 import anystream.models.Episode
 import anystream.models.MetadataId
+import anystream.models.UserId
 import anystream.models.api.HomeResponse
 import anystream.routing.DeepLink
 import anystream.routing.toServerAddress
@@ -107,6 +108,12 @@ internal fun findWatchNextChanges(
     }
     return WatchNextChanges(rows.map(WatchNextRow::rowId) - updated.keys - kept, added, updated)
 }
+
+/** @param publishedFor null for the rows of older versions, which are of the user who is still signed in. */
+internal fun isOfSomeoneElse(
+    publishedFor: String?,
+    userId: UserId?,
+): Boolean = userId == null || (publishedFor != null && publishedFor != userId.value)
 
 /** Links can't name every address that the login accepts. Without one they open on the server in use, like the row. */
 internal fun createResumeLink(

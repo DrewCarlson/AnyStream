@@ -65,12 +65,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.time.Duration.Companion.seconds
 
 private const val LIBRARIES_KEY = "libraries"
+
+/** The id of the user who can see the stored libraries. */
+private const val LIBRARIES_USER_KEY = "libraries_user"
 
 class LibraryApiClient(
     private val core: AnyStreamApiCore,
@@ -83,11 +88,17 @@ class LibraryApiClient(
 
     init {
         core.scope.launch {
-            core.sessionManager.userFlow.collectLatest { user ->
-                if (user == null) {
+            core.sessionManager.userFlow.map { it?.id }.distinctUntilChanged().collectLatest { userId ->
+                val storedUserId = dataStore.read(LIBRARIES_USER_KEY)
+                // Older versions didn't store the user, who is still the same then.
+                if (userId == null || (storedUserId != null && storedUserId != userId.value)) {
                     dataStore.remove(LIBRARIES_KEY)
                     librariesState.value = emptyList()
+                }
+                if (userId == null) {
+                    dataStore.remove(LIBRARIES_USER_KEY)
                 } else {
+                    dataStore.write(LIBRARIES_USER_KEY, userId.value)
                     loadLibraries()
                 }
             }
@@ -199,9 +210,10 @@ class LibraryApiClient(
     }
 
     suspend fun getLibraries(): List<Library> {
+        val userId = core.sessionManager.fetchUser()?.id
         val newList: List<Library> = core.http.get("/api/library").bodyOrThrow()
-        // The user may have logged out while the request was running.
-        if (core.sessionManager.fetchUser() != null) {
+        // The user may have logged out or switched to another one while the request was running.
+        if (userId != null && core.sessionManager.fetchUser()?.id == userId) {
             dataStore.write(LIBRARIES_KEY, json.encodeToString(newList))
             librariesState.value = newList
         }

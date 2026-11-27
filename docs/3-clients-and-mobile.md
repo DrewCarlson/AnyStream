@@ -53,6 +53,39 @@ Open **Settings > Account & users** in the web client, or **Profile > Account** 
 
 Devices that signed in before the server remembered them get their name the next time they are used.
 
+## Household Profiles
+
+People who share an account on one device, like a family with a TV, can each have a profile with their own history,
+positions, watchlist, playlists and limits. Profiles have no password. Everyone in the household can switch between them:
+
+- in the apps with **Profile > Switch profile**
+- in the web client with **Switch profile** in the menu of the user, or in **Settings > Account & users**
+
+The app starts at the home screen of the next person, nothing of the one before stays open. In the web client all tabs of
+the browser change with it.
+
+**Managing profiles**
+
+The user who signs in with a password manages the profiles, up to ten, in the web client under **Settings > Account &
+users**:
+
+- Give each a name and a color, and choose what it can see. A profile never sees more than you do yourself.
+- Set a PIN of 4 to 8 digits for a profile or for yourself. Others need it to switch to that person. After ten wrong
+  PINs they have to wait. You can always change or remove a PIN, so nobody is locked out.
+- Delete a profile with everything it has watched.
+
+Managed profiles can only watch. They can't change other profiles or the server.
+
+!!! important
+
+    If you can manage the server or its libraries, set a PIN for yourself. Without one, nobody can switch back to you
+    from another profile, and you have to log out and sign in with your password.
+
+Your list of devices also shows those that use one of your profiles. When you sign them out, change your password or sign
+out all other devices, the profiles there are signed out as well.
+
+Administrators see profiles below the user who manages them. They can limit, disable and delete them.
+
 ## Links to Titles
 
 **Share** on the page of a movie, show, season or episode gives you a link like `https://media.example.com/media/…`. In
@@ -92,8 +125,8 @@ and the next episodes of your shows, like the home screen. Selecting one plays i
 or leave the app, so something watched on another device appears after the next start.
 
 A title that you remove from the row only returns after you have watched it again. The row belongs to the user who is
-signed in, everyone who uses the TV can see it, and signing out empties it. It needs Android 8 or newer, and not every
-TV has such a row.
+signed in, everyone who uses the TV can see it, and signing out or switching to another profile empties it. What you had
+removed can then return. It needs Android 8 or newer, and not every TV has such a row.
 
 ### Device Pairing
 

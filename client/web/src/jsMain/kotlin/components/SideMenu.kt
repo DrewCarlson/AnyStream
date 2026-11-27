@@ -24,6 +24,7 @@ import anystream.components.activity.rememberActivityPager
 import anystream.libs.PopperElement
 import anystream.libs.popperOptions
 import anystream.models.Permission
+import anystream.models.UserPublic
 import anystream.models.api.ActiveActivityView
 import anystream.models.api.Notification
 import anystream.util.ExternalClickMask
@@ -141,7 +142,8 @@ fun SideMenu() {
         }
 
         ProfileRow(
-            displayName = user?.displayName,
+            user = user,
+            isAdmin = Permission.Global in permissions,
             expanded = expanded,
         )
     }
@@ -451,7 +453,8 @@ private fun formatStorage(bytes: Long): String {
 
 @Composable
 private fun ProfileRow(
-    displayName: String?,
+    user: UserPublic?,
+    isAdmin: Boolean,
     expanded: Boolean,
 ) {
     val client = LocalAnyStreamClient.current
@@ -490,7 +493,7 @@ private fun ProfileRow(
             anchor = scopeElement
             onDispose { anchor = null }
         }
-        Avatar(displayName, size = 32)
+        Avatar(user?.displayName, size = 32, color = user?.avatarColor)
         if (expanded) {
             Div(
                 {
@@ -505,15 +508,17 @@ private fun ProfileRow(
                             fontWeight(600)
                         }
                     },
-                ) { Text(displayName ?: "Guest") }
-                Div(
-                    {
-                        style {
-                            fontSize(11.px)
-                            opacity(0.55)
-                        }
-                    },
-                ) { Text("Owner") }
+                ) { Text(user?.displayName ?: "Guest") }
+                if (isAdmin) {
+                    Div(
+                        {
+                            style {
+                                fontSize(11.px)
+                                opacity(0.55)
+                            }
+                        },
+                    ) { Text("Administrator") }
+                }
             }
             I(
                 {
@@ -584,6 +589,16 @@ private fun ProfileMenu(
                     clickMask?.dispose()
                     clickMask = null
                 }
+            }
+            A(
+                "/settings/profiles",
+                {
+                    classes("nav-link", "fs-6")
+                    navigateOnClick(router, "/settings/profiles", onClose)
+                },
+            ) {
+                I({ classes("bi", "bi-people", "me-2") })
+                Text("Switch profile")
             }
             A(
                 null,

@@ -18,14 +18,18 @@
 package anystream.components
 
 import androidx.compose.runtime.Composable
+import anystream.models.AvatarColor
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Text
+
+internal val AvatarColor.css: String get() = "#" + rgb.toString(16).padStart(6, '0')
 
 @Composable
 fun Avatar(
     displayName: String?,
     size: Int = 32,
+    color: AvatarColor? = null,
 ) {
     val initial = displayName
         ?.trim()
@@ -33,7 +37,10 @@ fun Avatar(
         ?.uppercaseChar()
         ?.toString()
         .orEmpty()
+    val background = color?.css ?: "var(--bs-primary)"
     Div({
+        // The name is next to it.
+        attr("aria-hidden", "true")
         classes("d-flex", "align-items-center", "justify-content-center", "flex-shrink-0")
         style {
             width(size.px)
@@ -46,9 +53,9 @@ fun Avatar(
             property(
                 "background",
                 "radial-gradient(circle at 30% 25%, " +
-                    "color-mix(in oklab, var(--bs-primary) 70%, white) 0%, " +
-                    "var(--bs-primary) 60%, " +
-                    "color-mix(in oklab, var(--bs-primary) 80%, black) 100%)",
+                    "color-mix(in oklab, $background 70%, white) 0%, " +
+                    "$background 60%, " +
+                    "color-mix(in oklab, $background 80%, black) 100%)",
             )
             property(
                 "box-shadow",

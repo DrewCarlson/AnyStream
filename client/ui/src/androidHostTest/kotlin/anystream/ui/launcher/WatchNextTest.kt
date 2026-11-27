@@ -142,6 +142,13 @@ class WatchNextTest {
     }
 
     @Test
+    fun `only the row of the same user stays`() {
+        val user = UserId("user")
+        assertEquals(listOf(false, false, true), listOf("user", null, "other").map { isOfSomeoneElse(it, user) })
+        assertEquals(listOf(true, true), listOf("user", null).map { isOfSomeoneElse(it, null) })
+    }
+
+    @Test
     fun `every address that the login accepts can be resumed`() {
         val id = MetadataId("movie")
         mapOf(

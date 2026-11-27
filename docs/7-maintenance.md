@@ -29,8 +29,9 @@ history, watchlists and playlists. It doesn't contain:
 
 !!! warning
 
-    Backups contain the password hashes of all users and invites that are still valid. Keep them as private as the
-    database itself. They also keep what users have removed from their history since.
+    Backups contain the hashes of all passwords and PINs and the invites that are still valid. Keep them as private as
+    the database itself. PINs are short enough to be found from their hash. Backups also keep what users have removed
+    from their history since.
 
 Backups are in the folder `backups` next to the database, and their names start with its name. They don't help when that disk breaks, so download some of
 them, or copy the folder to another computer regularly. Every file is complete and can be copied at any time.

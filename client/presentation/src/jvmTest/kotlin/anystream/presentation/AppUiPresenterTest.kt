@@ -66,6 +66,7 @@ import anystream.presentation.playlist.PlaylistScreenPresenter
 import anystream.presentation.playlist.PlaylistsScreenPresenter
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.profile.ProfileScreenPresenter
+import anystream.presentation.profile.ProfilesScreenPresenter
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.search.SearchScreenModel.State
 import anystream.presentation.search.SearchScreenPresenter
@@ -453,6 +454,7 @@ internal fun appUiPresenter(
         playlistScreenPresenter = PlaylistScreenPresenter(client),
         playlistsScreenPresenter = PlaylistsScreenPresenter(client),
         profileScreenPresenter = ProfileScreenPresenter(client),
+        profilesScreenPresenter = ProfilesScreenPresenter(client),
         searchScreenPresenter = SearchScreenPresenter(client),
         welcomeScreenPresenter = WelcomeScreenPresenter(),
     )
