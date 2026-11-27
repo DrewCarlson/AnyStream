@@ -25,6 +25,7 @@ import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.util.*
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
@@ -37,6 +38,10 @@ import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.selectOne
+import kotlin.time.Duration
+
+/** Television in Europe is 4% faster than the movies it shows. */
+private const val RUNTIME_TOLERANCE = 0.05
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -101,6 +106,51 @@ class PlaybackStatesDao(
             .map { (state, episodeId) -> state.intoType<PlaybackState>().copy(metadataId = episodeId!!) }
         return states + additional
     }
+
+    /**
+     * Where [userId] continues each of the files, by their ids. Versions of a title with the same edition share the
+     * latest position, others are cut differently and only have their own.
+     *
+     * @param runtimes of the files. Those with an unknown one only have their own position.
+     * @return positions that can be the ones of another file.
+     */
+    suspend fun findByFile(
+        userId: UserId,
+        runtimes: Map<MediaLinkId, Duration?>,
+    ): Map<MediaLinkId, PlaybackState> {
+        val version = MEDIA_LINK.`as`("version")
+        val isSameVersion = version.EDITION
+            .isNotDistinctFrom(MEDIA_LINK.EDITION)
+            .and(version.VERSION_LABEL.isNotDistinctFrom(MEDIA_LINK.VERSION_LABEL))
+            // The same moment is somewhere else in a file with other episodes.
+            .andNotExists(
+                selectOne()
+                    .from(MEDIA_LINK_EPISODE)
+                    .where(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.`in`(version.ID, MEDIA_LINK.ID)),
+            )
+        return db
+            .select(MEDIA_LINK.ID, PLAYBACK_STATE)
+            .from(MEDIA_LINK)
+            .join(version)
+            .on(version.METADATA_ID.eq(MEDIA_LINK.METADATA_ID))
+            .join(PLAYBACK_STATE)
+            .on(PLAYBACK_STATE.MEDIA_LINK_ID.eq(version.ID))
+            .where(
+                MEDIA_LINK.ID.`in`(runtimes.keys),
+                PLAYBACK_STATE.USER_ID.eq(userId),
+                version.MISSING_SINCE.isNull,
+                version.ID.eq(MEDIA_LINK.ID).or(isSameVersion),
+            ).fetchAsync()
+            .await()
+            .map { (fileId, state) -> fileId!! to state.intoType<PlaybackState>() }
+            .filter { (fileId, state) -> state.mediaLinkId == fileId || state.runtime.isAbout(runtimes[fileId]) }
+            .groupBy({ (fileId) -> fileId }) { (_, state) -> state }
+            .mapValues { (_, states) -> states.maxBy(PlaybackState::updatedAt) }
+    }
+
+    /** False for another cut whose name doesn't say so. */
+    private fun Duration.isAbout(runtime: Duration?): Boolean =
+        !isPositive() || (runtime != null && (this - runtime).absoluteValue <= this * RUNTIME_TOLERANCE)
 
     suspend fun fetchById(playbackStateId: PlaybackStateId): PlaybackState? {
         return db

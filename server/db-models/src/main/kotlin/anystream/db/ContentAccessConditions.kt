@@ -46,6 +46,7 @@ fun ContentAccess.allowsTitle(): Condition {
                 .where(
                     file.METADATA_ID.eq(titleId).or(file.ROOT_METADATA_ID.eq(titleId)),
                     file.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS),
+                    file.EXTRA_TYPE.isNull,
                     DIRECTORY.LIBRARY_ID.`in`(ids),
                 ),
         )

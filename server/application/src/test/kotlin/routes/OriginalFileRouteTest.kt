@@ -179,11 +179,13 @@ class OriginalFileRouteTest :
                 every { filePath } returns file.path
                 every { metadataId } returns MetadataId("movie")
                 every { rootMetadataId } returns null
+                every { extraType } returns null
             }
             val queries = mockk<StreamServiceQueries>(relaxed = true) {
                 coEvery { fetchPlaybackState(any(), any()) } returns null
                 coEvery { fetchMediaLink(any(), any()) } returns mediaLink
-                coEvery { fetchMediaLinks(any(), any()) } returns emptyList()
+                coEvery { fetchRelatedFiles(any(), any()) } returns emptyList()
+                coEvery { fetchLatestPosition(any(), any(), any()) } returns null
                 coEvery { fetchTrackPreferences(any()) } returns TrackPreferences()
                 coEvery { fetchTitleTracks(any(), any()) } returns TitleTracks()
             }

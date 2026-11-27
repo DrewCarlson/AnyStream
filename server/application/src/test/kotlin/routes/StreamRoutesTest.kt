@@ -187,17 +187,20 @@ class StreamRoutesTest :
                 every { filePath } returns "/movie.mkv"
                 every { metadataId } returns MetadataId("movie")
                 every { rootMetadataId } returns null
+                every { extraType } returns null
             }
             val queries = mockk<StreamServiceQueries>(relaxed = true) {
                 coEvery { completePlayback(any()) } answers { deletedStates.incrementAndGet() > 0 }
                 coEvery { fetchPlaybackState(any(), any()) } returns state
                 coEvery { fetchMediaLink(any(), any()) } returns mediaLink
                 coEvery { fetchMovieById(any()) } returns null
-                coEvery { fetchMediaLinks(any(), any()) } returns emptyList()
+                coEvery { fetchRelatedFiles(any(), any()) } returns emptyList()
+                coEvery { fetchLatestPosition(any(), any(), any()) } returns null
                 coEvery { fetchTrackPreferences(any()) } returns TrackPreferences()
                 coEvery { fetchTitleTracks(any(), any()) } returns TitleTracks()
                 coEvery { saveTitleTracks(any(), any(), any()) } answers { savedTracks += thirdArg<TitleTracks>() }
                 coEvery { fetchEpisodeById(any()) } returns null
+                coEvery { fetchShowById(any()) } returns null
             }
             val probe = mockk<MediaFileProbe> {
                 coEvery { probeFile(any(), any()) } returns MediaInfo(

@@ -72,7 +72,7 @@ class HomeRoutes(
         val currentlyWatching = watching.currentlyWatching
 
         // Recently Added
-        val recentlyAddedMovies = queries.findRecentlyAddedMovies(20, access)
+        val recentlyAddedMovies = queries.findRecentlyAddedMovies(20, access, userId)
         val recentlyAddedTvShows = queries.findRecentlyAddedTv(20, access)
 
         val watchlist = queries.findWatchlist(userId, access)

@@ -74,7 +74,7 @@ object SupplementaryFileLinker {
             findVideoDirectory(libraryDao, directoryId)?.let { linkDirectory(libraryDao, mediaLinkDao, it) }
             return
         }
-        val anyMatched = videos.any { it.metadataId != null }
+        val anyMatched = videos.any { it.metadataId != null || it.rootMetadataId != null }
         val nested = findSubtitleDirectories(libraryDao, directoryId)
             .flatMap { mediaLinkDao.findByDirectoryId(it.id) }
             .filter { it.descriptor == Descriptor.SUBTITLE }
@@ -137,18 +137,20 @@ object SupplementaryFileLinker {
             videos.find { stemOf(it.filename).equals(directories.last(), ignoreCase = true) }?.let { return it }
         }
 
-        val videoEpisodes = videos.associateWith(::episodeOf)
+        // Files of extras are named after them.
+        val titleVideos = videos.filter { it.extraType == null }.ifEmpty { videos }
+        val videoEpisodes = titleVideos.associateWith(::episodeOf)
         val episode = episodeOf(file)?.takeIf { named ->
             // Names like "02_English.srt" only count subtitles, unless the videos are named like that too.
             named.absoluteNumber == null ||
                 videoEpisodes.values.any { it != null && (it.absoluteNumber != null || it.isSameAs(named)) }
         }
         val candidates = if (episode == null) {
-            videos
+            titleVideos
         } else {
             // Never fall back to a video of another episode, e.g. for a subtitle left behind by a deleted one.
-            videos.filter { videoEpisodes[it]?.isSameAs(episode) == true }.ifEmpty {
-                videos.takeIf { videoEpisodes.values.all { it == null } }.orEmpty()
+            titleVideos.filter { videoEpisodes[it]?.isSameAs(episode) == true }.ifEmpty {
+                titleVideos.takeIf { videoEpisodes.values.all { it == null } }.orEmpty()
             }
         }
         return candidates.firstOrNull()?.takeIf { first -> candidates.all { it.metadataId == first.metadataId } }

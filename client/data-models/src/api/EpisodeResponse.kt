@@ -53,6 +53,11 @@ class EpisodeResponse(
     val fileEpisodes: List<Episode> = emptyList(),
     /** Of the user who asked, for every title in this response. Empty for older servers. */
     val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
+    /**
+     * Where the user who asked continues each of the files, which can be the position in another version of the same cut.
+     * Null for older servers.
+     */
+    val filePositions: Map<MediaLinkId, PlaybackState>? = null,
 ) : MediaLookupResponse {
     override val title: String = episode.name
 

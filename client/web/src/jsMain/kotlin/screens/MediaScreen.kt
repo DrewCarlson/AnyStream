@@ -125,14 +125,17 @@ private fun MediaDetailsPage(
     val onWatchedChange = { markedId: MetadataId, title: String, isWatched: Boolean ->
         states.setWatched(markedId, title, isWatched, affectedByMark(markedId, response, season))
     }
-    val play = response.toPlayModel(marked = states.changed)
+    var selectedFile by remember { mutableStateOf<MediaLinkId?>(null) }
+    val play = response.toPlayModel(selectedFile, states.changed)
     val hasEpisodes = response is TvShowResponse || season != null
-    val tabs = listOfNotNull(if (hasEpisodes) "Episodes" else null, PEOPLE, "Files")
-    var tab by remember { mutableStateOf(tabs.first()) }
+    val tabs = listOfNotNull("Episodes".takeIf { hasEpisodes }, EXTRAS.takeIf { details.bonusFiles.isNotEmpty() }, PEOPLE, "Files")
+    var chosenTab by remember { mutableStateOf(tabs.first()) }
+    // The extras can be gone.
+    val tab = chosenTab.takeIf(tabs::contains) ?: tabs.first()
     var panel by remember { mutableStateOf<HTMLElement?>(null) }
 
     fun openFiles() {
-        tab = "Files"
+        chosenTab = "Files"
         panel?.scrollIntoView()
     }
     val filesResponse = if (hasEpisodes) season else response
@@ -147,6 +150,7 @@ private fun MediaDetailsPage(
         MediaHero(
             details = details,
             play = play,
+            onSelectFile = { selectedFile = it },
             isWatched = states[id]?.isWatched == true,
             onWatchedChange = { onWatchedChange(id, details.title, it) },
             isInWatchlist = model.isInWatchlist,
@@ -180,7 +184,7 @@ private fun MediaDetailsPage(
                             attr("aria-selected", (tab == label).toString())
                             attr("aria-controls", "media-panel")
                             attr("tabindex", if (tab == label) "0" else "-1")
-                            onClick { tab = label }
+                            onClick { chosenTab = label }
                             onKeyDown { event ->
                                 val target = when (event.key) {
                                     "ArrowRight" -> (index + 1) % tabs.size
@@ -191,7 +195,7 @@ private fun MediaDetailsPage(
                                 }
                                 target?.let {
                                     event.preventDefault()
-                                    tab = tabs[it]
+                                    chosenTab = tabs[it]
                                     (kotlinx.browser.document.getElementById("media-tab-$it") as? HTMLElement)?.focus()
                                 }
                             }
@@ -232,6 +236,8 @@ private fun MediaDetailsPage(
                     when (tab) {
                         PEOPLE -> MediaPeople(details)
 
+                        EXTRAS -> MediaBonusFiles(details.bonusFiles)
+
                         else -> when {
                             seasonFailed -> Div({
                                 classes("as-media-empty")
@@ -262,6 +268,7 @@ private fun MediaDetailsPage(
 }
 
 private const val PEOPLE = "Cast & crew"
+private const val EXTRAS = "Extras"
 
 @Composable
 private fun SeasonSummary(

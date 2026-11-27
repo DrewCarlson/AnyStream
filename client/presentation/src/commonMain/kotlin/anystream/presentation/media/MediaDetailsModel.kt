@@ -18,6 +18,7 @@
 package anystream.presentation.media
 
 import anystream.models.AudioTrack
+import anystream.models.BonusFile
 import anystream.models.CastCredit
 import anystream.models.CreditJob
 import anystream.models.CrewCredit
@@ -75,6 +76,8 @@ data class MediaDetailsModel(
     val information: List<Pair<String, String>> = emptyList(),
     /** What can be played, only for movies and episodes. */
     val files: List<FileModel> = emptyList(),
+    /** Trailers and the like in the library, only for movies and shows. */
+    val bonusFiles: List<BonusFile> = emptyList(),
 )
 
 data class RatingModel(
@@ -109,9 +112,24 @@ data class FileModel(
     val video: List<String>,
     val audio: List<String>,
     val subtitles: List<String>,
+    /** Like "Director's Cut", null when the name of the file doesn't tell. */
+    val edition: String? = null,
 ) {
     val label: String get() = summary.ifEmpty { name }
+
+    /** Also tells files of different editions apart. */
+    val fullLabel: String get() = listOfNotNull(edition, label).joinToString(" · ")
 }
+
+/** What files are called whose edition isn't known, next to others. */
+const val STANDARD_EDITION = "Standard"
+
+/** The label of a bonus file below its title, like "Interview · 12 min". */
+val BonusFile.summary: String
+    get() = listOfNotNull(
+        type?.label?.takeUnless { it == title },
+        runtime?.let { it.asFriendlyString().ifBlank { "Less than a minute" } },
+    ).joinToString(" · ")
 
 private const val TMDB = "TMDB"
 
@@ -145,6 +163,7 @@ fun MediaLookupResponse.toDetails(): MediaDetailsModel =
                     "Studio" to companies.joinToString { it.name },
                 ),
                 files = files(),
+                bonusFiles = bonusFiles,
             )
         }
 
@@ -183,6 +202,7 @@ fun MediaLookupResponse.toDetails(): MediaDetailsModel =
                     "Network" to extras.network,
                     "Studio" to companies.joinToString { it.name },
                 ),
+                bonusFiles = bonusFiles,
             )
         }
 
@@ -350,6 +370,7 @@ private fun MediaLookupResponse.files(): List<FileModel> =
             id = link.id,
             name = link.filename,
             summary = listOfNotNull(
+                link.versionLabel,
                 mainVideo?.resolutionLabel(),
                 mainVideo?.codecName?.uppercase(),
                 link.sizeBytes?.toSizeString(),
@@ -361,6 +382,7 @@ private fun MediaLookupResponse.files(): List<FileModel> =
             subtitles = streams.filter { it.type == StreamEncodingType.SUBTITLE }.map { stream ->
                 SubtitleTrack(stream.id.value, stream.codecName, stream.language, stream.title).label
             },
+            edition = link.edition,
         )
     }
 

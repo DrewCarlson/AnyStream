@@ -41,15 +41,19 @@ import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.decodeJobPayload
 import anystream.library.jobs.encode
+import anystream.media.file.ExtraClassifier
 import anystream.media.file.MovieFileNameParser
 import anystream.media.file.ParsedFileNameResult
 import anystream.media.file.ParsedFileNameResult.Tv.EpisodeFile
 import anystream.media.file.ReleaseName
 import anystream.media.file.TvFileNameParser
+import anystream.media.file.normalizedTitle
+import anystream.media.processor.SupplementaryFileLinker
 import anystream.media.scanner.MediaFileScanner
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
+import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.DirectoryId
 import anystream.models.ItemChangeKind
@@ -70,8 +74,11 @@ import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.slf4j.LoggerFactory
 import java.nio.file.FileSystem
+import kotlin.io.path.nameWithoutExtension
 
 /**
  * `IDENTIFY` stage worker. Resolves a [MediaLink] to a metadata row and
@@ -95,6 +102,10 @@ class Identifier(
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val movieParser = MovieFileNameParser()
+    private val extraLocator = ExtraLocator(libraryDao, mediaLinkDao, fs)
+
+    /** The titles around an extra don't change while it is linked. */
+    private val extrasLock = Mutex()
     private val showLocator = ShowLocator(libraryDao, mediaLinkDao, metadataDao, fs, TvFileNameParser())
 
     override val stage: Stage = Stage.IDENTIFY
@@ -138,8 +149,13 @@ class Identifier(
                 return matchFailed(link, ProblemCode.WRONG_MEDIA_TYPE, "Selected match has the wrong media type")
             }
             val episode = if (link.mediaKind == MediaKind.TV) {
-                chooseEpisode(link, remote.extras as? RemoteIdExtras.TvShowExtras)
-                    ?: return matchFailed(link, ProblemCode.NEEDS_EPISODE, "Choose a season and episode for this file")
+                val chosenEpisode = chooseEpisode(link, remote.extras as? RemoteIdExtras.TvShowExtras)
+                if (chosenEpisode == null &&
+                    link.extraType == null
+                ) {
+                    return matchFailed(link, ProblemCode.NEEDS_EPISODE, "Choose a season and episode for this file")
+                }
+                chosenEpisode
             } else {
                 null
             }
@@ -160,6 +176,8 @@ class Identifier(
         }
 
         val resume = jobRow.payload.decodeJobPayload<JobPayload.Identify>()
+
+        if (link.extraType != null && resume?.force != true) return identifyExtra(link, rootJobId, scope, trigger)
 
         // Only a manual match or a rename changes an existing link. When a later stage
         // failed, that stage is all that has to run again.
@@ -184,6 +202,59 @@ class Identifier(
         }
         val isRenamedMeanwhile = resume?.force != true && mediaLinkDao.findById(link.id)?.filePath != link.filePath
         return if (isRenamedMeanwhile) WorkerOutcome.Success(JobResult.None) else outcome
+    }
+
+    /** Extras are never looked up, they belong to the title of the files around them. */
+    private suspend fun identifyExtra(
+        link: MediaLink,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ): WorkerOutcome<JobResult> =
+        extrasLock.withLock {
+            // It can have been linked meanwhile.
+            val current = mediaLinkDao.findById(link.id)?.takeIf { it.extraType != null } ?: return WorkerOutcome.Success(JobResult.None)
+            val titleId = current.rootMetadataId ?: extraLocator.findTitle(current)
+            if (titleId == null) {
+                // It is linked together with the first of these files.
+                mediaLinkDao.setLifecycleState(current.id, LifecycleState.SCANNED, current.filePath)
+                return WorkerOutcome.Success(JobResult.None)
+            }
+            if (current.rootMetadataId != null && current.lifecycleState in IDENTIFIED_LIFECYCLE_STATES) {
+                return WorkerOutcome.Success(JobResult.None)
+            }
+            linkExtra(current, titleId, rootJobId, scope, trigger)
+        }
+
+    /** Only called with the [extrasLock]. */
+    private suspend fun linkExtra(
+        link: MediaLink,
+        titleId: MetadataId,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+        manual: Boolean = false,
+    ): WorkerOutcome<JobResult> {
+        val isUpdated = mediaLinkDao.updateMetadataIds(
+            listOf(
+                MediaLinkMetadataUpdate(
+                    mediaLinkId = link.id,
+                    rootMetadataId = titleId,
+                    filePath = link.filePath.takeUnless { manual },
+                    isChosen = manual,
+                ),
+            ),
+        )
+        if (!isUpdated) return WorkerOutcome.Success(JobResult.None)
+        mediaLinkDao.setLifecycleState(link.id, LifecycleState.MATCHED, link.filePath.takeUnless { manual })
+        submit(Stage.ANALYZE, link, rootJobId, scope, trigger)
+        lifecycle.emit(LifecycleEvent.Identified(link.id, titleId))
+        val kind = when {
+            manual -> ItemChangeKind.MANUALLY_MATCHED
+            link.rootMetadataId == null -> ItemChangeKind.MATCHED
+            else -> null
+        }
+        return WorkerOutcome.Success(JobResult(change = kind?.let { ItemChange(it, matchTitle(listOf(titleId), titleId)) }))
     }
 
     private suspend fun identifyByName(
@@ -460,6 +531,15 @@ class Identifier(
         link: MediaLink,
         chosen: RemoteIdExtras.TvShowExtras?,
     ): EpisodeFile? {
+        // The name of an extra can contain its episode.
+        val isExtra = link.filePath?.let(fs::getPath)?.let { file ->
+            if (chosen?.seasonNumber == null) {
+                ExtraClassifier.isNamedAsExtra(file, link.mediaKind)
+            } else {
+                ExtraClassifier.isTrailer(file, link.mediaKind)
+            }
+        }
+        if (isExtra == true) return null
         val named = link.filePath?.let { path ->
             libraryDao.fetchDirectory(link.directoryId)?.let { showLocator.parseEpisode(it, fs.getPath(path)) }
         }
@@ -515,6 +595,9 @@ class Identifier(
         if (episode != null) {
             return linkEpisodesOrFail(link, rootRecord, episode, rootJobId, scope, trigger, resume.force, resume.uncertain)
         }
+        if (link.extraType != null && !isMovie(link, rootRecord)) {
+            return extrasLock.withLock { linkExtra(link, rootRecord.id, rootJobId, scope, trigger, manual = true) }
+        }
         return linkAndAnalyze(
             link,
             targetIds = listOf(rootRecord.id),
@@ -525,6 +608,22 @@ class Identifier(
             manual = resume.force,
             uncertain = resume.uncertain,
         )
+    }
+
+    /** Whether the user chose [movie] for a file that looks like an extra because it is the movie, not one of its extras. */
+    private suspend fun isMovie(
+        link: MediaLink,
+        movie: Metadata,
+    ): Boolean {
+        val file = fs.getPath(link.filePath ?: return false)
+        if (link.mediaKind != MediaKind.MOVIE || ExtraClassifier.isTrailer(file, link.mediaKind)) return false
+        if (file.nameWithoutExtension.normalizedTitle() == movie.title.orEmpty().normalizedTitle()) return true
+        // Another version can be next to it, but the movie of an extra is outside of the folder with extras.
+        val isNamedAsExtra = ExtraClassifier.isNamedAsExtra(file, link.mediaKind)
+        return mediaLinkDao.findByMetadataId(movie.id, ContentAccess.All).none {
+            it.id != link.id && it.descriptor.isMediaFileLink() &&
+                (isNamedAsExtra || it.filePath?.let(fs::getPath)?.parent != file.parent)
+        }
     }
 
     private suspend fun unmatched(link: MediaLink): WorkerOutcome<JobResult> {
@@ -602,19 +701,21 @@ class Identifier(
             link.metadataId != targetId || mediaLinkDao.findAdditionalEpisodeIds(link.id) != additionalIds -> ItemChangeKind.MATCH_CHANGED
             else -> null
         }
-        val isUpdated = mediaLinkDao.updateMetadataIds(
-            MediaLinkMetadataUpdate(
-                mediaLinkId = link.id,
-                metadataId = targetId,
-                rootMetadataId = rootId,
-                additionalEpisodeIds = additionalIds,
-                filePath = link.filePath.takeUnless { manual },
-            ),
+        val update = MediaLinkMetadataUpdate(
+            mediaLinkId = link.id,
+            metadataId = targetId,
+            rootMetadataId = rootId,
+            additionalEpisodeIds = additionalIds,
+            filePath = link.filePath.takeUnless { manual },
+            isChosen = manual,
         )
+        // It can have been an extra until now.
+        val isUpdated = extrasLock.withLock { mediaLinkDao.updateMetadataIds(update) }
         // The title was found for another name.
         if (!isUpdated) return WorkerOutcome.Success(JobResult.None)
         // The file can be a better version of one that was deleted.
         scanner.movePositionsOfMissing(targetId)
+        linkExtrasOf(link, rootId, rootJobId, scope, trigger)
         if (manual || !link.isRenamed) {
             mediaLinkDao.setLifecycleState(link.id, LifecycleState.MATCHED, link.filePath.takeUnless { manual })
             submit(Stage.ANALYZE, link, rootJobId, scope, trigger)
@@ -630,6 +731,25 @@ class Identifier(
                 problem = JobProblem(ProblemCode.UNCERTAIN_MATCH, title, target = UNCERTAIN_TARGET).takeIf { uncertain && !manual },
             ),
         )
+    }
+
+    /** Links the extras around [link], which has the title [titleId] now. */
+    private suspend fun linkExtrasOf(
+        link: MediaLink,
+        titleId: MetadataId,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ) = extrasLock.withLock {
+        extraLocator.findExtrasToLink(link, titleId).forEach { (extra, extraTitleId) ->
+            if (extra.rootMetadataId == null && extraTitleId != null) {
+                linkExtra(extra, extraTitleId, rootJobId, scope, trigger)
+            } else {
+                mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(extra.id, rootMetadataId = extraTitleId))
+                if (extraTitleId == null) mediaLinkDao.setLifecycleState(extra.id, LifecycleState.SCANNED)
+                SupplementaryFileLinker.linkDirectory(libraryDao, mediaLinkDao, extra.directoryId)
+            }
+        }
     }
 
     private suspend fun submit(
@@ -694,7 +814,7 @@ class Identifier(
             ?: return WorkerOutcome.Failure.NoLibraryForTarget
         val children = mediaLinkDao
             .findByBasePath(directory.filePath)
-            .filter { it.metadataId == null || it.renamedAt != null }
+            .filter { (it.metadataId == null && (it.extraType == null || it.rootMetadataId == null)) || it.renamedAt != null }
         children.forEach { link ->
             queue.submit(
                 NewJobRow(

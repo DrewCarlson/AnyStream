@@ -117,11 +117,15 @@ class TvFileNameParser : FileNameParser {
     /** Null when [name] isn't the one of an episode file. */
     internal fun textBeforeFileEpisode(name: String): String? = findInFile(name)?.let { name.take(it.start) }
 
+    /** Null when [name] isn't the one of an episode file. */
+    internal fun textBehindFileEpisode(name: String): String? = findInFile(name)?.let { name.drop(it.end) }
+
     /** Null when [name] doesn't have a season or date. */
     internal fun textBeforeEpisode(name: String): String? = findEpisode(name)?.let { name.take(it.start) }
 
     private class Match(
         val start: Int,
+        val end: Int,
         val episode: EpisodeFile,
     )
 
@@ -148,14 +152,14 @@ class TvFileNameParser : FileNameParser {
 
             else -> named.last().groupValues[2].toInt()
         }
-        return Match(range.first, EpisodeFile(season, first.toInt(), last?.takeIf { isRange(first.toInt(), it) }))
+        return Match(range.first, range.last + 1, EpisodeFile(season, first.toInt(), last?.takeIf { isRange(first.toInt(), it) }))
     }
 
     private fun findDate(name: String): Match? =
         DATE.findAll(name).firstNotNullOfOrNull { match ->
             val (year, _, month, day) = match.destructured
             val date = runCatching { LocalDate(year.toInt(), month.toInt(), day.toInt()) }.getOrNull()
-            date?.let { Match(match.range.first, EpisodeFile(airDate = it)) }
+            date?.let { Match(match.range.first, match.range.last + 1, EpisodeFile(airDate = it)) }
         }
 
     private fun findNumber(name: String): Match? {
@@ -175,7 +179,7 @@ class TvFileNameParser : FileNameParser {
         if (OTHER_NUMBERED.containsMatchIn(text.take(match.groups[1]!!.range.first))) return null
         val first = match.groupValues[1]
         val last = readLast(first, match.groupValues[2])?.takeIf { isRange(first.toInt(), it) }
-        return Match(match.range.first, EpisodeFile(absoluteNumber = first.toInt(), lastEpisodeNumber = last))
+        return Match(match.range.first, match.range.last + 1, EpisodeFile(absoluteNumber = first.toInt(), lastEpisodeNumber = last))
     }
 
     /** The end of "01-02-03". Numbers that don't go on from there are something else. */
@@ -202,4 +206,31 @@ class TvFileNameParser : FileNameParser {
     ): Boolean = last in first + 1..<first + MAX_EPISODES
 
     private fun isYear(number: String): Boolean = number.length == 4 && number.toInt().isReleaseYear()
+}
+
+/** The folders of a file below [root], the closest one first. */
+internal fun Path.foldersBelow(root: Path): List<Path> = generateSequence(parent) { it.parent }.takeWhile { it != root }.toList()
+
+/** Which episode the [file] is, going by its name and the season of its [folders]. */
+internal fun TvFileNameParser.parseEpisode(
+    file: Path,
+    folders: List<Path>,
+): EpisodeFile? {
+    val name = file.nameWithoutExtension
+    val episode = parseFile(name) ?: return null
+    val number = episode.absoluteNumber ?: return episode
+    val title = parseShowName(textBeforeFileEpisode(name).orEmpty()).title.normalizedTitle()
+    for (folder in folders) {
+        val folderName = folder.name
+        // The folder of this episode only.
+        if (parseFile(folderName)?.absoluteNumber == number) continue
+        val isTopFolder = folder == folders.last()
+        val hasTitle = title.isNotEmpty() && parseShowName(folderName).title.normalizedTitle() == title
+        if (!hasTitle && !isTopFolder && extrasFolderType(folderName) != null) return null
+        // There are shows called "24" and "86".
+        val label = folderLabel(folderName, season = null).takeUnless { isTopFolder && withoutTags(folderName).toIntOrNull() != null }
+        if (hasTitle || label == null) return episode.copy(seasonNumber = seasonBehindTitle(folderName))
+        if (label.season != null) return episode.copy(seasonNumber = label.season)
+    }
+    return episode
 }

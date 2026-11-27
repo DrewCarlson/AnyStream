@@ -28,34 +28,37 @@ import kotlin.time.Instant
 /** Specials (season 0) come last. */
 internal val EPISODE_ORDER: Comparator<Episode> = compareBy({ it.seasonNumber == 0 }, Episode::seasonNumber, Episode::number)
 
-/** Files that failed or are still being processed are only a last resort. */
-internal fun List<MediaLink>.preferReady(): List<MediaLink> {
-    return sortedByDescending { it.lifecycleState == null || it.lifecycleState == "READY" }
-}
-
 private fun Episode.toUpNext(
     files: List<MediaLink>,
     state: PlaybackState?,
 ): UpNext {
-    val resumed = files.firstOrNull { it.id == state?.mediaLinkId }
-    return UpNext(this, (resumed ?: files.first()).id, state.takeIf { resumed != null })
+    val file = files.first()
+    return UpNext(this, file.id, state?.takeIf { it.mediaLinkId == file.id })
 }
 
 private fun List<PlaybackState>.latestByEpisode(): Map<MetadataId, PlaybackState> =
     groupBy(PlaybackState::metadataId).mapValues { (_, states) -> states.maxBy { it.updatedAt } }
 
-/** The first of [episodes] that has a file. */
+/**
+ * The first of [episodes] that has a file.
+ *
+ * @param mediaLinks in the order of [anystream.db.MediaLinkDao.inPlayingOrder].
+ */
 internal fun findPlayable(
     episodes: List<Episode>,
     mediaLinks: List<MediaLink>,
     playbackStates: List<PlaybackState>,
 ): UpNext? {
-    val links = mediaLinks.preferReady().groupBy(MediaLink::metadataId)
+    val links = mediaLinks.groupBy(MediaLink::metadataId)
     val episode = episodes.firstOrNull { it.id in links } ?: return null
     return episode.toUpNext(links.getValue(episode.id), playbackStates.latestByEpisode()[episode.id])
 }
 
-/** What to play in the season [seasonId], or in the whole show, after what was watched last. */
+/**
+ * What to play in the season [seasonId], or in the whole show, after what was watched last.
+ *
+ * @param mediaLinks in the order of [anystream.db.MediaLinkDao.inPlayingOrder].
+ */
 internal fun findUpNext(
     episodes: List<Episode>,
     mediaLinks: List<MediaLink>,
@@ -63,7 +66,7 @@ internal fun findUpNext(
     watchedAt: Map<MetadataId, Instant>,
     seasonId: MetadataId? = null,
 ): UpNext? {
-    val links = mediaLinks.preferReady().groupBy(MediaLink::metadataId)
+    val links = mediaLinks.groupBy(MediaLink::metadataId)
     val playable = episodes.sortedWith(EPISODE_ORDER).filter { it.id in links }
     val candidates = if (seasonId == null) playable else playable.filter { it.seasonId == seasonId }
 

@@ -17,7 +17,10 @@
  */
 package anystream.models.api
 
+import anystream.models.BonusFile
+import anystream.models.MediaItem
 import anystream.models.MediaLink
+import anystream.models.toMediaItem
 import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.Serializable
 
@@ -26,4 +29,26 @@ import kotlinx.serialization.Serializable
 class MediaLinkResponse(
     val mediaLink: MediaLink,
     val metadata: MediaLookupResponse?,
+    /** For a bonus file, then [metadata] is the movie or show it belongs to. */
+    val bonusFile: BonusFile? = null,
 )
+
+/** What a player calls the file, null when it isn't known. */
+fun MediaLinkResponse.toPlayedItem(): MediaItem? {
+    val item = when (metadata) {
+        is MovieResponse -> metadata.toMediaItem()
+        is EpisodeResponse -> metadata.toMediaItem(concise = true)
+        is TvShowResponse -> metadata.toMediaItem()
+        else -> null
+    }
+    if (item == null || bonusFile == null) return item
+    return MediaItem(
+        mediaId = item.mediaId,
+        contentTitle = item.contentTitle,
+        subtitle1 = bonusFile.title,
+        overview = "",
+        releaseDate = null,
+        mediaLinks = emptyList(),
+        mediaType = item.mediaType,
+    )
+}

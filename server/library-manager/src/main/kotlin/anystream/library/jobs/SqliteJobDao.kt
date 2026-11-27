@@ -874,13 +874,13 @@ class SqliteJobDao(
                 MEDIA_LINK.FILE_PATH,
                 MEDIA_LINK.LIFECYCLE_STATE,
                 MEDIA_LINK.LIFECYCLE_UPDATED_AT,
-                MEDIA_LINK.METADATA_ID,
+                METADATA.ID,
                 METADATA.TITLE,
                 DIRECTORY.LIBRARY_ID,
                 itemProcessing().`as`("processing"),
             ).from(MEDIA_LINK)
             .leftJoin(METADATA)
-            .on(METADATA.ID.eq(MEDIA_LINK.METADATA_ID))
+            .on(METADATA.ID.eq(DSL.coalesce(MEDIA_LINK.METADATA_ID, MEDIA_LINK.ROOT_METADATA_ID)))
             .leftJoin(DIRECTORY)
             .on(DIRECTORY.ID.eq(MEDIA_LINK.DIRECTORY_ID))
             .where(condition)

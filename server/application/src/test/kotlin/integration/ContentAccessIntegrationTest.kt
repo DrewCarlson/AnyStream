@@ -366,7 +366,9 @@ private suspend fun IntegrationTestScope.addContent(): Content {
     val byLibrary = library.addMovie("hidden-by-library", hasFile = false, minAge = 0)
     val hiddenCopies = listOf(byLibrary, visible).map { library.addFile(it, directory = otherLibrary) }
     val double = library.addFile(listOf(MetadataId("hidden-show-s1e1"), MetadataId("hidden-show-s1e2")), hiddenShow)
-    val hiddenFiles = hiddenCopies + double +
+    val visibleExtras = listOf("visible", "visible-show").map { library.addExtra(MetadataId(it)) }
+    val hiddenExtras = listOf(byAge, hiddenShow).map { library.addExtra(it) }
+    val hiddenFiles = hiddenCopies + double + hiddenExtras +
         files("hidden-by-age", "hidden-unrated", "hidden-show-s1e2", "hidden-show-s1e3")
 
     listOf("visible", "hidden-by-age", "hidden-by-library", "visible-show", "hidden-show").forEach { id ->
@@ -426,7 +428,7 @@ private suspend fun IntegrationTestScope.addContent(): Content {
                 showLibrary.value,
                 person.value,
             ) +
-                visibleFiles.map { it.value },
+                (visibleFiles + visibleExtras).map { it.value },
     )
 }
 

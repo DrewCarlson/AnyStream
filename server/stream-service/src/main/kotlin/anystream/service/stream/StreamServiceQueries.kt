@@ -29,6 +29,8 @@ interface StreamServiceQueries {
 
     suspend fun fetchEpisodeById(id: MetadataId): Pair<Episode, TvShow>?
 
+    suspend fun fetchShowById(id: MetadataId): TvShow?
+
     /** What applies to a user who signed in with [permissions]. */
     suspend fun fetchAccess(
         userId: UserId,
@@ -43,9 +45,9 @@ interface StreamServiceQueries {
     /** The movie or episodes in a file. */
     suspend fun fetchTitleIds(mediaLinkId: MediaLinkId): List<MetadataId>
 
-    /** All files of a movie or episode that the user can see. */
-    suspend fun fetchMediaLinks(
-        metadataId: MetadataId,
+    /** The other files of the same movie or episode that the user can see, and of the same title for extras. */
+    suspend fun fetchRelatedFiles(
+        mediaLink: MediaLink,
         access: ContentAccess,
     ): List<MediaLink>
 
@@ -75,6 +77,13 @@ interface StreamServiceQueries {
     suspend fun fetchPlaybackState(
         mediaLinkId: MediaLinkId,
         userId: UserId,
+    ): PlaybackState?
+
+    /** The latest position in the file or another version of the same cut, see [anystream.db.PlaybackStatesDao.findByFile]. */
+    suspend fun fetchLatestPosition(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+        runtime: Duration,
     ): PlaybackState?
 
     /** Of all users. */

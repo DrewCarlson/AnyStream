@@ -61,6 +61,7 @@ import anystream.presentation.media.MediaDetailsModel
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.PlayModel
 import anystream.presentation.media.RatingModel
+import anystream.presentation.media.STANDARD_EDITION
 import anystream.ui.components.PosterCard
 import anystream.ui.components.PosterCardWidth
 import anystream.ui.components.WatchedProgress
@@ -375,7 +376,7 @@ private fun FileMenu(
             modifier = Modifier.keepsFocus().semantics { stateDescription = "Choose the version to play" },
         ) {
             Text(
-                text = files.firstOrNull { it.id == selected }?.label.orEmpty(),
+                text = files.firstOrNull { it.id == selected }?.fullLabel.orEmpty(),
                 color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -384,31 +385,52 @@ private fun FileMenu(
             Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = Color.White)
         }
         DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }, containerColor = CardColor) {
-            files.forEach { file ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .selectable(selected = file.id == selected, role = Role.RadioButton) {
-                            isOpen = false
-                            onSelectFile(file.id)
-                        }.padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = file.id == selected, onClick = null)
-                    Column(Modifier.widthIn(max = 280.dp)) {
-                        Text(file.label, style = MaterialTheme.typography.titleMedium)
-                        if (file.label != file.name) {
-                            Text(
-                                text = file.name,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = SecondaryTextColor,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+            val editions = files.groupBy(FileModel::edition)
+            editions.forEach { (edition, versions) ->
+                if (editions.size > 1) {
+                    Text(
+                        text = edition ?: STANDARD_EDITION,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = SecondaryTextColor,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() },
+                    )
+                }
+                versions.forEach { file ->
+                    FileOption(file, isSelected = file.id == selected) {
+                        isOpen = false
+                        onSelectFile(file.id)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileOption(
+    file: FileModel,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onSelect)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = isSelected, onClick = null)
+        Column(Modifier.widthIn(max = 280.dp)) {
+            Text(file.label, style = MaterialTheme.typography.titleMedium)
+            if (file.label != file.name) {
+                Text(
+                    text = file.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SecondaryTextColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

@@ -104,8 +104,7 @@ class WatchingQueries(
             movie?.let { state.id to it.toMovieModel() }
         }
         val episodes = watching.mapNotNull { state -> episodeAndShow(state.metadataId)?.let { state.id to it } }
-        val nextLinks = if (nextEpisodeIds.isEmpty()) emptyList() else mediaLinkDao.findByMetadataIds(nextEpisodeIds, access)
-        val playableLinks = nextLinks.filter { it.descriptor.isMediaFileLink() }
+        val playableLinks = mediaLinkDao.findFilesToPlay(nextEpisodeIds, access, userId)
         return Watching(
             currentlyWatching = CurrentlyWatching(
                 playbackStates = watching,

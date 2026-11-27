@@ -17,6 +17,7 @@
  */
 package anystream.models.api
 
+import anystream.models.BonusFile
 import anystream.models.CastCredit
 import anystream.models.CrewCredit
 import anystream.models.Genre
@@ -51,6 +52,13 @@ class MovieResponse(
     val libraryId: LibraryId? = null,
     /** Whether the user who asked wants to watch it, null for older servers. */
     val inWatchlist: Boolean? = null,
+    /** Trailers, deleted scenes and the like, which aren't in [mediaLinks]. */
+    val bonusFiles: List<BonusFile> = emptyList(),
+    /**
+     * Where the user who asked continues each of the files, which can be the position in another version of the same cut.
+     * Null for older servers.
+     */
+    val filePositions: Map<MediaLinkId, PlaybackState>? = null,
 ) : MediaLookupResponse {
     override val title: String = movie.title
 }

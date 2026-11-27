@@ -24,6 +24,7 @@ import anystream.components.LinkedText
 import anystream.models.*
 import anystream.models.api.*
 import anystream.playerMediaLinkId
+import anystream.presentation.media.summary
 import anystream.util.formatReleaseDate
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLElement
@@ -148,6 +149,29 @@ private fun StreamEncoding.trackLabel(): String =
     }
 
 private fun megabits(bitRate: Int) = "${(bitRate / 100_000.0).toInt() / 10.0} Mbps"
+
+/** Trailers, interviews and the like, which are played from here. */
+@Composable
+internal fun MediaBonusFiles(files: List<BonusFile>) {
+    Ul({ classes("as-media-extras") }) {
+        files.forEach { file ->
+            Li {
+                Button({
+                    classes("as-media-extra")
+                    onClick { playerMediaLinkId.value = file.mediaLinkId }
+                }) {
+                    MediaIcon("play-circle")
+                    Span {
+                        B { Text(file.title) }
+                        // The space keeps screen readers from joining the words.
+                        Text(" ")
+                        Span({ classes("as-media-muted") }) { Text(file.summary) }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun MediaFiles(

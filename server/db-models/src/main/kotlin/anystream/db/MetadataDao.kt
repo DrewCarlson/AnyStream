@@ -76,6 +76,7 @@ internal fun playableTitleIds(
         .from(MEDIA_LINK)
         .where(
             MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS),
+            MEDIA_LINK.EXTRA_TYPE.isNull,
             isPresent(),
             access.allowsFile(),
             if (libraryId == null) noCondition() else MEDIA_LINK.DIRECTORY_ID.`in`(directories),

@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,6 +49,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import anystream.models.BonusFile
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.TagId
@@ -56,6 +58,7 @@ import anystream.models.UserMediaState
 import anystream.presentation.media.FileModel
 import anystream.presentation.media.PersonModel
 import anystream.presentation.media.TitleListModel
+import anystream.presentation.media.summary
 import anystream.ui.components.PersonImage
 import anystream.ui.components.PosterCard
 import anystream.ui.util.focusHighlight
@@ -132,6 +135,47 @@ internal fun TitleRow(
             onPlayClick = null,
             state = userStates[title.id],
         )
+    }
+}
+
+/** Trailers, interviews and the like, which are played from here. */
+@Composable
+internal fun ExtrasRow(
+    extras: List<BonusFile>,
+    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SectionRow("Extras", extras, key = { it.mediaLinkId.value }, modifier) { extra ->
+        Row(
+            modifier = Modifier
+                .focusHighlight()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClickLabel = "Play", role = Role.Button) { onPlayClick(extra.mediaLinkId) }
+                .background(CardColor)
+                .padding(12.dp)
+                .width(240.dp)
+                // The names of the others can take two lines.
+                .heightIn(min = 64.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Default.PlayArrow, contentDescription = null)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = extra.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (extra.summary.isNotEmpty()) {
+                    Text(
+                        text = extra.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SecondaryTextColor,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -230,7 +274,7 @@ private fun FileCard(
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = file.label,
+                    text = file.fullLabel,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

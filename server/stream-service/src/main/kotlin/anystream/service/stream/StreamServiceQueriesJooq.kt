@@ -74,6 +74,10 @@ class StreamServiceQueriesJooq(
         return metadataDao.findByIdAndType(id, MediaType.MOVIE)?.toMovieModel()
     }
 
+    override suspend fun fetchShowById(id: MetadataId): TvShow? {
+        return metadataDao.findByIdAndType(id, MediaType.TV_SHOW)?.toTvShowModel()
+    }
+
     override suspend fun fetchEpisodeById(id: MetadataId): Pair<Episode, TvShow>? {
         return try {
             val episodeAlias = METADATA.`as`("episode")
@@ -90,7 +94,7 @@ class StreamServiceQueriesJooq(
                 ).fetchAsync()
                 .await()
 
-            val episode = records.into(episodeAlias).into(Metadata::class.java).first()
+            val episode = records.into(episodeAlias).into(Metadata::class.java).firstOrNull() ?: return null
             val show = records.into(showAlias).into(Metadata::class.java).first()
 
             Pair(
@@ -120,11 +124,12 @@ class StreamServiceQueriesJooq(
         return listOf(titleId) + mediaLinkDao.findAdditionalEpisodeIds(mediaLinkId)
     }
 
-    override suspend fun fetchMediaLinks(
-        metadataId: MetadataId,
+    override suspend fun fetchRelatedFiles(
+        mediaLink: MediaLink,
         access: ContentAccess,
     ): List<MediaLink> {
-        return mediaLinkDao.findByMetadataId(metadataId, access)
+        mediaLink.metadataId?.let { return mediaLinkDao.findByMetadataId(it, access) }
+        return mediaLink.rootMetadataId?.let { mediaLinkDao.findExtras(it, access) }.orEmpty()
     }
 
     override suspend fun fetchDetectedMarkers(
@@ -176,6 +181,12 @@ class StreamServiceQueriesJooq(
             null
         }
     }
+
+    override suspend fun fetchLatestPosition(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+        runtime: Duration,
+    ): PlaybackState? = playbackStatesDao.findByFile(userId, mapOf(mediaLinkId to runtime))[mediaLinkId]
 
     override suspend fun fetchPlaybackStates(): List<PlaybackState> = playbackStatesDao.all()
 

@@ -46,6 +46,7 @@ private val RELOAD_TIMEOUT = 5.seconds
 internal data class PlayedMedia(
     val item: MediaItem? = null,
     val episodes: AdjacentEpisodes = AdjacentEpisodes(),
+    val isBonusFile: Boolean = false,
 )
 
 /**
@@ -157,6 +158,7 @@ internal class PlayerViewModel(
 
     private fun show(media: PlayedMedia) {
         this.media = media
+        nextOffer.isBonusFile = media.isBonusFile
         val nowPlaying = media.item?.let { item ->
             PlayerHandle.NowPlaying(
                 title = item.contentTitle,

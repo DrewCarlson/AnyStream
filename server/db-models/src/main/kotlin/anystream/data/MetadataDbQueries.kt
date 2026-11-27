@@ -19,17 +19,14 @@ package anystream.data
 
 import anystream.db.*
 import anystream.db.pojos.*
-import anystream.db.tables.references.MEDIA_LINK
-import anystream.db.tables.references.METADATA
-import anystream.db.util.*
 import anystream.di.ServerScope
 import anystream.models.*
 import anystream.models.PlaybackState
 import anystream.models.api.*
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.future.await
 import org.jooq.DSLContext
+import kotlin.time.Duration
 
 /** What the API returns about titles, always restricted to what the user can see. */
 @SingleIn(ServerScope::class)
@@ -59,26 +56,11 @@ class MetadataDbQueries(
         val titles = metadataDao.findLibraryTitles(MediaType.MOVIE, libraryId, access, query, userId)
         val records = findPage(titles, MediaType.MOVIE, limit, offset)
         val movies = records.map(Metadata::toMovieModel)
-        val mediaLinkRecords = if (includeLinks && records.isNotEmpty()) {
-            db
-                .select(MEDIA_LINK)
-                .from(MEDIA_LINK)
-                .where(MEDIA_LINK.METADATA_ID.`in`(records.map(Metadata::id)))
-                .and(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS))
-                .and(isPresent())
-                .and(access.allowsFile())
-                .fetchAsync()
-                .thenApplyAsync {
-                    it.map { row -> row.intoType<MediaLink>() }
-                }.await()
-                .associateBy { checkNotNull(it.metadataId) }
-        } else {
-            emptyMap()
-        }
+        val mediaLinks = if (includeLinks) findFirstFiles(records.map(Metadata::id), access, userId) else emptyMap()
 
         return MoviesResponse(
             movies = movies,
-            mediaLinks = mediaLinkRecords,
+            mediaLinks = mediaLinks,
             limit = limit,
             offset = offset,
             total = titles.size,
@@ -122,7 +104,7 @@ class MetadataDbQueries(
     ): MovieResponse? {
         val mediaRecord = metadataDao.find(movieId, access)?.takeIf { it.mediaType == MediaType.MOVIE } ?: return null
         val mediaLinks = if (includeLinks) {
-            mediaLinkDao.findByMetadataId(mediaRecord.id, access)
+            mediaLinkDao.inPlayingOrder(mediaLinkDao.findByMetadataId(mediaRecord.id, access), includePlaybackStateForUser)
         } else {
             emptyList()
         }
@@ -130,6 +112,7 @@ class MetadataDbQueries(
             playbackStatesDao.findByUserIdAndMetadataId(userId, movieId, access)
         }
 
+        val streamEncodings = mediaLinkDao.findStreamEncodings(mediaLinks.map(MediaLink::id))
         val genres = tagsDao.findGenresForMetadata(movieId)
         val companies = tagsDao.findCompaniesForMetadata(movieId)
         val (cast, crew) = tagsDao.findCastAndCrewForMetadata(movieId)
@@ -144,9 +127,7 @@ class MetadataDbQueries(
             companies = companies,
             cast = cast,
             crew = crew,
-            streamEncodings = mediaLinks.associate { link ->
-                link.id to mediaLinkDao.findStreamEncodings(link.id)
-            },
+            streamEncodings = streamEncodings,
             userStates = userMediaStateQueries.findStates(
                 userId = includePlaybackStateForUser,
                 access = access,
@@ -155,6 +136,8 @@ class MetadataDbQueries(
             extras = extras,
             libraryId = mediaLinkDao.findLibraryId(movieId, access),
             inWatchlist = includePlaybackStateForUser?.let { watchlistDao.contains(it, movieId) },
+            bonusFiles = if (includeLinks) findBonusFiles(mediaRecord, access) else emptyList(),
+            filePositions = findFilePositions(mediaLinks, streamEncodings, includePlaybackStateForUser),
         )
     }
 
@@ -255,6 +238,7 @@ class MetadataDbQueries(
             extras = extras,
             libraryId = mediaLinkDao.findLibraryId(showId, access),
             inWatchlist = includePlaybackStateForUser?.let { watchlistDao.contains(it, showId) },
+            bonusFiles = if (includeLinks) findBonusFiles(show, access) else emptyList(),
         )
     }
 
@@ -276,7 +260,7 @@ class MetadataDbQueries(
         val episodeIds = episodes.map(Episode::id)
         return findUpNext(
             episodes = episodes,
-            mediaLinks = mediaLinkDao.findByMetadataIds(episodeIds, access).filter { it.descriptor.isMediaFileLink() },
+            mediaLinks = mediaLinkDao.findFilesToPlay(episodeIds, access, userId),
             playbackStates = playbackStatesDao.findByUserIdAndMetadataIds(userId, episodeIds, access),
             watchedAt = watchedMediaDao.findWatchedAt(userId, episodeIds),
             seasonId = seasonId,
@@ -294,13 +278,7 @@ class MetadataDbQueries(
         val tvShowRecord = metadataDao.findByIdAndType(tvShowId, MediaType.TV_SHOW) ?: return null
         val episodeRecords = metadataDao.findAllByParentIdAndType(seasonId, MediaType.TV_EPISODE)
         val mediaLinks = if (includeLinks) {
-            val searchIds = episodeRecords.map(Metadata::id) + tvShowId + seasonId
-            mediaLinkDao
-                .findByMetadataIds(searchIds, access)
-                .filter { it.descriptor.isMediaFileLink() }
-                .preferReady()
-                .distinctBy(MediaLink::metadataId)
-                .associateBy { checkNotNull(it.metadataId) }
+            findFirstFiles(episodeRecords.map(Metadata::id) + tvShowId + seasonId, access, includePlaybackStateForUser)
         } else {
             emptyMap()
         }
@@ -346,7 +324,7 @@ class MetadataDbQueries(
         val episodeRecord = metadataDao.find(episodeId, access)?.takeIf { it.mediaType == MediaType.TV_EPISODE } ?: return null
         val showRecord = metadataDao.find(checkNotNull(episodeRecord.rootId)) ?: return null
         val mediaLinks = if (includeLinks) {
-            mediaLinkDao.findByMetadataId(episodeId, access)
+            mediaLinkDao.inPlayingOrder(mediaLinkDao.findByMetadataId(episodeId, access), includePlaybackStateForUser)
         } else {
             emptyList()
         }
@@ -360,7 +338,7 @@ class MetadataDbQueries(
             .filter { (it.seasonNumber == 0) == (episode.seasonNumber == 0) }
             .sortedWith(EPISODE_ORDER)
         val siblingIds = siblings.map(Episode::id)
-        val siblingLinks = mediaLinkDao.findByMetadataIds(siblingIds, access).filter { it.descriptor.isMediaFileLink() }
+        val siblingLinks = mediaLinkDao.findFilesToPlay(siblingIds, access, includePlaybackStateForUser)
         val siblingStates = includePlaybackStateForUser
             ?.let { userId -> playbackStatesDao.findByUserIdAndMetadataIds(userId, siblingIds, access) }
             .orEmpty()
@@ -400,7 +378,42 @@ class MetadataDbQueries(
                 titles = listedEpisodes.map(Episode::id).distinct(),
                 shows = listOf(showRecord.id),
             ),
+            filePositions = findFilePositions(mediaLinks, streamEncodings, includePlaybackStateForUser),
         )
+    }
+
+    private suspend fun findFilePositions(
+        files: List<MediaLink>,
+        streamEncodings: Map<MediaLinkId, List<StreamEncoding>>,
+        userId: UserId?,
+    ): Map<MediaLinkId, PlaybackState> {
+        if (userId == null) return emptyMap()
+        val positions = playbackStatesDao.findByFile(userId, files.associate { it.id to streamEncodings[it.id].orEmpty().videoDuration() })
+        // A file with several episodes has the position of its first one.
+        return files.mapNotNull { file -> positions[file.id]?.let { file.id to it.copy(metadataId = file.metadataId!!) } }.toMap()
+    }
+
+    private suspend fun findBonusFiles(
+        title: Metadata,
+        access: ContentAccess,
+    ): List<BonusFile> {
+        // Nobody wants to watch samples.
+        val files = mediaLinkDao.findExtras(title.id, access).filter { it.extraType != null && it.extraType != ExtraType.SAMPLE.name }
+        val streamEncodings = mediaLinkDao.findStreamEncodings(files.map(MediaLink::id))
+        return files
+            .map { it.toBonusFile(title.title.orEmpty(), streamEncodings[it.id].orEmpty().videoDuration()) }
+            .sortedWith(compareBy({ it.type ?: ExtraType.OTHER }, { it.title.lowercase() }))
+    }
+
+    /** The bonus file [file] and the movie or show it belongs to, null when the user can't see that. */
+    suspend fun findBonusFile(
+        file: MediaLink,
+        access: ContentAccess,
+    ): Pair<BonusFile, MediaLookupResponse>? {
+        val title = file.rootMetadataId?.let { metadataDao.find(it) } ?: return null
+        val response = findMediaById(title.id, access) ?: return null
+        val runtime = mediaLinkDao.findStreamEncodings(file.id).videoDuration()
+        return file.toBonusFile(title.title.orEmpty(), runtime) to response
     }
 
     /** What [userId] wants to watch, last added first. */
@@ -409,10 +422,10 @@ class MetadataDbQueries(
         access: ContentAccess,
     ): List<WatchlistItem> {
         val titles = watchlistDao.findTitles(userId, access)
-        val files = findFilesToPlay(userId, titles.filter { it.mediaType == MediaType.MOVIE }.map(Metadata::id), access)
+        val files = findFirstFiles(titles.filter { it.mediaType == MediaType.MOVIE }.map(Metadata::id), access, userId)
         return titles.map { title ->
             if (title.mediaType == MediaType.MOVIE) {
-                WatchlistItem(movie = title.toMovieModel(), mediaLinkId = files[title.id])
+                WatchlistItem(movie = title.toMovieModel(), mediaLinkId = files[title.id]?.id)
             } else {
                 WatchlistItem(tvShow = title.toTvShowModel())
             }
@@ -428,56 +441,33 @@ class MetadataDbQueries(
         val playlist = playlistDao.find(userId, playlistId, access) ?: return null
         val items = playlistDao.findItems(playlistId, access)
         val ids = items.map(PlaylistItem::metadataId)
-        val files = findFilesToPlay(userId, ids, access)
+        val files = findFirstFiles(ids, access, userId)
         return PlaylistResponse(
             playlist = playlist,
-            items = items.map { PlaylistItem(it.metadataId, it.title, it.episode, it.year, files[it.metadataId]) },
+            items = items.map { PlaylistItem(it.metadataId, it.title, it.episode, it.year, files[it.metadataId]?.id) },
             userStates = userMediaStateQueries.findStates(userId, access, titles = ids),
         )
     }
 
-    /** For each of the movies and episodes [ids] that has a file. The one that was started is continued. */
-    private suspend fun findFilesToPlay(
-        userId: UserId,
+    /** What is played of each of the movies and episodes [ids] that has a file. */
+    private suspend fun findFirstFiles(
         ids: List<MetadataId>,
         access: ContentAccess,
-    ): Map<MetadataId, MediaLinkId> {
-        if (ids.isEmpty()) return emptyMap()
-        val positions = playbackStatesDao.findByUserIdAndMetadataIds(userId, ids, access).latestByTitle()
-        return mediaLinkDao
-            .findByMetadataIds(ids, access)
-            .filter { it.descriptor.isMediaFileLink() }
-            .preferReady()
-            .groupBy { checkNotNull(it.metadataId) }
-            .mapValues { (id, files) -> (files.firstOrNull { it.id == positions[id]?.mediaLinkId } ?: files.first()).id }
-    }
+        userId: UserId?,
+    ): Map<MetadataId, MediaLink> =
+        mediaLinkDao
+            .findFilesToPlay(ids, access, userId)
+            .distinctBy(MediaLink::metadataId)
+            .associateBy { checkNotNull(it.metadataId) }
 
     suspend fun findRecentlyAddedMovies(
         limit: Int,
         access: ContentAccess,
+        userId: UserId? = null,
     ): Map<Movie, MediaLink?> {
-        return db
-            .select(METADATA.asterisk(), MEDIA_LINK.asterisk())
-            .from(METADATA)
-            .join(MEDIA_LINK)
-            .on(
-                METADATA.ID
-                    .eq(MEDIA_LINK.METADATA_ID)
-                    .and(MEDIA_LINK.DESCRIPTOR.eq(Descriptor.VIDEO))
-                    .and(isPresent())
-                    .and(access.allowsFile()),
-            ).where(METADATA.MEDIA_TYPE.eq(MediaType.MOVIE))
-            // Movies can have several files.
-            .groupBy(METADATA.ID)
-            .orderBy(METADATA.CREATED_AT.desc())
-            .limit(limit)
-            .fetchAsync()
-            .thenApplyAsync { result ->
-                result.intoMap(
-                    { it.into(METADATA).into(Metadata::class.java).toMovieModel() },
-                    { it.into(MEDIA_LINK).into(MediaLink::class.java) },
-                )
-            }.await()
+        val movies = metadataDao.findRecentlyAdded(MediaType.MOVIE, limit, access)
+        val files = findFirstFiles(movies.map(Metadata::id), access, userId)
+        return movies.associate { it.toMovieModel() to files[it.id] }
     }
 
     suspend fun findRecentlyAddedTv(
@@ -550,3 +540,11 @@ class MetadataDbQueries(
         mediaLinkDao.deleteByRootMetadataId(metadataId)
     }
 }
+
+private fun List<StreamEncoding>.videoDuration(): Duration? =
+    firstNotNullOfOrNull {
+        it.duration.takeIf { _ ->
+            it.type ==
+                StreamEncodingType.VIDEO
+        }
+    }

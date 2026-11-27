@@ -19,7 +19,6 @@ package anystream.components.media
 
 import anystream.models.*
 import anystream.models.api.*
-import anystream.presentation.media.PlayModel
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.math.roundToInt
@@ -67,6 +66,11 @@ internal class MediaDetails(
         is MovieResponse -> response.extras
         is TvShowResponse -> response.extras
         else -> MediaExtras()
+    }
+    val bonusFiles = when (response) {
+        is MovieResponse -> response.bonusFiles
+        is TvShowResponse -> response.bonusFiles
+        else -> emptyList()
     }
     val originalTitle = extras.originalTitle?.takeUnless { it.isBlank() || it.equals(title, ignoreCase = true) }
     val overview = item.overview.ifBlank { (response as? SeasonResponse)?.show?.overview.orEmpty() }
@@ -143,12 +147,14 @@ internal fun List<StreamEncoding>.video() =
     firstOrNull { it.type == StreamEncodingType.VIDEO && it.default }
         ?: firstOrNull { it.type == StreamEncodingType.VIDEO }
 
+/** The bars of wide movies are often cut off, so the height alone doesn't tell. */
 internal fun StreamEncoding.quality(): String? {
     val height = height ?: return null
+    val width = width ?: 0
     val resolution = when {
-        height >= 2160 -> "4K"
-        height >= 1080 -> "1080p"
-        height >= 720 -> "720p"
+        width >= 3200 || height >= 1800 -> "4K"
+        width >= 1600 || height >= 900 -> "1080p"
+        width >= 1100 || height >= 650 -> "720p"
         else -> "${height}p"
     }
     return resolution + if (colorTransfer in setOf("smpte2084", "arib-std-b67")) " HDR" else ""
@@ -163,17 +169,13 @@ internal fun Long.fileSize(): String =
     }
 
 /** Tells the files of a title apart, like "4K HDR · HEVC · 24.1 GB". */
-internal fun MediaLink.versionLabel(streams: List<StreamEncoding>): String =
+internal fun MediaLink.describeVersion(streams: List<StreamEncoding>): String =
     listOfNotNull(
+        versionLabel,
         streams.video()?.quality(),
         streams.video()?.codecName?.uppercase(),
         sizeBytes?.fileSize(),
     ).joinToString(" · ").ifBlank { filename }
-
-/** The main button for another file of the title, whose position isn't known here. */
-internal fun PlayModel.forFile(id: MediaLinkId): PlayModel = if (id == mediaLinkId) this else fromStart().copy(mediaLinkId = id)
-
-internal fun PlayModel.fromStart(): PlayModel = copy(label = label.replaceFirst("Resume", "Play"), progress = null, remaining = null)
 
 /** What the person does in most of the titles first, like "Acting, Director · 4 titles". */
 internal fun PersonResponse.summary(): String {

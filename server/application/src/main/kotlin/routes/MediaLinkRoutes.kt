@@ -168,9 +168,15 @@ class MediaLinkRoutes(
         } else {
             null
         }
+        val bonus = if (includeMetadata && mediaLink.extraType != null) {
+            queries.findBonusFile(mediaLink, contentAccess(userAccessDao))
+        } else {
+            null
+        }
         val response = MediaLinkResponse(
             mediaLink = mediaLink,
-            metadata = metadata,
+            metadata = metadata ?: bonus?.second,
+            bonusFile = bonus?.first,
         )
         call.respond(response)
     }

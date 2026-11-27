@@ -28,6 +28,7 @@ import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.PlaybackSessions
+import anystream.models.api.TvShowResponse
 import anystream.service.stream.encoding.SessionQualities
 import anystream.service.stream.subtitle.EXTERNAL_PREFIX
 import anystream.service.stream.subtitle.SubtitleExtractor
@@ -101,6 +102,8 @@ class StreamService(
                 ?: queries.fetchEpisodeById(id)?.let { (episode, show) ->
                     EpisodeResponse(episode, show)
                 }
+                // Extras only belong to the show.
+                ?: queries.fetchShowById(id)?.let { TvShowResponse(it, seasons = emptyList()) }
         }
         @Suppress("UNCHECKED_CAST")
         return PlaybackSessions(
@@ -146,7 +149,8 @@ class StreamService(
         val access = queries.fetchAccess(userId, permissions)
         val mediaLink = queries.fetchMediaLink(mediaLinkId, access)
         val file = mediaLink?.filePath?.run(fs::getPath)
-        val metadataId = mediaLink?.metadataId
+        val isExtra = mediaLink?.extraType != null
+        val metadataId = if (isExtra) mediaLink.rootMetadataId else mediaLink?.metadataId
         if (file == null || metadataId == null) throw StreamStartException("The media is not available")
 
         val titleId = mediaLink.rootMetadataId ?: metadataId
@@ -159,7 +163,7 @@ class StreamService(
         val info = mediaFileProbe.probeFile(file, wishes::chooseAudio)
             ?: throw StreamStartException("The media file is missing or can't be read")
         val qualities = SessionQualities(info, request.quality)
-        val subtitleFiles = findSubtitleFiles(mediaLinkId, metadataId, file, access)
+        val subtitleFiles = findSubtitleFiles(mediaLink, file, access)
         val subtitles = info.subtitleTracks + subtitleFiles.keys
 
         fun chooseSubtitle(isVideoEncoded: Boolean) =
@@ -190,12 +194,12 @@ class StreamService(
             val replaced = request.replaces
                 ?.let(sessions::get)
                 ?.takeIf { it.state.userId == userId && it.state.mediaLinkId == mediaLinkId }
-            val previous = replaced?.takeIf { it.watchedChange != null }
-            val stored = previous?.state
+            val stored = replaced?.state
                 ?: queries.fetchPlaybackState(mediaLinkId, userId)
                 ?: findActiveState(mediaLinkId, userId)
+            val latest = if (replaced == null && !isExtra) queries.fetchLatestPosition(mediaLinkId, userId, info.runtime) else null
             // The file can have been matched to another title since.
-            val state = stored?.copy(metadataId = metadataId)
+            val own = stored?.copy(metadataId = metadataId)
                 ?: PlaybackState(
                     id = PlaybackStateId(ObjectId.next()),
                     mediaLinkId = mediaLinkId,
@@ -206,6 +210,12 @@ class StreamService(
                     createdAt = Clock.System.now(),
                     updatedAt = Clock.System.now(),
                 )
+            // Another version was watched last.
+            val state = if (latest != null && (stored == null || latest.updatedAt > stored.updatedAt)) {
+                own.copy(position = latest.position)
+            } else {
+                own
+            }
             // What was watched to the end starts over.
             val initialState = if (state.isComplete) state.copy(position = ZERO) else state
             PlayerSession(
@@ -220,7 +230,7 @@ class StreamService(
                 audioMode = request.audioMode.takeIf { info.audio != null },
                 tracks = tracks,
                 qualities = qualities,
-                mediaFile = MediaFile(file, info, titleId, detectedMarkers),
+                mediaFile = MediaFile(file, info, titleId, detectedMarkers, isExtra),
                 recording = recorder.start(
                     state = initialState,
                     replaced = replaced?.recording,
@@ -228,7 +238,7 @@ class StreamService(
                 ),
                 original = original,
             ).also {
-                it.watchedChange = previous?.watchedChange
+                it.watchedChange = replaced?.watchedChange
                 sessions[it.token] = it
             }
         }
@@ -306,14 +316,13 @@ class StreamService(
 
     /** The subtitles next to the video. */
     private suspend fun findSubtitleFiles(
-        mediaLinkId: MediaLinkId,
-        metadataId: MetadataId,
+        mediaLink: MediaLink,
         file: Path,
         access: ContentAccess,
     ): Map<SubtitleTrack, Path> {
-        val links = queries.fetchMediaLinks(metadataId, access)
+        val links = queries.fetchRelatedFiles(mediaLink, access)
         val otherVideos = links
-            .filter { it.descriptor == Descriptor.VIDEO && it.id != mediaLinkId }
+            .filter { it.descriptor == Descriptor.VIDEO && it.id != mediaLink.id }
             .mapNotNull { it.filePath?.run(fs::getPath) }
         return withContext(IO) {
             links
@@ -330,6 +339,7 @@ class StreamService(
         session: PlayerSession,
         choice: TrackChoice,
     ) {
+        if (session.mediaFile.isExtra) return
         val userId = session.state.userId
         val titleId = session.mediaFile.titleId
         titleTracksLock.withLock {
@@ -399,6 +409,7 @@ class StreamService(
             // Players repeat their position when they are closed, that is no new activity.
             if (!isSessionActive(session) || position == session.state.position) return
             session.state = session.state.copy(position = position, updatedAt = Clock.System.now())
+            if (session.mediaFile.isExtra) return
             if (!isForgotten(session)) storePosition(session.state, position)
             recorder.update(session.recording, session.state)
         }
@@ -458,17 +469,21 @@ class StreamService(
         }
     }
 
-    /** The file can be matched to another title while it is played. */
-    private suspend fun PlaybackState.withCurrentTitle(): PlaybackState =
-        queries.fetchMediaLink(mediaLinkId, ContentAccess.All)?.metadataId?.let { copy(metadataId = it) } ?: this
+    /** The file can be matched to another title while it is played, null when it became an extra. */
+    private suspend fun PlaybackState.withCurrentTitle(): PlaybackState? {
+        val link = queries.fetchMediaLink(mediaLinkId, ContentAccess.All)
+        if (link?.extraType != null) return null
+        return link?.metadataId?.let { copy(metadataId = it) } ?: this
+    }
 
     private suspend fun storePosition(
         state: PlaybackState,
         position: Duration,
     ): Boolean {
         if (!position.isPastThreshold()) return false
-        return queries.updatePlaybackState(state.id, position) ||
-            queries.insertPlaybackState(state.withCurrentTitle().copy(position = position, updatedAt = Clock.System.now()))
+        if (queries.updatePlaybackState(state.id, position)) return true
+        val current = state.withCurrentTitle() ?: return false
+        return queries.insertPlaybackState(current.copy(position = position, updatedAt = Clock.System.now()))
     }
 
     /** End [session] when its player is gone. */
@@ -510,9 +525,9 @@ class StreamService(
     }
 
     private suspend fun completeIfWatched(session: PlayerSession) {
-        if (!session.isComplete) return
+        if (!session.isComplete || session.mediaFile.isExtra) return
         stateLock.withLock {
-            if (session.watchedChange?.isAtEnd != true) queries.completePlayback(session.state.withCurrentTitle())
+            if (session.watchedChange?.isAtEnd != true) session.state.withCurrentTitle()?.let { queries.completePlayback(it) }
         }
     }
 

@@ -83,11 +83,10 @@ class Enricher(
             return WorkerOutcome.Success(JobResult.None)
         }
 
-        val metadataId = video.metadataId
         val rootMetadataId = video.rootMetadataId ?: video.metadataId
 
         return try {
-            if (metadataId != null) {
+            if (rootMetadataId != null) {
                 SupplementaryFileLinker.linkDirectory(libraryDao, mediaLinkDao, video.directoryId)
             }
 
@@ -95,8 +94,8 @@ class Enricher(
             lifecycle.emit(LifecycleEvent.Enriched(videoId))
             // First-time visibility: if no other video under this root is
             // READY yet, this transition takes the show/movie's playable-link
-            // count from 0 to 1, so emit ItemAdded for the root.
-            val priorReadyCount = if (rootMetadataId != null) {
+            // count from 0 to 1, so emit ItemAdded for the root. Extras don't count.
+            val priorReadyCount = if (rootMetadataId != null && video.extraType == null) {
                 mediaLinkDao
                     .findByRootMetadataIds(listOf(rootMetadataId), ContentAccess.All)
                     .count { it.id != videoId && it.descriptor.isMediaFileLink() && it.lifecycleState == LifecycleState.READY.name }

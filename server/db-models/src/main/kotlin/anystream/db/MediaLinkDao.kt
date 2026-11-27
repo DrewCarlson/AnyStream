@@ -42,6 +42,8 @@ import anystream.models.PlaybackState
 import anystream.models.ProblemCode
 import anystream.models.Stage
 import anystream.models.StreamEncoding
+import anystream.models.StreamEncodingType
+import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
@@ -68,6 +70,7 @@ data class MediaLinkBaseCounts(
 /**
  * @property additionalEpisodeIds The episodes in the file after [metadataId].
  * @property filePath Where the file has to be, null when its name doesn't matter.
+ * @property isChosen whether the user chose the title, see [MediaLink.chosenAt].
  */
 data class MediaLinkMetadataUpdate(
     val mediaLinkId: MediaLinkId,
@@ -75,6 +78,7 @@ data class MediaLinkMetadataUpdate(
     val rootMetadataId: MetadataId? = null,
     val additionalEpisodeIds: List<MetadataId> = emptyList(),
     val filePath: String? = null,
+    val isChosen: Boolean = false,
 )
 
 /** What happens to the title of a file that has a new name. */
@@ -95,7 +99,18 @@ class MediaLinkVersion(
     val modifiedAt: Long,
 )
 
-/** The records of files. Those of missing files are only returned by functions that say so. */
+/** What the name of a file tells about its version, see [MediaLinkDao.updateLabels]. */
+class MediaLinkLabels(
+    val mediaLinkId: MediaLinkId,
+    val extraType: String?,
+    val edition: String?,
+    val versionLabel: String?,
+)
+
+/**
+ * The records of files. Those of missing files are only returned by functions that say so. Extras like trailers only
+ * have a [MediaLink.rootMetadataId], and are never returned as files of that title.
+ */
 @SingleIn(ServerScope::class)
 @Inject
 class MediaLinkDao(
@@ -176,12 +191,23 @@ class MediaLinkDao(
             val tx = configuration.dsl()
             updateModels
                 .map { update ->
+                    val isSameTitle = MEDIA_LINK.METADATA_ID
+                        .isNotDistinctFrom(update.metadataId)
+                        .and(MEDIA_LINK.ROOT_METADATA_ID.isNotDistinctFrom(update.rootMetadataId))
                     val isUpdated = tx
                         .update(MEDIA_LINK)
                         .set(MEDIA_LINK.METADATA_ID, update.metadataId)
                         .set(MEDIA_LINK.ROOT_METADATA_ID, update.rootMetadataId)
                         .setNull(MEDIA_LINK.RENAMED_AT)
                         .set(MEDIA_LINK.UPDATED_AT, updateTime)
+                        .set(
+                            MEDIA_LINK.CHOSEN_AT,
+                            if (update.isChosen) {
+                                DSL.value(updateTime.toEpochMilliseconds())
+                            } else {
+                                DSL.`when`(isSameTitle, MEDIA_LINK.CHOSEN_AT)
+                            },
+                        ).run { if (update.metadataId == null) this else setNull(MEDIA_LINK.EXTRA_TYPE) }
                         .where(MEDIA_LINK.ID.eq(update.mediaLinkId), isAt(update.filePath))
                         .awaitFirstOrNull() == 1
                     if (!isUpdated) return@map false
@@ -280,6 +306,77 @@ class MediaLinkDao(
         return links + additional
     }
 
+    /** The files of the movies and episodes [ids] that can be played, [inPlayingOrder]. */
+    suspend fun findFilesToPlay(
+        ids: List<MetadataId>,
+        access: ContentAccess,
+        userId: UserId?,
+    ): List<MediaLink> = inPlayingOrder(findByMetadataIds(ids, access).filter { it.descriptor.isMediaFileLink() }, userId)
+
+    /**
+     * Sorts the files of every title by what [userId] most likely wants to play, so that everything plays the same one.
+     * Files that failed or are still being processed are only a last resort. Then come the one with the latest position,
+     * the one that was played last, those without other episodes and the one with the best picture.
+     */
+    suspend fun inPlayingOrder(
+        files: List<MediaLink>,
+        userId: UserId?,
+    ): List<MediaLink> {
+        val ids = files
+            .groupBy(MediaLink::metadataId)
+            .values
+            .filter { it.size > 1 }
+            .flatten()
+            .map(MediaLink::id)
+            .distinct()
+        if (ids.isEmpty()) return files
+        val positionedAt = db
+            .select(PLAYBACK_STATE.MEDIA_LINK_ID, PLAYBACK_STATE.UPDATED_AT)
+            .from(PLAYBACK_STATE)
+            .where(PLAYBACK_STATE.USER_ID.eq(userId), PLAYBACK_STATE.MEDIA_LINK_ID.`in`(ids))
+            .fetchAsync()
+            .await()
+            .associate { (id, updatedAt) -> id to updatedAt }
+        val lastEntry = DSL.max(PLAYBACK_HISTORY.ID)
+        val lastEntries = db
+            .select(PLAYBACK_HISTORY.MEDIA_LINK_ID, lastEntry)
+            .from(PLAYBACK_HISTORY)
+            .where(PLAYBACK_HISTORY.USER_ID.eq(userId), PLAYBACK_HISTORY.MEDIA_LINK_ID.`in`(ids))
+            .groupBy(PLAYBACK_HISTORY.MEDIA_LINK_ID)
+            .fetchAsync()
+            .await()
+            .associate { (id, entry) -> id to entry }
+        val withOtherEpisodes = db
+            .selectDistinct(MEDIA_LINK_EPISODE.MEDIA_LINK_ID)
+            .from(MEDIA_LINK_EPISODE)
+            .where(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.`in`(ids))
+            .fetchAsync()
+            .await()
+            .map { (id) -> id }
+            .toSet()
+        // The bars of wide movies are often cut off, so the height alone doesn't tell.
+        val size = DSL.max(STREAM_ENCODING.WIDTH.times(STREAM_ENCODING.HEIGHT))
+        val pictureSizes = db
+            .select(STREAM_ENCODING.MEDIA_LINK_ID, size)
+            .from(STREAM_ENCODING)
+            .where(STREAM_ENCODING.MEDIA_LINK_ID.`in`(ids), STREAM_ENCODING.TYPE.eq(StreamEncodingType.VIDEO))
+            .groupBy(STREAM_ENCODING.MEDIA_LINK_ID)
+            .fetchAsync()
+            .await()
+            .associate { (id, size) -> id to size }
+        return files.sortedWith(
+            compareByDescending<MediaLink> { it.isReady }
+                .thenByDescending { positionedAt[it.id] }
+                .thenByDescending { lastEntries[it.id] }
+                .thenBy { it.id in withOtherEpisodes }
+                .thenByDescending { pictureSizes[it.id] }
+                // Files of the same title take about the same time, so the larger one has the higher bitrate.
+                .thenByDescending(MediaLink::sizeBytes)
+                .thenBy(MediaLink::createdAt)
+                .thenBy { it.id.value },
+        )
+    }
+
     /** The episodes in a file after the one it is linked to. */
     suspend fun findAdditionalEpisodeIds(mediaLinkId: MediaLinkId): List<MetadataId> {
         return db
@@ -296,9 +393,69 @@ class MediaLinkDao(
     ): List<MediaLink> {
         return db
             .selectFrom(MEDIA_LINK)
-            .where(MEDIA_LINK.ROOT_METADATA_ID.`in`(ids), isPresent(), access.allowsFile())
+            .where(MEDIA_LINK.ROOT_METADATA_ID.`in`(ids), MEDIA_LINK.EXTRA_TYPE.isNull, isPresent(), access.allowsFile())
             .awaitInto()
     }
+
+    /** The extras of the movie or show [titleId], with the subtitles next to them. */
+    suspend fun findExtras(
+        titleId: MetadataId,
+        access: ContentAccess,
+    ): List<MediaLink> =
+        db
+            .selectFrom(MEDIA_LINK)
+            .where(MEDIA_LINK.ROOT_METADATA_ID.eq(titleId), MEDIA_LINK.METADATA_ID.isNull, isPresent(), access.allowsFile())
+            .awaitInto()
+
+    /** The extras at or below [basePath] that don't belong to [titleId], unless their title was chosen. */
+    suspend fun findOtherExtrasWithinPath(
+        basePath: String,
+        titleId: MetadataId,
+    ): List<MediaLink> = findOtherExtras(MEDIA_LINK.FILE_PATH.isWithinPath(basePath), titleId)
+
+    /** The extras whose path starts with [pathStart] that don't belong to [titleId], unless their title was chosen. */
+    suspend fun findOtherExtrasStartingWith(
+        pathStart: String,
+        titleId: MetadataId,
+    ): List<MediaLink> = findOtherExtras(startsWithPath(pathStart), titleId)
+
+    private suspend fun findOtherExtras(
+        condition: Condition,
+        titleId: MetadataId,
+    ): List<MediaLink> =
+        db
+            .selectFrom(MEDIA_LINK)
+            .where(
+                condition,
+                MEDIA_LINK.EXTRA_TYPE.isNotNull,
+                MEDIA_LINK.CHOSEN_AT.isNull,
+                MEDIA_LINK.ROOT_METADATA_ID.isDistinctFrom(titleId),
+                isPresent(),
+            ).awaitInto()
+
+    /** The movies and shows of the files at or below [basePath], by their paths. */
+    suspend fun findTitlesWithinPath(basePath: String): Map<String, MetadataId> =
+        findTitlesByPath(MEDIA_LINK.FILE_PATH.isWithinPath(basePath))
+
+    /** The movies and shows of the files whose path starts with [pathStart]. */
+    suspend fun findTitlesStartingWith(pathStart: String): Map<String, MetadataId> = findTitlesByPath(startsWithPath(pathStart))
+
+    private fun startsWithPath(pathStart: String): Condition =
+        MEDIA_LINK.FILE_PATH.ge(pathStart).and(MEDIA_LINK.FILE_PATH.lt("$pathStart\uFFFF"))
+
+    private suspend fun findTitlesByPath(condition: Condition): Map<String, MetadataId> =
+        db
+            .select(MEDIA_LINK.FILE_PATH, MEDIA_LINK.ROOT_METADATA_ID)
+            .from(MEDIA_LINK)
+            .where(
+                condition,
+                MEDIA_LINK.EXTRA_TYPE.isNull,
+                MEDIA_LINK.ROOT_METADATA_ID.isNotNull,
+                MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS),
+                isPresent(),
+            ).fetchAsync()
+            .await()
+            .associate { (path, titleId) -> path!! to titleId!! }
 
     /** A library with files of the movie or show [titleId] that the user can see. */
     suspend fun findLibraryId(
@@ -313,6 +470,7 @@ class MediaLinkDao(
             .where(
                 MEDIA_LINK.METADATA_ID.eq(titleId).or(MEDIA_LINK.ROOT_METADATA_ID.eq(titleId)),
                 MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS),
+                MEDIA_LINK.EXTRA_TYPE.isNull,
                 isPresent(),
                 access.allowsFile(),
             ).orderBy(DIRECTORY.LIBRARY_ID)
@@ -686,6 +844,44 @@ class MediaLinkDao(
         db.batch(updates).executeAsync().await()
     }
 
+    /** A file that became an extra, or isn't one anymore, forgets its title. Its position belonged to that. */
+    suspend fun updateLabels(links: List<MediaLinkLabels>) {
+        if (links.isEmpty()) return
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            links.forEach { link ->
+                val isMatched = tx
+                    .update(MEDIA_LINK)
+                    .setNull(MEDIA_LINK.METADATA_ID)
+                    .setNull(MEDIA_LINK.ROOT_METADATA_ID)
+                    .setNull(MEDIA_LINK.RENAMED_AT)
+                    .setNull(MEDIA_LINK.CHOSEN_AT)
+                    .set(MEDIA_LINK.LIFECYCLE_STATE, LifecycleState.NEW.name)
+                    .set(MEDIA_LINK.EXTRA_TYPE, link.extraType)
+                    .where(
+                        MEDIA_LINK.ID.eq(link.mediaLinkId),
+                        if (link.extraType == null) MEDIA_LINK.EXTRA_TYPE.isNotNull else MEDIA_LINK.EXTRA_TYPE.isNull,
+                    ).awaitFirstOrNull() == 1
+                if (isMatched) tx.forgetTitle(link.mediaLinkId)
+                tx
+                    .update(MEDIA_LINK)
+                    .set(MEDIA_LINK.EXTRA_TYPE, link.extraType)
+                    .set(MEDIA_LINK.EDITION, link.edition)
+                    .set(MEDIA_LINK.VERSION_LABEL, link.versionLabel)
+                    .where(MEDIA_LINK.ID.eq(link.mediaLinkId))
+                    .awaitFirstOrNull()
+            }
+        }
+    }
+
+    private suspend fun DSLContext.forgetTitle(mediaLinkId: MediaLinkId) {
+        deleteFrom(MEDIA_LINK_EPISODE).where(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.eq(mediaLinkId)).awaitFirstOrNull()
+        deleteFrom(PLAYBACK_STATE).where(PLAYBACK_STATE.MEDIA_LINK_ID.eq(mediaLinkId)).awaitFirstOrNull()
+        deleteFrom(MEDIA_LINK_PROBLEM)
+            .where(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.eq(mediaLinkId), MEDIA_LINK_PROBLEM.STAGE.eq(Stage.IDENTIFY.name))
+            .awaitFirstOrNull()
+    }
+
     /** Another file took the place of the old one. The title and positions stay, everything read from it is forgotten. */
     suspend fun replaceFile(version: MediaLinkVersion) {
         db.transactionCoroutine { configuration ->
@@ -723,6 +919,10 @@ class MediaLinkDao(
                 .set(MEDIA_LINK.FILE_PATH, new.filePath)
                 .set(MEDIA_LINK.DIRECTORY_ID, new.directoryId)
                 .set(MEDIA_LINK.MODIFIED_AT, new.modifiedAt)
+                .set(MEDIA_LINK.EDITION, new.edition)
+                .set(MEDIA_LINK.VERSION_LABEL, new.versionLabel)
+                // Those with a title were matched with it by hand.
+                .set(MEDIA_LINK.EXTRA_TYPE, new.extraType.takeIf { title == RenamedTitle.FORGET })
                 .set(MEDIA_LINK.UPDATED_AT, Clock.System.now())
                 .setNull(MEDIA_LINK.MISSING_SINCE)
             val withTitle = when (title) {
@@ -745,6 +945,7 @@ class MediaLinkDao(
                         .setNull(MEDIA_LINK.METADATA_ID)
                         .setNull(MEDIA_LINK.ROOT_METADATA_ID)
                         .setNull(MEDIA_LINK.RENAMED_AT)
+                        .setNull(MEDIA_LINK.CHOSEN_AT)
                         .set(MEDIA_LINK.LIFECYCLE_STATE, LifecycleState.NEW.name)
                 }
             }
@@ -753,6 +954,7 @@ class MediaLinkDao(
                 .awaitFirstOrNull() == 1
             if (isMoved && title == RenamedTitle.FORGET) {
                 tx.deleteFrom(MEDIA_LINK_EPISODE).where(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.eq(link.id)).awaitFirstOrNull()
+                if (new.extraType != null) tx.forgetTitle(link.id)
             }
             isMoved
         }
@@ -793,6 +995,8 @@ class MediaLinkDao(
                     .set(MEDIA_LINK.METADATA_ID, from.metadataId)
                     .set(MEDIA_LINK.ROOT_METADATA_ID, from.rootMetadataId)
                     .set(MEDIA_LINK.RENAMED_AT, renamedAt)
+                    .set(MEDIA_LINK.CHOSEN_AT, from.chosenAt)
+                    .setNull(MEDIA_LINK.EXTRA_TYPE)
                     .set(MEDIA_LINK.LIFECYCLE_STATE, LifecycleState.NEW.name)
                     .where(MEDIA_LINK.ID.eq(new))
                     .awaitFirstOrNull()
@@ -920,3 +1124,7 @@ fun isBroken(): Condition =
     hasProblem(ProblemCode.entries.filter { it.needsAttention && it != ProblemCode.NO_MATCH })
         .or(MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.FAILED.name))
         .and(isUnmatched().not())
+
+/** Others failed or are still being processed. */
+internal val MediaLink.isReady: Boolean
+    get() = lifecycleState == null || lifecycleState == LifecycleState.READY.name

@@ -63,7 +63,24 @@ internal fun parseReleaseName(taggedName: String): ReleaseName {
     )
 }
 
+/** What describes the version in names like `Title (2004) - Final Cut` and `Title.2004.Final.Cut.1080p`, empty without a year. */
+internal fun textBehindYear(taggedName: String): String {
+    val name = withoutTags(taggedName)
+    BRACKETED_YEAR
+        .findAll(name)
+        .lastOrNull { it.range.first > 0 && it.groupValues[1].toInt().isReleaseYear() }
+        ?.let { return name.drop(it.range.last + 1) }
+    val year = parseReleaseName(name).year?.toString() ?: return ""
+    return name
+        .unscene()
+        .split(' ')
+        .run { drop(lastIndexOf(year) + 1) }
+        .joinToString(" ")
+}
+
 internal fun withoutTags(name: String): String = TAG.replace(name, "").ifBlank { name }
+
+internal fun String.normalizedTitle(): String = lowercase().filter(Char::isLetterOrDigit)
 
 internal fun Int.isReleaseYear(): Boolean = this in FIRST_YEAR..Year.now().value + 1
 

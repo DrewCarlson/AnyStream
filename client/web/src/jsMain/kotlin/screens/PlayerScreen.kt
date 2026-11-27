@@ -34,10 +34,8 @@ import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.UserListId
-import anystream.models.api.EpisodeResponse
-import anystream.models.api.MovieResponse
+import anystream.models.api.toPlayedItem
 import anystream.models.findCreditsStart
-import anystream.models.toMediaItem
 import anystream.playFromPlaylist
 import anystream.playerMediaLinkId
 import anystream.playerPlaylist
@@ -363,16 +361,16 @@ private fun Player(
     var episodes by remember { mutableStateOf(AdjacentEpisodes()) }
     var hasEnded by remember { mutableStateOf(false) }
     val mediaItem by produceState<MediaItem?>(null, playlistId) {
-        val metadata = try {
-            client.library.findMediaLink(mediaLinkId).metadata
+        val response = try {
+            client.library.findMediaLink(mediaLinkId)
         } catch (e: Throwable) {
             null
         }
-        val item = (metadata as? MovieResponse)?.toMediaItem()
-            ?: (metadata as? EpisodeResponse)?.toMediaItem(concise = true)
+        val item = response?.toPlayedItem()
         value = item
+        upNextOffer.isBonusFile = response?.bonusFile != null
         episodes = if (playlistId == null) {
-            client.library.findAdjacentEpisodes(metadata)
+            client.library.findAdjacentEpisodes(response?.metadata)
         } else {
             client.playlists.findAdjacentTitles(playlistId, mediaLinkId, item?.mediaId)
         }

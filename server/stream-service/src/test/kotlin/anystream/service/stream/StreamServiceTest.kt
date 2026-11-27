@@ -95,8 +95,8 @@ private class FakeQueries(
 
     override suspend fun fetchMaxVideoEncodings() = maxVideoEncodings
 
-    override suspend fun fetchMediaLinks(
-        metadataId: MetadataId,
+    override suspend fun fetchRelatedFiles(
+        mediaLink: MediaLink,
         access: ContentAccess,
     ) = subtitleLinks
 
@@ -131,6 +131,14 @@ private class FakeQueries(
     var additionalEpisodes = emptyList<MetadataId>()
 
     override suspend fun fetchTitleIds(mediaLinkId: MediaLinkId) = listOfNotNull(mediaLink.metadataId) + additionalEpisodes
+
+    var latestPosition: PlaybackState? = null
+
+    override suspend fun fetchLatestPosition(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+        runtime: Duration,
+    ) = latestPosition
 
     override suspend fun fetchPlaybackStates() = rows.toList()
 
@@ -181,12 +189,15 @@ class StreamServiceTest :
         )
 
         var currentTitle = savedState.metadataId
+        var extra: String? = null
 
         fun createMediaLink(path: String) =
             mockk<MediaLink> {
                 every { filePath } returns path
-                every { metadataId } answers { currentTitle }
-                every { rootMetadataId } returns null
+                every { id } returns linkId
+                every { metadataId } answers { currentTitle.takeIf { extra == null } }
+                every { rootMetadataId } answers { currentTitle.takeIf { extra != null } }
+                every { extraType } answers { extra }
             }
 
         val queries = FakeQueries(createMediaLink("/movie.mkv"))
@@ -202,6 +213,8 @@ class StreamServiceTest :
             queries.completed.clear()
             queries.watched.clear()
             currentTitle = savedState.metadataId
+            extra = null
+            queries.latestPosition = null
             queries.additionalEpisodes = emptyList()
             queries.access = ContentAccess.All
         }
@@ -394,6 +407,65 @@ class StreamServiceTest :
                 id shouldBe paused.state.id
             }
             service.stopAll()
+        }
+
+        test("another version continues where the last one stopped") {
+            val service = serviceFor()
+            val other = savedState.copy(id = PlaybackStateId("other"), mediaLinkId = MediaLinkId("other"), position = 40.minutes)
+            queries.latestPosition = other.copy(updatedAt = savedState.updatedAt - 1.minutes)
+            service.start().state.position shouldBe 5.minutes
+
+            queries.latestPosition = other.copy(updatedAt = savedState.updatedAt + 1.minutes)
+            val session = service.start()
+            // Both files keep their own row.
+            session.state shouldBe savedState.copy(position = 40.minutes)
+            // A retry doesn't go back to the stored position of the file, nor to a player of the other one.
+            queries.latestPosition = other.copy(position = 50.minutes, updatedAt = savedState.updatedAt + 2.minutes)
+            service.start(PlaybackRequest(replaces = session.token)).state.position shouldBe 40.minutes
+            service.stopAll()
+
+            rows.clear()
+            queries.latestPosition = other
+            serviceFor().run {
+                start().state.run {
+                    position shouldBe 40.minutes
+                    mediaLinkId shouldBe linkId
+                }
+                stopAll()
+                queries.latestPosition = other.copy(position = 95.minutes)
+                start().state.position shouldBe Duration.ZERO
+                stopAll()
+            }
+        }
+
+        test("nothing is stored about extras") {
+            val service = serviceFor()
+            rows.clear()
+            extra = "TRAILER"
+            queries.latestPosition = savedState
+            val session = service.start(PlaybackRequest(tracks = TrackChoice(audioTrack = 0)))
+            session.state.position shouldBe Duration.ZERO
+            session.state.metadataId shouldBe currentTitle
+            queries.titleTracks shouldBe TitleTracks()
+            service.updatePosition(session, 40.minutes)
+            session.state.position shouldBe 40.minutes
+            // Another quality continues.
+            val next = service.start(PlaybackRequest(replaces = session.token))
+            next.state.position shouldBe 40.minutes
+            service.updatePosition(next, 100.minutes)
+            service.closeSession(next)
+            rows.shouldBeEmpty()
+            queries.watched.shouldBeEmpty()
+
+            // A movie that becomes an extra while it is played.
+            extra = null
+            queries.latestPosition = null
+            val movie = service.start()
+            extra = "OTHER"
+            service.updatePosition(movie, 95.minutes)
+            service.closeSession(movie)
+            rows.shouldBeEmpty()
+            queries.watched.shouldBeEmpty()
         }
 
         test("a repeated position is no new activity") {

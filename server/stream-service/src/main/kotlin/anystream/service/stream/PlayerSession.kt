@@ -106,6 +106,8 @@ internal class MediaFile(
     /** The movie or show it belongs to. */
     val titleId: MetadataId,
     val detectedMarkers: List<MediaMarker>,
+    /** A trailer or the like, nothing is stored about watching it. */
+    val isExtra: Boolean,
 )
 
 /** A media file that is played as it is. */

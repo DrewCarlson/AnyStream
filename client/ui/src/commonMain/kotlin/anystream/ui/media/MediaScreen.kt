@@ -210,7 +210,7 @@ private fun MediaDetails(
                 episodes(model, isWide, onPlayClick, onMetadataClick, contentModifier)
             }
 
-            val sections = sections(model, onMetadataClick, onPersonClick)
+            val sections = sections(model, onPlayClick, onMetadataClick, onPersonClick)
             val sideSections = sideSections(details, onPlayClick)
             if (hasSideColumn) {
                 item(key = "columns") {
@@ -264,6 +264,7 @@ private fun SectionColumn(
 
 private fun sections(
     model: MediaScreenModel.Loaded,
+    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
     onPersonClick: (personId: TagId) -> Unit,
 ): List<Section> {
@@ -290,6 +291,9 @@ private fun sections(
                     )
                 },
             )
+        }
+        if (details.bonusFiles.isNotEmpty()) {
+            add(Section("extras") { ExtrasRow(details.bonusFiles, onPlayClick) })
         }
         if (details.people.isNotEmpty()) {
             add(Section("people") { PeopleRow(details.people, onPersonClick) })

@@ -25,10 +25,11 @@ import anystream.media.file.ParsedFileNameResult.Tv.EpisodeFile
 import anystream.media.file.ReleaseName
 import anystream.media.file.TvFileNameParser
 import anystream.media.file.folderLabel
-import anystream.media.file.isExtrasFolder
+import anystream.media.file.foldersBelow
+import anystream.media.file.normalizedTitle
+import anystream.media.file.parseEpisode
 import anystream.media.file.parseShowName
 import anystream.media.file.seasonBehindTitle
-import anystream.media.file.withoutTags
 import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.Directory
@@ -101,7 +102,7 @@ internal class ShowLocator(
         file: Path,
     ): EpisodeFile? {
         val root = rootOf(directory) ?: return null
-        return parseEpisode(file, foldersOf(file, fs.getPath(root.filePath)))
+        return tvParser.parseEpisode(file, file.foldersBelow(fs.getPath(root.filePath)))
     }
 
     /** The names that the show of the [file] in [directory] can have. */
@@ -133,7 +134,7 @@ internal class ShowLocator(
 
         val links = mediaLinkDao
             .findByBasePathAndDescriptors((folder?.path ?: rootPath).toString(), listOf(Descriptor.VIDEO, Descriptor.AUDIO))
-            .filter { it.rootMetadataId != null && it.filePath != file.toString() }
+            .filter { it.rootMetadataId != null && it.extraType == null && it.filePath != file.toString() }
             .map { it to placeOf(fs.getPath(it.filePath!!), rootPath) }
         if (folder == null && links.any { (_, other) -> other.folder != null }) return null
 
@@ -215,8 +216,8 @@ internal class ShowLocator(
         root: Path,
     ): Place {
         val fileName = file.nameWithoutExtension
-        val folders = foldersOf(file, root)
-        val season = parseEpisode(file, folders)?.run { seasonNumber ?: airDate?.year ?: UNKNOWN_SEASON }
+        val folders = file.foldersBelow(root)
+        val season = tvParser.parseEpisode(file, folders)?.run { seasonNumber ?: airDate?.year ?: UNKNOWN_SEASON }
         val (episodeFolders, otherFolders) = folders.partition { tvParser.parseEpisode(it.name) != null }
         val titleInFile = showTitle(tvParser.textBeforeFileEpisode(fileName), season)
         val title = titleInFile ?: episodeFolders.firstNotNullOfOrNull { showTitle(it, season) }
@@ -260,35 +261,6 @@ internal class ShowLocator(
             otherTitle = title,
             isCertain = isCertain,
         )
-    }
-
-    /** The folders of [file] below [root], the closest one first. */
-    private fun foldersOf(
-        file: Path,
-        root: Path,
-    ): List<Path> = generateSequence(file.parent) { it.parent }.takeWhile { it != root }.toList()
-
-    private fun parseEpisode(
-        file: Path,
-        folders: List<Path>,
-    ): EpisodeFile? {
-        val name = file.nameWithoutExtension
-        val episode = tvParser.parseFile(name) ?: return null
-        val number = episode.absoluteNumber ?: return episode
-        val title = parseShowName(tvParser.textBeforeFileEpisode(name).orEmpty()).title.normalizedTitle()
-        for (folder in folders) {
-            val folderName = folder.name
-            // The folder of this episode only.
-            if (tvParser.parseFile(folderName)?.absoluteNumber == number) continue
-            val isTopFolder = folder == folders.last()
-            val hasTitle = title.isNotEmpty() && parseShowName(folderName).title.normalizedTitle() == title
-            if (!hasTitle && !isTopFolder && isExtrasFolder(folderName)) return null
-            // There are shows called "24" and "86".
-            val label = folderLabel(folderName, season = null).takeUnless { isTopFolder && withoutTags(folderName).toIntOrNull() != null }
-            if (hasTitle || label == null) return episode.copy(seasonNumber = seasonBehindTitle(folderName))
-            if (label.season != null) return episode.copy(seasonNumber = label.season)
-        }
-        return episode
     }
 
     private fun showTitle(
@@ -369,5 +341,3 @@ private fun isTitleWithYear(
     year: Int?,
     title: String,
 ): Boolean = year != null && title.normalizedTitle() == "$name $year".normalizedTitle()
-
-private fun String.normalizedTitle(): String = lowercase().filter(Char::isLetterOrDigit)

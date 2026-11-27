@@ -108,6 +108,31 @@ class EpisodePlaybackTest :
             val play = response.toPlayModel().shouldNotBeNull()
             play.mediaLinkId shouldBe MediaLinkId("b")
             play.label shouldBe "Resume"
+            // Older servers don't tell the positions of the others.
+            response.toPlayModel(MediaLinkId("a")).shouldNotBeNull().label shouldBe "Play"
+        }
+
+        test("another version continues at the position that the server found for it") {
+            val episode = episode(1, 1)
+            val files = listOf("4k", "hd", "extended").map { link(episode, it) }
+            val latest = watched(episode, 10.minutes, mediaLinkId = files[0].id)
+            val response = EpisodeResponse(
+                episode = episode,
+                show = show("show"),
+                mediaLinks = files,
+                playbackState = latest,
+                filePositions = mapOf(
+                    files[0].id to latest,
+                    files[1].id to latest,
+                    files[2].id to latest.copy(mediaLinkId = files[2].id, position = 20.minutes),
+                ),
+            )
+            response.toPlayModel(files[1].id).shouldNotBeNull().run {
+                mediaLinkId shouldBe files[1].id
+                remaining shouldBe 30.minutes
+            }
+            response.toPlayModel(files[2].id)?.remaining shouldBe 20.minutes
+            response.toPlayModel(files[2].id, setOf(episode.id))?.label shouldBe "Play"
         }
 
         test("an episode that ended starts over") {

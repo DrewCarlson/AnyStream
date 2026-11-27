@@ -44,8 +44,25 @@ For example, AnyStream expects to find movies structured like:
 Note the first line is the folder with the `<movie title> (<year>)` format, and the second line is the movie file with
 a matching name and the video file extension.
 
-Tags like `{tmdb-438631}`, `[tmdbid-438631]` and `{edition-Final Cut}` in the names of movies and folders of shows are
-ignored.
+Tags like `{tmdb-438631}` and `[tmdbid-438631]` in the names of movies and folders of shows are ignored.
+
+#### Versions and Editions
+
+Several files of a movie or episode are listed as one title. A menu below the play button chooses between them, grouped
+by their edition:
+
+| Name                                             | Shown as                                             |
+|--------------------------------------------------|------------------------------------------------------|
+| `Alien (1979) - 1080p.mkv`, `Alien (1979) - 4K.mkv` | Two versions, told apart by their quality and size |
+| `Alien (1979) {edition-Director's Cut}.mkv`      | The edition "Director's Cut"                         |
+| `Alien (1979) Directors Cut 1080p.mkv`           | The same, other known names are Extended, Theatrical, Final and Ultimate Cut, Special, Collector's and Anniversary Edition, Unrated, Uncut, Redux and IMAX |
+| `Alien (1979) - Colorized.mkv`                   | A version called "Colorized"                         |
+
+Names of editions only count behind the year, so "The Final Cut (2004)" is a movie. The tag can have any name and also
+works in the name of the movie's folder and for episodes.
+
+Without a choice, the version that you are watching is played, then the one that you played last, then the one with the
+best picture. See [Playback State](6-streaming.md#playback-state) for where another version continues.
 
 ### TV Shows
 
@@ -92,6 +109,38 @@ keep it or choose another one. Files in folders like `Extras` or `Trailers` that
 
 Files that an older version of AnyStream could not match are tried again with "Retry processing" on their page in the
 activity of the web client.
+
+### Extras
+
+Trailers, interviews and other bonus files are listed on the page of their movie or show, and are no titles of their
+own. They are recognized by their folder or by the end of their name:
+
+      /../Movies/Alien (1979)/Alien (1979).mkv
+      /../Movies/Alien (1979)/Alien (1979)-trailer.mkv
+      /../Movies/Alien (1979)/Interviews/Ridley Scott.mkv
+      /../TV/Dark (2017)/Season 01/Extras/Making of.mkv
+
+- **Folders** are called `Trailers`, `Featurettes`, `Behind The Scenes`, `Deleted Scenes`, `Interviews`, `Scenes`,
+  `Shorts`, `Extras`, `Bonus`, `Special Features`, `Other` or `Samples`. They are inside of the folder of a movie, show
+  or season. Folders directly in the library folder are not special, a show can be called "Extras".
+- **Names** end with `-trailer`, `-featurette`, `-behindthescenes`, `-deleted`, `-interview`, `-scene`, `-short`,
+  `-other` or `-sample`, also with a number like `-trailer2`. The end of an episode's title doesn't count, as in
+  `dark-s01e03-the-interview`.
+
+An extra belongs to the video with the same name, or else to the movie or show in the folder around it. When there are
+several movies it stays without a title until you choose one with "Fix match". Extras of an episode are listed with its
+show. Samples are kept out of the list. Playing an extra leaves no position and changes nothing about what you have
+watched.
+
+Files with the number of an episode, like `Extras/S00E03.mkv`, are episodes. To use another file in such a folder as an
+episode, choose the episode with "Fix match". The same works for a movie that looks like an extra, like
+`Animation/Shorts/Bao.mkv`: choose the movie. It becomes an extra instead when it is a trailer, or when the library has
+another file of that movie outside of the folder. Your choice stays when the library is scanned again.
+
+Bonus files next to a movie or episode that an older version of AnyStream took for movies are corrected by the next scan,
+together with their positions. The names of versions and editions are read then too. The length of MKV files is only known
+for those that are added or replaced from now on. Without it, the page of a movie doesn't show the position of
+another version, although the player continues there.
 
 ### Music
 

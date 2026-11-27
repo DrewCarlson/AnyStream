@@ -60,9 +60,9 @@ fun MediaLookupResponse.toPlayModel(
     marked: Set<MetadataId> = emptySet(),
 ): PlayModel? =
     when (this) {
-        is MovieResponse -> findPlayModel(fileId, playbackState.takeUnless { movie.id in marked })
+        is MovieResponse -> findPlayModel(fileId, playbackState.takeUnless { movie.id in marked }, filePositions)
 
-        is EpisodeResponse -> findPlayModel(fileId, playbackState.takeUnless { episode.isPartOf(marked) })
+        is EpisodeResponse -> findPlayModel(fileId, playbackState.takeUnless { episode.isPartOf(marked) }, filePositions)
 
         is TvShowResponse -> upNext?.toPlayModel(marked)
 
@@ -73,14 +73,18 @@ fun MediaLookupResponse.toPlayModel(
 private fun MediaLookupResponse.findPlayModel(
     fileId: MediaLinkId?,
     playbackState: PlaybackState?,
+    filePositions: Map<MediaLinkId, PlaybackState>?,
 ): PlayModel? {
     val playable = playableFiles()
     val link = playable.firstOrNull { it.id == fileId }
         ?: playable.firstOrNull { it.id == playbackState?.mediaLinkId }
         ?: playable.firstOrNull()
         ?: return null
-    // Every file has its own position.
-    return createPlayModel(link.id, playbackState?.takeIf { it.mediaLinkId == link.id })
+    // All positions are forgotten together. Older servers only send the latest one, which is only used for its file.
+    val position = playbackState?.let { latest ->
+        if (filePositions == null) latest.takeIf { it.mediaLinkId == link.id } else filePositions[link.id]
+    }
+    return createPlayModel(link.id, position)
 }
 
 private fun SeasonResponse.findFirstEpisode(): UpNext? =

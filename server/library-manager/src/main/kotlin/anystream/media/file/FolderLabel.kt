@@ -17,6 +17,7 @@
  */
 package anystream.media.file
 
+import anystream.models.ExtraType
 import java.text.Normalizer
 
 internal enum class FolderKind { SEASON, SPECIALS, OTHER }
@@ -55,20 +56,30 @@ private val DISC_WORDS = setOf("disc", "disk", "dvd", "cd")
 private val SPECIALS = setOf("specials", "extras")
 private val OTHER_NAMES = setOf("miniseries", "bonus", "featurettes")
 
-/** Folders with videos that aren't episodes. */
-private val EXTRAS = setOf(
-    "extras",
-    "bonus",
-    "featurettes",
-    "trailers",
-    "behind the scenes",
-    "deleted scenes",
-    "interviews",
-    "scenes",
-    "shorts",
-    "other",
-    "samples",
-    "sample",
+/** Folders with videos that are neither movies nor episodes, by the letters of their name. */
+private val EXTRAS = mapOf(
+    "extra" to ExtraType.OTHER,
+    "extras" to ExtraType.OTHER,
+    "bonus" to ExtraType.OTHER,
+    "bonusfeatures" to ExtraType.OTHER,
+    "specialfeatures" to ExtraType.OTHER,
+    "other" to ExtraType.OTHER,
+    "featurette" to ExtraType.FEATURETTE,
+    "featurettes" to ExtraType.FEATURETTE,
+    "trailer" to ExtraType.TRAILER,
+    "trailers" to ExtraType.TRAILER,
+    "behindthescenes" to ExtraType.BEHIND_THE_SCENES,
+    "deleted" to ExtraType.DELETED_SCENE,
+    "deletedscene" to ExtraType.DELETED_SCENE,
+    "deletedscenes" to ExtraType.DELETED_SCENE,
+    "interview" to ExtraType.INTERVIEW,
+    "interviews" to ExtraType.INTERVIEW,
+    "scene" to ExtraType.SCENE,
+    "scenes" to ExtraType.SCENE,
+    "short" to ExtraType.SHORT,
+    "shorts" to ExtraType.SHORT,
+    "sample" to ExtraType.SAMPLE,
+    "samples" to ExtraType.SAMPLE,
 )
 
 /** One to ten in several languages. */
@@ -188,7 +199,9 @@ internal fun seasonBehindTitle(name: String): Int? =
         ?.get(1)
         ?.toInt()
 
-internal fun isExtrasFolder(name: String): Boolean = name.trim().lowercase() in EXTRAS
+/** Null for all other folders. */
+internal fun extrasFolderType(name: String): ExtraType? =
+    EXTRAS[name.trim().lowercase().filterNot { it == ' ' || it == '-' || it == '_' || it == '.' }]
 
 /** Like [parseReleaseName], without the season in names of season packs. */
 internal fun parseShowName(name: String): ReleaseName {
@@ -207,4 +220,4 @@ private fun isNumber(word: String): Boolean = word in ORDINALS || (word.length <
 private fun readNumber(word: String): Int? =
     word.removePrefix("s").toIntOrNull() ?: ORDINALS.indexOf(word).takeIf { it >= 0 }?.let { it % 10 + 1 }
 
-private fun isQuality(word: String): Boolean = word == "4k" || word == "web" || RELEASE_TAG.matches(word)
+internal fun isQuality(word: String): Boolean = word == "4k" || word == "web" || RELEASE_TAG.matches(word)

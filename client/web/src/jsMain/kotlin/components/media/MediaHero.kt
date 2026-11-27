@@ -29,6 +29,7 @@ import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
 import anystream.playerMediaLinkId
 import anystream.presentation.media.PlayModel
+import anystream.presentation.media.STANDARD_EDITION
 import anystream.presentation.model.MenuOptionModel
 import anystream.startOver
 import anystream.state.LocalMediaImageVersions
@@ -51,6 +52,7 @@ import kotlin.time.Duration.Companion.seconds
 internal fun MediaHero(
     details: MediaDetails,
     play: PlayModel?,
+    onSelectFile: (MediaLinkId) -> Unit,
     isWatched: Boolean,
     onWatchedChange: (Boolean) -> Unit,
     isInWatchlist: Boolean?,
@@ -61,9 +63,7 @@ internal fun MediaHero(
     onFiles: () -> Unit,
 ) {
     val toaster = LocalToaster.current
-    var selectedFile by remember { mutableStateOf<MediaLinkId?>(null) }
-    val current = selectedFile?.let { play?.forFile(it) } ?: play
-    val streams = details.response.streamEncodings[current?.mediaLinkId].orEmpty()
+    val streams = details.response.streamEncodings[play?.mediaLinkId].orEmpty()
     val isVideo = details.response is MovieResponse || details.response is EpisodeResponse
     Section({ classes("as-media-hero") }) {
         MediaBackButton()
@@ -101,7 +101,7 @@ internal fun MediaHero(
                 }
                 Div({ classes("as-media-meta") }) {
                     details.facts.forEach { Span { Text(it) } }
-                    if (isVideo && current != null && current.remaining == null) details.runtime?.let { Span { EndTime(it) } }
+                    if (isVideo && play != null && play.remaining == null) details.runtime?.let { Span { EndTime(it) } }
                 }
                 if (details.item.genres.isNotEmpty()) {
                     Div({ classes("as-media-genres") }) { details.item.genres.forEach { GenreLink(it, details) } }
@@ -110,14 +110,14 @@ internal fun MediaHero(
                 Div({ classes("as-media-actions") }) {
                     Button({
                         classes("as-media-play")
-                        if (current == null) disabled()
-                        onClick { playerMediaLinkId.value = current?.mediaLinkId }
+                        if (play == null) disabled()
+                        onClick { playerMediaLinkId.value = play?.mediaLinkId }
                     }) {
                         MediaIcon("play-fill")
-                        Text(current?.label ?: "Unavailable")
+                        Text(play?.label ?: "Unavailable")
                     }
-                    if (current?.progress != null) {
-                        MediaAction("Start over", "arrow-counterclockwise") { startOver(current.mediaLinkId) }
+                    if (play?.progress != null) {
+                        MediaAction("Start over", "arrow-counterclockwise") { startOver(play.mediaLinkId) }
                     }
                     MediaAction(
                         label = if (isWatched) "Watched" else "Mark watched",
@@ -152,30 +152,37 @@ internal fun MediaHero(
                             Span { Text("Open in the app") }
                         }
                     }
-                    if (options.isNotEmpty()) MediaMenu(details, current, options, onFiles)
+                    if (options.isNotEmpty()) MediaMenu(details, play, options, onFiles)
                 }
-                val remaining = current?.remaining
-                if (current?.progress != null && remaining != null) {
+                val remaining = play?.remaining
+                if (play?.progress != null && remaining != null) {
                     Div({ classes("as-media-resume") }) {
                         Progress({
                             attr("max", "1")
-                            attr("value", current.progress.toString())
+                            attr("value", play.progress.toString())
                             attr("aria-label", "Playback progress")
                         })
                         Span { Text("${remaining.asFriendlyString().ifBlank { "Less than a minute" }} left") }
                         Span { EndTime(remaining) }
                     }
                 }
-                if (current == null) P({ classes("as-media-availability") }) { Text("No playable file available in your library.") }
+                if (play == null) P({ classes("as-media-availability") }) { Text("No playable file available in your library.") }
                 val files = details.response.mediaLinks.filter { it.canPlay() }
-                if (isVideo && current != null && files.size > 1) {
+                if (isVideo && play != null && files.size > 1) {
                     Label(null, { classes("as-media-version") }) {
                         Span { Text("Version") }
-                        Select({ onChange { selectedFile = MediaLinkId(it.value!!) } }) {
-                            files.forEach { file ->
-                                Option(file.id.value, { if (file.id == current.mediaLinkId) selected() }) {
-                                    Text(file.versionLabel(details.response.streamEncodings[file.id].orEmpty()))
+                        Select({ onChange { onSelectFile(MediaLinkId(it.value!!)) } }) {
+                            val editions = files.groupBy(MediaLink::edition)
+                            editions.forEach { (edition, versions) ->
+                                val choices = @Composable {
+                                    versions.forEach { file ->
+                                        Option(file.id.value, { if (file.id == play.mediaLinkId) selected() }) {
+                                            val version = file.describeVersion(details.response.streamEncodings[file.id].orEmpty())
+                                            Text(listOfNotNull(edition, version).joinToString(" · "))
+                                        }
+                                    }
                                 }
+                                if (editions.size > 1) OptGroup(edition ?: STANDARD_EDITION) { choices() } else choices()
                             }
                         }
                     }

@@ -47,6 +47,13 @@ class UpNextOfferTest :
             isOffered(30.minutes, 40.minutes, hasEnded = true) shouldBe true
         }
 
+        test("nothing is up next after a trailer") {
+            val offer = UpNextOffer()
+            offer.isBonusFile = true
+            offer.update(60.seconds, 60.seconds, hasEnded = true)
+            offer.isVisible shouldBe false
+        }
+
         test("a dismissed offer only returns after going back") {
             val offer = UpNextOffer()
             offer.update(299.seconds, 300.seconds, hasEnded = false)

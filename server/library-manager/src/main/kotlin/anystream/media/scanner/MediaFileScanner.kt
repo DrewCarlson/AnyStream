@@ -19,6 +19,7 @@ package anystream.media.scanner
 
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
+import anystream.db.MediaLinkLabels
 import anystream.db.MediaLinkMetadataUpdate
 import anystream.db.MediaLinkVersion
 import anystream.db.MetadataDao
@@ -26,10 +27,13 @@ import anystream.db.RenamedTitle
 import anystream.db.pojos.toMediaLink
 import anystream.di.ServerScope
 import anystream.library.observability.MediaChangeNotifier
+import anystream.library.workers.ExtraLocator
 import anystream.library.workers.ShowLocator
 import anystream.media.AUDIO_EXTENSIONS
 import anystream.media.SUBTITLE_EXTENSIONS
 import anystream.media.VIDEO_EXTENSIONS
+import anystream.media.file.ExtraClassifier
+import anystream.media.file.FileLabels
 import anystream.media.file.ReleaseName
 import anystream.media.file.TvFileNameParser
 import anystream.media.file.folderLabel
@@ -94,6 +98,7 @@ class MediaFileScanner(
     }
 
     private val logger = LoggerFactory.getLogger(this::class.java)
+    private val extraLocator = ExtraLocator(libraryDao, mediaLinkDao, fs)
     private val showLocator = ShowLocator(libraryDao, mediaLinkDao, metadataDao, fs, TvFileNameParser())
     private val mediaScannerState = MutableStateFlow<MediaScannerState>(MediaScannerState.Idle)
     private val messageQueue = MutableSharedFlow<MediaScannerMessage>(
@@ -551,7 +556,23 @@ class MediaFileScanner(
 
         /** Files that were scanned for the first time since their version is stored. */
         private val versions = mutableListOf<MediaLinkVersion>()
+        private val changedLabels = mutableListOf<MediaLinkLabels>()
         private val returned = mutableListOf<MediaLink>()
+        private var root: Path? = null
+
+        /** @param link the record of the file, null for a new one. */
+        private suspend fun labelsOf(
+            path: Path,
+            mediaKind: MediaKind,
+            descriptor: Descriptor,
+            link: MediaLink? = null,
+        ): FileLabels {
+            if (!descriptor.isMediaFileLink()) return FileLabels()
+            val root = root ?: findRoot(path)?.also { root = it } ?: return FileLabels()
+            val labels = ExtraClassifier.classify(path, root, mediaKind)
+            val keepsTitle = labels.extraType != null && link?.metadataId != null && !isWrongTitle(link, path)
+            return if (keepsTitle) ExtraClassifier.classifyTitle(path, root, mediaKind) else labels
+        }
 
         suspend fun scanFile(
             path: Path,
@@ -566,6 +587,10 @@ class MediaFileScanner(
             if (link.type != MediaLinkType.LOCAL) return result
             val version = MediaLinkVersion(link.id, attributes.size(), attributes.lastModifiedTime().toMillis())
             if (link.missingSince != null) returned += link
+            val labels = labelsOf(path, link.mediaKind, link.descriptor, link)
+            if (labels != FileLabels(link.extraType, link.edition, link.versionLabel)) {
+                changedLabels += MediaLinkLabels(link.id, labels.extraType, labels.edition, labels.versionLabel)
+            }
             if (link.sizeBytes == null || link.modifiedAt == null) {
                 versions += version
             } else if (link.sizeBytes != version.sizeBytes || link.modifiedAt != version.modifiedAt) {
@@ -580,6 +605,7 @@ class MediaFileScanner(
         /** Stores what [scanFile] read about known files at once. */
         suspend fun saveKnownFiles() {
             mediaLinkDao.updateVersions(versions)
+            mediaLinkDao.updateLabels(changedLabels)
             if (returned.isEmpty()) return
             val titles = returned.mapNotNull(MediaLink::rootMetadataId).distinct().filterNot { hasMedia(it) }
             mediaLinkDao.clearMissing(returned.map(MediaLink::id))
@@ -601,9 +627,13 @@ class MediaFileScanner(
                 descriptor.takeIf { path.extension.lowercase().run(extensions::contains) }
             } ?: return MediaScanResult.ErrorNothingToScan
 
+            val labels = labelsOf(path, library.mediaKind, descriptor)
             val mediaLink = path.toMediaLink(library.mediaKind, descriptor, directory.id).copy(
                 sizeBytes = attributes.size(),
                 modifiedAt = attributes.lastModifiedTime().toMillis(),
+                extraType = labels.extraType,
+                edition = labels.edition,
+                versionLabel = labels.versionLabel,
             )
             val moved = findMoved(mediaLink)
             if (moved != null && moveFile(moved, mediaLink)) {
@@ -645,15 +675,43 @@ class MediaFileScanner(
         }
     }
 
+    /**
+     * Whether a file at [path] that looks like an extra isn't the movie or episode of [link]. Older versions took extras
+     * for movies, but the names of real ones can look like extras too.
+     */
+    private suspend fun isWrongTitle(
+        link: MediaLink,
+        path: Path,
+    ): Boolean =
+        when {
+            ExtraClassifier.isTrailer(path, link.mediaKind) -> true
+            link.chosenAt != null -> false
+            else -> extraLocator.isNextToTitle(path, link)
+        }
+
     private suspend fun titleAfterRename(
         old: MediaLink,
         new: MediaLink,
     ): RenamedTitle =
         when {
-            old.metadataId == null || isOtherEpisode(old, new) -> RenamedTitle.FORGET
+            old.metadataId == null || becomesExtra(old, new) || isOtherEpisode(old, new) -> RenamedTitle.FORGET
             old.renamedAt != null || hasOtherName(old, new) -> RenamedTitle.CHECK
             else -> RenamedTitle.KEEP
         }
+
+    /** A movie or episode that looked like an extra before stays one in another folder with extras. */
+    private suspend fun becomesExtra(
+        old: MediaLink,
+        new: MediaLink,
+    ): Boolean {
+        if (new.extraType == null) return false
+        val path = fs.getPath(new.filePath!!)
+        if (ExtraClassifier.isTrailer(path, new.mediaKind)) return true
+        val oldPath = fs.getPath(old.filePath ?: return true)
+        val root = findRoot(oldPath) ?: return true
+        if (ExtraClassifier.classify(oldPath, root, old.mediaKind).extraType != null) return false
+        return new.mediaKind == MediaKind.TV || extraLocator.isNextToTitle(path, old)
+    }
 
     /** Renaming an episode is how a wrong number is corrected. */
     private fun isOtherEpisode(

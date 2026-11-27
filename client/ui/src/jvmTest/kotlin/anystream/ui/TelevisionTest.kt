@@ -27,6 +27,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
+import anystream.models.BonusFile
+import anystream.models.ExtraType
 import anystream.models.LibraryQuery
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -46,6 +48,7 @@ import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.library.label
+import anystream.presentation.media.FileModel
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.PlayModel
@@ -216,6 +219,49 @@ class TelevisionTest :
                 (screen.boundsOf("Details").bottom < 540).shouldBeTrue()
                 screen.press(Key.DirectionUp, times = 4)
                 screen.focused shouldBe "Resume"
+            }
+        }
+
+        test("versions are chosen below the play button, and extras are played from their row") {
+            fun file(
+                id: String,
+                edition: String?,
+            ) = FileModel(MediaLinkId(id), "$id.mkv", "4K $id", emptyList(), emptyList(), emptyList(), edition)
+            var played: MediaLinkId? = null
+            var selected: MediaLinkId? = null
+            val model = movieModel.copy(
+                details = movieModel.details.copy(
+                    files = listOf(file("file", null), file("small", null), file("long", "Extended Cut")),
+                    bonusFiles = listOf(
+                        BonusFile(MediaLinkId("trailer"), "Trailer", ExtraType.TRAILER, 2.minutes),
+                        BonusFile(MediaLinkId("talk"), "The cast", ExtraType.INTERVIEW),
+                    ),
+                ),
+                onSelectFile = { selected = it },
+            )
+            ScreenFixture { MediaScreen(model, { played = it }, {}, {}, {}) }.use { screen ->
+                screen.press(Key.DirectionDown)
+                screen.focused shouldStartWith "4K file"
+                screen.press(Key.DirectionCenter)
+                screen.names shouldContain "Standard"
+                screen.names shouldContain "Extended Cut"
+                screen.press(Key.DirectionDown, times = 2)
+                screen.press(Key.DirectionCenter)
+                selected shouldBe MediaLinkId("small")
+                screen.focused shouldStartWith "4K file"
+
+                screen.press(Key.DirectionDown, times = 2)
+                screen.focused shouldStartWith "The cast"
+                screen.press(Key.DirectionLeft)
+                screen.focused shouldStartWith "Trailer"
+                screen.press(Key.DirectionRight)
+                screen.focused shouldStartWith "The cast"
+                screen.press(Key.DirectionCenter)
+                played shouldBe MediaLinkId("talk")
+                screen.press(Key.DirectionDown)
+                screen.focused shouldStartWith "Actor"
+                screen.press(Key.DirectionUp)
+                screen.focused shouldStartWith "The cast"
             }
         }
 

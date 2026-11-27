@@ -20,7 +20,6 @@ package anystream.components.media
 import anystream.models.CreditJob
 import anystream.models.CrewCredit
 import anystream.models.MediaExtras
-import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Movie
 import anystream.models.Person
@@ -28,7 +27,6 @@ import anystream.models.Rating
 import anystream.models.TagId
 import anystream.models.api.MovieResponse
 import anystream.models.api.PersonResponse
-import anystream.presentation.media.PlayModel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.minutes
@@ -100,12 +98,5 @@ class MediaDetailsTest {
         assertEquals("Acting, Director · 1 title", response.summary())
         assertEquals("2020 · as Ava · Director", response.part(movie.id, "2020"))
         assertEquals("0 titles", PersonResponse(person).summary())
-    }
-
-    @Test
-    fun onlyResumesTheFileWithThePosition() {
-        val play = PlayModel(MediaLinkId("a"), "Resume", .5f, 30.minutes)
-        assertEquals(play, play.forFile(MediaLinkId("a")))
-        assertEquals(PlayModel(MediaLinkId("b"), "Play", null, null), play.forFile(MediaLinkId("b")))
     }
 }

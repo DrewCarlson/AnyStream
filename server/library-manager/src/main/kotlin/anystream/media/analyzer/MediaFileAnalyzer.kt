@@ -122,8 +122,9 @@ class MediaFileAnalyzer(
             setSelectStreams(streamType)
             setShowEntries("stream=index:stream_tags=language,LANGUAGE,title")
             setInput(mediaLink.filePath.orEmpty())
-            execute().streams.mapNotNull { stream ->
-                stream.toStreamEncoding(mediaLink.id)
+            val result = execute()
+            result.streams.mapNotNull { stream ->
+                stream.toStreamEncoding(mediaLink.id, result.format?.duration)
             }
         }
     }

@@ -55,13 +55,9 @@ import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import anystream.client.AnyStreamClient
 import anystream.client.SkipMode
-import anystream.models.MediaItem
 import anystream.models.MediaLinkId
 import anystream.models.UserListId
-import anystream.models.api.EpisodeResponse
-import anystream.models.api.MediaLookupResponse
-import anystream.models.api.MovieResponse
-import anystream.models.toMediaItem
+import anystream.models.api.toPlayedItem
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.SleepTime
@@ -557,12 +553,12 @@ private fun AnyStreamClient.loadPlayedMedia(
     playlistId: UserListId?,
 ): Flow<PlayedMedia> =
     flow {
-        val metadata = fetchOrNull { library.findMediaLink(mediaLinkId).metadata }
-        val media = PlayedMedia(metadata?.toPlayedItem())
+        val response = fetchOrNull { library.findMediaLink(mediaLinkId) }
+        val media = PlayedMedia(response?.toPlayedItem(), isBonusFile = response?.bonusFile != null)
         emit(media)
         val episodes = if (playlistId == null) {
             // Needs more requests with older servers.
-            library.findAdjacentEpisodes(metadata)
+            library.findAdjacentEpisodes(response?.metadata)
         } else {
             playlists.findAdjacentTitles(playlistId, mediaLinkId, media.item?.mediaId)
         }
@@ -579,13 +575,6 @@ private suspend fun <T> fetchOrNull(fetch: suspend () -> T): T? {
         null
     }
 }
-
-private fun MediaLookupResponse.toPlayedItem(): MediaItem? =
-    when (this) {
-        is MovieResponse -> toMediaItem()
-        is EpisodeResponse -> toMediaItem(concise = true)
-        else -> null
-    }
 
 @Composable
 private fun PlayerPanel(

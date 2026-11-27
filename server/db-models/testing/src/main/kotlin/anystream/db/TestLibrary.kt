@@ -145,6 +145,17 @@ class TestLibrary(
         return id
     }
 
+    /** A trailer or the like of the movie or show [titleId], like the scanner adds it. */
+    suspend fun addExtra(
+        titleId: MetadataId,
+        type: ExtraType = ExtraType.TRAILER,
+    ): MediaLinkId {
+        val id = addFile(titleId)
+        mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(id, null, titleId))
+        db.execute("UPDATE media_link SET extra_type = ?, file_path = ? WHERE id = ?", type.name, "/media/extra $id.mkv", id.value)
+        return id
+    }
+
     /** Stores a position in a title that takes 100 minutes. */
     suspend fun addPosition(
         userId: UserId,

@@ -17,9 +17,11 @@
  */
 package anystream.presentation.media
 
+import anystream.models.BonusFile
 import anystream.models.CastCredit
 import anystream.models.CreditJob
 import anystream.models.CrewCredit
+import anystream.models.ExtraType
 import anystream.models.MediaExtras
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -49,6 +51,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 private fun movie(
@@ -205,6 +208,29 @@ class MediaDetailsModelTest :
             first.audio.single() shouldBe "English · 5.1 Dolby Digital Plus"
             first.subtitles shouldContainExactly listOf("German")
             second.label shouldBe "b.mp4"
+        }
+
+        test("versions are named by their edition, and extras by their type") {
+            val episode = episode(1, 1)
+            val files = EpisodeResponse(
+                episode = episode,
+                show = show("Show"),
+                mediaLinks = listOf(
+                    link(episode, "a").copy(sizeBytes = 2_000_000_000, versionLabel = "Colorized"),
+                    link(episode, "b").copy(sizeBytes = 2_000_000_000, edition = "Director's Cut"),
+                ),
+            ).toDetails().files
+            files.map { it.fullLabel } shouldContainExactly listOf("Colorized · 2 GB", "Director's Cut · 2 GB")
+            files.map { it.label } shouldContainExactly listOf("Colorized · 2 GB", "2 GB")
+
+            fun summary(
+                title: String,
+                type: ExtraType?,
+                runtime: Duration? = null,
+            ) = BonusFile(MediaLinkId("extra"), title, type, runtime).summary
+            summary("The cast", ExtraType.INTERVIEW, 12.minutes) shouldBe "Interview · 12 min"
+            summary("Trailer", ExtraType.TRAILER, 30.seconds) shouldBe "Less than a minute"
+            summary("New", type = null) shouldBe ""
         }
 
         test("the chosen file is played from its own position") {

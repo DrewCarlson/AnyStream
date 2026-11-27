@@ -66,11 +66,13 @@ class PlaybackRecorderTest :
                 every { filePath } returns "/movie.mkv"
                 every { metadataId } returns movie
                 every { rootMetadataId } returns null
+                every { extraType } returns null
             }
             val queries = mockk<StreamServiceQueries>(relaxed = true) {
                 coEvery { fetchMediaLink(any(), any()) } returns link
                 coEvery { fetchPlaybackState(any(), any()) } returns null
-                coEvery { fetchMediaLinks(any(), any()) } returns emptyList()
+                coEvery { fetchLatestPosition(any(), any(), any()) } returns null
+                coEvery { fetchRelatedFiles(any(), any()) } returns emptyList()
                 coEvery { fetchTrackPreferences(any()) } returns TrackPreferences()
                 coEvery { fetchTitleTracks(any(), any()) } returns TitleTracks()
             }

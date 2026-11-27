@@ -26,7 +26,11 @@ import com.github.kokorin.jaffree.StreamType
 import com.github.kokorin.jaffree.ffprobe.Stream
 import kotlin.time.Duration.Companion.seconds
 
-internal fun Stream.toStreamEncoding(mediaLinkId: MediaLinkId): StreamEncoding? {
+/** @param fileDuration in seconds, the streams of some containers like Matroska have none. */
+internal fun Stream.toStreamEncoding(
+    mediaLinkId: MediaLinkId,
+    fileDuration: Float?,
+): StreamEncoding? {
     if (codecType == StreamType.DATA || codecType == StreamType.ATTACHMENT) {
         return null
     }
@@ -52,7 +56,7 @@ internal fun Stream.toStreamEncoding(mediaLinkId: MediaLinkId): StreamEncoding? 
         colorTransfer = colorTransfer,
         pixFmt = pixFmt,
         fieldOrder = fieldOrder,
-        duration = duration?.toDouble()?.seconds,
+        duration = (duration ?: fileDuration)?.toDouble()?.seconds,
         default = disposition.default,
         channels = channels,
         channelLayout = channelLayout,

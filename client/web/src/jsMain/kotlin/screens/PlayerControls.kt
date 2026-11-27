@@ -166,8 +166,13 @@ private fun MediaTitle(
         afterClick = onEnterMiniMode,
         singleLine = true,
     ) { Text(mediaItem.contentTitle) }
+    // Or the name of an extra.
     val season = mediaItem.subtitle1 ?: return
-    val episode = mediaItem.subtitle2 ?: return
+    val episode = mediaItem.subtitle2
+    if (episode == null) {
+        Div { Text(season) }
+        return
+    }
     Div({ classes("d-flex", "gap-2") }) {
         LinkedText(
             url = "/media/${mediaItem.parentMetadataId}",

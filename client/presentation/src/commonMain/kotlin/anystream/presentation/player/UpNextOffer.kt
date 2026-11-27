@@ -39,7 +39,10 @@ class UpNextOffer {
     var isDismissed by mutableStateOf(false)
         private set
 
-    val isVisible: Boolean get() = isNearEnd && !isDismissed
+    /** Trailers and other extras play to their end, nothing follows them. */
+    var isBonusFile by mutableStateOf(false)
+
+    val isVisible: Boolean get() = isNearEnd && !isDismissed && !isBonusFile
 
     /** Until the next episode starts, null while nothing is counted down. */
     var secondsLeft: Int? by mutableStateOf(null)

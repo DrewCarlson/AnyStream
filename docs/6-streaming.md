@@ -186,6 +186,13 @@ player to watch the rest in full size, then nothing starts by itself. Nothing st
 [continue in the background](#playing-on-phones-and-tablets). The buttons next to the playback controls skip to the
 previous and next episode.
 
+When a movie or episode has several [versions](2-library-management.md#versions-and-editions), every file has its own
+position. Another version of the same cut continues where you stopped last, for example in 1080p what you started in 4K.
+Another edition is cut differently and starts at its own position or at the beginning. The same applies to files whose
+length differs by more than 5%, and to files with several episodes. Finishing any version marks the title as watched.
+
+Nothing is stored about playing [extras](2-library-management.md#extras).
+
 ## History
 
 AnyStream remembers what you watched for at least 60 seconds, when that was and for how long. Pauses and what you

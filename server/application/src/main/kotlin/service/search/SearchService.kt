@@ -79,10 +79,9 @@ class SearchService(
 
             val searchIds = movies.map(Movie::id) + episodes.map { it.episode.id }
             val mediaLinks = mediaLinkDao
-                .findByMetadataIds(searchIds, access)
-                .filter { it.metadataId != null && it.descriptor.isMediaFileLink() }
-                .groupBy { it.metadataId!! }
-                .mapValues { (_, links) -> links.first() }
+                .findFilesToPlay(searchIds, access, userId)
+                .distinctBy(MediaLink::metadataId)
+                .associateBy { it.metadataId!! }
 
             SearchResponse(
                 movies = movies,
