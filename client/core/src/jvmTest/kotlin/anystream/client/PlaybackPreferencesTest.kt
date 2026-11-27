@@ -18,6 +18,7 @@
 package anystream.client
 
 import anystream.client.api.InMemoryDataStore
+import anystream.models.PlaybackLimits
 import anystream.models.VideoQuality
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
@@ -37,6 +38,22 @@ class PlaybackPreferencesTest :
             preferences.maxQuality = null
             preferences.maxQuality shouldBe null
             store.read("MAX_QUALITY") shouldBe null
+        }
+
+        test("the best quality that is allowed is no wish for less") {
+            val options = listOf(VideoQuality(1080, 6_000_000), VideoQuality(720, 3_000_000))
+            val limits = PlaybackLimits(maxBitrate = 6_000_000, isRemote = true)
+            preferences.chooseQuality(options[1], options, limits)
+            preferences.maxQuality shouldBe options[1]
+            preferences.chooseQuality(options[0], options, limits)
+            preferences.maxQuality shouldBe null
+
+            listOf(null, PlaybackLimits(allowsEncoding = false)).forEach {
+                preferences.chooseQuality(options[0], options, it)
+                preferences.maxQuality shouldBe options[0]
+            }
+            preferences.chooseQuality(null, options, limits = null)
+            preferences.maxQuality shouldBe null
         }
 
         test("night mode is kept until it is turned off") {

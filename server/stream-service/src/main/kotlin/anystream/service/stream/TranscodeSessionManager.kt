@@ -95,7 +95,7 @@ class TranscodeSessionManager(
         initialState: TranscodeSession,
         maxSize: Long,
     ) {
-        val encodesVideo = plan.info.video != null && !plan.copyVideo
+        val encodesVideo = plan.encodesVideo
         val store = SegmentStore(maxSize)
         val fileStore: FileStore by lazy { outputDir.fileStore() }
         val state = MutableStateFlow(initialState)

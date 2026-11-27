@@ -22,6 +22,7 @@ import anystream.client.SeekPreviews
 import anystream.models.AudioTrack
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
+import anystream.models.PlaybackLimits
 import anystream.models.SubtitleCue
 import anystream.models.SubtitleTrack
 import anystream.models.VideoQuality
@@ -44,6 +45,8 @@ interface PlayerHandle {
         val selected: VideoQuality? = null,
         /** Null when it isn't known. */
         val original: VideoQuality? = null,
+        /** Null when nothing is limited. */
+        val limits: PlaybackLimits? = null,
     )
 
     /** What the system shows about the current media, for example on the lock screen. */

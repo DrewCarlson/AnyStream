@@ -110,6 +110,61 @@ class VideoQualityTest :
             }
         }
 
+        test("nothing above the allowed bandwidth is offered") {
+            fun qualities(
+                file: MediaInfo,
+                maxBitrate: Int,
+                wanted: VideoQuality? = null,
+            ) = SessionQualities(file, wanted, maxBitrate)
+
+            val file = info(video(), 20_000_000)
+            val best = VideoQuality(1080, 6_000_000)
+            qualities(file, 6_000_000).run {
+                isOriginalTooLarge shouldBe true
+                chosen shouldBe null
+                current shouldBe best
+                available shouldBe
+                    listOf(
+                        best,
+                        VideoQuality(1080, 5_000_000),
+                        VideoQuality(720, 3_000_000),
+                        VideoQuality(480, 1_500_000),
+                        VideoQuality(360, 700_000),
+                    )
+                available.forEach { wanted ->
+                    qualities(file, 6_000_000, wanted).current shouldBe wanted
+                    qualities(file, 6_000_000, wanted).available shouldBe available
+                }
+            }
+            // More than is allowed, or than the file has.
+            qualities(file, 6_000_000, VideoQuality(1080, 12_000_000)).current shouldBe best
+            qualities(file, 6_000_000, VideoQuality(2160, 40_000_000)).current shouldBe best
+            // The picture gets smaller with the bandwidth.
+            listOf(1_000_000 to 360, 2_000_000 to 480, 4_000_000 to 720, 19_000_000 to 1080).forEach { (bitrate, height) ->
+                qualities(file, bitrate).current shouldBe VideoQuality(height, bitrate)
+            }
+        }
+
+        test("an original of unknown bitrate or size is too large") {
+            listOf(info(video(), null), info(video(width = null), null), info(video(height = null), 9_000_000)).forEach {
+                SessionQualities(it, wanted = null, maxBitrate = 8_000_000).run {
+                    isOriginalTooLarge shouldBe true
+                    current shouldBe VideoQuality(1080, 8_000_000)
+                    available.first() shouldBe current
+                }
+            }
+            SessionQualities(info(null, null), wanted = null, maxBitrate = 8_000_000).isOriginalTooLarge shouldBe false
+        }
+
+        test("an original within the limit is still offered") {
+            SessionQualities(info(video(codec = "hevc"), 6_000_000), VideoQuality(720, 40_000_000), maxBitrate = 6_000_000).run {
+                isOriginalTooLarge shouldBe false
+                chosen shouldBe VideoQuality(720, 6_000_000)
+                available.maxOf { it.bitrate } shouldBe 6_000_000
+            }
+            SessionQualities(info(video(), 6_000_000), wanted = null, maxBitrate = 6_000_000).current shouldBe null
+        }
+
         test("the lowest quality is chosen when all exceed the wanted one") {
             choose(video(), 9_000_000, 240, 300_000) shouldBe VideoQuality(360, 700_000)
             choose(video(320, 240), 600_000, 240, 300_000) shouldBe null

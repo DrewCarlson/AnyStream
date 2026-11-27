@@ -24,6 +24,7 @@ import anystream.db.DeleteUserResult
 import anystream.db.InviteCodeDao
 import anystream.db.UserAccessDao
 import anystream.db.UserDao
+import anystream.db.UserLimitsDao
 import anystream.di.ServerScope
 import anystream.models.*
 import anystream.models.api.*
@@ -102,6 +103,7 @@ class UserService(
     private val sessionStorage: SqlSessionStorage,
     private val loginThrottle: LoginThrottle,
     private val userAccessDao: UserAccessDao,
+    private val userLimitsDao: UserLimitsDao,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val isOidcEnabled = config.oidc.enable && config.oidc.provider != null
@@ -123,7 +125,8 @@ class UserService(
 
     suspend fun getManagedUsers(): List<ManagedUser> {
         val permissions = queries.fetchPermissions()
-        val limits = userAccessDao.fetchLimits()
+        val access = userAccessDao.fetchLimits()
+        val limits = userLimitsDao.fetchAll()
         val users = queries.fetchUsers()
         val usernames = users.associate { it.id to it.username }
         // Profiles come after the user who manages them.
@@ -138,8 +141,9 @@ class UserService(
                 createdAt = user.createdAt,
                 lastLoginAt = user.lastLoginAt,
                 arePermissionsManaged = user.permissionsManaged == true,
-                access = limits[user.id] ?: ContentAccess.All,
+                access = access[user.id] ?: ContentAccess.All,
                 managedBy = user.householdId,
+                limits = limits[user.id] ?: UserStreamLimits(),
             )
         }
     }

@@ -23,6 +23,7 @@ import anystream.client.api.fakeCore
 import anystream.client.api.respondJson
 import anystream.models.AudioTrack
 import anystream.models.MediaLinkId
+import anystream.models.PlaybackLimits
 import anystream.models.PlaybackSource
 import anystream.models.SubtitleCue
 import anystream.models.SubtitleCues
@@ -265,6 +266,9 @@ class PlayerTracksTest :
                 tracks.chooseSubtitles("image") shouldBe false
                 tracks.choice shouldBe null
                 tracks.state.value.subtitleTrack shouldBe null
+                tracks.state.value.missingSubtitlesNote shouldBe "Image subtitles are not supported yet"
+                begin(source.copy(canBurnSubtitles = false, limits = PlaybackLimits(allowsEncoding = false)))
+                tracks.state.value.missingSubtitlesNote shouldBe "Your account can't show image subtitles"
                 remembered.tryReceive().isFailure shouldBe true
             }
         }

@@ -29,6 +29,7 @@ import anystream.models.MetadataId
 import anystream.models.PlaybackRequest
 import anystream.models.TrackPreferences
 import anystream.models.UserId
+import anystream.models.UserStreamLimits
 import anystream.models.api.HistoryEntry
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
@@ -75,6 +76,7 @@ class PlaybackRecorderTest :
                 coEvery { fetchRelatedFiles(any(), any()) } returns emptyList()
                 coEvery { fetchTrackPreferences(any()) } returns TrackPreferences()
                 coEvery { fetchTitleTracks(any(), any()) } returns TitleTracks()
+                coEvery { fetchLimits(any(), any()) } returns StreamLimits(UserId("user"), UserStreamLimits())
             }
             val probe = mockk<MediaFileProbe> {
                 coEvery { probeFile(any(), any()) } returns
@@ -99,7 +101,7 @@ class PlaybackRecorderTest :
         suspend fun start(
             user: UserId,
             replaces: PlayerSession? = null,
-        ) = service.startPlayback(file, user, emptySet(), PlaybackRequest(replaces = replaces?.token))
+        ) = service.startPlayback(file, user, emptySet(), PlaybackRequest(replaces = replaces?.token), isAtHome = true)
 
         suspend fun PlayerSession.play(
             time: Duration,

@@ -25,6 +25,7 @@ import anystream.db.InviteCodeDao
 import anystream.db.SessionsDao
 import anystream.db.UserAccessDao
 import anystream.db.UserDao
+import anystream.db.UserLimitsDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.createUserObject
@@ -74,6 +75,7 @@ class UserServiceOidcTest :
                 sessionStorage = sessions,
                 loginThrottle = LoginThrottle(),
                 userAccessDao = UserAccessDao(db),
+                userLimitsDao = UserLimitsDao(db),
             )
 
         fun identity(

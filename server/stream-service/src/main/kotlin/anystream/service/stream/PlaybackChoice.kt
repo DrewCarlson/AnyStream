@@ -29,6 +29,7 @@ import anystream.models.VideoLimit
 import anystream.models.VideoQuality
 import anystream.service.stream.encoding.AudioOutput
 import anystream.service.stream.encoding.chooseAudioOutput
+import anystream.service.stream.encoding.exceeds
 import anystream.service.stream.encoding.holds
 import kotlin.math.max
 import kotlin.math.min
@@ -53,6 +54,9 @@ private val FULL_HD = VideoQuality(1080, Int.MAX_VALUE)
 /** The part of the bandwidth that audio may use to be copied. */
 private const val COPIED_AUDIO_SHARE = 0.1
 
+/** The part of the bandwidth that MPEG-TS needs around the tracks. */
+private const val CONTAINER_SHARE = 0.05
+
 /** How to play a file. Tracks that don't exist count as copied. */
 internal data class PlaybackChoice(
     val isDirect: Boolean,
@@ -72,6 +76,7 @@ internal data class PlaybackChoice(
  * @param failedMethod only methods after this one are chosen.
  * @param quality less than the original, which isn't played directly then.
  * @param ceiling for the bitrate without a [quality], when the original fits.
+ * @param limit for the bitrate of the whole stream, and what encoded video has to fit into because of it.
  * @param allowVideoCopy false when the video can't be cut into segments.
  * @param burnsSubtitle whether a subtitle is drawn into the video, which has to be encoded then.
  * @param audioMode changes the audio, which has to be encoded then.
@@ -82,6 +87,7 @@ internal fun choosePlayback(
     failedMethod: PlaybackMethod? = null,
     quality: VideoQuality? = null,
     ceiling: Int? = null,
+    limit: VideoQuality? = null,
     allowVideoCopy: Boolean = true,
     burnsSubtitle: Boolean = false,
     audioMode: AudioMode? = null,
@@ -93,11 +99,12 @@ internal fun choosePlayback(
             audio = audio,
             capabilities = capabilities,
             mode = audioMode,
-            maxBitrate = quality?.bitrate ?: ceiling,
+            maxBitrate = listOfNotNull(quality?.bitrate ?: ceiling, limit?.bitrate).minOrNull(),
             isLastResort = failedMethod != null && failedMethod >= PlaybackMethod.HLS_PARTIAL,
         )
     } ?: AudioOutput()
-    val isOriginalWanted = quality == null && !burnsSubtitle && !changesAudio
+    val isTooLarge = limit != null && info.exceeds(limit.bitrate)
+    val isOriginalWanted = quality == null && !isTooLarge && !burnsSubtitle && !changesAudio
     if (failedMethod == null && isOriginalWanted && directMismatches?.isEmpty() == true) {
         return PlaybackChoice(
             isDirect = true,
@@ -115,22 +122,29 @@ internal fun choosePlayback(
             PlaybackReason.KEYFRAMES.takeUnless { allowVideoCopy },
             PlaybackReason.SUBTITLES.takeIf { burnsSubtitle },
         )
-    val copyVideo = info.video == null || (canCopy && videoMismatches.isEmpty() && info.video.fits(quality))
+    val fitsLimit = !isTooLarge || info.fitsWithoutOtherTracks(limit.bitrate, audioOutput)
+    val copyVideo = info.video == null || (canCopy && videoMismatches.isEmpty() && info.video.fits(quality) && fitsLimit)
+    // Once the video is encoded, large audio would take its bandwidth.
+    val audioLimit = quality?.bitrate ?: limit?.bitrate?.takeIf { isTooLarge || !copyVideo }
     val audioMismatches = info.audio
         ?.let { hlsMismatches(it, capabilities.hls, info.video.takeIf { copyVideo }) }
         .orEmpty() + setOfNotNull(PlaybackReason.AUDIO_MODE.takeIf { changesAudio })
     return PlaybackChoice(
         isDirect = false,
         copyVideo = copyVideo,
-        copyAudio = info.audio == null || (canCopy && audioMismatches.isEmpty() && info.audio.fits(quality, audioOutput)),
+        copyAudio = info.audio == null || (canCopy && audioMismatches.isEmpty() && info.audio.fits(audioLimit, audioOutput)),
         encodeLimit = info.video?.takeUnless { copyVideo }?.let { video ->
             // Colors are converted by the processor, which is too slow for larger video on most servers.
             val most = quality ?: FULL_HD.takeIf { video.dynamicRange != DynamicRange.SDR }
-            chooseEncodeLimit(video, capabilities.hls).within(most)
+            chooseEncodeLimit(video, capabilities.hls).within(most).within(limit)
         },
         audioOutput = audioOutput,
         reasons = directMismatches.orEmpty() + videoMismatches + audioMismatches +
-            setOfNotNull(quality?.let { PlaybackReason.QUALITY }, failedMethod?.let { PlaybackReason.PLAYER_FAILED }),
+            setOfNotNull(
+                quality?.let { PlaybackReason.QUALITY },
+                PlaybackReason.BANDWIDTH_LIMIT.takeIf { isTooLarge },
+                failedMethod?.let { PlaybackReason.PLAYER_FAILED },
+            ),
     )
 }
 
@@ -139,9 +153,21 @@ private fun MediaInfo.VideoTrack.fits(quality: VideoQuality?): Boolean =
 
 /** Copying less than [output] needs never uses more bandwidth. */
 private fun MediaInfo.AudioTrack.fits(
-    quality: VideoQuality?,
+    maxBitrate: Int?,
     output: AudioOutput,
-): Boolean = quality == null || (bitrate != null && bitrate <= max(output.bitrate, (quality.bitrate * COPIED_AUDIO_SHARE).toInt()))
+): Boolean = maxBitrate == null || (bitrate != null && bitrate <= max(output.bitrate, (maxBitrate * COPIED_AUDIO_SHARE).toInt()))
+
+/** Other audio tracks aren't sent, and large audio is encoded. */
+private fun MediaInfo.fitsWithoutOtherTracks(
+    maxBitrate: Int,
+    output: AudioOutput,
+): Boolean {
+    val audioBitrate = audio?.run { bitrate?.takeIf { fits(maxBitrate, output) } ?: output.bitrate.toLong() } ?: 0
+    return video?.bitrate != null && video.bitrate + audioBitrate <= streamBitrate(maxBitrate)
+}
+
+/** What is left for the tracks when the whole stream may use [maxBitrate]. */
+internal fun streamBitrate(maxBitrate: Int): Int = (maxBitrate * (1 - CONTAINER_SHARE)).toInt()
 
 /** Null when the client doesn't play original files. */
 private fun directMismatches(

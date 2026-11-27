@@ -23,6 +23,7 @@ import anystream.data.UserSession
 import anystream.db.DeleteUserResult
 import anystream.db.HouseholdDao
 import anystream.db.UserAccessDao
+import anystream.db.UserLimitsDao
 import anystream.di.ServerScope
 import anystream.json
 import anystream.models.*
@@ -83,6 +84,7 @@ class UserRoutes(
     private val oidcProviderService: OidcProviderService,
     private val userAccessDao: UserAccessDao,
     private val householdDao: HouseholdDao,
+    private val userLimitsDao: UserLimitsDao,
     private val streamService: StreamService,
 ) : RoutingController {
     override fun init(parent: Route) {
@@ -151,6 +153,7 @@ class UserRoutes(
                             delete { deleteUser() }
                             put("/permissions") { changePermissions() }
                             put("/disabled") { changeDisabled() }
+                            put("/limits") { changeLimits() }
                             route("/access") {
                                 get { getAccess() }
                                 put { changeAccess() }
@@ -480,6 +483,17 @@ class UserRoutes(
         }
         call.respond(if (isKnown) OK else NotFound)
     }
+
+    /** What is playing continues, the next stream is limited. */
+    suspend fun RoutingContext.changeLimits() {
+        val userId = UserId(call.parameters["user_id"]!!)
+        val limits = runCatching { call.receive<UserStreamLimits>() }.getOrNull()?.takeIf { it.isValid }
+            ?: return call.respond(UnprocessableEntity)
+        call.respond(if (userLimitsDao.save(userId, limits)) OK else NotFound)
+    }
+
+    private val UserStreamLimits.isValid: Boolean
+        get() = maxStreams.let { it == null || it > 0 } && maxBitrate.let { it == null || it >= MIN_BANDWIDTH_LIMIT }
 
     suspend fun RoutingContext.resetPassword() {
         val body = runCatching { call.receive<ResetPasswordBody>() }.getOrNull() ?: return call.respond(UnprocessableEntity)

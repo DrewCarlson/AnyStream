@@ -17,6 +17,7 @@
  */
 package anystream.client
 
+import anystream.models.PlaybackLimits
 import anystream.models.VideoQuality
 
 private const val MAX_QUALITY_KEY = "MAX_QUALITY"
@@ -67,6 +68,16 @@ class PlaybackPreferences(
                 dataStore.write(MAX_QUALITY_KEY, json.encodeToString(value))
             }
         }
+
+    /** Remember what the user selected for a file that offers [options], best first. */
+    fun chooseQuality(
+        quality: VideoQuality?,
+        options: List<VideoQuality>,
+        limits: PlaybackLimits?,
+    ) {
+        // The best that is allowed is no wish for less, other networks and accounts can allow more.
+        maxQuality = quality.takeUnless { limits?.maxBitrate != null && it == options.firstOrNull() }
+    }
 
     var isNightModeOn: Boolean
         get() = dataStore.read(NIGHT_MODE_KEY).toBoolean()

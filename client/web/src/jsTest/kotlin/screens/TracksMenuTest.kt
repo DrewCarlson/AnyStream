@@ -18,6 +18,7 @@
 package anystream.screens
 
 import anystream.client.PlayerTracks
+import anystream.models.PlaybackLimits
 import anystream.models.PlaybackSource
 import anystream.models.SubtitleTrack
 import anystream.models.VideoQuality
@@ -84,6 +85,27 @@ class TracksMenuTest {
         radios.forEach { it.click() }
         assertEquals(listOf(null, fullHd, hd), chosen)
     }
+
+    @Test
+    fun explainsWhyTheOriginalCannotBeChosen() {
+        val limits = PlaybackLimits(maxBitrate = 8_000_000)
+        val limited = render(source.copy(quality = fullHd, limits = limits))
+        assertEquals(listOf("1080p · 8 Mbps", "720p · 3 Mbps"), limited.qualities().map { it.textContent })
+        assertEquals("1080p · 8 Mbps", limited.qualities("[aria-checked=true]").single().textContent)
+        assertEquals("Your account can use at most 8 Mbps, so the original can't be chosen.", limited.note())
+
+        val unconverted = render(source.copy(qualities = emptyList(), limits = PlaybackLimits(allowsEncoding = false)))
+        assertEquals(listOf("Original4K · 60 Mbps"), unconverted.qualities().map { it.textContent })
+        assertEquals("Your account can only play the original quality.", unconverted.note())
+        assertEquals(null, render(source).note())
+    }
+
+    /** What screen readers tell about the qualities. */
+    private fun Element.note(): String? =
+        querySelector("[aria-label=Quality]")
+            ?.getAttribute("aria-describedby")
+            ?.let { querySelector("#$it") }
+            ?.textContent
 
     @Test
     fun marksWhatIsPlayed() {

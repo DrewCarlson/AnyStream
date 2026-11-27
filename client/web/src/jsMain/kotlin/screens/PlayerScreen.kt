@@ -814,7 +814,7 @@ private fun Player(
                 onSelectSubtitles = { selectSubtitles(it) },
                 onSelectQuality = { selected ->
                     if (selected != quality.selected) {
-                        client.playbackPreferences.maxQuality = selected
+                        client.playbackPreferences.chooseQuality(selected, quality.options, quality.limits)
                         onQualityChange(quality.copy(selected = selected))
                         restartWith(attempts.forNewVideo())
                     }

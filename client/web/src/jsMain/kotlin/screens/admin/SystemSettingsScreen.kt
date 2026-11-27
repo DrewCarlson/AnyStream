@@ -26,9 +26,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.client.AnyStreamClientException
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.models.api.SettingView
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -128,9 +130,13 @@ fun SystemSettingsScreen() {
                                                 setting.title.ifBlank { setting.key },
                                             )
                                             refreshTick += 1
-                                        }.onFailure {
+                                        }.onFailure { error ->
+                                            // The server tells what is wrong with the value.
+                                            val rejection = (error as? AnyStreamClientException)
+                                                ?.takeIf { it.response?.status == HttpStatusCode.BadRequest }
+                                                ?.message
                                             toaster.show(
-                                                "Couldn't save the setting. Try again.",
+                                                rejection ?: "Couldn't save the setting. Try again.",
                                                 ToastLevel.Error,
                                             )
                                         }

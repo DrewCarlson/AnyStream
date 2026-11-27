@@ -31,6 +31,7 @@ import anystream.models.MediaMarkerType
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.PlayableFormat
+import anystream.models.PlaybackLimits
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.PlaybackRequest
@@ -43,6 +44,7 @@ import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.TrackPreferences
 import anystream.models.UserId
+import anystream.models.UserStreamLimits
 import anystream.models.VideoQuality
 import anystream.models.api.PlaybackSessions
 import anystream.service.stream.MediaFileProbe
@@ -50,6 +52,7 @@ import anystream.service.stream.MediaInfo
 import anystream.service.stream.PlaybackRecorder
 import anystream.service.stream.SegmentEncoder
 import anystream.service.stream.SegmentProcess
+import anystream.service.stream.StreamLimits
 import anystream.service.stream.StreamService
 import anystream.service.stream.StreamServiceQueries
 import anystream.service.stream.TranscodeSessionManager
@@ -84,6 +87,7 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
 import io.ktor.server.auth.Authentication
 import io.ktor.server.auth.bearer
@@ -137,6 +141,9 @@ class StreamRoutesTest :
         val link = MediaLinkId("link")
         val savedTracks = CopyOnWriteArrayList<TitleTracks>()
         val deletedStates = AtomicInteger()
+        var userLimits = UserStreamLimits()
+        var remoteBitrate: Int? = null
+        var isAtHome = true
         val state = PlaybackState(
             id = PlaybackStateId("state"),
             mediaLinkId = link,
@@ -198,6 +205,9 @@ class StreamRoutesTest :
                 coEvery { fetchLatestPosition(any(), any(), any()) } returns null
                 coEvery { fetchTrackPreferences(any()) } returns TrackPreferences()
                 coEvery { fetchTitleTracks(any(), any()) } returns TitleTracks()
+                coEvery { fetchLimits(any(), any()) } answers {
+                    StreamLimits(UserId("user"), userLimits, remoteBitrate.takeUnless { secondArg() })
+                }
                 coEvery { saveTitleTracks(any(), any(), any()) } answers { savedTracks += thirdArg<TitleTracks>() }
                 coEvery { fetchEpisodeById(any()) } returns null
                 coEvery { fetchShowById(any()) } returns null
@@ -250,7 +260,13 @@ class StreamRoutesTest :
                 global(Permission.Global)
                 extract { (it as UserSession).permissions }
             }
-            routing { StreamRoutes(service, previewStore).init(this) }
+            routing {
+                StreamRoutes(
+                    service,
+                    previewStore,
+                    mockk { coEvery { isAtHome(any<ApplicationCall>()) } answers { isAtHome } },
+                ).init(this)
+            }
         }
 
         /** Runs [block] with a connected socket. */
@@ -438,6 +454,68 @@ class StreamRoutesTest :
                     source.quality shouldBe chosen
                     source.originalQuality shouldBe VideoQuality(1080, 9_000_000)
                 }
+            }
+        }
+
+        test("a player knows why it can't have the original") {
+            val video = MediaInfo.VideoTrack(1, "h264", width = 1920, height = 800, hasBFrames = true)
+
+            fun source(
+                limits: UserStreamLimits,
+                atHome: Boolean = true,
+            ): PlaybackSource {
+                userLimits = limits
+                isAtHome = atHome
+                remoteBitrate = 4_000_000
+                var source: PlaybackSource? = null
+                withSocket(video = video) { _, socket ->
+                    val reply = json.parseToJsonElement((socket.incoming.receive() as Frame.Text).readText()).jsonObject
+                    source = json.decodeFromJsonElement<PlaybackSource>(reply.getValue("source"))
+                }
+                return source.shouldNotBeNull()
+            }
+            try {
+                source(UserStreamLimits()).limits.shouldBeNull()
+                source(UserStreamLimits(maxBitrate = 20_000_000)).limits.shouldBeNull()
+                source(UserStreamLimits(maxBitrate = 6_000_000)).run {
+                    limits shouldBe PlaybackLimits(6_000_000)
+                    quality shouldBe VideoQuality(1080, 6_000_000)
+                    qualities.first() shouldBe quality
+                }
+                source(UserStreamLimits(maxBitrate = 6_000_000), atHome = false).run {
+                    limits shouldBe PlaybackLimits(4_000_000, isRemote = true)
+                    quality shouldBe VideoQuality(720, 4_000_000)
+                }
+                source(UserStreamLimits(maxBitrate = 3_000_000), atHome = false).limits shouldBe PlaybackLimits(3_000_000)
+            } finally {
+                userLimits = UserStreamLimits()
+                isAtHome = true
+                remoteBitrate = null
+            }
+        }
+
+        test("a second player is refused with a reason that fits into the frame") {
+            userLimits = UserStreamLimits(maxStreams = 1)
+            try {
+                withSocket { client, socket ->
+                    val token = json.decodeFromString<PlaybackState>((socket.incoming.receive() as Frame.Text).readText()).id.value
+                    val second = client.webSocketSession("/ws/stream/link/state")
+                    second.send("owner")
+                    second.send(request)
+                    second.closeReason
+                        .await()
+                        .shouldNotBeNull()
+                        .message shouldBe "Your account can only play one video at a time. Stop the other one first."
+
+                    // Another quality or track is the same stream.
+                    val changed = client.webSocketSession("/ws/stream/link/state")
+                    changed.send("owner")
+                    changed.send(json.encodeToString(PlaybackRequest(replaces = token)))
+                    (changed.incoming.receive() as Frame.Text).readText() shouldContain "source"
+                    changed.close()
+                }
+            } finally {
+                userLimits = UserStreamLimits()
             }
         }
 

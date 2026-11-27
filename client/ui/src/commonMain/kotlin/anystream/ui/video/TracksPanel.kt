@@ -131,7 +131,7 @@ internal fun TracksPanel(
         val nightMode = @Composable { if (isNightModeOn != null) NightMode(isNightModeOn, onNightModeChange) }
         val otherOptions = @Composable {
             if (!hasTracks) nightMode()
-            if (qualities.options.isNotEmpty()) Qualities(qualities, onSelectQuality)
+            if (qualities.options.isNotEmpty() || qualities.limits != null) Qualities(qualities, onSelectQuality)
             Speeds(speed, if (hasTracks) null else firstFocus, onSelectSpeed)
             SleepTimes(sleep, onSelectSleep)
         }
@@ -227,7 +227,7 @@ private fun SubtitleTracks(
             TrackRow(
                 label = track.label,
                 detail = when {
-                    !tracks.canShow(track) -> "Image subtitles are not supported yet"
+                    !tracks.canShow(track) -> tracks.missingSubtitlesNote
                     !isSelected -> null
                     tracks.subtitleStatus == SubtitleStatus.LOADING -> "Loading…"
                     tracks.subtitleStatus == SubtitleStatus.FAILED -> "Could not be loaded, select it to try again"
@@ -248,7 +248,17 @@ private fun Qualities(
 ) {
     Column(Modifier.fillMaxWidth().selectableGroup()) {
         TracksTitle("Quality")
-        TrackRow("Original", isSelected = qualities.selected == null, detail = qualities.original?.label, onClick = { onSelect(null) })
+        qualities.limits?.let { limits ->
+            Text(
+                text = limits.qualityNote,
+                color = Color.White.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+            )
+        }
+        if (qualities.limits?.maxBitrate == null) {
+            TrackRow("Original", isSelected = qualities.selected == null, detail = qualities.original?.label, onClick = { onSelect(null) })
+        }
         qualities.options.forEach { quality ->
             TrackRow(quality.label, isSelected = quality == qualities.selected, onClick = { onSelect(quality) })
         }

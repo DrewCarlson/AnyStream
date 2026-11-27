@@ -78,6 +78,27 @@ class SettingsIntegrationTest :
             }
         }
 
+        test("PUT only accepts networks as the home network") {
+            integrationTest {
+                val session = signupAdmin()
+                mapOf(
+                    "" to HttpStatusCode.OK,
+                    "203.0.113.7, 10.0.0.0/8,2001:db8::/56" to HttpStatusCode.OK,
+                    "\"10.0.0.0/8\"" to HttpStatusCode.OK,
+                    "10.0.0.0/8, home.example" to HttpStatusCode.BadRequest,
+                    "10.0.0.0/33" to HttpStatusCode.BadRequest,
+                    "10.0.0.0/8 192.168.0.0/16" to HttpStatusCode.BadRequest,
+                ).forEach { (value, status) ->
+                    val response = client.put("/api/settings/streaming.local_networks") {
+                        withSession(session)
+                        contentType(ContentType.Application.Json)
+                        setBody(SettingUpdateRequest(value))
+                    }
+                    response.status shouldBe status
+                }
+            }
+        }
+
         test("POST /reset restores the default value") {
             integrationTest {
                 val session = signupAdmin()

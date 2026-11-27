@@ -238,6 +238,8 @@ of titles that no user is barred from.
 Users can limit their own [household profiles](3-clients-and-mobile.md#household-profiles), for example for children.
 The limits of the user who manages a profile apply to it as well.
 
+What users can stream is limited [separately](6-streaming.md#limit-users).
+
 ## Metadata Updates
 
 After an update of AnyStream that adds more details, existing titles are refreshed one after the other, starting with

@@ -264,6 +264,7 @@ internal fun reasonsLabel(reasons: Set<PlaybackReason>): String =
                 PlaybackReason.AUDIO_MODE -> "night mode"
                 PlaybackReason.KEYFRAMES -> "too few keyframes"
                 PlaybackReason.QUALITY -> "quality chosen by the user"
+                PlaybackReason.BANDWIDTH_LIMIT -> "bandwidth limit"
                 PlaybackReason.SUBTITLES -> "image subtitles"
                 PlaybackReason.PLAYER_FAILED -> "playback failed before"
             }

@@ -21,6 +21,7 @@ import anystream.models.AudioMode
 import anystream.models.MediaMarker
 import anystream.models.MetadataId
 import anystream.models.Permission
+import anystream.models.PlaybackLimits
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.PlaybackSessionId
@@ -55,6 +56,11 @@ class PlayerSession internal constructor(
     val audioMode: AudioMode?,
     val tracks: SessionTracks,
     val qualities: SessionQualities,
+    internal val limits: StreamLimits,
+    /** The token of the previous session of the same player. */
+    internal val replaces: String?,
+    /** Higher for what was requested later. */
+    internal val startNumber: Long,
     internal val mediaFile: MediaFile,
     internal val recording: PlaybackRecording,
     /** Only for [PlaybackMethod.DIRECT]. */
@@ -74,10 +80,18 @@ class PlayerSession internal constructor(
     /** Chapters and what can be skipped. */
     val markers: List<MediaMarker> get() = mediaFile.run { createMarkers(info.chapters, info.runtime, detectedMarkers) }
 
+    /** What the user can't choose, null when nothing is limited. */
+    val shownLimits: PlaybackLimits?
+        get() = PlaybackLimits(
+            maxBitrate = limits.maxBitrate.takeIf { qualities.isOriginalTooLarge },
+            isRemote = qualities.isOriginalTooLarge && limits.isBitrateRemote,
+            allowsEncoding = limits.allowsEncoding || !hasVideo,
+        ).takeIf { it != PlaybackLimits() }
+
     val mediaPath: Path get() = mediaFile.path
 
     /** Whether image subtitles can be chosen, by starting another session. */
-    val canBurnSubtitles: Boolean get() = mediaFile.info.canBurnSubtitles
+    val canBurnSubtitles: Boolean get() = mediaFile.info.canBurnSubtitles && limits.allowsEncoding
 
     private val creditsStart: Duration? by lazy { markers.findCreditsStart(mediaFile.info.runtime) }
 

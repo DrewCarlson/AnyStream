@@ -26,6 +26,7 @@ import anystream.models.UpdateUserBody
 import anystream.models.UpdateUserError
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.UserStreamLimits
 import anystream.models.api.AuthProviderType
 import anystream.models.api.ChangeUserError
 import anystream.models.api.CreateInviteBody
@@ -153,6 +154,18 @@ class UserApiClient(
             .put("/api/users/${userId.value}/access") {
                 contentType(ContentType.Application.Json)
                 setBody(access)
+            }.orThrow()
+    }
+
+    /** They apply to the next stream of the user. */
+    suspend fun changeLimits(
+        userId: UserId,
+        limits: UserStreamLimits,
+    ) {
+        core.http
+            .put("/api/users/${userId.value}/limits") {
+                contentType(ContentType.Application.Json)
+                setBody(limits)
             }.orThrow()
     }
 

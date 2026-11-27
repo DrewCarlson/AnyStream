@@ -31,6 +31,7 @@ import anystream.models.MediaMarkerType
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.PlayableFormat
+import anystream.models.PlaybackLimits
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.PlaybackRequest
@@ -40,6 +41,7 @@ import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.TrackPreferences
 import anystream.models.UserId
+import anystream.models.UserStreamLimits
 import anystream.models.VideoFormat
 import anystream.models.VideoQuality
 import anystream.service.stream.encoding.FrameSize
@@ -56,13 +58,16 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -84,6 +89,17 @@ private class FakeQueries(
     val subtitleLinks = mutableListOf<MediaLink>()
     var titleTracks = TitleTracks()
     var maxVideoEncodings = 0
+
+    @Volatile
+    var limits = UserStreamLimits()
+
+    /** Who manages a profile. */
+    val accounts = mutableMapOf<UserId, UserId>()
+
+    override suspend fun fetchLimits(
+        userId: UserId,
+        isAtHome: Boolean,
+    ) = StreamLimits(accounts[userId] ?: userId, limits)
 
     /** By the version of the file. */
     val detectedMarkers = mutableMapOf<String, List<MediaMarker>>()
@@ -217,6 +233,7 @@ class StreamServiceTest :
             queries.latestPosition = null
             queries.additionalEpisodes = emptyList()
             queries.access = ContentAccess.All
+            queries.limits = UserStreamLimits()
         }
 
         val playsOriginal = PlaybackRequest(
@@ -237,12 +254,12 @@ class StreamServiceTest :
             recorder = PlaybackRecorder(mockk(relaxed = true)),
             transcodePath = tempdir().toPath(),
             fs = FileSystems.getDefault(),
-        )
+        ).apply { freeStreamTimeout = 500.milliseconds }
 
         suspend fun StreamService.start(
             request: PlaybackRequest = client,
             user: UserId = userId,
-        ) = startPlayback(linkId, user, setOf(Permission.ViewCollection), request)
+        ) = startPlayback(linkId, user, setOf(Permission.ViewCollection), request, isAtHome = true)
 
         suspend fun StreamService.firstSegment(session: PlayerSession) = getFilePathForSegment(linkId, session.token, "link-50.ts")
 
@@ -828,6 +845,192 @@ class StreamServiceTest :
             service.start(PlaybackRequest(replaces = session.token), UserId("other"))
             service.isSessionActive(session) shouldBe true
             service.stopAll()
+        }
+
+        test("a user can't have more streams than allowed, also when they start at once") {
+            queries.limits = UserStreamLimits(maxStreams = 2)
+            val service = serviceFor()
+            val started = withContext(Dispatchers.Default) { List(8) { async { runCatching { service.start() } } }.awaitAll() }
+            started.count { it.isSuccess } shouldBe 2
+            started.mapNotNull { it.exceptionOrNull()?.message }.distinct() shouldBe
+                listOf("Your account can only play 2 videos at a time. Stop another one first.")
+            service.getPlaybackSessions().sessions.size shouldBe 2
+
+            service.start(user = UserId("other"))
+            service.closeSession(started.firstNotNullOf { it.getOrNull() })
+            service.start()
+            service.stopAll()
+        }
+
+        test("profiles share the streams of the user who manages them") {
+            queries.limits = UserStreamLimits(maxStreams = 1)
+            queries.accounts[UserId("profile")] = UserId("user")
+            val service = serviceFor()
+            val session = service.start()
+            shouldThrow<StreamStartException> { service.start(user = UserId("profile")) }
+            service.closeSession(session)
+            service.start(user = UserId("profile"))
+            shouldThrow<StreamStartException> { service.start() }
+            service.stopAll()
+        }
+
+        test("changing the quality or a track is no second stream") {
+            queries.limits = UserStreamLimits(maxStreams = 1)
+            val encoder = FakeEncoder()
+            val service = serviceFor(encoder)
+            var session = service.start()
+            repeat(3) { session = service.start(PlaybackRequest(replaces = session.token)) }
+
+            // The user changes it again before the player has heard of the last change.
+            val known = PlaybackRequest(replaces = session.token)
+            val unheard = service.start(known)
+            val last = service.start(known)
+            service.isSessionActive(unheard) shouldBe false
+            service
+                .getPlaybackSessions()
+                .sessions
+                .single()
+                .id shouldBe last.id
+            encoder.running() shouldBe 0
+
+            withContext(Dispatchers.Default) { List(10) { async { runCatching { service.start(known) } } }.awaitAll() }
+            service.getPlaybackSessions().sessions.size shouldBe 1
+            // The session of somebody else doesn't help.
+            shouldThrow<StreamStartException> { service.start(PlaybackRequest(replaces = "unknown")) }
+            service.start(user = UserId("other")).let {
+                shouldThrow<StreamStartException> { service.start(PlaybackRequest(replaces = it.token)) }
+                service.isSessionActive(it) shouldBe true
+            }
+            service.stopAll()
+        }
+
+        test("a start that took longer doesn't end the newer stream of the same player") {
+            val info = checkNotNull(probe.probeFile(mockk(), mockk()))
+            val slowStart = CompletableDeferred<Unit>()
+            val isSlowStarted = CompletableDeferred<Unit>()
+            val slowProbe = mockk<MediaFileProbe> {
+                coEvery { probeFile(any(), any()) } returns info coAndThen {
+                    isSlowStarted.complete(Unit)
+                    slowStart.await()
+                    info
+                } andThen info
+            }
+            val encoder = FakeEncoder()
+            val service = serviceFor(encoder, fileProbe = slowProbe)
+            val request = PlaybackRequest(replaces = service.start().token)
+            coroutineScope {
+                // The connection is lost meanwhile, so the player asks again.
+                val abandoned = async { runCatching { service.start(request) } }
+                isSlowStarted.await()
+                val newer = service.start(request)
+                slowStart.complete(Unit)
+                abandoned.await().exceptionOrNull().shouldBeInstanceOf<StreamStartException>()
+                service.isSessionActive(newer) shouldBe true
+                service
+                    .getPlaybackSessions()
+                    .sessions
+                    .single()
+                    .id shouldBe newer.id
+                encoder.running() shouldBe 0
+            }
+            service.stopAll()
+        }
+
+        test("a change while another stream uses the rest of the limit") {
+            queries.limits = UserStreamLimits(maxStreams = 2)
+            val service = serviceFor()
+            val first = service.start()
+            val second = service.start()
+            shouldThrow<StreamStartException> { service.start() }
+            // It was lowered while both play, which continue.
+            queries.limits = UserStreamLimits(maxStreams = 1)
+            service.start(PlaybackRequest(replaces = first.token))
+            service.isSessionActive(second) shouldBe true
+            shouldThrow<StreamStartException> { service.start() }
+            service.stopAll()
+        }
+
+        test("a new stream waits for the one that is just closing") {
+            queries.limits = UserStreamLimits(maxStreams = 1)
+            val service = serviceFor().apply { freeStreamTimeout = 5.seconds }
+            val old = service.start()
+            coroutineScope {
+                val new = async { service.start() }
+                delay(200.milliseconds)
+                new.isCompleted shouldBe false
+                service.closeSession(old)
+                service.isSessionActive(new.await()) shouldBe true
+            }
+            // A player that leaves while it waits gets nothing.
+            coroutineScope {
+                val waiting = launch { service.start() }
+                delay(200.milliseconds)
+                waiting.cancelAndJoin()
+            }
+            service.getPlaybackSessions().sessions.size shouldBe 1
+            service.stopAll()
+        }
+
+        test("video is only converted for users who may do that") {
+            val file = tempfile(suffix = ".mkv").apply { writeText("movie") }
+            val storage = FakeQueries(createMediaLink(file.path)).apply { limits = UserStreamLimits(allowsEncoding = false) }
+            val image = SubtitleTrack("embedded-2", "hdmv_pgs_subtitle", "eng", isImage = true)
+            val info = MediaInfo(
+                formats = setOf("matroska"),
+                runtime = 100.minutes,
+                video = MediaInfo.VideoTrack(0, "h264", 1920, 1080, hasBFrames = true, bitrate = 7_000_000),
+                audio = MediaInfo.AudioTrack(1, "aac", bitrate = 192_000),
+                container = "mkv",
+                subtitleTracks = listOf(image),
+                bitrate = 9_000_000,
+            )
+            val videoProbe = mockk<MediaFileProbe> {
+                coEvery { probeFile(any(), any()) } returns info
+                coEvery { findKeyframes(any(), any(), any()) } returns List(1000) { 6.seconds * it }
+            }
+            val encoder = FakeEncoder()
+            val service = serviceFor(encoder, storage, videoProbe)
+            val formats = listOf(PlayableFormat(setOf("mkv", "ts"), listOf(VideoFormat("h264")), listOf(AudioFormat("aac"))))
+            val request = PlaybackRequest(capabilities = ClientCapabilities(formats, formats), burnsSubtitles = true)
+
+            // Neither a stored quality nor an image subtitle keeps it from playing.
+            val choice = TrackChoice(subtitleTrack = image.id)
+            service.start(request.copy(quality = VideoQuality(720, 3_000_000), tracks = choice)).run {
+                method shouldBe PlaybackMethod.DIRECT
+                qualities.available.shouldBeEmpty()
+                canBurnSubtitles shouldBe false
+                shownLimits shouldBe PlaybackLimits(allowsEncoding = false)
+            }
+            service.start(request.copy(audioMode = AudioMode.NIGHT)).method shouldBe PlaybackMethod.HLS_PARTIAL
+
+            val noVideo = ClientCapabilities(hls = listOf(PlayableFormat(setOf("ts"), audio = listOf(AudioFormat("aac")))))
+            listOf(request.copy(capabilities = noVideo), request.copy(failedMethod = PlaybackMethod.HLS_PARTIAL)).forEach {
+                shouldThrow<StreamStartException> { service.start(it) }.message shouldBe
+                    "This device can't play the original video, and your account can't convert it."
+            }
+
+            // Without the other tracks it fits.
+            storage.limits = storage.limits.copy(maxBitrate = 8_000_000)
+            service.start(request).run {
+                method shouldBe PlaybackMethod.HLS_COPY
+                reasons shouldBe setOf(PlaybackReason.BANDWIDTH_LIMIT)
+                qualities.current shouldBe null
+                shownLimits shouldBe PlaybackLimits(8_000_000, allowsEncoding = false)
+            }
+            storage.limits = storage.limits.copy(maxBitrate = 6_000_000)
+            shouldThrow<StreamStartException> { service.start(request) }.message shouldBe
+                "The video needs more than the 6 Mbps allowed for you, and your account can't convert it."
+            encoder.runs.none { it.job.plan.encodesVideo } shouldBe true
+            service.stopAll()
+        }
+
+        test("reasons fit into the frame that closes a socket") {
+            listOf(
+                StreamLimits(UserId("user"), UserStreamLimits(maxStreams = Int.MAX_VALUE)).streamsMessage,
+                StreamLimits(UserId("user"), UserStreamLimits(maxStreams = 1)).streamsMessage,
+                StreamLimits(UserId("user"), UserStreamLimits(), Int.MAX_VALUE).encodingMessage(isOriginalTooLarge = true),
+                StreamLimits(UserId("user"), UserStreamLimits(), Int.MAX_VALUE).encodingMessage(isOriginalTooLarge = false),
+            ).forEach { (it.encodeToByteArray().size <= 123) shouldBe true }
         }
 
         test("subtitles next to the video are offered, and a choice is remembered") {

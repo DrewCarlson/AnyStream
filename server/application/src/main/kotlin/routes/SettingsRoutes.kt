@@ -22,6 +22,8 @@ import anystream.di.ServerScope
 import anystream.models.Permission
 import anystream.models.api.SettingUpdateRequest
 import anystream.models.api.SettingView
+import anystream.util.parseNetwork
+import anystream.util.splitNetworks
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -213,7 +215,13 @@ private fun validate(
                 return "value must be one of: ${allowed.joinToString()}"
             }
         }
-        // string, duration, json: accept as-is for now.
+
+        "string" -> {
+            val format = parseConstraints(setting.constraints)?.get("format")?.jsonPrimitive?.contentOrNull
+            val invalid = if (format == "networks") splitNetworks(value).firstOrNull { parseNetwork(it) == null } else null
+            if (invalid != null) return "'$invalid' is no address or network like 10.0.0.2 or 10.0.0.0/8"
+        }
+        // duration, json: accept as-is for now.
     }
     return null
 }

@@ -211,7 +211,7 @@ abstract class BasePlayerHandle(
         scope.launch {
             val mediaLinkId = _mediaLinkIdFlow.value ?: return@launch
             if (quality == _qualitiesFlow.value.selected) return@launch
-            client.playbackPreferences.maxQuality = quality
+            _qualitiesFlow.value.run { client.playbackPreferences.chooseQuality(quality, options, limits) }
             _qualitiesFlow.update { it.copy(selected = quality) }
             restartSession(mediaLinkId, attempts.forNewVideo())
         }
@@ -277,7 +277,7 @@ abstract class BasePlayerHandle(
                 emitDuration(state.runtime)
                 emitProgress(startPosition)
                 val source = newSession.source.await()
-                _qualitiesFlow.value = PlayerHandle.Qualities(source.qualities, source.quality, source.originalQuality)
+                _qualitiesFlow.value = PlayerHandle.Qualities(source.qualities, source.quality, source.originalQuality, source.limits)
                 _nightModeFlow.value = source.isNightModeOn
                 _markersFlow.value = source.markers
                 source.previewsUrl?.let(::showPreviews)

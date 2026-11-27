@@ -26,6 +26,7 @@ import anystream.db.TitleTracks
 import anystream.db.TrackPreferencesDao
 import anystream.db.UserAccessDao
 import anystream.db.UserDao
+import anystream.db.UserLimitsDao
 import anystream.db.WatchedMediaDao
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_STATE
@@ -62,6 +63,7 @@ class StreamServiceQueriesJooq(
     private val trackPreferencesDao: TrackPreferencesDao,
     private val settingsDao: SettingsDao,
     private val userAccessDao: UserAccessDao,
+    private val userLimitsDao: UserLimitsDao,
 ) : StreamServiceQueries {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -161,6 +163,15 @@ class StreamServiceQueriesJooq(
             // The title can be removed while it is played.
             logger.error("Failed to remember the tracks of title '$titleId'", e)
         }
+    }
+
+    override suspend fun fetchLimits(
+        userId: UserId,
+        isAtHome: Boolean,
+    ): StreamLimits {
+        val remoteBitrate = if (isAtHome) null else settingsDao.getInt("streaming.remote_max_mbps", 0).takeIf { it > 0 }?.times(1_000_000)
+        val accountId = userLimitsDao.fetchAccountId(userId)
+        return StreamLimits(accountId, userLimitsDao.fetch(accountId), remoteBitrate)
     }
 
     override suspend fun fetchMaxVideoEncodings(): Int = settingsDao.getInt("streaming.max_video_encodings", 0)

@@ -57,6 +57,7 @@ data class StreamPlan(
     val audioOutput: AudioOutput = AudioOutput(),
 ) {
     val runtime: Duration get() = info.runtime
+    val encodesVideo: Boolean get() = info.video != null && !copyVideo
     val isFmp4: Boolean = copyVideo && info.video?.codec == "hevc"
 
     /** AC-3 can't be described before it was read, so the first segment of every run starts with the header. */
@@ -88,6 +89,7 @@ data class StreamPlan(
 /**
  * @param quality less than the original.
  * @param ceiling for the bitrate without a [quality], the original can fit and still need more once it is encoded.
+ * @param limit for the bitrate of the whole stream.
  * @param subtitle to draw into the video.
  * @param audioMode changes the audio.
  * @param findKeyframes only called when the client can play the video as it is.
@@ -99,12 +101,13 @@ internal suspend fun createStreamPlan(
     failedMethod: PlaybackMethod? = null,
     quality: VideoQuality? = null,
     ceiling: Int? = null,
+    limit: VideoQuality? = null,
     subtitle: ImageSubtitle? = null,
     audioMode: AudioMode? = null,
     findKeyframes: suspend () -> List<Duration>?,
 ): StreamPlan {
     fun choose(allowVideoCopy: Boolean) =
-        choosePlayback(info, capabilities, failedMethod, quality, ceiling, allowVideoCopy, subtitle != null, audioMode)
+        choosePlayback(info, capabilities, failedMethod, quality, ceiling, limit, allowVideoCopy, subtitle != null, audioMode)
     val preferred = choose(allowVideoCopy = true)
     val copiedSegments = when {
         info.video == null || !preferred.copyVideo -> null
@@ -121,12 +124,13 @@ internal suspend fun createStreamPlan(
         segmentStarts = copiedSegments ?: planSegments(info, segmentDuration),
         reasons = choice.reasons,
         encodeLimit = choice.encodeLimit,
-        maxBitrate = choice.encodeLimit?.let { limit ->
+        maxBitrate = choice.encodeLimit?.let { box ->
             info.video?.let { video ->
                 // More doesn't help when the player only supports smaller video than the quality.
-                val isSmaller = quality != null && limit.scaleFor(video) < quality.scaleFor(video)
+                val isSmaller = quality != null && box.scaleFor(video) < quality.scaleFor(video)
                 val most = quality?.bitrate ?: ceiling ?: Int.MAX_VALUE
-                if (quality == null || isSmaller) minOf(usefulBitrate(video, limit, subtitle), most) else most
+                val wanted = if (quality == null || isSmaller) minOf(usefulBitrate(video, box, subtitle), most) else most
+                minOf(wanted, limit?.let { streamBitrate(it.bitrate) - choice.audioBitrate(info) } ?: wanted)
             }
         },
         subtitle = subtitle,
@@ -138,6 +142,14 @@ internal suspend fun createStreamPlan(
         plan
     }
 }
+
+/** Copied audio has a known bitrate when it is needed here. */
+private fun PlaybackChoice.audioBitrate(info: MediaInfo): Int =
+    when {
+        info.audio == null -> 0
+        copyAudio -> info.audio.bitrate?.toInt() ?: audioOutput.bitrate
+        else -> audioOutput.bitrate
+    }
 
 /** Only checks both ends, gaps between them are very rare. */
 private fun StreamPlan.hasAudioInEverySegment(): Boolean {

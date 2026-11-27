@@ -33,6 +33,7 @@ import anystream.models.PlaybackRequest
 import anystream.models.PlaybackSource
 import anystream.models.TrackPreferences
 import anystream.models.UserId
+import anystream.models.UserStreamLimits
 import anystream.service.stats.ServerTrafficMeter
 import anystream.service.stats.TrafficMeter
 import anystream.service.stream.MediaFileProbe
@@ -40,6 +41,7 @@ import anystream.service.stream.MediaInfo
 import anystream.service.stream.PlaybackRecorder
 import anystream.service.stream.PlayerSession
 import anystream.service.stream.SegmentEncoder
+import anystream.service.stream.StreamLimits
 import anystream.service.stream.StreamService
 import anystream.service.stream.StreamServiceQueries
 import anystream.service.stream.TranscodeSessionManager
@@ -119,7 +121,8 @@ class OriginalFileRouteTest :
             val port: Int,
             val client: HttpClient,
         ) {
-            suspend fun play(request: PlaybackRequest = playsOriginal) = service.startPlayback(link, user.userId, user.permissions, request)
+            suspend fun play(request: PlaybackRequest = playsOriginal) =
+                service.startPlayback(link, user.userId, user.permissions, request, isAtHome = true)
 
             fun path(
                 session: PlayerSession,
@@ -166,7 +169,7 @@ class OriginalFileRouteTest :
                 global(Permission.Global)
                 extract { (it as UserSession).permissions }
             }
-            routing { route("/api") { StreamRoutes(service, mockk(relaxed = true)).init(this) } }
+            routing { route("/api") { StreamRoutes(service, mockk(relaxed = true), mockk(relaxed = true)).init(this) } }
         }
 
         suspend fun withServer(
@@ -188,6 +191,7 @@ class OriginalFileRouteTest :
                 coEvery { fetchLatestPosition(any(), any(), any()) } returns null
                 coEvery { fetchTrackPreferences(any()) } returns TrackPreferences()
                 coEvery { fetchTitleTracks(any(), any()) } returns TitleTracks()
+                coEvery { fetchLimits(any(), any()) } returns StreamLimits(UserId("user"), UserStreamLimits())
             }
             val audio = MediaInfo.AudioTrack(0, "aac")
             val probe = mockk<MediaFileProbe> {

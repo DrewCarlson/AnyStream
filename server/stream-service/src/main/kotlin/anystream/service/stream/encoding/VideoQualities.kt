@@ -111,32 +111,48 @@ internal fun VideoQuality.holds(video: MediaInfo.VideoTrack): Boolean {
     return max(video.width, video.height) <= width * SIZE_TOLERANCE && min(video.width, video.height) <= height * SIZE_TOLERANCE
 }
 
-/** The qualities of one file for a user who wants at most [wanted], null for the original. */
+/**
+ * The qualities of one file for a user who wants at most [wanted], null for the original.
+ *
+ * @param maxBitrate that is allowed for the whole stream.
+ * @param allowsEncoding whether the video may be converted, nothing can be chosen otherwise.
+ */
 class SessionQualities internal constructor(
     info: MediaInfo,
     wanted: VideoQuality?,
+    maxBitrate: Int? = null,
+    allowsEncoding: Boolean = true,
 ) {
+    /** What encoded video has to fit into because of the allowed bitrate. */
+    internal val limit: VideoQuality? = maxBitrate?.takeIf { info.video != null }?.let { bitrate ->
+        VideoQuality(QUALITIES.firstOrNull { it.bitrate <= bitrate }?.height ?: QUALITIES.last().height, bitrate)
+    }
+
+    val isOriginalTooLarge: Boolean = limit != null && info.exceeds(limit.bitrate)
+
     /** All of them differ from the original. */
     private val offered: List<VideoQuality> = info.video
         ?.run { if (width == null || height == null) null else availableQualities(width, height, codec, info.bitrate) }
         .orEmpty()
-        .filterNot { info.fits(it) }
+        .filterNot { info.fits(it) || (limit != null && it.bitrate > limit.bitrate) }
 
-    /** One of [available], null when the original is played. */
-    val chosen: VideoQuality? = wanted
-        ?.takeUnless { info.fits(it) }
+    /** What the user wants, null when the original fits it. */
+    internal val chosen: VideoQuality? = wanted
+        ?.takeUnless { !allowsEncoding || info.fits(it) }
         ?.let { most ->
             val lowest = offered.lastOrNull() ?: return@let null
-            // A file between two of the usual qualities would lose more than necessary with the lower one.
-            val best = VideoQuality(
-                height = min(most.height, info.video?.boxHeight ?: most.height),
-                bitrate = min(most.bitrate.toDouble(), info.usefulBitrate).toInt(),
-            )
+            val best = info.reduceTo(most.atMost(limit))
             if (best.height < lowest.height || best.bitrate < lowest.bitrate) lowest else best
         }
 
-    /** Empty without a video of known size, it couldn't be reduced. */
-    val available: List<VideoQuality> = (offered + listOfNotNull(chosen))
+    /** The one that comes closest to an original that is too large. */
+    private val best: VideoQuality? = limit?.takeIf { isOriginalTooLarge && allowsEncoding }?.let(info::reduceTo)
+
+    /** One of [available], null when the original isn't reduced. */
+    val current: VideoQuality? = chosen ?: best
+
+    /** Empty when the video can't be reduced, because its size isn't known or the user may not convert it. */
+    val available: List<VideoQuality> = (offered.takeIf { allowsEncoding }.orEmpty() + listOfNotNull(chosen, best))
         .distinct()
         .sortedWith(compareByDescending(VideoQuality::height).thenByDescending(VideoQuality::bitrate))
 
@@ -145,6 +161,19 @@ class SessionQualities internal constructor(
         info.bitrate?.let { VideoQuality(height, it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
     }
 }
+
+private fun VideoQuality.atMost(other: VideoQuality?): VideoQuality =
+    if (other == null) this else VideoQuality(min(height, other.height), min(bitrate, other.bitrate))
+
+/** An unknown bitrate counts as too high. */
+internal fun MediaInfo.exceeds(maxBitrate: Int): Boolean = video != null && (bitrate == null || bitrate > maxBitrate)
+
+/** A file between two of the usual qualities would lose more than necessary with the lower one. */
+private fun MediaInfo.reduceTo(most: VideoQuality) =
+    VideoQuality(
+        height = min(most.height, video?.boxHeight ?: most.height),
+        bitrate = min(most.bitrate.toDouble(), usefulBitrate).toInt(),
+    )
 
 /** What H.264 needs for the same picture. */
 private val MediaInfo.usefulBitrate: Double

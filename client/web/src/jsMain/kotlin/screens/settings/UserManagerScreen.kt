@@ -37,8 +37,10 @@ import anystream.models.PASSWORD_LENGTH_MAX
 import anystream.models.PASSWORD_LENGTH_MIN
 import anystream.models.Permission
 import anystream.models.UserId
+import anystream.models.UserStreamLimits
 import anystream.models.api.ChangeUserError
 import anystream.models.api.ManagedUser
+import anystream.models.bitrateLabel
 import anystream.models.canSeeEverything
 import anystream.screens.settings.sections.PasswordField
 import anystream.screens.settings.sections.SettingsButton
@@ -140,6 +142,12 @@ fun UserManagerScreen(currentUser: UserId) {
                         null
                     }
                 },
+                onChangeLimits = {
+                    change("${user.user.displayName} has new limits for streaming") {
+                        client.user.changeLimits(user.user.id, it)
+                        null
+                    }
+                },
                 onChangeDisabled = {
                     change("${user.user.displayName} was ${if (it) "disabled" else "enabled"}") {
                         client.user.changeDisabled(user.user.id, it)
@@ -194,6 +202,7 @@ private fun UserRow(
     isBusy: Boolean,
     onChangePermissions: (Set<Permission>) -> Unit,
     onChangeAccess: (ContentAccess) -> Unit,
+    onChangeLimits: (UserStreamLimits) -> Unit,
     onChangeDisabled: (Boolean) -> Unit,
     onResetPassword: (String) -> Deferred<Boolean>?,
     onDelete: () -> Unit,
@@ -214,6 +223,7 @@ private fun UserRow(
                         if (owner == null) "@${user.user.username}" else "Profile of $owner",
                         permissions.takeIf { owner == null },
                         user.access.label(user.permissions, libraries),
+                        user.limits.label(),
                         lastLogin,
                     ).joinToString(" · "),
                 )
@@ -225,7 +235,7 @@ private fun UserRow(
                 return@Div
             }
             if (owner != null) {
-                P { Text("$owner manages this profile, which doesn't see more than they do.") }
+                P { Text("$owner manages this profile, which doesn't see more than they do and shares their limits for streaming.") }
             } else if (user.authSource == AuthSource.OIDC) {
                 P { Text("This user signs in with your identity provider, which decides about the permissions and the password.") }
             } else {
@@ -254,6 +264,16 @@ private fun UserRow(
                     AccessChoice("What $name can see", access, user.permissions, libraries) { access = it }
                 }
                 SettingsButton("Save limits", isEnabled = !isBusy && access != user.access) { onChangeAccess(access) }
+            }
+            // Profiles have those of the user who manages them.
+            if (owner == null) {
+                key(user.limits) {
+                    var limits by remember { mutableStateOf(user.limits) }
+                    Div({ classes("mt-3") }) {
+                        LimitsChoice("What $name can stream", limits) { limits = it }
+                    }
+                    SettingsButton("Save streaming limits", isEnabled = !isBusy && limits != user.limits) { onChangeLimits(limits) }
+                }
             }
             Div({
                 classes("d-flex", "flex-wrap", "mt-3")
@@ -431,6 +451,60 @@ internal fun AccessChoice(
         }
     }
 }
+
+private val STREAM_COUNTS = listOf(1, 2, 3, 4, 5, 10)
+private val BITRATES = listOf(2, 3, 4, 6, 8, 12, 20, 40).map { it * 1_000_000 }
+
+@Composable
+private fun LimitsChoice(
+    title: String,
+    limits: UserStreamLimits,
+    onChange: (UserStreamLimits) -> Unit,
+) {
+    Fieldset({ classes("mb-2") }) {
+        Legend({ classes("fs-6") }) { Text(title) }
+        LimitSelect("Videos at a time", limits.maxStreams, STREAM_COUNTS, Int::toString) { onChange(limits.copy(maxStreams = it)) }
+        LimitSelect("Bandwidth of each video", limits.maxBitrate, BITRATES, ::bitrateLabel) { onChange(limits.copy(maxBitrate = it)) }
+        LabeledCheckbox("Convert videos, which keeps the server busy", limits.allowsEncoding) { onChange(limits.copy(allowsEncoding = it)) }
+        Small({ classes("text-secondary") }) {
+            Text(
+                "Without converting, videos only play on devices that support them, and lower qualities can't be chosen. " +
+                    "New limits apply to the next video.",
+            )
+        }
+    }
+}
+
+/** @param options the server can have another [value]. */
+@Composable
+private fun LimitSelect(
+    text: String,
+    value: Int?,
+    options: List<Int>,
+    label: (Int) -> String,
+    onChange: (Int?) -> Unit,
+) {
+    Label(attrs = { classes("d-flex", "flex-wrap", "align-items-center", "gap-2", "mb-2") }) {
+        Text(text)
+        Select({
+            classes("form-select", "w-auto")
+            onChange { onChange(it.value?.toIntOrNull()) }
+        }) {
+            Option("", { if (value == null) selected() }) { Text("No limit") }
+            (options + listOfNotNull(value)).distinct().sorted().forEach { option ->
+                Option("$option", { if (option == value) selected() }) { Text(label(option)) }
+            }
+        }
+    }
+}
+
+/** Null without limits. */
+private fun UserStreamLimits.label(): String? =
+    listOfNotNull(
+        maxStreams?.let { if (it == 1) "1 video at a time" else "$it videos at a time" },
+        maxBitrate?.let { "up to ${bitrateLabel(it)}" },
+        "no converting".takeUnless { allowsEncoding },
+    ).joinToString(" · ").ifEmpty { null }
 
 @Composable
 private fun LabeledCheckbox(

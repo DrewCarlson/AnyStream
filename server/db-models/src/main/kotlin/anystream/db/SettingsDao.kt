@@ -47,6 +47,12 @@ class SettingsDao(
         default: String,
     ): String = find(key) ?: default
 
+    /** For text that administrators write without quotes. */
+    suspend fun getPlainText(
+        key: String,
+        default: String,
+    ): String = read(key)?.trim()?.trim('"') ?: default
+
     /** Reads values like `24h`, and `0`. */
     suspend fun getDuration(
         key: String,

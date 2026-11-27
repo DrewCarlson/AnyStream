@@ -22,6 +22,7 @@ import anystream.client.PlayerTracks
 import anystream.client.PlayerTracks.SubtitleStatus
 import anystream.client.isAtTop
 import anystream.client.toSpans
+import anystream.models.PlaybackLimits
 import anystream.models.PlaybackSource
 import anystream.models.SubtitleCue
 import anystream.models.VideoQuality
@@ -96,8 +97,10 @@ data class QualityState(
     val options: List<VideoQuality> = emptyList(),
     val selected: VideoQuality? = null,
     val original: VideoQuality? = null,
+    /** Null when nothing is limited. */
+    val limits: PlaybackLimits? = null,
 ) {
-    constructor(source: PlaybackSource) : this(source.qualities, source.quality, source.originalQuality)
+    constructor(source: PlaybackSource) : this(source.qualities, source.quality, source.originalQuality, source.limits)
 
     val hasChoice: Boolean get() = options.isNotEmpty()
 }
@@ -164,7 +167,7 @@ fun TracksMenu(
                         label = track.label,
                         isSelected = isSelected,
                         detail = when {
-                            !tracks.canShow(track) -> "Image subtitles are not supported yet"
+                            !tracks.canShow(track) -> tracks.missingSubtitlesNote
                             !isSelected -> null
                             tracks.subtitleStatus == SubtitleStatus.LOADING -> "Loading…"
                             tracks.subtitleStatus == SubtitleStatus.FAILED -> "Could not be loaded, select it to try again"
@@ -175,10 +178,12 @@ fun TracksMenu(
                 }
             }
         }
-        if (quality.hasChoice) {
-            TrackList("Quality") {
-                TrackButton("Original", isSelected = quality.selected == null, detail = quality.original?.label) {
-                    onSelectQuality(null)
+        if (quality.hasChoice || quality.limits != null) {
+            TrackList("Quality", quality.limits?.qualityNote) {
+                if (quality.limits?.maxBitrate == null) {
+                    TrackButton("Original", isSelected = quality.selected == null, detail = quality.original?.label) {
+                        onSelectQuality(null)
+                    }
                 }
                 quality.options.forEach { option ->
                     TrackButton(option.label, isSelected = option == quality.selected) { onSelectQuality(option) }
@@ -212,12 +217,14 @@ private fun NightMode(
 @Composable
 private fun TrackList(
     title: String,
+    note: String? = null,
     content: @Composable () -> Unit,
 ) {
     Div({
         classes("d-flex", "flex-column", "flex-grow-1")
         attr("role", "radiogroup")
         attr("aria-label", title)
+        note?.let { attr("aria-describedby", "as-player-note") }
         onKeyDown { event ->
             val step = when (event.key) {
                 "ArrowDown", "ArrowRight" -> 1
@@ -232,6 +239,12 @@ private fun TrackList(
         style { flexBasis(LIST_WIDTH) }
     }) {
         Div({ classes("fw-bold", "p-2") }) { Text(title) }
+        note?.let {
+            Div({
+                id("as-player-note")
+                classes("small", "opacity-75", "px-2", "pb-2")
+            }) { Text(it) }
+        }
         content()
     }
 }

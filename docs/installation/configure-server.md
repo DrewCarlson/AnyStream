@@ -139,6 +139,9 @@ Administrators find all users with their last login in Settings > Account & user
 Each of these changes signs the user out on all devices and stops what they are playing. The unused invites of an
 administrator are deleted when you disable them or take the administrator permission away.
 
+You can also limit what a user [sees](../2-library-management.md#limiting-users) and [streams](../6-streaming.md#limit-users),
+without signing them out.
+
 You can't do this to your own account, so you don't lock yourself out by accident. The last administrator who can sign in
 always stays one: if you are the only administrator and forget your password, nobody can reset it for you. Consider a
 second administrator account.
@@ -205,6 +208,8 @@ These headers are only believed when they come from a trusted proxy. By default 
 covers a proxy on the same computer, in a container or in your home network. Earlier versions believed every address.
 When the headers of another address are ignored, the server logs a warning with this address. The standard `Forwarded`
 header is not supported.
+
+The address also decides whether somebody is [at home](../6-streaming.md#outside-the-home) and may use more bandwidth.
 
 Set `TRUSTED_PROXIES` to a comma separated list of addresses and networks when:
 

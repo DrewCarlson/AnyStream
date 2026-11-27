@@ -49,6 +49,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
 import anystream.models.MetadataId
+import anystream.models.PlaybackLimits
 import anystream.models.VideoQuality
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
@@ -665,6 +666,28 @@ class PlayerScreenTest :
                 screen.press(Key.DirectionCenter)
                 screen.focused shouldBe "Original"
                 screen.player.calls shouldBe listOf("quality null")
+            }
+        }
+
+        test("the options explain why the original can't be chosen") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                val best = VideoQuality(720, 4_000_000)
+                val limits = PlaybackLimits(maxBitrate = 4_000_000, isRemote = true)
+                screen.player.tracksFlow.value = PlayerTracks.State(audio = listOf(AudioTrack(0, "aac")), audioTrack = 0)
+                screen.player.qualitiesFlow.value = PlayerHandle.Qualities(listOf(best), selected = best, limits = limits)
+                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
+                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.press(Key.DirectionCenter)
+                screen.advance(500.milliseconds)
+                screen.names shouldContain "Outside the home at most 4 Mbps are allowed, so the original can't be chosen."
+                screen.names shouldNotContain "Original"
+                screen.press(Key.DirectionDown, Key.DirectionDown)
+                screen.focused shouldBe best.label
+
+                screen.player.qualitiesFlow.value = PlayerHandle.Qualities(limits = PlaybackLimits(allowsEncoding = false))
+                screen.advance(500.milliseconds)
+                screen.names shouldContain "Your account can only play the original quality."
+                screen.names shouldContain "Original"
             }
         }
 

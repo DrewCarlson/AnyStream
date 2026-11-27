@@ -147,6 +147,44 @@ Set **Videos converted at once** in the advanced system settings to the number o
 same time. The default of 0 means no limit. Streams that keep the original video don't count. When the limit is reached,
 the player tells that the server is busy and doesn't start; streams that are already playing continue.
 
+## Limit Users
+
+Administrators limit what a user can stream in the web client under **Settings > Account & users**:
+
+- **Videos at a time.** Changing the quality or a track goes on with the same video and doesn't count again, a paused
+  video does. When a device lost its connection, it can take a minute until its video no longer counts.
+- **Bandwidth of each video**, at home and everywhere else.
+- **Convert videos.** Without it, videos are never encoded, so they only play on devices that support them. Lower
+  qualities and image subtitles can't be chosen then. Audio is still converted when a device needs it, which is little
+  work.
+
+[Profiles](3-clients-and-mobile.md#household-profiles) share the limits of the user who manages them, their videos count
+together. The limits also apply to administrators. They are checked when a video starts, so a change doesn't stop what is
+playing.
+
+### Outside the Home
+
+A viewer somewhere else uses the upload of your internet connection. Set **Bandwidth outside the home** in the basic system
+settings to the most Mbps that each video may use then, 0 means no limit. When a user has a limit too, the lower one
+applies.
+
+A video that needs more, or whose bandwidth isn't known, is transcoded. The options of the player tell the limit instead
+of offering the original. Bandwidths are averages, a player loads faster at the start and in busy scenes.
+
+Private addresses are at home. Change **Home network** in the advanced system settings when that isn't right:
+
+- Add the public address of your home when devices at home open the server with its public name, and your network prefix
+  when they use IPv6, like `2001:db8:12:3400::/56`.
+- Devices that are connected over Tailscale count as outside. Add `100.64.0.0/10` to have no limit for them.
+- Leave it empty when the limit is for everyone.
+
+Behind a reverse proxy the address comes from `X-Forwarded-For`, so [set it up](installation/configure-server.md#reverse-proxy).
+The limit only works reliably when the proxy sends this header. Requests count as outside when other headers show that they
+came through a proxy, or when the proxy isn't trusted. When a proxy adds no such headers, like Nginx without extra
+settings, AnyStream can't notice it, and everyone counts as at home if the address of the proxy is private. In Docker,
+visitors can also appear with the private address of the Docker network. The limit doesn't work for them then, unless a
+reverse proxy tells their address.
+
 ## Transcode Path
 
 Temporary transcode output files are written to the directory specified by `TRANSCODE_PATH` (default: `/tmp`).

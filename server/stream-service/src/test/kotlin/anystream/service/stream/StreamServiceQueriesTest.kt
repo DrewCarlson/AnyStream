@@ -19,11 +19,14 @@ package anystream.service.stream
 
 import anystream.db.MediaLinkDao
 import anystream.db.PlaybackStatesDao
+import anystream.db.SettingsDao
 import anystream.db.TestLibrary
+import anystream.db.UserLimitsDao
 import anystream.db.WatchedMediaDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.models.MetadataId
+import anystream.models.UserStreamLimits
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
@@ -49,10 +52,32 @@ class StreamServiceQueriesTest :
                 MediaLinkDao(db),
                 mockk(),
                 mockk(),
+                SettingsDao(db),
                 mockk(),
-                mockk(),
+                UserLimitsDao(db),
             )
         })
+
+        test("the smaller limit applies outside the home") {
+            val user = library.addUser("user")
+
+            suspend fun limits(isAtHome: Boolean) = queries.fetchLimits(user, isAtHome).run { maxBitrate to isBitrateRemote }
+
+            suspend fun setRemoteLimit(value: String) =
+                db.execute("UPDATE setting SET value = ? WHERE key = 'streaming.remote_max_mbps'", value) shouldBe 1
+
+            limits(isAtHome = false) shouldBe (null to false)
+            setRemoteLimit("6")
+            limits(isAtHome = true) shouldBe (null to false)
+            limits(isAtHome = false) shouldBe (6_000_000 to true)
+            UserLimitsDao(db).save(user, UserStreamLimits(maxStreams = 2, maxBitrate = 8_000_000, allowsEncoding = false))
+            limits(isAtHome = true) shouldBe (8_000_000 to false)
+            limits(isAtHome = false) shouldBe (6_000_000 to true)
+            UserLimitsDao(db).save(user, UserStreamLimits(maxBitrate = 3_000_000))
+            limits(isAtHome = false) shouldBe (3_000_000 to false)
+            setRemoteLimit("many")
+            limits(isAtHome = false) shouldBe (3_000_000 to false)
+        }
 
         test("finishing a file marks all of its episodes") {
             val user = library.addUser("user")

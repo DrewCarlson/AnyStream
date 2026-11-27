@@ -65,6 +65,7 @@ class UserServiceTest :
                 sessionStorage = sessionStorage,
                 loginThrottle = LoginThrottle(),
                 userAccessDao = UserAccessDao(db),
+                userLimitsDao = UserLimitsDao(db),
             )
         }
 

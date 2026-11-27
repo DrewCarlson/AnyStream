@@ -30,6 +30,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
 import anystream.models.MetadataId
+import anystream.models.PlaybackLimits
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackRequest
 import anystream.models.PlaybackSource
@@ -171,6 +172,7 @@ class BasePlayerHandleTest :
         fun withPlayer(
             qualities: List<VideoQuality> = QUALITIES,
             maxQuality: VideoQuality? = null,
+            limits: PlaybackLimits? = null,
             previewRequests: Channel<String> = Channel(Channel.UNLIMITED),
             previews: suspend (id: String) -> ByteArray? = { null },
             block: suspend TestPlayer.() -> Unit,
@@ -199,7 +201,7 @@ class BasePlayerHandleTest :
                         incoming.receive() // token
                         val request = json.decodeFromString<PlaybackRequest>((incoming.receive() as Frame.Text).readText())
                         requests.send(request)
-                        val quality = request.quality.takeIf { it in qualities }
+                        val quality = request.quality.takeIf { it in qualities } ?: qualities.firstOrNull().takeIf { limits != null }
                         val subtitle = request.tracks?.subtitleTrack.takeIf { id -> SUBTITLES.any { it.id == id } }
                         val burnedSubtitle = subtitle.takeIf { it == "image" && request.burnsSubtitles }
                         val method = if (request.failedMethod == null &&
@@ -232,6 +234,7 @@ class BasePlayerHandleTest :
                                 burnedSubtitle = burnedSubtitle,
                                 qualities = qualities,
                                 quality = quality,
+                                limits = limits,
                                 originalQuality = ORIGINAL_QUALITY.takeIf { qualities.isNotEmpty() },
                                 audioModes = setOf(AudioMode.NIGHT),
                                 audioMode = request.audioMode,
@@ -276,7 +279,8 @@ class BasePlayerHandleTest :
                         failedMethod shouldBe null
                         quality shouldBe maxQuality
                     }
-                    player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
+                    val method = if (limits == null) PlaybackMethod.DIRECT else PlaybackMethod.HLS_FULL
+                    player.opened.receive() shouldBe (method to SAVED_POSITION)
                     TestPlayer(player, requests, ended, client.playbackPreferences) { isReachable = it }.block()
                 }
             } finally {
@@ -541,6 +545,25 @@ class BasePlayerHandleTest :
                 requests.receive().quality shouldBe null
                 player.opened.receive() shouldBe (PlaybackMethod.DIRECT to 6.minutes)
                 player.qualitiesFlow.value.selected shouldBe null
+                preferences.maxQuality shouldBe null
+            }
+        }
+
+        test("the best allowed quality is chosen again without remembering the limit") {
+            val limits = PlaybackLimits(maxBitrate = 8_000_000)
+            withPlayer(limits = limits) {
+                player.qualitiesFlow.value shouldBe PlayerHandle.Qualities(QUALITIES, QUALITIES[0], ORIGINAL_QUALITY, limits)
+                player.selectQuality(QUALITIES[1])
+                requests.receive().run {
+                    quality shouldBe QUALITIES[1]
+                    // Otherwise it would count as a second stream.
+                    replaces shouldBe "token-HLS_FULL"
+                }
+                player.opened.receive()
+                player.selectQuality(QUALITIES[0])
+                requests.receive().quality shouldBe null
+                player.opened.receive()
+                player.qualitiesFlow.value.selected shouldBe QUALITIES[0]
                 preferences.maxQuality shouldBe null
             }
         }

@@ -31,6 +31,10 @@ import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** Tell that there is a proxy, but not in a way that is supported who sent the request. */
+private val OTHER_PROXY_HEADERS =
+    listOf(HttpHeaders.XForwardedProto, HttpHeaders.XForwardedHost, "X-Real-IP", HttpHeaders.Forwarded, HttpHeaders.Via)
+
 private val IPV6 = Regex("""[0-9A-Fa-f:][0-9A-Fa-f:.]*""")
 
 /** Where a request comes from. */
@@ -42,6 +46,8 @@ data class ClientAddress(
     val isShared: Boolean = false,
     /** Whether [forwardedBy] is only trusted by default, so it can be any computer that invents addresses. */
     val canBeInvented: Boolean = false,
+    /** Whether [address] is only that of a proxy, which isn't trusted or didn't tell who sent the request. */
+    val isProxy: Boolean = false,
 )
 
 /** Knows the reverse proxies in front of the server. Everyone else can write what they want into the headers. */
@@ -51,8 +57,10 @@ class TrustedProxies(
     config: AnyStreamConfig,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
-    private val networks = config.network.trustedProxies.map(::parseNetwork)
-    private val privateNetworks = PRIVATE_NETWORKS.map(::parseNetwork)
+    private val networks = config.network.trustedProxies.map { text ->
+        requireNotNull(parseNetwork(text)) { "'$text' in network.trusted_proxies is no address or network like 10.0.0.2 or 10.0.0.0/8" }
+    }
+    private val privateNetworks = PRIVATE_NETWORKS.mapNotNull(::parseNetwork)
     private val isDefault = config.network.trustedProxies == PRIVATE_NETWORKS
 
     // Anyone can cause the warnings, so each is only logged once.
@@ -63,13 +71,20 @@ class TrustedProxies(
     fun clientAddress(call: ApplicationCall): ClientAddress {
         val peer = call.request.local.remoteAddress
         warnAboutHeaders(peer, call.request.headers)
-        return clientAddress(
-            peer = peer,
-            forwardedFor = call.request.headers
-                .getAll(HttpHeaders.XForwardedFor)
-                .orEmpty(),
-        )
+        return clientAddress(peer, call.request.headers)
     }
+
+    internal fun clientAddress(
+        peer: String,
+        headers: Headers,
+    ): ClientAddress {
+        val address = clientAddress(peer, headers.getAll(HttpHeaders.XForwardedFor).orEmpty())
+        val hasAddress = HttpHeaders.XForwardedFor in headers
+        val isHidden = if (isTrusted(peer)) headers.hasOtherProxyHeader && !hasAddress else headers.hasOtherProxyHeader || hasAddress
+        return if (isHidden) address.copy(isProxy = true) else address
+    }
+
+    private val Headers.hasOtherProxyHeader: Boolean get() = OTHER_PROXY_HEADERS.any { it in this }
 
     /** Every proxy appends whom it got the request from, so only the end of [forwardedFor] can be trusted. */
     internal fun clientAddress(
@@ -79,8 +94,10 @@ class TrustedProxies(
         val sender = parseAddress(peer) ?: return ClientAddress(peer)
         var client = sender
         val previous = forwardedFor.flatMap { it.split(',') }.asReversed().iterator()
-        while (isTrusted(client) && previous.hasNext()) {
-            client = parseAddress(previous.next()) ?: break
+        var isUnknown = false
+        while (isTrusted(client) && previous.hasNext() && !isUnknown) {
+            val next = parseAddress(previous.next())
+            if (next == null) isUnknown = true else client = next
         }
         val isForwarded = client != sender
         return ClientAddress(
@@ -88,6 +105,7 @@ class TrustedProxies(
             forwardedBy = sender.hostAddress.takeIf { isForwarded },
             isShared = isTrusted(client) || privateNetworks.any { client in it },
             canBeInvented = isForwarded && isDefault,
+            isProxy = isUnknown,
         )
     }
 
@@ -97,16 +115,15 @@ class TrustedProxies(
         headers: Headers,
     ) {
         val hasAddress = HttpHeaders.XForwardedFor in headers
-        val hasUrl = HttpHeaders.XForwardedProto in headers || HttpHeaders.XForwardedHost in headers
-        val isProxy = parseAddress(peer)?.let(::isTrusted) == true
-        if (!isProxy && (hasAddress || hasUrl) && hasWarnedUntrusted.compareAndSet(false, true)) {
+        val isProxy = isTrusted(peer)
+        if (!isProxy && (hasAddress || headers.hasOtherProxyHeader) && hasWarnedUntrusted.compareAndSet(false, true)) {
             logger.warn(
-                "Ignoring the X-Forwarded headers of {}. If this is your reverse proxy, " +
+                "Ignoring the proxy headers of {}. If this is your reverse proxy, " +
                     "add it to TRUSTED_PROXIES or network.trusted_proxies.",
                 peer,
             )
         }
-        if (isProxy && hasUrl && !hasAddress && hasWarnedMissing.compareAndSet(false, true)) {
+        if (isProxy && headers.hasOtherProxyHeader && !hasAddress && hasWarnedMissing.compareAndSet(false, true)) {
             logger.warn("The reverse proxy {} doesn't send X-Forwarded-For, so all its users share one address.", peer)
         }
     }
@@ -135,10 +152,13 @@ class TrustedProxies(
         return if (port == null || port == defaultPort) "$scheme://$name" else "$scheme://$name:$port"
     }
 
+    private fun isTrusted(peer: String): Boolean = parseAddress(peer)?.let(::isTrusted) == true
+
     private fun isTrusted(address: InetAddress): Boolean = networks.any { address in it }
 }
 
-private class Network(
+/** An address, or all that start with the same bits. */
+internal class Network(
     private val address: ByteArray,
     private val prefixLength: Int,
 ) {
@@ -153,18 +173,16 @@ private class Network(
     }
 }
 
-private fun parseNetwork(text: String): Network {
+/** Null unless [text] is like `10.0.0.2` or `10.0.0.0/8`. */
+internal fun parseNetwork(text: String): Network? {
     val address = parseAddress(text.substringBefore('/'))?.address
     val maxLength = (address?.size ?: 0) * Byte.SIZE_BITS
     val prefixLength = if ('/' in text) text.substringAfter('/').trim().toIntOrNull() else maxLength
-    require(address != null && prefixLength != null && prefixLength in 0..maxLength) {
-        "'$text' in network.trusted_proxies is no address or network like 10.0.0.2 or 10.0.0.0/8"
-    }
-    return Network(address, prefixLength)
+    return if (address != null && prefixLength in 0..maxLength) Network(address, checkNotNull(prefixLength)) else null
 }
 
 /** Only accepts numbers, names would be looked up. A port and the zone of an address are ignored. */
-private fun parseAddress(text: String): InetAddress? {
+internal fun parseAddress(text: String): InetAddress? {
     val trimmed = text.trim().substringBefore('%')
     val address = when {
         trimmed.startsWith('[') -> trimmed.drop(1).substringBefore(']')

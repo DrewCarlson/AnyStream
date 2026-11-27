@@ -32,6 +32,8 @@ import anystream.service.stream.encoding.FrameSize
 import anystream.service.stream.encoding.ImageSubtitle
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.ints.shouldBeBetween
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -270,5 +272,19 @@ class StreamPlanTest :
             uncut.copyVideo shouldBe false
             uncut.maxBitrate shouldBe 3_000_000
             uncut.reasons shouldBe setOf(PlaybackReason.QUALITY, PlaybackReason.KEYFRAMES)
+        }
+
+        test("the whole stream stays below the allowed bandwidth") {
+            listOf(1_000_000, 3_000_000, 6_000_000, 40_000_000).forEach { bandwidth ->
+                listOf(null, VideoQuality(1080, bandwidth)).forEach { quality ->
+                    listOf("aac" to 192_000L, "aac" to null, "aac" to 5_000_000L, "dts" to 1_500_000L).forEach { (codec, bitrate) ->
+                        val limit = VideoQuality(1080, bandwidth)
+                        val file = info().run { copy(audio = audio?.copy(codec = codec, bitrate = bitrate), bitrate = null) }
+                        val plan = createStreamPlan(file, client.toCapabilities(), 6.seconds, quality = quality, limit = limit) { null }
+                        val audioBitrate = if (plan.copyAudio) bitrate!!.toInt() else plan.audioOutput.bitrate
+                        plan.maxBitrate.shouldNotBeNull().shouldBeBetween(500_000, bandwidth / 100 * 95 - audioBitrate)
+                    }
+                }
+            }
         }
     })

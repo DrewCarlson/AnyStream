@@ -40,24 +40,30 @@ import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.FileSystem
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.io.path.nameWithoutExtension
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private val SEGMENT_DURATION = 6.seconds
 
 /** The required playback seconds to store PlaybackStates. */
 private val REMEMBER_STATE_THRESHOLD = 60.seconds
+
+private val FREE_STREAM_INTERVAL = 100.milliseconds
 
 /** Large files are read for minutes before all subtitles are known, and players wait 10 seconds at most. */
 private val SUBTITLE_TIMEOUT = 1.seconds
@@ -84,6 +90,11 @@ class StreamService(
     private val stateLock = Mutex()
 
     private val titleTracksLock = Mutex()
+
+    private val startCount = AtomicLong()
+
+    /** How long a new stream waits for the end of another one when the user can't have more. */
+    internal var freeStreamTimeout = 5.seconds
 
     suspend fun getPlaybackSessions(): PlaybackSessions {
         val activeSessions = activeSessions().sortedBy { it.id.value }.map { session ->
@@ -138,14 +149,17 @@ class StreamService(
     /**
      * Start streaming [mediaLinkId] for one player. The session has to be ended with [closeSession].
      *
-     * @throws StreamStartException when the stream can't be started.
+     * @param isAtHome whether the player is in the home network, others can have less bandwidth.
+     * @throws StreamStartException when the stream can't be started or exceeds the limits of the user.
      */
     suspend fun startPlayback(
         mediaLinkId: MediaLinkId,
         userId: UserId,
         permissions: Set<Permission>,
         request: PlaybackRequest,
+        isAtHome: Boolean,
     ): PlayerSession {
+        val startNumber = startCount.incrementAndGet()
         val access = queries.fetchAccess(userId, permissions)
         val mediaLink = queries.fetchMediaLink(mediaLinkId, access)
         val file = mediaLink?.filePath?.run(fs::getPath)
@@ -162,21 +176,28 @@ class StreamService(
         )
         val info = mediaFileProbe.probeFile(file, wishes::chooseAudio)
             ?: throw StreamStartException("The media file is missing or can't be read")
-        val qualities = SessionQualities(info, request.quality)
+        val limits = queries.fetchLimits(userId, isAtHome)
+        val qualities = SessionQualities(info, request.quality, limits.maxBitrate, limits.allowsEncoding)
+        val canBurnSubtitles = request.burnsSubtitles && info.canBurnSubtitles && limits.allowsEncoding
         val subtitleFiles = findSubtitleFiles(mediaLink, file, access)
         val subtitles = info.subtitleTracks + subtitleFiles.keys
 
         fun chooseSubtitle(isVideoEncoded: Boolean) =
             wishes.chooseSubtitle(
-                tracks = subtitles.filter { !it.isImage || (request.burnsSubtitles && info.canBurnSubtitles) },
+                tracks = subtitles.filter { !it.isImage || canBurnSubtitles },
                 audio = info.audioTracks.find { it.index == info.audio?.position },
                 isVideoEncoded = isVideoEncoded,
             )
         var subtitle = chooseSubtitle(isVideoEncoded = false)
-        var plan = createPlan(file, info, request, qualities.chosen, subtitle)
+        var plan = createPlan(file, info, request, qualities, subtitle)
         if (plan?.copyVideo == false && subtitle?.isImage != true) {
             subtitle = chooseSubtitle(isVideoEncoded = true)
-            if (subtitle?.isImage == true) plan = createPlan(file, info, request, qualities.chosen, subtitle)
+            if (subtitle?.isImage == true) plan = createPlan(file, info, request, qualities, subtitle)
+        }
+        if (plan?.encodesVideo == true &&
+            !limits.allowsEncoding
+        ) {
+            throw StreamStartException(limits.encodingMessage(qualities.isOriginalTooLarge))
         }
         val original = if (plan == null) openOriginal(file, checkNotNull(info.container)) else null
         val tracks = SessionTracks(
@@ -189,11 +210,16 @@ class StreamService(
         val method = plan?.method ?: PlaybackMethod.DIRECT
         val reasons = plan?.reasons.orEmpty()
         logger.debug("Playing {} as {}, reasons: {}", file, method, reasons)
+        if (limits.maxStreams != null) awaitFreeStream(userId, request, limits)
+        val previousSessions: List<PlayerSession>
         val session = stateLock.withLock {
+            previousSessions = findPreviousSessions(userId, request)
+            // Preparing this one can have taken longer than a later request of the same player.
+            if (previousSessions.any { it.startNumber > startNumber }) throw StreamStartException("The player started another stream")
+            // Another device can have started in the meantime.
+            if (!hasFreeStream(limits, previousSessions)) throw StreamStartException(limits.streamsMessage)
             // Every session of a user and file has the same state id, so only one row is stored.
-            val replaced = request.replaces
-                ?.let(sessions::get)
-                ?.takeIf { it.state.userId == userId && it.state.mediaLinkId == mediaLinkId }
+            val replaced = previousSessions.firstOrNull { it.state.mediaLinkId == mediaLinkId }
             val stored = replaced?.state
                 ?: queries.fetchPlaybackState(mediaLinkId, userId)
                 ?: findActiveState(mediaLinkId, userId)
@@ -230,23 +256,25 @@ class StreamService(
                 audioMode = request.audioMode.takeIf { info.audio != null },
                 tracks = tracks,
                 qualities = qualities,
+                limits = limits,
+                replaces = request.replaces,
+                startNumber = startNumber,
                 mediaFile = MediaFile(file, info, titleId, detectedMarkers, isExtra),
                 recording = recorder.start(
                     state = initialState,
                     replaced = replaced?.recording,
-                    inUse = (activeSessions() - setOfNotNull(replaced)).map(PlayerSession::recording),
+                    inUse = (activeSessions() - previousSessions.toSet()).map(PlayerSession::recording),
                 ),
                 original = original,
             ).also {
                 it.watchedChange = replaced?.watchedChange
+                // Together with the start of the new one, so that they never count as two streams.
+                previousSessions.forEach(::removeSession)
                 sessions[it.token] = it
             }
         }
         try {
-            request.replaces
-                ?.let(sessions::get)
-                ?.takeIf { it.state.userId == userId }
-                ?.let { endSession(it) }
+            previousSessions.forEach { endSession(it) }
             if (plan != null) {
                 transcodeSessionManager.startSession(
                     id = session.id,
@@ -269,12 +297,46 @@ class StreamService(
         return session
     }
 
+    /**
+     * The sessions of the same player, the one that [request] knows first. When the user changes something
+     * twice in a row, another one can have replaced it that the player hasn't heard of.
+     */
+    private fun findPreviousSessions(
+        userId: UserId,
+        request: PlaybackRequest,
+    ): List<PlayerSession> {
+        val token = request.replaces ?: return emptyList()
+        return activeSessions()
+            .filter { it.state.userId == userId && (it.token == token || it.replaces == token) }
+            .sortedByDescending { it.token == token }
+    }
+
+    /** Going on with a stream is always possible, also after the limit was lowered. */
+    private fun hasFreeStream(
+        limits: StreamLimits,
+        previousSessions: List<PlayerSession>,
+    ): Boolean {
+        if (limits.maxStreams == null || previousSessions.isNotEmpty()) return true
+        return activeSessions().count { it.limits.accountId == limits.accountId } < limits.maxStreams
+    }
+
+    /** A player that was just closed can need a moment until its session ends. */
+    private suspend fun awaitFreeStream(
+        userId: UserId,
+        request: PlaybackRequest,
+        limits: StreamLimits,
+    ) {
+        withTimeoutOrNull(freeStreamTimeout) {
+            while (!hasFreeStream(limits, findPreviousSessions(userId, request))) delay(FREE_STREAM_INTERVAL)
+        }
+    }
+
     /** Null when the original file can be played. */
     private suspend fun createPlan(
         file: Path,
         info: MediaInfo,
         request: PlaybackRequest,
-        quality: VideoQuality?,
+        qualities: SessionQualities,
         subtitle: SubtitleTrack?,
     ): StreamPlan? {
         val capabilities = request.toCapabilities()
@@ -283,7 +345,8 @@ class StreamService(
             info = info,
             capabilities = capabilities,
             failedMethod = request.failedMethod,
-            quality = quality,
+            quality = qualities.chosen,
+            limit = qualities.limit,
             burnsSubtitle = burned != null,
             audioMode = request.audioMode,
         )
@@ -293,8 +356,9 @@ class StreamService(
             capabilities = capabilities,
             segmentDuration = SEGMENT_DURATION,
             failedMethod = request.failedMethod,
-            quality = quality,
+            quality = qualities.chosen,
             ceiling = request.quality?.bitrate,
+            limit = qualities.limit,
             subtitle = burned,
             audioMode = request.audioMode,
         ) {

@@ -19,10 +19,12 @@ package anystream.integration
 
 import anystream.integration.IntegrationTestScope.Companion.SESSION_HEADER
 import anystream.json
+import anystream.models.ContentAccess
 import anystream.models.InviteCode
 import anystream.models.Permission
 import anystream.models.UpdateUserBody
 import anystream.models.UserId
+import anystream.models.UserStreamLimits
 import anystream.models.api.CLIENT_HEADER
 import anystream.models.api.CreateSessionBody
 import anystream.models.api.CreateSessionResponse
@@ -304,6 +306,44 @@ class UsersIntegrationTest :
                 val users = client.get("/api/users/admin") { withSession(admin) }.body<List<ManagedUser>>()
                 users.map { it.user.username to it.isDisabled } shouldBe listOf("admin" to false, "viewer" to true)
                 users.forEach { it.lastLoginAt.shouldNotBeNull() }
+            }
+        }
+
+        test("administrators limit what a user can stream") {
+            integrationTest {
+                val admin = signupAdmin()
+                val viewer = signupInvited(admin, "viewer", ContentAccess.All)
+                val userId = currentUserId(viewer)
+
+                suspend fun change(
+                    body: String,
+                    session: String = admin,
+                    id: String = userId.value,
+                ) = client
+                    .put("/api/users/$id/limits") {
+                        withSession(session)
+                        contentType(ContentType.Application.Json)
+                        setBody(body)
+                    }.status
+
+                suspend fun limits() =
+                    client
+                        .get("/api/users/admin") { withSession(admin) }
+                        .body<List<ManagedUser>>()
+                        .single { it.user.id == userId }
+                        .limits
+                limits() shouldBe UserStreamLimits()
+                change("""{"maxStreams":2,"maxBitrate":8000000,"allowsEncoding":false}""") shouldBe HttpStatusCode.OK
+                val limited = UserStreamLimits(2, 8_000_000, allowsEncoding = false)
+                limits() shouldBe limited
+                listOf("""{"maxStreams":0}""", """{"maxBitrate":999999}""", "nonsense").forEach {
+                    change(it) shouldBe HttpStatusCode.UnprocessableEntity
+                }
+                change("{}", session = viewer) shouldBe HttpStatusCode.Forbidden
+                change("{}", id = "missing") shouldBe HttpStatusCode.NotFound
+                limits() shouldBe limited
+                change("{}") shouldBe HttpStatusCode.OK
+                limits() shouldBe UserStreamLimits()
             }
         }
 

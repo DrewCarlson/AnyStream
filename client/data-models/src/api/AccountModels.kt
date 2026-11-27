@@ -22,6 +22,7 @@ import anystream.models.ContentAccess
 import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.UserStreamLimits
 import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
@@ -65,6 +66,8 @@ class ManagedUser(
     val access: ContentAccess = ContentAccess.All,
     /** Who manages this profile, null for users who sign in by themselves. */
     val managedBy: UserId? = null,
+    /** Unlike [access], they apply to everyone. */
+    val limits: UserStreamLimits = UserStreamLimits(),
 )
 
 @Poko

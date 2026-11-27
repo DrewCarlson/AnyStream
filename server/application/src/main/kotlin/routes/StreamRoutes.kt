@@ -27,6 +27,7 @@ import anystream.service.stream.PlayerSession
 import anystream.service.stream.StreamService
 import anystream.service.stream.StreamStartException
 import anystream.service.stream.fileVersion
+import anystream.util.HomeNetwork
 import anystream.util.withUserSession
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -105,6 +106,7 @@ private class OriginalFileContent(
 class StreamRoutes(
     private val streamService: StreamService,
     private val previewStore: PreviewStore,
+    private val homeNetwork: HomeNetwork,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.apply {
@@ -273,8 +275,9 @@ class StreamRoutes(
             canBurnSubtitles = canBurnSubtitles,
             burnedSubtitle = tracks.subtitle?.takeIf { it.isImage }?.id,
             qualities = qualities.available,
-            quality = qualities.chosen,
+            quality = qualities.current,
             originalQuality = qualities.original,
+            limits = shownLimits,
             audioModes = if (hasAudio) AudioMode.entries.toSet() else emptySet(),
             audioMode = audioMode,
             previewsUrl = "/api/image/previews/${state.mediaLinkId}".takeIf { hasPreviews() },
@@ -299,7 +302,13 @@ class StreamRoutes(
         try {
             coroutineScope {
                 val start = launch {
-                    startedSession = streamService.startPlayback(mediaLinkId, userSession.userId, userSession.permissions, request)
+                    startedSession = streamService.startPlayback(
+                        mediaLinkId = mediaLinkId,
+                        userId = userSession.userId,
+                        permissions = userSession.permissions,
+                        request = request,
+                        isAtHome = homeNetwork.isAtHome(call),
+                    )
                 }
                 // A player that is gone must not keep the encoder busy.
                 val disconnect = launch {

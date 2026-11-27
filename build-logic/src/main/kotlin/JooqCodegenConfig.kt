@@ -124,6 +124,7 @@ fun forcedTypes(): List<ForcedType> =
                 "user_title_tracks.user_id",
                 "user_access.user_id",
                 "user_library.user_id",
+                "user_limits.user_id",
                 "playback_history.user_id",
                 "user_list.user_id",
             ).joinToString("|"),

@@ -77,6 +77,9 @@ enum class PlaybackReason {
     /** The user chose less than the original. */
     QUALITY,
 
+    /** The original needs more bandwidth than the user may use. */
+    BANDWIDTH_LIMIT,
+
     /** Image subtitles are drawn into the video. */
     SUBTITLES,
 

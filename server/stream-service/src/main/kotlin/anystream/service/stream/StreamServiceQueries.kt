@@ -71,6 +71,12 @@ interface StreamServiceQueries {
         tracks: TitleTracks,
     )
 
+    /** What applies to a user who is at home or somewhere else. */
+    suspend fun fetchLimits(
+        userId: UserId,
+        isAtHome: Boolean,
+    ): StreamLimits
+
     /** How many streams may encode video at the same time, 0 for no limit. */
     suspend fun fetchMaxVideoEncodings(): Int
 

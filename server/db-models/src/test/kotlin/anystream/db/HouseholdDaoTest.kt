@@ -28,6 +28,7 @@ import anystream.models.Session
 import anystream.models.SessionId
 import anystream.models.User
 import anystream.models.UserId
+import anystream.models.UserStreamLimits
 import anystream.models.api.MANAGED_PROFILES_MAX
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -86,6 +87,16 @@ class HouseholdDaoTest :
             userDao.fetchUsers().map { it.id } shouldBe listOf(other.id)
             db.fetchCountAsync(SESSION) shouldBe 0
             dao.insertProfile(profile(owner, 100), ContentAccess.All).shouldBeNull()
+        }
+
+        test("the limits for streaming are those of the user who manages the profile") {
+            val limitsDao = UserLimitsDao(db)
+            val owner = insertOwner(0)
+            val profile = insertProfile(owner, 1)
+            limitsDao.fetchAccountId(profile.id) shouldBe owner.id
+            limitsDao.fetchAccountId(owner.id) shouldBe owner.id
+            limitsDao.save(profile.id, UserStreamLimits(maxStreams = 1)) shouldBe false
+            limitsDao.fetchAll() shouldBe emptyMap()
         }
 
         test("a change keeps the limits when it has none") {

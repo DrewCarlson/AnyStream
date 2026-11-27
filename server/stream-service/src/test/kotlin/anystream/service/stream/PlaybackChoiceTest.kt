@@ -307,6 +307,61 @@ class PlaybackChoiceTest :
             choose(info(video, audio), PlaybackMethod.HLS_PARTIAL).method() shouldBe PlaybackMethod.HLS_FULL
         }
 
+        context("a limited bandwidth") {
+            val limit = VideoQuality(1080, 5_000_000)
+            val small = video.copy(bitrate = 4_500_000)
+            val quietAudio = audio.copy(bitrate = 192_000)
+
+            fun choose(
+                video: MediaInfo.VideoTrack,
+                audio: MediaInfo.AudioTrack,
+                bitrate: Long?,
+                quality: VideoQuality? = null,
+            ) = choosePlayback(info(video, audio).copy(bitrate = bitrate), client, quality = quality, limit = limit)
+
+            test("plays the original up to the limit") {
+                choose(small, quietAudio, 5_000_000).isDirect shouldBe true
+                choose(small, quietAudio, 5_000_000).reasons shouldBe emptySet()
+            }
+
+            test("copies what fits without the other tracks") {
+                choose(small, quietAudio, 9_000_000).run {
+                    method() shouldBe PlaybackMethod.HLS_COPY
+                    reasons shouldBe setOf(BANDWIDTH_LIMIT)
+                }
+                choose(small, audio.copy(bitrate = 1_500_000), 6_100_000).run {
+                    copyVideo shouldBe true
+                    copyAudio shouldBe false
+                }
+                // The size doesn't matter.
+                val uhd = small.copy(width = 3840, height = 2160)
+                choose(uhd, quietAudio, 6_000_000).copyVideo shouldBe true
+            }
+
+            test("encodes everything else") {
+                listOf(small.copy(bitrate = 4_700_000) to 5_100_000L, small to null, small.copy(bitrate = null) to 5_100_000L)
+                    .forEach { (video, bitrate) ->
+                        choose(video, quietAudio, bitrate).run {
+                            isDirect shouldBe false
+                            reasons shouldBe setOf(BANDWIDTH_LIMIT)
+                            if (video.bitrate != 4_500_000L) copyVideo shouldBe false
+                        }
+                    }
+                choose(small, quietAudio, 9_000_000, VideoQuality(480, 1_500_000)).run {
+                    reasons shouldBe setOf(QUALITY, BANDWIDTH_LIMIT)
+                    encodeLimit?.height shouldBe 480
+                }
+            }
+
+            test("reduces the size of what has to be encoded anyway") {
+                val uhd = small.copy(codec = "av1", width = 3840, height = 2160)
+                choose(uhd, quietAudio, 4_800_000).run {
+                    encodeLimit?.height shouldBe 1080
+                    (BANDWIDTH_LIMIT in reasons) shouldBe false
+                }
+            }
+        }
+
         context("a chosen quality") {
             val quality = VideoQuality(1080, 5_000_000)
             val large = video.copy(bitrate = 9_000_000)

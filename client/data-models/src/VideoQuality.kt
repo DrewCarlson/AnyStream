@@ -32,12 +32,16 @@ data class VideoQuality(
     val label: String
         get() {
             val size = if (height >= 2160) "4K" else "${height}p"
-            val tenths = (bitrate / 100_000.0).roundToInt()
-            val rate = when {
-                bitrate < 1_000_000 -> "${bitrate / 1000} kbps"
-                tenths % 10 == 0 || tenths >= 100 -> "${(tenths / 10.0).roundToInt()} Mbps"
-                else -> "${tenths / 10}.${tenths % 10} Mbps"
-            }
-            return "$size · $rate"
+            return "$size · ${bitrateLabel(bitrate)}"
         }
+}
+
+/** Like "8 Mbps", for bits per second. */
+fun bitrateLabel(bitrate: Int): String {
+    val tenths = (bitrate / 100_000.0).roundToInt()
+    return when {
+        bitrate < 1_000_000 -> "${bitrate / 1000} kbps"
+        tenths % 10 == 0 || tenths >= 100 -> "${(tenths / 10.0).roundToInt()} Mbps"
+        else -> "${tenths / 10}.${tenths % 10} Mbps"
+    }
 }

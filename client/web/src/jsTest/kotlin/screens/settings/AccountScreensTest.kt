@@ -31,6 +31,7 @@ import anystream.models.MediaKind
 import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.UserStreamLimits
 import anystream.models.api.ManagedUser
 import anystream.models.api.UserDevice
 import anystream.screens.settings.sections.AccountSection
@@ -75,6 +76,7 @@ class AccountScreensTest {
         permissions: Set<Permission> = setOf(Permission.ViewCollection),
         limits: ContentAccess = ContentAccess.All,
         isManaged: Boolean = false,
+        streamLimits: UserStreamLimits = UserStreamLimits(),
     ) = ManagedUser(
         user = UserPublic(UserId(id), id, id),
         permissions = permissions,
@@ -83,6 +85,7 @@ class AccountScreensTest {
         createdAt = now,
         arePermissionsManaged = isManaged,
         access = limits,
+        limits = streamLimits,
     )
 
     private fun checkUsers(
@@ -119,9 +122,12 @@ class AccountScreensTest {
                     .size,
             )
             assertEquals(1, viewer.all("input[type=text]").size)
-            assertEquals(listOf("What provided can see"), provided.all("legend").map { it.textContent })
+            assertEquals(listOf("What provided can see", "What provided can stream"), provided.all("legend").map { it.textContent })
             assertTrue(provided.all("input:not([type=checkbox])").isEmpty())
-            assertEquals(listOf(null, "Disable provided", "Delete provided"), provided.all("button").map { it.getAttribute("aria-label") })
+            assertEquals(
+                listOf(null, null, "Disable provided", "Delete provided"),
+                provided.all("button").map { it.getAttribute("aria-label") },
+            )
         }
 
     @Test
@@ -198,11 +204,11 @@ class AccountScreensTest {
             val provided = root.all("details")[2]
             val save = provided.all("button").first { it.textContent == "Save limits" } as HTMLButtonElement
 
-            fun checkboxes() = provided.all("input[type=checkbox]")
+            fun checkboxes() = provided.all("fieldset").first().all("input[type=checkbox]")
             assertTrue(save.disabled)
             assertEquals(1, checkboxes().size)
 
-            val ages = provided.all("select").single() as HTMLSelectElement
+            val ages = provided.all("select").first() as HTMLSelectElement
             ages.value = "12"
             ages.dispatchEvent(Event("change", js("({ bubbles: true })")))
             waitUntil { checkboxes().size == 2 }
@@ -216,6 +222,41 @@ class AccountScreensTest {
             waitUntil { "GET /api/users/admin" in server.requests }
             assertEquals("PUT /api/users/provided/access", server.requests.first())
             assertEquals(ContentAccess(setOf(libraries.first().id), maxAge = 12), json.decodeFromString(server.changes.last()))
+        }
+
+    @Test
+    fun streamingLimitsAreSavedOnceTheyChanged() =
+        checkUsers {
+            val provided = root.all("details")[2]
+            val save = provided.all("button").first { it.textContent == "Save streaming limits" } as HTMLButtonElement
+            assertTrue(save.disabled)
+
+            val limits = provided.all("fieldset").last()
+            limits.all("select").zip(listOf("2", "8000000")).forEach { (select, value) ->
+                (select as HTMLSelectElement).value = value
+                select.dispatchEvent(Event("change", js("({ bubbles: true })")))
+                waitUntil { select.all("option[selected]").singleOrNull()?.getAttribute("value") == value }
+            }
+            assertTrue(!save.disabled)
+            limits.all("input[type=checkbox]").single().click()
+            waitUntil { !(limits.all("input[type=checkbox]").single() as HTMLInputElement).checked }
+
+            server.requests.clear()
+            val expected = UserStreamLimits(maxStreams = 2, maxBitrate = 8_000_000, allowsEncoding = false)
+            server.bodies["/api/users/admin"] = json.encodeToString(listOf(user("provided", AuthSource.OIDC, streamLimits = expected)))
+            save.click()
+            waitUntil { "GET /api/users/admin" in server.requests }
+            assertEquals("PUT /api/users/provided/limits", server.requests.first())
+            assertEquals(expected, json.decodeFromString(server.changes.last()))
+            waitUntil { root.all("details").size == 1 }
+            assertContains(
+                root
+                    .all("summary")
+                    .single()
+                    .textContent
+                    .orEmpty(),
+                "2 videos at a time · up to 8 Mbps · no converting",
+            )
         }
 
     @Test

@@ -68,10 +68,16 @@ class PlayerTracks(
         val subtitleTrack: String? = null,
         val subtitleStatus: SubtitleStatus = SubtitleStatus.READY,
         val canBurnSubtitles: Boolean = false,
+        /** Whether the account is why image subtitles can't be shown. */
+        val isEncodingForbidden: Boolean = false,
     ) {
         val hasChoice: Boolean get() = audio.size > 1 || subtitles.isNotEmpty()
 
         fun canShow(track: SubtitleTrack): Boolean = !track.isImage || canBurnSubtitles
+
+        /** Why [canShow] is false. */
+        val missingSubtitlesNote: String
+            get() = if (isEncodingForbidden) "Your account can't show image subtitles" else "Image subtitles are not supported yet"
     }
 
     enum class SubtitleStatus { LOADING, READY, FAILED }
@@ -133,6 +139,7 @@ class PlayerTracks(
                 subtitles = source.subtitleTracks,
                 subtitleTrack = subtitleTrack,
                 canBurnSubtitles = source.canBurnSubtitles,
+                isEncodingForbidden = source.limits?.allowsEncoding == false,
             )
         }
         if (subtitleTrack != sourceTrack) remember()

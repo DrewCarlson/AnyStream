@@ -76,6 +76,27 @@ class TrustedProxiesTest :
             ).forEach { (actual, expected) -> actual shouldBe expected }
         }
 
+        test("a proxy that hides who sent the request is known") {
+            val address = HttpHeaders.XForwardedFor
+            val url = HttpHeaders.XForwardedProto to listOf("https")
+            listOf(
+                Triple("192.168.1.20", headersOf(), false),
+                Triple("172.18.0.2", headersOf(url, address to listOf("192.168.1.20")), false),
+                Triple("127.0.0.1", headersOf(url, address to listOf("127.0.0.1")), false),
+                Triple("172.18.0.2", headersOf("X-Real-IP" to listOf("192.168.1.20"), address to listOf("192.168.1.20")), false),
+                Triple("172.18.0.2", headersOf(url), true),
+                Triple("172.18.0.2", headersOf("X-Real-IP", "192.168.1.20"), true),
+                Triple("172.18.0.2", headersOf(address, "unknown"), true),
+                Triple("172.18.0.2", headersOf(address, "192.168.1.20, unknown"), true),
+            ).forEach { (peer, headers, isProxy) -> default.clientAddress(peer, headers).isProxy shouldBe isProxy }
+            // Not listed, so what it sends isn't believed.
+            val listed = proxies("172.18.0.2")
+            listed.clientAddress("172.18.0.3", headersOf(address, "192.168.1.20")).isProxy shouldBe true
+            listed.clientAddress("172.18.0.3", headersOf(url)).isProxy shouldBe true
+            listed.clientAddress("172.18.0.3", headersOf(HttpHeaders.Via, "1.1 proxy")).isProxy shouldBe true
+            listed.clientAddress("172.18.0.3", headersOf()).isProxy shouldBe false
+        }
+
         test("a proxy that isn't set up correctly is logged once") {
             val messages = ListAppender<ILoggingEvent>().apply { start() }
             val logger = LoggerFactory.getLogger(TrustedProxies::class.java) as Logger
@@ -96,6 +117,20 @@ class TrustedProxiesTest :
                 missing shouldContain "172.18.0.2 doesn't send X-Forwarded-For"
             } finally {
                 logger.detachAppender(messages)
+            }
+        }
+
+        listOf("X-Real-IP", HttpHeaders.Forwarded, HttpHeaders.Via).forEach { name ->
+            test("a proxy that only sends $name is logged") {
+                val messages = ListAppender<ILoggingEvent>().apply { start() }
+                val logger = LoggerFactory.getLogger(TrustedProxies::class.java) as Logger
+                logger.addAppender(messages)
+                try {
+                    TrustedProxies(AnyStreamConfig()).warnAboutHeaders("127.0.0.1", headersOf(name, "203.0.113.5"))
+                    messages.list.single().formattedMessage shouldContain "127.0.0.1 doesn't send X-Forwarded-For"
+                } finally {
+                    logger.detachAppender(messages)
+                }
             }
         }
 
