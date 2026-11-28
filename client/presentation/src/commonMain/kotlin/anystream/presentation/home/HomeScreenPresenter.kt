@@ -19,6 +19,7 @@ package anystream.presentation.home
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,6 +28,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.downloads.Downloads
 import anystream.models.Library
 import anystream.models.api.HomeResponse
 import anystream.models.api.Notification
@@ -42,10 +44,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOf
 
 data class HomeScreenProps(
     val changes: WatchedChanges,
     val lastLoaded: LastLoaded = LastLoaded(),
+    val onDownloadsClicked: () -> Unit = {},
 )
 
 private const val REFETCH_DEBOUNCE_MS = 500L
@@ -54,6 +58,7 @@ private const val REFETCH_DEBOUNCE_MS = 500L
 @Inject
 class HomeScreenPresenter(
     private val client: AnyStreamClient,
+    private val downloads: Downloads? = null,
 ) : Presenter<HomeScreenProps, HomeScreenModel> {
     @Composable
     override fun model(props: HomeScreenProps): HomeScreenModel {
@@ -116,7 +121,8 @@ class HomeScreenPresenter(
             }
 
             LoadState.Failed -> {
-                HomeScreenModel.LoadingFailed(onRetry)
+                val downloadedItems by remember { downloads?.items ?: flowOf(null) }.collectAsState(null)
+                HomeScreenModel.LoadingFailed(onRetry, props.onDownloadsClicked.takeUnless { downloadedItems.isNullOrEmpty() })
             }
 
             is LoadState.Loaded -> {

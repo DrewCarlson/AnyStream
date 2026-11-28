@@ -1,0 +1,110 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation.downloads
+
+import anystream.client.downloads.DownloadItem
+import anystream.client.downloads.DownloadStatus
+import anystream.client.downloads.DownloadStatus.Failed
+import anystream.client.downloads.DownloadStatus.Waiting
+import anystream.client.downloads.DownloadTitle
+import anystream.models.MediaItem
+import anystream.models.MediaLinkId
+import anystream.models.MediaType
+import anystream.presentation.core.ScreenModel
+import kotlin.math.roundToInt
+
+data class DownloadsScreenModel(
+    /** Null until they are known. */
+    val items: List<DownloadItem>? = null,
+    /** In bytes. */
+    val freeSpace: Long = 0,
+    val allowsMobileData: Boolean = false,
+    val onSetAllowsMobileData: (Boolean) -> Unit = {},
+    val onPlay: (MediaLinkId) -> Unit = {},
+    val onRemove: (DownloadItem) -> Unit = {},
+    /** Continue after a failure, or get the file that the server has now. */
+    val onRetry: (DownloadItem) -> Unit = {},
+    val message: String? = null,
+    val onMessageShown: () -> Unit = {},
+) : ScreenModel
+
+/** The button of a title that can be downloaded or was. */
+data class DownloadActionModel(
+    val label: String,
+    val isComplete: Boolean,
+    val onClick: () -> Unit,
+)
+
+val DownloadTitle.label: String get() = listOfNotNull(name, episode?.label).joinToString(" · ")
+
+val DownloadItem.percent: Int get() = (progress * 100).toInt()
+
+val DownloadItem.statusText: String
+    get() {
+        val size = formatBytes(record.info.size)
+        return when (val status = status) {
+            DownloadStatus.Complete -> if (record.isOutdated) "$size · The server has a newer file" else size
+
+            DownloadStatus.Running -> "Downloading · $percent% of $size"
+
+            is Waiting -> when (status.reason) {
+                Waiting.Reason.QUEUE -> "Waiting to download · $size"
+                Waiting.Reason.NETWORK -> "Waiting for a connection · $percent% of $size"
+                Waiting.Reason.WIFI -> "Waiting for Wi-Fi · $percent% of $size"
+                Waiting.Reason.SPACE -> "Waiting for free space · $percent% of $size"
+            }
+
+            is Failed -> when (status.reason) {
+                Failed.Reason.REPLACED -> "The server has another file now. Download it again."
+                Failed.Reason.MISSING -> "The server doesn't have this file at the moment."
+                Failed.Reason.SPACE -> "There is not enough free space on this device."
+                Failed.Reason.OTHER -> "The download was interrupted at $percent%."
+            }
+        }
+    }
+
+val DownloadItem.canRetry: Boolean get() = status is Failed || record.isOutdated
+
+internal val DownloadItem.actionLabel: String
+    get() = when (status) {
+        DownloadStatus.Complete -> "Downloaded"
+        DownloadStatus.Running -> "Downloading $percent%"
+        is Waiting -> "Waiting to download"
+        is Failed -> "Download failed"
+    }
+
+/** What the player shows without the server. */
+fun DownloadTitle.toMediaItem(): MediaItem =
+    MediaItem(
+        mediaId = mediaId,
+        contentTitle = name,
+        subtitle1 = episode?.label,
+        overview = "",
+        releaseDate = null,
+        mediaLinks = emptyList(),
+        wide = episode != null,
+        rootMetadataId = episode?.showId,
+        mediaType = if (episode == null) MediaType.MOVIE else MediaType.TV_EPISODE,
+    )
+
+fun formatBytes(bytes: Long): String {
+    val megabytes = (bytes / 1e6).roundToInt()
+    if (megabytes < 1000) return "$megabytes MB"
+    val tenths = (megabytes / 1e2).roundToInt()
+    return "${tenths / 10}.${tenths % 10} GB"
+}

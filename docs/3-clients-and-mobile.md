@@ -128,6 +128,27 @@ A title that you remove from the row only returns after you have watched it agai
 signed in, everyone who uses the TV can see it, and signing out or switching to another profile empties it. What you had
 removed can then return. It needs Android 8 or newer, and not every TV has such a row.
 
+### Downloads
+
+Phones and tablets can keep movies and episodes to watch them without a connection. Open a title and choose
+**Download**. The button then shows how far it is, and leads to **Profile > Downloads**, where you play and delete what
+is on the device. When the server can't be reached, **Watch downloads** on the home screen leads there as well.
+
+- You get the original file with all of its audio tracks and text subtitles. Subtitles that are pictures, and files that
+  the device can't play, need the server.
+- Downloads wait for Wi-Fi, unless you turn on **Download over mobile data**. They continue in the background and where
+  they stopped, one after the other. Android can end them when you close the app from the list of recent apps, they
+  continue when you open it again.
+- At least 500 MB of the device stay free. A download that doesn't fit doesn't start.
+- What you watch without a connection reaches the server once there is one again: your position, what you have watched and
+  your history. When you continued on another device in the meantime, the newer position stays.
+- Downloads belong to the user who is signed in. Other users of the device don't see them, and signing out deletes them,
+  also when you do it to follow a link to another server.
+- The app asks the server about its downloads whenever it is opened. It deletes titles that you may no longer see, and
+  tells you when the server has a newer file. Downloads of titles that were removed from the server stay.
+
+TVs, the iOS app and the desktop app can't download.
+
 ### Device Pairing
 
 AnyStream supports device pairing to simplify signing in on devices where typing credentials is inconvenient

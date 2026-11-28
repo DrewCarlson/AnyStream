@@ -20,6 +20,7 @@ package anystream.db
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.OFFLINE_PLAYBACK
 import anystream.db.tables.references.PLAYBACK_HISTORY
 import anystream.db.tables.references.USER
 import anystream.db.util.fetchCountAsync
@@ -39,6 +40,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.impl.DSL.coalesce
@@ -51,12 +53,29 @@ import org.jooq.impl.DSL.row
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.sum
 import org.jooq.impl.DSL.`val`
+import org.jooq.kotlin.coroutines.transactionCoroutine
 import java.math.BigDecimal
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 
 private const val STATS_TITLE_LIMIT = 10
+
+/** Where the next page of the history starts, which still works when the entry was deleted. */
+data class HistoryCursor(
+    val startedAt: Instant,
+    val id: Int,
+) {
+    override fun toString(): String = "$id@$startedAt"
+
+    companion object {
+        fun parse(value: String): HistoryCursor? {
+            val id = value.substringBefore('@').toIntOrNull()
+            val startedAt = Instant.parseOrNull(value.substringAfter('@'))
+            return if (id == null || startedAt == null) null else HistoryCursor(startedAt, id)
+        }
+    }
+}
 
 /** What users played, also after its title or file is gone. */
 @SingleIn(ServerScope::class)
@@ -70,11 +89,18 @@ class PlaybackHistoryDao(
         startedAt: Instant,
         watched: Duration,
         isComplete: Boolean = state.isComplete,
+    ): Int? = db.insertEntry(state, startedAt, watched, isComplete)
+
+    private suspend fun DSLContext.insertEntry(
+        state: PlaybackState,
+        startedAt: Instant,
+        watched: Duration,
+        isComplete: Boolean,
     ): Int? {
         // The file can be matched to another title while it is played.
         val currentId = field(select(MEDIA_LINK.METADATA_ID).from(MEDIA_LINK).where(MEDIA_LINK.ID.eq(state.mediaLinkId)))
         val title = Title(state.mediaLinkId)
-        return db
+        return this
             .insertInto(
                 PLAYBACK_HISTORY,
                 PLAYBACK_HISTORY.USER_ID,
@@ -117,8 +143,14 @@ class PlaybackHistoryDao(
         id: Int,
         watched: Duration,
         isComplete: Boolean,
+    ): Boolean = db.updateEntry(id, watched, isComplete)
+
+    private suspend fun DSLContext.updateEntry(
+        id: Int,
+        watched: Duration,
+        isComplete: Boolean,
     ): Boolean {
-        return db
+        return this
             .update(PLAYBACK_HISTORY)
             .set(PLAYBACK_HISTORY.WATCHED_MS, watched.inWholeMilliseconds)
             .set(PLAYBACK_HISTORY.IS_COMPLETE, isComplete)
@@ -126,16 +158,81 @@ class PlaybackHistoryDao(
             .awaitFirstOrNull() == 1
     }
 
+    /** @return the latest time that a device sent for what the user played offline from [startedAt] on, null when it is new. */
+    suspend fun findOfflineUpdate(
+        userId: UserId,
+        mediaLinkId: MediaLinkId,
+        startedAt: Instant,
+    ): Instant? =
+        db
+            .select(OFFLINE_PLAYBACK.UPDATED_AT)
+            .from(OFFLINE_PLAYBACK)
+            .where(isOfflinePlayback(userId, mediaLinkId, startedAt))
+            .awaitFirstOrNull()
+            ?.value1()
+
+    /**
+     * Remember what was played offline, and add it to the history unless [watched] is null. An entry that the user has
+     * deleted doesn't come back when there is more of it.
+     *
+     * @param sentStartedAt together with [sentUpdatedAt] what the device sent.
+     */
+    suspend fun saveOffline(
+        state: PlaybackState,
+        startedAt: Instant,
+        watched: Duration?,
+        sentStartedAt: Instant,
+        sentUpdatedAt: Instant,
+    ) {
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val isSame = isOfflinePlayback(state.userId, state.mediaLinkId, sentStartedAt)
+            val knownId = tx
+                .select(OFFLINE_PLAYBACK.HISTORY_ID)
+                .from(OFFLINE_PLAYBACK)
+                .where(isSame)
+                .awaitFirstOrNull()
+                ?.value1()
+            val historyId = when {
+                watched == null -> knownId
+                knownId == null -> tx.insertEntry(state, startedAt, watched, state.isComplete)
+                else -> knownId.also { tx.updateEntry(it, watched, state.isComplete) }
+            }
+            tx
+                .insertInto(OFFLINE_PLAYBACK)
+                .set(OFFLINE_PLAYBACK.USER_ID, state.userId)
+                .set(OFFLINE_PLAYBACK.MEDIA_LINK_ID, state.mediaLinkId)
+                .set(OFFLINE_PLAYBACK.STARTED_AT, sentStartedAt)
+                .set(OFFLINE_PLAYBACK.UPDATED_AT, sentUpdatedAt)
+                .set(OFFLINE_PLAYBACK.HISTORY_ID, historyId)
+                .onConflict(OFFLINE_PLAYBACK.USER_ID, OFFLINE_PLAYBACK.MEDIA_LINK_ID, OFFLINE_PLAYBACK.STARTED_AT)
+                .doUpdate()
+                .set(OFFLINE_PLAYBACK.UPDATED_AT, sentUpdatedAt)
+                .set(OFFLINE_PLAYBACK.HISTORY_ID, historyId)
+                .awaitFirstOrNull()
+        }
+    }
+
+    private fun isOfflinePlayback(
+        userId: UserId,
+        mediaLinkId: MediaLinkId,
+        startedAt: Instant,
+    ): Condition =
+        OFFLINE_PLAYBACK.USER_ID
+            .eq(userId)
+            .and(OFFLINE_PLAYBACK.MEDIA_LINK_ID.eq(mediaLinkId))
+            .and(OFFLINE_PLAYBACK.STARTED_AT.eq(startedAt))
+
     /**
      * The history of a user. With limits it doesn't contain titles that are gone, as nobody knows whether they would be visible.
      *
-     * @param before the id of the last entry of the previous page.
+     * @param before the last entry of the previous page, see [HistoryResponse.nextCursor].
      */
     suspend fun find(
         userId: UserId,
         access: ContentAccess,
         limit: Int,
-        before: Int? = null,
+        before: HistoryCursor? = null,
     ): HistoryResponse {
         val entries = db
             .select(PLAYBACK_HISTORY, METADATA.ID)
@@ -144,9 +241,9 @@ class PlaybackHistoryDao(
             .on(METADATA.ID.eq(PLAYBACK_HISTORY.METADATA_ID))
             .where(
                 PLAYBACK_HISTORY.USER_ID.eq(userId),
-                before?.let(PLAYBACK_HISTORY.ID::lt) ?: noCondition(),
+                before?.run { row(PLAYBACK_HISTORY.STARTED_AT, PLAYBACK_HISTORY.ID).lt(startedAt, id) } ?: noCondition(),
                 access.allowsTitle(),
-            ).orderBy(PLAYBACK_HISTORY.ID.desc())
+            ).orderBy(PLAYBACK_HISTORY.STARTED_AT.desc(), PLAYBACK_HISTORY.ID.desc())
             .limit(limit + 1)
             .fetchAsync()
             .await()
@@ -171,8 +268,7 @@ class PlaybackHistoryDao(
             nextCursor = page
                 .lastOrNull()
                 ?.takeIf { entries.size > limit }
-                ?.id
-                ?.toString(),
+                ?.run { HistoryCursor(startedAt, id).toString() },
         )
     }
 

@@ -20,17 +20,20 @@ package anystream.presentation.profile
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
 import anystream.client.AnyStreamClient
+import anystream.client.SignOut
+import anystream.client.downloads.Downloads
 import anystream.presentation.core.Presenter
-import anystream.presentation.core.rememberEventTrigger
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.flow.flowOf
 
 data class ProfileScreenProps(
     val onSwitchProfileClicked: () -> Unit,
     val onAccountClicked: () -> Unit,
+    val onDownloadsClicked: () -> Unit,
     val onHistoryClicked: () -> Unit,
     val onPlaylistsClicked: () -> Unit,
     val onPlaybackSettingsClicked: () -> Unit,
@@ -41,27 +44,30 @@ data class ProfileScreenProps(
 @Inject
 class ProfileScreenPresenter(
     private val client: AnyStreamClient,
+    private val signOut: SignOut,
+    private val downloads: Downloads? = null,
 ) : Presenter<ProfileScreenProps, ProfileScreenModel> {
     @Composable
     override fun model(props: ProfileScreenProps): ProfileScreenModel {
-        val scope = rememberCoroutineScope()
         val user by client.user.user.collectAsState(client.user.authedUser())
         val serverUrl by client.core.serverUrlFlow.collectAsState()
 
-        val logoutTrigger = scope.rememberEventTrigger {
-            client.user.logout()
-        }
+        val downloadedItems by remember { downloads?.items ?: flowOf(null) }.collectAsState(null)
+        val isLoggingOut by signOut.isRunning.collectAsState()
 
         return ProfileScreenModel(
             user = user,
             serverUrl = serverUrl,
             onSwitchProfileClicked = props.onSwitchProfileClicked,
+            downloadCount = downloadedItems.orEmpty().size,
+            isLoggingOut = isLoggingOut,
+            onDownloadsClicked = if (downloads == null) null else props.onDownloadsClicked,
             onAccountClicked = props.onAccountClicked,
             onHistoryClicked = props.onHistoryClicked,
             onPlaylistsClicked = props.onPlaylistsClicked,
             onPlaybackSettingsClicked = props.onPlaybackSettingsClicked,
             onPairDeviceClicked = props.onPairDeviceClicked,
-            onLogoutClicked = logoutTrigger::trigger,
+            onLogoutClicked = signOut::start,
         )
     }
 }

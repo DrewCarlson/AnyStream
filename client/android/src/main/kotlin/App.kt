@@ -21,6 +21,7 @@ import android.app.Application
 import anystream.di.AndroidAppGraph
 import anystream.presentation.app.AppModel
 import anystream.presentation.app.AppProps
+import anystream.ui.downloads.AppGraphOwner
 import app.cash.molecule.RecompositionMode
 import app.cash.molecule.launchMolecule
 import dev.zacsweers.metro.createGraphFactory
@@ -29,9 +30,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 
-class App : Application() {
+class App :
+    Application(),
+    AppGraphOwner {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    val appGraph by lazy {
+    override val appGraph by lazy {
         createGraphFactory<AndroidAppGraph.Factory>().create(this)
     }
 

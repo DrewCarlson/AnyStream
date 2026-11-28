@@ -43,8 +43,8 @@ import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.exception.DataAccessException
 import org.slf4j.LoggerFactory
-import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Instant
 
 @SingleIn(ServerScope::class)
 @ContributesBinding(
@@ -134,6 +134,11 @@ class StreamServiceQueriesJooq(
         return mediaLink.rootMetadataId?.let { mediaLinkDao.findExtras(it, access) }.orEmpty()
     }
 
+    override suspend fun fetchMediaLinksById(
+        mediaLinkIds: List<MediaLinkId>,
+        access: ContentAccess,
+    ): List<MediaLink> = mediaLinkDao.findByIds(mediaLinkIds, access)
+
     override suspend fun fetchDetectedMarkers(
         mediaLinkId: MediaLinkId,
         fileVersion: String,
@@ -201,6 +206,11 @@ class StreamServiceQueriesJooq(
 
     override suspend fun fetchPlaybackStates(): List<PlaybackState> = playbackStatesDao.all()
 
+    override suspend fun fetchPlaybackStates(
+        userId: UserId,
+        mediaLinkIds: List<MediaLinkId>,
+    ): List<PlaybackState> = playbackStatesDao.findByMediaLinkIds(userId, mediaLinkIds)
+
     override suspend fun insertPlaybackState(playbackState: PlaybackState): Boolean {
         return playbackStatesDao.insert(playbackState)
     }
@@ -208,12 +218,13 @@ class StreamServiceQueriesJooq(
     override suspend fun updatePlaybackState(
         stateId: PlaybackStateId,
         position: Duration,
+        updatedAt: Instant,
     ): Boolean {
         return try {
             db
                 .update(PLAYBACK_STATE)
                 .set(PLAYBACK_STATE.POSITION, position)
-                .set(PLAYBACK_STATE.UPDATED_AT, Clock.System.now())
+                .set(PLAYBACK_STATE.UPDATED_AT, updatedAt)
                 .where(PLAYBACK_STATE.ID.eq(stateId))
                 .awaitFirstOrNull() == 1
         } catch (e: Throwable) {
@@ -221,6 +232,11 @@ class StreamServiceQueriesJooq(
             false
         }
     }
+
+    override suspend fun fetchLastDecision(
+        userId: UserId,
+        titleIds: List<MetadataId>,
+    ): Instant? = watchedMediaDao.findLastDecision(userId, titleIds)
 
     override suspend fun completePlayback(playbackState: PlaybackState): Boolean {
         return try {

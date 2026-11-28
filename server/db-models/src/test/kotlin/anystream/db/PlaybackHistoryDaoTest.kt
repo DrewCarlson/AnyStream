@@ -68,14 +68,33 @@ class PlaybackHistoryDaoTest :
             val ids = (1..5).map { play(user, movie).shouldNotBeNull() }
             val first = history.find(user, ContentAccess.All, limit = 2)
             play(user, movie)
-            val second = history.find(user, ContentAccess.All, limit = 2, before = first.nextCursor?.toInt())
-            val third = history.find(user, ContentAccess.All, limit = 2, before = second.nextCursor?.toInt())
+            val second = history.find(user, ContentAccess.All, limit = 2, before = first.nextCursor?.let(HistoryCursor::parse))
+            val third = history.find(user, ContentAccess.All, limit = 2, before = second.nextCursor?.let(HistoryCursor::parse))
             listOf(first, second, third).flatMap { it.entries }.map { it.id } shouldBe ids.reversed()
             third.nextCursor.shouldBeNull()
             history
-                .find(user, ContentAccess.All, limit = 2, before = ids[2])
+                .find(user, ContentAccess.All, limit = 2, before = HistoryCursor(now, ids[2]))
                 .nextCursor
                 .shouldBeNull()
+        }
+
+        test("what was played earlier but arrived later is in its place") {
+            val user = library.addUser("user")
+            val movie = library.addMovie("movie")
+            val today = play(user, movie)
+            val sameTime = play(user, movie)
+            val yesterday = play(user, movie, startedAt = now - 1.days)
+            val before = play(user, movie, startedAt = now - 2.days)
+            find(user).map { it.id } shouldBe listOf(sameTime, today, yesterday, before)
+            var cursor: HistoryCursor? = null
+            val ids = List(4) {
+                val page = history.find(user, ContentAccess.All, limit = 1, before = cursor)
+                cursor = page.nextCursor?.let(HistoryCursor::parse)
+                page.entries.single().id
+            }
+            ids shouldBe listOf(sameTime, today, yesterday, before)
+            cursor.shouldBeNull()
+            listOf("", "1", "@", "x@$now", "1@x").forEach { HistoryCursor.parse(it).shouldBeNull() }
         }
 
         test("entries name the show and all episodes of the file, also when these are gone") {

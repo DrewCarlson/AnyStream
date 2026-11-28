@@ -152,6 +152,16 @@ class PlaybackStatesDao(
     private fun Duration.isAbout(runtime: Duration?): Boolean =
         !isPositive() || (runtime != null && (this - runtime).absoluteValue <= this * RUNTIME_TOLERANCE)
 
+    /** The positions of a user in these files. */
+    suspend fun findByMediaLinkIds(
+        userId: UserId,
+        mediaLinkIds: List<MediaLinkId>,
+    ): List<PlaybackState> =
+        db
+            .selectFrom(PLAYBACK_STATE)
+            .where(PLAYBACK_STATE.USER_ID.eq(userId), PLAYBACK_STATE.MEDIA_LINK_ID.`in`(mediaLinkIds))
+            .awaitInto()
+
     suspend fun fetchById(playbackStateId: PlaybackStateId): PlaybackState? {
         return db
             .select(PLAYBACK_STATE)

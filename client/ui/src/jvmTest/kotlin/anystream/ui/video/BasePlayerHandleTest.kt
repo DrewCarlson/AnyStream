@@ -22,6 +22,14 @@ import anystream.client.PlaybackPreferences
 import anystream.client.PlayerTracks.SubtitleStatus
 import anystream.client.SessionDataStore
 import anystream.client.SessionManager
+import anystream.client.downloads.DownloadFiles
+import anystream.client.downloads.DownloadKey
+import anystream.client.downloads.DownloadRecord
+import anystream.client.downloads.DownloadStatus
+import anystream.client.downloads.DownloadTitle
+import anystream.client.downloads.DownloadTransfers
+import anystream.client.downloads.Downloads
+import anystream.client.downloads.TransferState
 import anystream.client.json
 import anystream.models.AudioMode
 import anystream.models.AudioTrack
@@ -41,7 +49,9 @@ import anystream.models.SubtitleCues
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.UserId
+import anystream.models.UserPublic
 import anystream.models.VideoQuality
+import anystream.models.api.DownloadInfo
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -63,6 +73,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
@@ -108,9 +119,57 @@ private fun createBif(text: String): ByteArray =
             write(text.encodeToByteArray())
         }.readByteArray()
 
+/** With one complete file, which is played from "local". */
+private class FakeDownloadPlatform :
+    DownloadFiles,
+    DownloadTransfers {
+    private val userId = UserId("user")
+    private val source = PlaybackSource("/media", "video/mp4", PlaybackMethod.DIRECT, audioTrack = 0, audioTracks = AUDIO_TRACKS)
+    private val record = DownloadRecord(
+        mediaLinkId = MediaLinkId("link"),
+        title = DownloadTitle(MetadataId("movie"), "Movie"),
+        info = DownloadInfo("1", 1, 1.hours, source),
+        createdAt = Clock.System.now(),
+    )
+    private val content = ConcurrentHashMap(mapOf("user/link/record.json" to json.encodeToString(record)))
+
+    override fun list(directory: String) = content.keys.map { it.removePrefix("$directory/").substringBefore('/') }.distinct()
+
+    override fun read(path: String) = content[path]
+
+    override fun write(
+        path: String,
+        text: String,
+    ) {
+        content[path] = text
+    }
+
+    override fun delete(path: String) = Unit
+
+    override val capabilities: suspend () -> ClientCapabilities = { ClientCapabilities() }
+    override val states =
+        MutableStateFlow(mapOf(DownloadKey(userId, record.mediaLinkId, "1") to TransferState(DownloadStatus.Complete, 1f)))
+    override val allowsMobileData = MutableStateFlow(false)
+
+    override fun setAllowsMobileData(isAllowed: Boolean) = Unit
+
+    override fun start(key: DownloadKey) = Unit
+
+    override fun remove(key: DownloadKey) = Unit
+
+    override fun freeSpace() = 0L
+
+    override fun setCurrentUser(userId: UserId?) = Unit
+
+    override fun requestSync() = Unit
+
+    override fun urlOf(key: DownloadKey) = "local"
+}
+
 private class FakePlayerHandle(
     client: AnyStreamClient,
-) : BasePlayerHandle(client, Dispatchers.Default.limitedParallelism(1)) {
+    downloads: Downloads?,
+) : BasePlayerHandle(client, Dispatchers.Default.limitedParallelism(1), downloads) {
     /** The method and position of everything that was opened. */
     val opened = Channel<Pair<PlaybackMethod?, Duration>>(Channel.UNLIMITED)
 
@@ -175,6 +234,7 @@ class BasePlayerHandleTest :
             limits: PlaybackLimits? = null,
             previewRequests: Channel<String> = Channel(Channel.UNLIMITED),
             previews: suspend (id: String) -> ByteArray? = { null },
+            isDownloaded: Boolean = false,
             block: suspend TestPlayer.() -> Unit,
         ) = testApplication {
             val requests = Channel<PlaybackRequest>(Channel.UNLIMITED)
@@ -267,20 +327,29 @@ class BasePlayerHandleTest :
                     map.remove(key)
                 }
             }
-            val sessionManager = SessionManager(storage).apply { writeToken("token") }
+            val sessionManager = SessionManager(storage).apply {
+                writeToken("token")
+                writeUser(UserPublic(UserId("user"), "user", "User"))
+            }
             val http = createClient { install(ClientWebSockets) }
             val client = AnyStreamClient("http://localhost", http, sessionManager, storage)
             client.playbackPreferences.maxQuality = maxQuality
-            val player = FakePlayerHandle(client)
+            val downloads = if (isDownloaded) FakeDownloadPlatform().let { Downloads(client, it, it) } else null
+            downloads?.items?.first { !it.isNullOrEmpty() }
+            val player = FakePlayerHandle(client, downloads)
             try {
                 withTimeout(30.seconds) {
                     player.loadMediaLink(MediaLinkId("link"))
-                    requests.receive().run {
-                        failedMethod shouldBe null
-                        quality shouldBe maxQuality
+                    if (isDownloaded) {
+                        player.opened.receive() shouldBe (PlaybackMethod.DIRECT to ZERO)
+                    } else {
+                        requests.receive().run {
+                            failedMethod shouldBe null
+                            quality shouldBe maxQuality
+                        }
+                        val method = if (limits == null) PlaybackMethod.DIRECT else PlaybackMethod.HLS_FULL
+                        player.opened.receive() shouldBe (method to SAVED_POSITION)
                     }
-                    val method = if (limits == null) PlaybackMethod.DIRECT else PlaybackMethod.HLS_FULL
-                    player.opened.receive() shouldBe (method to SAVED_POSITION)
                     TestPlayer(player, requests, ended, client.playbackPreferences) { isReachable = it }.block()
                 }
             } finally {
@@ -310,6 +379,16 @@ class BasePlayerHandleTest :
                 requests.receive().failedMethod shouldBe null
                 player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
                 player.playWhenReadyFlow.value shouldBe true
+            }
+        }
+
+        test("a download is played without a session, and converted by the server when that isn't possible") {
+            withPlayer(isDownloaded = true) {
+                requests.tryReceive().isSuccess shouldBe false
+                player.seekToPercent(.5f)
+                player.failWith(isUnplayable = true)
+                requests.receive().failedMethod shouldBe PlaybackMethod.DIRECT
+                player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to 30.minutes)
             }
         }
 

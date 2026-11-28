@@ -33,7 +33,7 @@ import anystream.ui.util.takesFocus
 internal fun LinkPromptDialog(prompt: LinkPrompt) {
     val currentServer = prompt.currentServer
     AlertDialog(
-        onDismissRequest = prompt.onDismiss,
+        onDismissRequest = { if (!prompt.isSigningOut) prompt.onDismiss() },
         modifier = Modifier.arrowKeys(),
         title = { Text(if (currentServer == null) "Sign in to this server?" else "Open on another server?") },
         text = {
@@ -44,15 +44,25 @@ internal fun LinkPromptDialog(prompt: LinkPrompt) {
                         append(", but you are signed in to $currentServer. If both are the same server, open it here")
                     }
                     append(".\n\nOnly sign in to servers that you know.")
+                    if (prompt.downloadCount > 0) append(" Signing out deletes your downloads from this device.")
                 },
             )
         },
         confirmButton = {
             // Next to each other they would wrap on phones.
             Column(horizontalAlignment = Alignment.End) {
-                prompt.onOpenHere?.let { TextButton(onClick = it) { Text("Open here") } }
-                TextButton(onClick = prompt.onSwitchServer) { Text(if (currentServer == null) "Continue" else "Sign out and switch") }
-                TextButton(onClick = prompt.onDismiss, modifier = Modifier.takesFocus()) { Text("Cancel") }
+                val isEnabled = !prompt.isSigningOut
+                prompt.onOpenHere?.let { TextButton(onClick = it, enabled = isEnabled) { Text("Open here") } }
+                TextButton(onClick = prompt.onSwitchServer, enabled = isEnabled) {
+                    Text(
+                        when {
+                            prompt.isSigningOut -> "Signing out…"
+                            currentServer == null -> "Continue"
+                            else -> "Sign out and switch"
+                        },
+                    )
+                }
+                TextButton(onClick = prompt.onDismiss, modifier = Modifier.takesFocus(), enabled = isEnabled) { Text("Cancel") }
             }
         },
     )

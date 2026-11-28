@@ -24,6 +24,11 @@ data class ProfileScreenModel(
     val user: UserPublic? = null,
     val serverUrl: String? = null,
     val onSwitchProfileClicked: () -> Unit = {},
+    /** How many are deleted when the user signs out. */
+    val downloadCount: Int = 0,
+    val isLoggingOut: Boolean = false,
+    /** Null when this platform can't download. */
+    val onDownloadsClicked: (() -> Unit)? = null,
     val onAccountClicked: () -> Unit = {},
     val onHistoryClicked: () -> Unit = {},
     val onPlaylistsClicked: () -> Unit = {},

@@ -231,6 +231,9 @@ length differs by more than 5%, and to files with several episodes. Finishing an
 
 Nothing is stored about playing [extras](2-library-management.md#extras).
 
+What you watch in a [download](3-clients-and-mobile.md#downloads) without a connection counts the same once the device
+reaches the server again. The latest position wins, whichever device it comes from.
+
 ## History
 
 AnyStream remembers what you watched for at least 60 seconds, when that was and for how long. Pauses and what you

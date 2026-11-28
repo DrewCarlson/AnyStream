@@ -40,6 +40,7 @@ import anystream.presentation.app.AppModel
 import anystream.presentation.app.AppUiModel
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.downloads.DownloadsScreenModel
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.library.LibraryScreenModel
@@ -69,6 +70,7 @@ import anystream.ui.playlist.PlaylistScreen
 import anystream.ui.playlist.PlaylistsScreen
 import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.DevicePairingScannerScreen
+import anystream.ui.profile.DownloadsScreen
 import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.ProfileScreen
 import anystream.ui.profile.ProfilesScreen
@@ -366,6 +368,16 @@ private fun DisplayScreenModel(
                 modifier = Modifier
                     .padding(padding)
                     .consumeWindowInsets(padding),
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is DownloadsScreenModel -> {
+            DownloadsScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
                 onBackClick = { appUiModel.goBack() },
             )
         }

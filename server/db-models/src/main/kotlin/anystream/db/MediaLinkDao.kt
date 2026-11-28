@@ -268,12 +268,15 @@ class MediaLinkDao(
             .awaitFirstOrNullInto()
     }
 
-    /** Also finds missing files. */
-    suspend fun findByIds(mediaLinkIds: List<MediaLinkId>): List<MediaLink> {
+    /** Also finds missing files, but none that the user can't see. */
+    suspend fun findByIds(
+        mediaLinkIds: List<MediaLinkId>,
+        access: ContentAccess = ContentAccess.All,
+    ): List<MediaLink> {
         return db
             .select(MEDIA_LINK)
             .from(MEDIA_LINK)
-            .where(MEDIA_LINK.ID.`in`(mediaLinkIds))
+            .where(MEDIA_LINK.ID.`in`(mediaLinkIds), access.allowsFile())
             .awaitInto()
     }
 

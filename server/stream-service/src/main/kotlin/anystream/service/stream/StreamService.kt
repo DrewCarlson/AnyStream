@@ -27,6 +27,7 @@ import anystream.models.TrackChoice
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
+import anystream.models.api.PlaybackProgress
 import anystream.models.api.PlaybackSessions
 import anystream.models.api.TvShowResponse
 import anystream.service.stream.encoding.SessionQualities
@@ -366,7 +367,7 @@ class StreamService(
         }
     }
 
-    private suspend fun findDetectedMarkers(
+    internal suspend fun findDetectedMarkers(
         mediaLinkId: MediaLinkId,
         file: Path,
     ): List<MediaMarker> {
@@ -379,7 +380,7 @@ class StreamService(
     }
 
     /** The subtitles next to the video. */
-    private suspend fun findSubtitleFiles(
+    internal suspend fun findSubtitleFiles(
         mediaLink: MediaLink,
         file: Path,
         access: ContentAccess,
@@ -404,13 +405,19 @@ class StreamService(
         choice: TrackChoice,
     ) {
         if (session.mediaFile.isExtra) return
-        val userId = session.state.userId
-        val titleId = session.mediaFile.titleId
-        titleTracksLock.withLock {
-            val remembered = queries.fetchTitleTracks(userId, titleId)
-            val tracks = session.tracks.remember(choice, remembered, session.state.mediaLinkId)
-            if (tracks != remembered) queries.saveTitleTracks(userId, titleId, tracks)
-        }
+        rememberTracks(session.state.userId, session.mediaFile.titleId, session.state.mediaLinkId, session.tracks, choice)
+    }
+
+    internal suspend fun rememberTracks(
+        userId: UserId,
+        titleId: MetadataId,
+        mediaLinkId: MediaLinkId,
+        tracks: SessionTracks,
+        choice: TrackChoice,
+    ) = titleTracksLock.withLock {
+        val remembered = queries.fetchTitleTracks(userId, titleId)
+        val changed = tracks.remember(choice, remembered, mediaLinkId)
+        if (changed != remembered) queries.saveTitleTracks(userId, titleId, changed)
     }
 
     /**
@@ -458,11 +465,53 @@ class StreamService(
             // A forgotten position is not continued.
             ?.run { if (watchedChange == null) state else state.copy(position = ZERO) }
 
-    /** Move the stored position of a file that isn't playing. */
-    suspend fun updateStatePosition(
-        state: PlaybackState,
-        position: Duration,
-    ): Boolean = stateLock.withLock { storePosition(state, position) }
+    /**
+     * Add what the user played without a connection. It never replaces what is newer, and sending it again changes nothing.
+     * Files that are gone or hidden are ignored.
+     *
+     * @param clockOffset what has to be added to the times of the device.
+     */
+    suspend fun addOfflineProgress(
+        userId: UserId,
+        permissions: Set<Permission>,
+        entries: List<PlaybackProgress>,
+        clockOffset: Duration = ZERO,
+    ) {
+        val access = queries.fetchAccess(userId, permissions)
+        entries.filter { it.isValid }.sortedBy(PlaybackProgress::updatedAt).forEach { progress ->
+            stateLock.withLock {
+                val metadataId = queries.fetchMediaLink(progress.mediaLinkId, access)?.metadataId ?: return@withLock
+                if (recorder.isKnown(userId, progress)) return@withLock
+                // Nothing can have been played in the future.
+                val updatedAt = minOf(progress.updatedAt + clockOffset, Clock.System.now())
+                val state = PlaybackState(
+                    id = PlaybackStateId(ObjectId.next()),
+                    mediaLinkId = progress.mediaLinkId,
+                    metadataId = metadataId,
+                    userId = userId,
+                    position = progress.position.coerceIn(ZERO, progress.runtime),
+                    runtime = progress.runtime,
+                    createdAt = updatedAt - (progress.updatedAt - progress.startedAt),
+                    updatedAt = updatedAt,
+                )
+                val decidedAt = queries.fetchLastDecision(userId, queries.fetchTitleIds(progress.mediaLinkId))
+                if (decidedAt == null || decidedAt < updatedAt) storeOffline(state)
+                recorder.saveOffline(state, progress)
+            }
+        }
+    }
+
+    private suspend fun storeOffline(state: PlaybackState) {
+        if (state.isComplete) {
+            queries.completePlayback(state)
+            return
+        }
+        val stored = queries.fetchPlaybackState(state.mediaLinkId, state.userId)
+        if (!state.position.isPastThreshold() || (stored != null && stored.updatedAt >= state.updatedAt)) return
+        // A player that is open keeps the id that it has started with.
+        val id = (stored ?: findActiveState(state.mediaLinkId, state.userId))?.id ?: state.id
+        queries.updatePlaybackState(id, state.position, state.updatedAt) || queries.insertPlaybackState(state.copy(id = id))
+    }
 
     /** Ignored once [session] has ended, so it can't bring back a position that was removed. */
     suspend fun updatePosition(
@@ -662,6 +711,9 @@ class StreamService(
     /** Why an active session can't continue. */
     fun getSessionFailure(session: PlayerSession): String? = transcodeSessionManager.getFailure(session.id)
 }
+
+private val PlaybackProgress.isValid: Boolean
+    get() = runtime.isPositive() && runtime.isFinite() && position.isFinite() && watched.isFinite() && startedAt <= updatedAt
 
 private fun Duration.isPastThreshold(): Boolean {
     return this > REMEMBER_STATE_THRESHOLD

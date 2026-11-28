@@ -20,7 +20,9 @@ package anystream.service.stream
 import anystream.db.TitleTracks
 import anystream.models.*
 import anystream.models.TrackPreferences
+import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Instant
 
 interface StreamServiceQueries {
     suspend fun fetchUsersByIds(ids: List<UserId>): List<User>
@@ -48,6 +50,12 @@ interface StreamServiceQueries {
     /** The other files of the same movie or episode that the user can see, and of the same title for extras. */
     suspend fun fetchRelatedFiles(
         mediaLink: MediaLink,
+        access: ContentAccess,
+    ): List<MediaLink>
+
+    /** Files that the user can see, also missing ones. */
+    suspend fun fetchMediaLinksById(
+        mediaLinkIds: List<MediaLinkId>,
         access: ContentAccess,
     ): List<MediaLink>
 
@@ -95,12 +103,24 @@ interface StreamServiceQueries {
     /** Of all users. */
     suspend fun fetchPlaybackStates(): List<PlaybackState>
 
+    suspend fun fetchPlaybackStates(
+        userId: UserId,
+        mediaLinkIds: List<MediaLinkId>,
+    ): List<PlaybackState>
+
     suspend fun insertPlaybackState(playbackState: PlaybackState): Boolean
 
     suspend fun updatePlaybackState(
         stateId: PlaybackStateId,
         position: Duration,
+        updatedAt: Instant = Clock.System.now(),
     ): Boolean
+
+    /** When the user last decided about one of these titles or watched it to the end, null if never. */
+    suspend fun fetchLastDecision(
+        userId: UserId,
+        titleIds: List<MetadataId>,
+    ): Instant?
 
     /** Mark the media as watched, with all episodes in its file, and forget its position. */
     suspend fun completePlayback(playbackState: PlaybackState): Boolean

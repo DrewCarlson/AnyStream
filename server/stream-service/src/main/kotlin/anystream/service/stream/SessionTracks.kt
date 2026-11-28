@@ -23,8 +23,8 @@ import anystream.models.MediaLinkId
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.TrackPreferences
-import anystream.service.stream.subtitle.findSimilarAudio
-import anystream.service.stream.subtitle.findSimilarSubtitle
+import anystream.models.findSimilarAudio
+import anystream.models.findSimilarSubtitle
 import anystream.service.stream.subtitle.selectAudioTrack
 import anystream.service.stream.subtitle.selectSubtitleTrack
 import java.nio.file.Path

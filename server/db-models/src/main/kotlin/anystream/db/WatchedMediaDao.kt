@@ -17,6 +17,7 @@
  */
 package anystream.db
 
+import anystream.db.tables.references.FORGOTTEN_POSITION
 import anystream.db.tables.references.HIDDEN_NEXT_UP
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
@@ -29,6 +30,7 @@ import anystream.models.UserId
 import anystream.models.WatchedMedia
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.select
@@ -74,6 +76,21 @@ class WatchedMediaDao(
             .associate { it.metadataId to it.watchedAt }
     }
 
+    /** When the user last decided about one of these titles or watched it to the end, null if never. */
+    suspend fun findLastDecision(
+        userId: UserId,
+        metadataIds: List<MetadataId>,
+    ): Instant? {
+        val forgottenAt = db
+            .select(FORGOTTEN_POSITION.FORGOTTEN_AT)
+            .from(FORGOTTEN_POSITION)
+            .where(FORGOTTEN_POSITION.USER_ID.eq(userId), FORGOTTEN_POSITION.METADATA_ID.`in`(metadataIds))
+            .fetchAsync()
+            .await()
+            .mapNotNull { it.value1() }
+        return (findWatchedAt(userId, metadataIds).values + forgottenAt).maxOrNull()
+    }
+
     /** Mark movies and episodes, or remove their marks. Either way their positions are forgotten. */
     suspend fun setWatched(
         userId: UserId,
@@ -103,6 +120,7 @@ class WatchedMediaDao(
                     .deleteFrom(WATCHED_MEDIA)
                     .where(WATCHED_MEDIA.USER_ID.eq(userId), WATCHED_MEDIA.METADATA_ID.`in`(metadataIds))
                     .awaitFirstOrNull()
+                tx.rememberForgotten(userId, metadataIds)
             }
             tx.deletePositions(userId, metadataIds)
         }
@@ -121,6 +139,7 @@ class WatchedMediaDao(
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
             tx.deletePositions(userId, metadataIds)
+            tx.rememberForgotten(userId, metadataIds)
             if (showId != null) {
                 val now = Clock.System.now()
                 tx
@@ -134,6 +153,24 @@ class WatchedMediaDao(
                     .awaitFirstOrNull()
             }
         }
+    }
+
+    private suspend fun DSLContext.rememberForgotten(
+        userId: UserId,
+        metadataIds: List<MetadataId>,
+    ) {
+        val now = Clock.System.now()
+        insertInto(FORGOTTEN_POSITION, FORGOTTEN_POSITION.USER_ID, FORGOTTEN_POSITION.METADATA_ID, FORGOTTEN_POSITION.FORGOTTEN_AT)
+            .select(
+                select(
+                    `val`(userId, FORGOTTEN_POSITION.USER_ID),
+                    METADATA.ID,
+                    `val`(now, FORGOTTEN_POSITION.FORGOTTEN_AT),
+                ).from(METADATA).where(METADATA.ID.`in`(metadataIds)),
+            ).onConflict(FORGOTTEN_POSITION.USER_ID, FORGOTTEN_POSITION.METADATA_ID)
+            .doUpdate()
+            .set(FORGOTTEN_POSITION.FORGOTTEN_AT, now)
+            .awaitFirstOrNull()
     }
 
     private suspend fun DSLContext.deletePositions(

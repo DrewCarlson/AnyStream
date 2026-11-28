@@ -17,6 +17,7 @@
  */
 package anystream.routes
 
+import anystream.db.HistoryCursor
 import anystream.db.PlaybackHistoryDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
@@ -73,7 +74,7 @@ class HistoryRoutes(
 
     suspend fun RoutingContext.getHistory() {
         val cursor = call.request.queryParameters["cursor"]
-        val before = cursor?.toIntOrNull()
+        val before = cursor?.let(HistoryCursor::parse)
         if (cursor != null && before == null) return call.respond(UnprocessableEntity)
         call.respond(historyDao.find(checkNotNull(currentUserId()), contentAccess(userAccessDao), PAGE_SIZE, before))
     }

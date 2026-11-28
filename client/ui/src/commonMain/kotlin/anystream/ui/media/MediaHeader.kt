@@ -27,6 +27,8 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -302,6 +304,9 @@ private fun MediaActions(
                         if (isListed) stateDescription = "Activate to remove"
                     },
                 )
+            }
+            model.download?.let {
+                ActionButton(it.label, if (it.isComplete) Icons.Default.DownloadDone else Icons.Default.Download, it.onClick)
             }
             ActionButton("Add to playlist", Icons.AutoMirrored.Filled.PlaylistAdd, model.onAddToPlaylist)
             details.trailerUrl?.let { url ->

@@ -22,9 +22,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
@@ -36,7 +42,9 @@ import anystream.ui.components.Avatar
 import anystream.ui.components.isQrScannerSupported
 import anystream.ui.generated.resources.*
 import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.arrowKeys
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.takesFocus
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 
@@ -45,6 +53,7 @@ fun ProfileScreen(
     model: ProfileScreenModel,
     modifier: Modifier = Modifier,
 ) {
+    var isLoggingOut by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -87,6 +96,13 @@ fun ProfileScreen(
             icon = Res.drawable.ic_curved_password,
             onClick = model.onAccountClicked,
         )
+        model.onDownloadsClicked?.let { onClick ->
+            ProfileOption(
+                label = "Downloads",
+                icon = Res.drawable.ic_download,
+                onClick = onClick,
+            )
+        }
         ProfileOption(
             label = "History",
             icon = Res.drawable.ic_curved_activity,
@@ -110,9 +126,28 @@ fun ProfileScreen(
             )
         }
         ProfileOption(
-            label = "Logout",
+            label = if (model.isLoggingOut) "Logging out…" else "Logout",
             icon = Res.drawable.ic_curved_logout,
-            onClick = model.onLogoutClicked,
+            onClick = { if (model.downloadCount > 0 && !model.isLoggingOut) isLoggingOut = true else model.onLogoutClicked() },
+        )
+    }
+    if (isLoggingOut) {
+        AlertDialog(
+            onDismissRequest = { isLoggingOut = false },
+            modifier = Modifier.arrowKeys(),
+            title = { Text("Logout") },
+            text = { Text("Your downloads are deleted from this device.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        isLoggingOut = false
+                        model.onLogoutClicked()
+                    },
+                ) { Text("Logout") }
+            },
+            dismissButton = {
+                TextButton(onClick = { isLoggingOut = false }, modifier = Modifier.takesFocus()) { Text("Cancel") }
+            },
         )
     }
 }

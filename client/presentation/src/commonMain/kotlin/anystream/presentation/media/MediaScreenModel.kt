@@ -25,6 +25,7 @@ import anystream.models.TvSeason
 import anystream.models.UserMediaState
 import anystream.models.api.MediaLookupResponse
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.downloads.DownloadActionModel
 import anystream.presentation.model.MenuOptionModel
 import anystream.presentation.playlist.PlaylistPickerModel
 import kotlin.time.Duration
@@ -54,6 +55,8 @@ sealed interface MediaScreenModel : ScreenModel {
         /** Null when it can't be added, like seasons and episodes. */
         val isInWatchlist: Boolean? = null,
         val onSetInWatchlist: (Boolean) -> Unit = {},
+        /** Null when it can't be downloaded. */
+        val download: DownloadActionModel? = null,
         /** To add the title to a playlist, or its episodes. */
         val onAddToPlaylist: () -> Unit = {},
         /** Shown while a playlist is chosen. */

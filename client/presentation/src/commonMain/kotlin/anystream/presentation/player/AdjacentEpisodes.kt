@@ -20,6 +20,9 @@ package anystream.presentation.player
 import anystream.client.AnyStreamClientException
 import anystream.client.api.LibraryApiClient
 import anystream.client.api.PlaylistsApiClient
+import anystream.client.downloads.DownloadItem
+import anystream.client.downloads.DownloadStatus
+import anystream.client.downloads.DownloadTitle
 import anystream.models.Episode
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -114,3 +117,19 @@ private suspend fun LibraryApiClient.findPlayable(episode: Episode?): UpNext? {
         null
     }
 }
+
+/** Those that can be played without the server. A gap would lead past an episode that wasn't watched. */
+fun List<DownloadItem>.findAdjacentEpisodes(mediaLinkId: MediaLinkId): AdjacentEpisodes {
+    val current = find { it.mediaLinkId == mediaLinkId }?.record?.title?.episode ?: return AdjacentEpisodes()
+    val episodes = filter { it.status == DownloadStatus.Complete }.mapNotNull { item ->
+        item.record.title.episode
+            ?.takeIf { it.showId == current.showId }
+            ?.let { it to PlayNext(item.mediaLinkId, it.label) }
+    }
+    return AdjacentEpisodes(
+        previous = episodes.find { (episode) -> episode.isBefore(current) }?.second,
+        next = episodes.find { (episode) -> current.isBefore(episode) }?.second,
+    )
+}
+
+private fun DownloadTitle.Episode.isBefore(other: DownloadTitle.Episode) = season == other.season && last + 1 == other.number

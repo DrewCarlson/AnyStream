@@ -97,48 +97,6 @@ private fun selectForcedSubtitle(
 
 private fun SubtitleTrack.isInAny(languages: List<String>): Boolean = language == null || languages.any { isSameLanguage(it, language) }
 
-/** The track that matches one of another file best, null when none has the same language and purpose. */
-fun findSimilarAudio(
-    tracks: List<AudioTrack>,
-    other: AudioTrack,
-): AudioTrack? {
-    return tracks
-        .filter {
-            matchesLanguage(it.language, other.language) &&
-                it.isCommentary == other.isCommentary &&
-                it.isAudioDescription == other.isAudioDescription
-        }.minWithOrNull(
-            compareBy<AudioTrack> { it.title != other.title }
-                .thenBy { it.channels != other.channels }
-                .thenBy { it.index != other.index }
-                .thenBy { !it.isDefault },
-        )
-}
-
-/** Like [findSimilarAudio], text is preferred. */
-fun findSimilarSubtitle(
-    tracks: List<SubtitleTrack>,
-    other: SubtitleTrack,
-): SubtitleTrack? {
-    return tracks
-        .filter {
-            matchesLanguage(it.language, other.language) &&
-                it.isForced == other.isForced &&
-                it.isCommentary == other.isCommentary
-        }.minWithOrNull(
-            compareBy<SubtitleTrack> { it.isImage }
-                .thenBy { it.isHearingImpaired != other.isHearingImpaired }
-                .thenBy { it.title != other.title }
-                .thenBy { it.isExternal != other.isExternal }
-                .thenBy { it.id != other.id },
-        )
-}
-
-private fun matchesLanguage(
-    first: String?,
-    second: String?,
-): Boolean = if (first == null || second == null) first == second else isSameLanguage(first, second)
-
 private fun languageRank(
     language: String?,
     preferred: List<String>,

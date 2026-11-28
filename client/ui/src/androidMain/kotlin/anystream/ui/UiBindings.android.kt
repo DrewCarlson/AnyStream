@@ -19,12 +19,18 @@ package anystream.ui
 
 import android.content.Context
 import anystream.client.AnyStreamClient
+import anystream.client.downloads.Downloads
+import anystream.ui.downloads.MediaTransfers
+import anystream.ui.downloads.StoredDownloadFiles
+import anystream.ui.util.ActivityProvider
+import anystream.ui.util.isTelevision
 import anystream.ui.video.Media3PlayerHandle
 import anystream.ui.video.PlayerHandle
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Provides
+import dev.zacsweers.metro.SingleIn
 
 @ContributesTo(AppScope::class)
 @BindingContainer
@@ -33,10 +39,36 @@ object UiBindings {
     fun providePlayerHandle(
         context: Context,
         client: AnyStreamClient,
+        downloads: Downloads?,
+        transfers: MediaTransfers?,
     ): PlayerHandle {
         return Media3PlayerHandle(
             context = context,
             client = client,
+            downloads = downloads,
+            transfers = transfers,
         )
     }
+
+    /** Televisions are always connected and have little space. */
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideMediaTransfers(
+        context: Context,
+        client: AnyStreamClient,
+        activityProvider: ActivityProvider,
+    ): MediaTransfers? {
+        if (context.packageManager.isTelevision) return null
+        return MediaTransfers(context, client, activityProvider, downloadDirectory(context).resolve("media"))
+    }
+
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideDownloads(
+        context: Context,
+        client: AnyStreamClient,
+        transfers: MediaTransfers?,
+    ): Downloads? = transfers?.let { Downloads(client, StoredDownloadFiles(downloadDirectory(context).resolve("users")), it) }
+
+    private fun downloadDirectory(context: Context) = context.noBackupFilesDir.resolve("downloads")
 }

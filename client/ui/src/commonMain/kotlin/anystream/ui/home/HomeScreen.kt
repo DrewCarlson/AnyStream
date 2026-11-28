@@ -85,6 +85,7 @@ fun HomeScreen(
                     modifier = modifier,
                     message = "Couldn't load your home screen.",
                     onRetry = currentModel.onRetry,
+                    onDownloadsClick = currentModel.onDownloadsClicked,
                 )
             }
 

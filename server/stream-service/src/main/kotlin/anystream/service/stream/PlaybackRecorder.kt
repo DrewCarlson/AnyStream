@@ -20,6 +20,8 @@ package anystream.service.stream
 import anystream.db.PlaybackHistoryDao
 import anystream.di.ServerScope
 import anystream.models.PlaybackState
+import anystream.models.UserId
+import anystream.models.api.PlaybackProgress
 import anystream.models.isComplete
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -127,6 +129,30 @@ class PlaybackRecorder(
             // The next position tries it again.
             logger.error("Failed to store the history of file '${state.mediaLinkId}'", e)
         }
+    }
+
+    /** Whether the server already has all of what was played offline. */
+    internal suspend fun isKnown(
+        userId: UserId,
+        progress: PlaybackProgress,
+    ): Boolean {
+        val updatedAt = historyDao.findOfflineUpdate(userId, progress.mediaLinkId, progress.startedAt)
+        return updatedAt != null && updatedAt >= progress.updatedAt
+    }
+
+    /** @param state what [progress] is by the clock of the server, where it started at [PlaybackState.createdAt]. */
+    internal suspend fun saveOffline(
+        state: PlaybackState,
+        progress: PlaybackProgress,
+    ) {
+        val watched = progress.watched.coerceIn(ZERO, state.updatedAt - state.createdAt)
+        historyDao.saveOffline(
+            state = state,
+            startedAt = state.createdAt,
+            watched = watched.takeIf { it >= MIN_WATCHED },
+            sentStartedAt = progress.startedAt,
+            sentUpdatedAt = progress.updatedAt,
+        )
     }
 
     private suspend fun store(recording: PlaybackRecording) {

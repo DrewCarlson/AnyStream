@@ -19,6 +19,8 @@ package anystream.di
 
 import android.content.Context
 import anystream.client.CoreBindings
+import anystream.client.downloads.Downloads
+import anystream.ui.downloads.MediaTransfers
 import anystream.ui.launcher.WatchNextPublisher
 import anystream.ui.util.ActivityProvider
 import dev.zacsweers.metro.AppScope
@@ -33,6 +35,10 @@ interface AndroidAppGraph : AppGraph {
     val context: Context
     val activityProvider: ActivityProvider
     val watchNextPublisher: WatchNextPublisher
+
+    /** Null on televisions. */
+    val downloads: Downloads?
+    val mediaTransfers: MediaTransfers?
 
     @DependencyGraph.Factory
     fun interface Factory {

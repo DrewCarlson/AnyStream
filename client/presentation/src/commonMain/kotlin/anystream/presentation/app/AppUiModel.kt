@@ -52,4 +52,8 @@ data class LinkPrompt(
     /** Uses [currentServer], null without one. */
     val onOpenHere: (() -> Unit)?,
     val onDismiss: () -> Unit,
+    /** How many are deleted when the user signs out. */
+    val downloadCount: Int = 0,
+    /** Then the user can only wait. */
+    val isSigningOut: Boolean = false,
 )

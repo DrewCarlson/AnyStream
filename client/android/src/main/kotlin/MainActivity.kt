@@ -69,6 +69,8 @@ open class MainActivity : AppCompatActivity() {
         super.onStart()
         appGraph.activityProvider.set(this)
         appGraph.watchNextPublisher.refresh()
+        appGraph.mediaTransfers?.onAppVisible()
+        appGraph.downloads?.syncLater()
     }
 
     override fun onStop() {

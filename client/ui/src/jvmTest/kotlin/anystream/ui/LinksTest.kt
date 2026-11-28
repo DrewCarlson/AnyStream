@@ -31,6 +31,7 @@ import anystream.ui.login.LoginScreen
 import anystream.ui.media.MediaScreen
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
@@ -40,18 +41,22 @@ class LinksTest :
     FunSpec({
         val pressed = mutableListOf<String>()
 
-        fun dialog(currentServer: String?) =
-            ScreenFixture {
-                LinkPromptDialog(
-                    LinkPrompt(
-                        server = "https://other.example",
-                        currentServer = currentServer,
-                        onSwitchServer = { pressed += "switch" },
-                        onOpenHere = currentServer?.let { { pressed += "here" } },
-                        onDismiss = { pressed += "cancel" },
-                    ),
-                )
-            }
+        fun dialog(
+            currentServer: String?,
+            isSigningOut: Boolean = false,
+        ) = ScreenFixture {
+            LinkPromptDialog(
+                LinkPrompt(
+                    server = "https://other.example",
+                    currentServer = currentServer,
+                    onSwitchServer = { pressed += "switch" },
+                    onOpenHere = currentServer?.let { { pressed += "here" } },
+                    onDismiss = { pressed += "cancel" },
+                    downloadCount = 1,
+                    isSigningOut = isSigningOut,
+                ),
+            )
+        }
 
         beforeTest { pressed.clear() }
 
@@ -67,6 +72,15 @@ class LinksTest :
                 screen.focused shouldBe "Open here"
                 screen.press(Key.DirectionCenter)
                 pressed shouldBe listOf("cancel", "switch", "here")
+            }
+        }
+
+        test("signing out for another server tells that downloads are deleted, and that it takes a moment") {
+            dialog("https://home.example", isSigningOut = true).use { screen ->
+                screen.names.any { "deletes your downloads" in it }.shouldBeTrue()
+                screen.names shouldContain "Signing out…"
+                screen.press(Key.DirectionCenter)
+                pressed.shouldBeEmpty()
             }
         }
 

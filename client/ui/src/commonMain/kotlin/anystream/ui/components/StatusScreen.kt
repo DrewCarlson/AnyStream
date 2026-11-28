@@ -25,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,7 @@ internal fun StatusScreen(
     message: String? = null,
     actionLabel: String = "Retry",
     onRetry: (() -> Unit)? = null,
+    onDownloadsClick: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -61,6 +63,9 @@ internal fun StatusScreen(
             Button(onClick = onRetry, modifier = Modifier.keepsFocus(isFirst = true)) {
                 Text(actionLabel, color = Color.White)
             }
+        }
+        if (onDownloadsClick != null) {
+            TextButton(onClick = onDownloadsClick, modifier = Modifier.keepsFocus()) { Text("Watch downloads") }
         }
     }
 }

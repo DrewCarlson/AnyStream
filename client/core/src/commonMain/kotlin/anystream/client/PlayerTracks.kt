@@ -17,7 +17,6 @@
  */
 package anystream.client
 
-import anystream.client.api.StreamApiClient
 import anystream.models.AudioTrack
 import anystream.models.MediaLinkId
 import anystream.models.PlaybackSource
@@ -55,7 +54,7 @@ private val POSITION_INTERVAL = 500.milliseconds
  * and has to be called by one thread at a time.
  */
 class PlayerTracks(
-    private val client: StreamApiClient,
+    private val server: PlaybackOrigin,
     private val scope: CoroutineScope,
 ) {
     data class State(
@@ -85,6 +84,7 @@ class PlayerTracks(
     private class Session(
         val mediaLinkId: MediaLinkId,
         val token: String,
+        val origin: PlaybackOrigin,
         val position: () -> Duration,
     )
 
@@ -114,9 +114,10 @@ class PlayerTracks(
         mediaLinkId: MediaLinkId,
         token: String?,
         source: PlaybackSource,
+        origin: PlaybackOrigin = server,
         position: () -> Duration,
     ) {
-        session = token?.let { Session(mediaLinkId, it, position) }
+        session = token?.let { Session(mediaLinkId, it, origin, position) }
         val previousTrack = _state.value.subtitleTrack
         val images = source.subtitleTracks.filter(SubtitleTrack::isImage).map(SubtitleTrack::id)
         // Without the picture there is nothing to show, so an image that wasn't drawn isn't active.
@@ -227,7 +228,7 @@ class PlayerTracks(
         val choice = choice ?: return
         scope.launch {
             try {
-                client.rememberTracks(session.mediaLinkId, session.token, choice)
+                session.origin.rememberTracks(session.mediaLinkId, session.token, choice)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -253,7 +254,7 @@ class PlayerTracks(
             while (!hasAllCues && failures < MAX_LOAD_FAILURES) {
                 val position = session.position()
                 try {
-                    val subtitles = client.getSubtitles(track, position)
+                    val subtitles = session.origin.getSubtitles(track, position)
                     cues.value = if (subtitles.isComplete) {
                         subtitles.cues
                     } else {

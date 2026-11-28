@@ -55,9 +55,11 @@ import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import anystream.client.AnyStreamClient
 import anystream.client.SkipMode
+import anystream.client.downloads.Downloads
 import anystream.models.MediaLinkId
 import anystream.models.UserListId
 import anystream.models.api.toPlayedItem
+import anystream.presentation.downloads.toMediaItem
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.SleepTime
@@ -111,7 +113,7 @@ private fun VideoPlayerContent(
         val images = client.asImageProvider()
         PlayerViewModel(
             playerHandle = appGraph.playerHandle(),
-            loadMedia = { client.loadPlayedMedia(it, model.playlistId) },
+            loadMedia = { client.loadPlayedMedia(it, model.playlistId, model.downloads) },
             findArtworkUrl = { images.url("poster", it.rootMetadataId ?: it.mediaId, ARTWORK_WIDTH) },
             findContinueWatching = { client.library.findContinueWatching(it?.mediaId) },
             // The user can change a playlist meanwhile.
@@ -551,9 +553,22 @@ private val PlayerHandle.State.isActive: Boolean
 private fun AnyStreamClient.loadPlayedMedia(
     mediaLinkId: MediaLinkId,
     playlistId: UserListId?,
+    downloads: Downloads?,
 ): Flow<PlayedMedia> =
     flow {
+        val downloaded = downloads?.items?.value.orEmpty()
+        val offlineItem = downloaded
+            .find { it.mediaLinkId == mediaLinkId }
+            ?.record
+            ?.title
+            ?.toMediaItem()
+        if (offlineItem != null) {
+            // Without a connection it can take a while until the request fails.
+            val episodes = if (playlistId == null) downloaded.findAdjacentEpisodes(mediaLinkId) else AdjacentEpisodes()
+            emit(PlayedMedia(offlineItem, episodes))
+        }
         val response = fetchOrNull { library.findMediaLink(mediaLinkId) }
+        if (response?.metadata == null && offlineItem != null) return@flow
         val media = PlayedMedia(response?.toPlayedItem(), isBonusFile = response?.bonusFile != null)
         emit(media)
         val episodes = if (playlistId == null) {

@@ -23,6 +23,7 @@ import anystream.client.PlayerTracks
 import anystream.client.SeekPreviews
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
+import anystream.client.downloads.Downloads
 import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
@@ -44,6 +45,8 @@ abstract class BasePlayerHandle(
     private val client: AnyStreamClient,
     // Must run one task at a time, it guards the current session.
     dispatcher: CoroutineDispatcher,
+    /** Null when this platform can't download. */
+    private val downloads: Downloads? = null,
 ) : PlayerHandle {
     private val skipInterval = 10.seconds
 
@@ -251,7 +254,11 @@ abstract class BasePlayerHandle(
         emitProgress(resumeAt ?: ZERO)
         emitBufferProgress(ZERO)
 
-        val newSession = client.stream.playbackSession(
+        // The server can convert a file that couldn't be played.
+        val offlineSession = downloads
+            ?.takeIf { attempts.failedMethod == null }
+            ?.playbackSession(scope, mediaLinkId, tracks.choice)
+        val newSession = offlineSession ?: client.stream.playbackSession(
             scope = scope,
             mediaLinkId = mediaLinkId,
             capabilities = ::capabilities,
@@ -282,7 +289,7 @@ abstract class BasePlayerHandle(
                 _markersFlow.value = source.markers
                 source.previewsUrl?.let(::showPreviews)
                 if (!attempts.begin(source, startPosition)) return@launch fail(PLAYBACK_FAILED)
-                tracks.begin(mediaLinkId, newSession.token, source) { progressFlow.value }
+                tracks.begin(mediaLinkId, newSession.token, source, newSession.origin) { progressFlow.value }
                 launch {
                     // At the end nothing plays until the user starts it again.
                     attempts.awaitStartTimeout(
@@ -352,7 +359,7 @@ abstract class BasePlayerHandle(
         scope.launch {
             if (isUnplayable && !isTimeout && session === failedSession) emitState(PlayerHandle.State.BUFFERING)
             val source = attempts.source?.takeIf { message == null && isUnplayable && attempts.hasNext }
-            val isReachable = source != null && client.stream.isReachable(source)
+            val isReachable = source != null && failedSession.origin.isReachable(source)
             // Nothing is wrong on the server when it still delivers an original file.
             val isIntact = isReachable && source?.method == PlaybackMethod.DIRECT
             val reason = message ?: if (isIntact) null else failedSession.awaitFailure()?.message

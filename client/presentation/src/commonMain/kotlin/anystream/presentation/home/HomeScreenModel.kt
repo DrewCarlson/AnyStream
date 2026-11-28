@@ -50,6 +50,8 @@ sealed interface HomeScreenModel : ScreenModel {
 
     data class LoadingFailed(
         val onRetry: () -> Unit,
+        /** Null when there are none to watch instead. */
+        val onDownloadsClicked: (() -> Unit)? = null,
     ) : HomeScreenModel
 }
 

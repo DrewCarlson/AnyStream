@@ -47,9 +47,11 @@ import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaSession
 import anystream.client.AnyStreamClient
 import anystream.client.LeaveAction
+import anystream.client.downloads.Downloads
 import anystream.models.ClientCapabilities
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
+import anystream.ui.downloads.MediaTransfers
 import anystream.ui.util.findSupportedLeaveActions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -93,7 +95,7 @@ private fun createArtworkLoader(
 }
 
 /** Opens the app from the notification, with the player that is still there. */
-private fun findAppIntent(context: Context): PendingIntent? =
+internal fun findAppIntent(context: Context): PendingIntent? =
     context.packageManager
         .getLaunchIntentForPackage(context.packageName)
         ?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE) }
@@ -108,7 +110,9 @@ private const val MAX_LOADING_MS = 60_000L
 class Media3PlayerHandle(
     private val context: Context,
     client: AnyStreamClient,
-) : BasePlayerHandle(client, Dispatchers.Main) {
+    downloads: Downloads? = null,
+    private val transfers: MediaTransfers? = null,
+) : BasePlayerHandle(client, Dispatchers.Main, downloads) {
     val player = ExoPlayer
         .Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
         .setTrackSelector(DefaultTrackSelector(context, trackSelectionParameters))
@@ -151,6 +155,7 @@ class Media3PlayerHandle(
     private var updateStateJob: Job? = null
 
     private var source: PlaybackSource? = null
+    private var isOffline = false
     private var playsExpectedTracks = false
     private var hasRenderedFrame = false
 
@@ -203,7 +208,8 @@ class Media3PlayerHandle(
 
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "Playback failed: ${error.errorCodeName}", error)
-            fail(isUnplayable = error.isUnplayable)
+            // The server can have what is missing or broken on this device.
+            fail(isUnplayable = error.isUnplayable || isOffline)
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -340,7 +346,13 @@ class Media3PlayerHandle(
             .setMimeType(mimeType)
             .setMediaMetadata(metadata)
             .build()
-        player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
+        val offlineSource = transfers?.createMediaSource(source.url, mediaItem)
+        isOffline = offlineSource != null
+        if (offlineSource == null) {
+            player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
+        } else {
+            player.setMediaSource(offlineSource, startPosition.inWholeMilliseconds)
+        }
         player.playWhenReady = playWhenReadyFlow.value
         player.prepare()
     }

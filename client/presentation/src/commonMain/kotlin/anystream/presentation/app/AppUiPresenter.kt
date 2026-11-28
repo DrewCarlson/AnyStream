@@ -19,6 +19,8 @@ package anystream.presentation.app
 
 import androidx.compose.runtime.*
 import anystream.client.AnyStreamClient
+import anystream.client.SignOut
+import anystream.client.downloads.Downloads
 import anystream.models.MetadataId
 import anystream.presentation.account.AccountScreenPresenter
 import anystream.presentation.account.AccountScreenProps
@@ -30,6 +32,8 @@ import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.downloads.DownloadsScreenPresenter
+import anystream.presentation.downloads.DownloadsScreenProps
 import anystream.presentation.history.HistoryScreenPresenter
 import anystream.presentation.history.HistoryScreenProps
 import anystream.presentation.home.HomeScreenPresenter
@@ -69,7 +73,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.flowOf
 
 data class AppUiProps(
     val externalRouter: CommonRouter? = null,
@@ -87,6 +91,7 @@ class AppUiPresenter(
     private val client: AnyStreamClient,
     private val deepLinks: DeepLinks,
     private val accountScreenPresenter: AccountScreenPresenter,
+    private val downloadsScreenPresenter: DownloadsScreenPresenter,
     private val historyScreenPresenter: HistoryScreenPresenter,
     private val homeScreenPresenter: HomeScreenPresenter,
     private val libraryScreenPresenter: LibraryScreenPresenter,
@@ -101,6 +106,8 @@ class AppUiPresenter(
     private val profilesScreenPresenter: ProfilesScreenPresenter,
     private val searchScreenPresenter: SearchScreenPresenter,
     private val welcomeScreenPresenter: WelcomeScreenPresenter,
+    private val signOut: SignOut,
+    private val downloads: Downloads? = null,
 ) : Presenter<AppUiProps, AppUiModel> {
     @Composable
     override fun model(props: AppUiProps): AppUiModel {
@@ -134,6 +141,8 @@ class AppUiPresenter(
         val librarySessions = remember(userId) { LibrarySessions() }
         val scope = rememberCoroutineScope()
         val changes = remember(userId) { WatchedChanges(client, scope) }
+        // A player tells its last position after the screen below it is back.
+        LaunchedEffect(changes) { downloads?.positionsSent?.collect { changes.reload() } }
 
         // Returning to a screen loads it again, which would lose its place if it started from a spinner.
         val lastLoaded = remember(userId) { mutableMapOf<String, LastLoaded>() }
@@ -166,7 +175,7 @@ class AppUiPresenter(
             isSigningIn = (screen as? LoginScreenModel)?.isInputLocked == true || (screen as? SignupScreenModel)?.isInputLocked == true,
             onSwitchServer = { server ->
                 linkedServer = server
-                if (userId != null) scope.launch { client.user.logout() }
+                if (userId != null) signOut.start()
                 if (currentRoute == Routes.Welcome) router.replaceStack(Routes.LOGIN_STACK)
             },
             onPlay = { id ->
@@ -228,12 +237,16 @@ class AppUiPresenter(
         val server = link.server
         if (server != null && server != currentServer?.toServerAddress()) {
             if (isSigningIn || (!isSignedIn && server == linkedServer)) return null
+            val downloadedItems by remember { downloads?.items ?: flowOf(null) }.collectAsState(null)
+            val isSigningOut by signOut.isRunning.collectAsState()
             return LinkPrompt(
                 server = server,
                 currentServer = currentServer.takeIf { isSignedIn },
                 onSwitchServer = { onSwitchServer(server) },
                 onOpenHere = if (isSignedIn) ({ deepLinks.finish(link, next = link.copy(server = null)) }) else null,
                 onDismiss = { deepLinks.finish(link) },
+                downloadCount = downloadedItems.orEmpty().size,
+                isSigningOut = isSigningOut,
             )
         }
 
@@ -262,7 +275,7 @@ class AppUiPresenter(
     ): ScreenModel {
         return when (route) {
             Routes.Home -> {
-                homeScreenPresenter.model(HomeScreenProps(changes, lastLoaded))
+                homeScreenPresenter.model(HomeScreenProps(changes, lastLoaded, onDownloadsClicked = { router.pushRoute(Routes.Downloads) }))
             }
 
             Routes.Login,
@@ -289,6 +302,7 @@ class AppUiPresenter(
                         changes = changes,
                         lastLoaded = lastLoaded,
                         onPlay = { router.pushRoute(Routes.Player(it)) },
+                        onDownloadsClicked = { router.pushRoute(Routes.Downloads) },
                     ),
                 )
             }
@@ -316,6 +330,7 @@ class AppUiPresenter(
                 VideoPlayerModel(
                     mediaLinkId = route.mediaLinkId,
                     playlistId = route.playlistId,
+                    downloads = downloads,
                     onClose = router::popCurrentRoute,
                     onPlayEpisode = { router.replaceTop(Routes.Player(it, route.playlistId)) },
                     onPlayOther = { router.replaceTop(Routes.Player(it)) },
@@ -341,6 +356,10 @@ class AppUiPresenter(
                 accountScreenPresenter.model(AccountScreenProps)
             }
 
+            Routes.Downloads -> {
+                downloadsScreenPresenter.model(DownloadsScreenProps(onPlay = { router.pushRoute(Routes.Player(it)) }))
+            }
+
             Routes.History -> {
                 historyScreenPresenter.model(HistoryScreenProps(lastLoaded))
             }
@@ -354,6 +373,7 @@ class AppUiPresenter(
                     ProfileScreenProps(
                         onSwitchProfileClicked = { router.pushRoute(Routes.Profiles) },
                         onAccountClicked = { router.pushRoute(Routes.Account) },
+                        onDownloadsClicked = { router.pushRoute(Routes.Downloads) },
                         onHistoryClicked = { router.pushRoute(Routes.History) },
                         onPlaylistsClicked = { router.pushRoute(Routes.Playlists) },
                         onPlaybackSettingsClicked = { router.pushRoute(Routes.PlaybackSettings) },

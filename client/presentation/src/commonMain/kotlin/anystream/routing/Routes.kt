@@ -104,6 +104,10 @@ sealed class Routes {
         override val path: String = "history"
     }
 
+    data object Downloads : Routes() {
+        override val path: String = "downloads"
+    }
+
     data object PlaybackSettings : Routes() {
         override val path: String = "settings/playback"
     }
@@ -120,6 +124,7 @@ sealed class Routes {
 
                 Account,
                 is Details,
+                Downloads,
                 History,
                 Home,
                 is Library,

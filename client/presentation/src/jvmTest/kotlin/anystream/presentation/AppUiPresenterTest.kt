@@ -21,6 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.SignOut
+import anystream.client.downloads.Downloads
 import anystream.client.json
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -50,6 +52,7 @@ import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.LoginScreenPresenter
 import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.auth.signup.SignupScreenPresenter
+import anystream.presentation.downloads.DownloadsScreenPresenter
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.history.HistoryScreenPresenter
 import anystream.presentation.home.HomeScreenModel
@@ -433,11 +436,14 @@ internal fun appUiPresenter(
     server: FakeServer,
     client: AnyStreamClient = server.client(),
     deepLinks: DeepLinks = DeepLinks(),
+    downloads: Downloads? = null,
 ): AppUiPresenter {
+    val signOut = SignOut(client, downloads)
     return AppUiPresenter(
         client = client,
         deepLinks = deepLinks,
         accountScreenPresenter = AccountScreenPresenter(client),
+        downloadsScreenPresenter = DownloadsScreenPresenter(),
         historyScreenPresenter = HistoryScreenPresenter(client),
         homeScreenPresenter = HomeScreenPresenter(client),
         libraryScreenPresenter = LibraryScreenPresenter(client),
@@ -453,10 +459,12 @@ internal fun appUiPresenter(
         playbackSettingsScreenPresenter = PlaybackSettingsScreenPresenter(client),
         playlistScreenPresenter = PlaylistScreenPresenter(client),
         playlistsScreenPresenter = PlaylistsScreenPresenter(client),
-        profileScreenPresenter = ProfileScreenPresenter(client),
+        profileScreenPresenter = ProfileScreenPresenter(client, signOut, downloads),
         profilesScreenPresenter = ProfilesScreenPresenter(client),
         searchScreenPresenter = SearchScreenPresenter(client),
         welcomeScreenPresenter = WelcomeScreenPresenter(),
+        signOut = signOut,
+        downloads = downloads,
     )
 }
 

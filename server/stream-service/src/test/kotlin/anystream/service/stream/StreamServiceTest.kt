@@ -80,6 +80,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 /** Stores positions, slow enough to overlap when they are not guarded. */
 private class FakeQueries(
@@ -171,10 +172,11 @@ private class FakeQueries(
     override suspend fun updatePlaybackState(
         stateId: PlaybackStateId,
         position: Duration,
+        updatedAt: Instant,
     ): Boolean {
         val index = rows.indexOfFirst { it.id == stateId }
         delay(5.milliseconds)
-        if (index != -1) rows[index] = rows[index].copy(position = position)
+        if (index != -1) rows[index] = rows[index].copy(position = position, updatedAt = updatedAt)
         return index != -1
     }
 

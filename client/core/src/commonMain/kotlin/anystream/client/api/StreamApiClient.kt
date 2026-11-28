@@ -17,6 +17,7 @@
  */
 package anystream.client.api
 
+import anystream.client.PlaybackOrigin
 import anystream.client.SeekPreviews
 import anystream.client.json
 import anystream.models.AudioMode
@@ -98,7 +99,7 @@ private val FAILURE_REASON_TIMEOUT = 3.seconds
 
 class StreamApiClient(
     private val core: AnyStreamApiCore,
-) {
+) : PlaybackOrigin {
     suspend fun getStreams(): PlaybackSessions {
         return core.http.get("/api/stream").bodyOrThrow()
     }
@@ -182,6 +183,7 @@ class StreamApiClient(
             failure = failure.asStateFlow(),
             latestPosition = latestPosition,
             closeRequested = closeRequested,
+            origin = this,
         )
     }
 
@@ -239,8 +241,7 @@ class StreamApiClient(
             null
         }
 
-    /** @param track of a [PlaybackSource], with a url. */
-    suspend fun getSubtitles(
+    override suspend fun getSubtitles(
         track: SubtitleTrack,
         position: Duration,
     ): SubtitleCues =
@@ -248,8 +249,8 @@ class StreamApiClient(
             .get(checkNotNull(track.url)) { parameter("position", position.inWholeMilliseconds) }
             .bodyOrThrow()
 
-    /** Use [choice] for other files of the same movie or show, too. */
-    suspend fun rememberTracks(
+    /** Also for other files of the same movie or show. */
+    override suspend fun rememberTracks(
         mediaLinkId: MediaLinkId,
         token: String,
         choice: TrackChoice,
@@ -262,8 +263,7 @@ class StreamApiClient(
             }.orThrow()
     }
 
-    /** Whether the server still delivers [source], otherwise trying another method doesn't help. */
-    suspend fun isReachable(source: PlaybackSource): Boolean =
+    override suspend fun isReachable(source: PlaybackSource): Boolean =
         withTimeoutOrNull(REACHABLE_TIMEOUT) {
             core.http
                 .prepareGet(source.url) { header(HttpHeaders.Range, "bytes=0-0") }
@@ -357,6 +357,7 @@ class PlaybackSessionHandle internal constructor(
     val failure: StateFlow<PlaybackSessionException?>,
     private val latestPosition: MutableStateFlow<Duration?>,
     private val closeRequested: CompletableDeferred<Unit>,
+    val origin: PlaybackOrigin,
 ) {
     /** Identifies the session at the server, null when it didn't start. */
     @OptIn(ExperimentalCoroutinesApi::class)

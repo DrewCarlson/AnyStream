@@ -22,6 +22,8 @@ import anystream.di.ServerScope
 import anystream.jobs.PreviewStore
 import anystream.json
 import anystream.models.*
+import anystream.models.api.MAX_DOWNLOAD_ITEMS
+import anystream.models.api.PlaybackProgressRequest
 import anystream.service.stream.OriginalFile
 import anystream.service.stream.PlayerSession
 import anystream.service.stream.StreamService
@@ -34,7 +36,8 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.ktor.http.*
-import io.ktor.http.HttpStatusCode.Companion.InternalServerError
+import io.ktor.http.HttpStatusCode.Companion.Conflict
+import io.ktor.http.HttpStatusCode.Companion.NoContent
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.HttpStatusCode.Companion.Unauthorized
@@ -61,6 +64,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import org.drewcarlson.ktor.permissions.withPermission
 import java.io.IOException
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -77,11 +81,12 @@ private val ORIGINAL_CONTENT_TYPES = mapOf(
     "ts" to ContentType("video", "mp2t"),
 )
 
-private val OriginalFile.contentType: ContentType get() = ORIGINAL_CONTENT_TYPES.getValue(container)
+internal val OriginalFile.contentType: ContentType get() = ORIGINAL_CONTENT_TYPES.getValue(container)
 
 /** Reading [original] fails once [job] ends, also in the middle of a response. */
-private class OriginalFileContent(
+internal class OriginalFileContent(
     private val original: OriginalFile,
+    override val contentType: ContentType,
     job: Job,
 ) : OutgoingContent.ReadChannelContent() {
     private val file = original.path.toFile()
@@ -91,7 +96,6 @@ private class OriginalFileContent(
         versions += EntityTagVersion(original.version)
     }
 
-    override val contentType get() = original.contentType
     override val contentLength = file.length()
 
     override fun readFrom() = file.readChannel(coroutineContext = context)
@@ -121,10 +125,7 @@ class StreamRoutes(
 
                 route("/{mediaLinkId}") {
                     authenticate {
-                        route("/state") {
-                            get { getPlaybackState() }
-                            put { updatePlaybackState() }
-                        }
+                        get("/state") { getPlaybackState() }
                         put("/tracks") { rememberTracks() }
                     }
 
@@ -138,6 +139,7 @@ class StreamRoutes(
                 }
 
                 authenticate {
+                    post("/progress") { addOfflineProgress() }
                     delete("/stop/{id}") { stopSession() }
                 }
             }
@@ -161,22 +163,20 @@ class StreamRoutes(
         }
     }
 
-    suspend fun RoutingContext.updatePlaybackState() {
+    suspend fun RoutingContext.addOfflineProgress() {
         val session = checkNotNull(call.principal<UserSession>())
-        val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
-        val state = runCatching { call.receive<PlaybackState?>() }
-            .getOrNull() ?: return call.respond(UnprocessableEntity)
-
-        val actualState =
-            streamService.getPlaybackState(mediaLinkId, session.userId, session.permissions)
-
-        if (actualState == null) {
-            call.respond(NotFound)
-        } else {
-            val success =
-                streamService.updateStatePosition(actualState, state.position)
-            call.respond(if (success) OK else InternalServerError)
-        }
+        val request = runCatching { call.receive<PlaybackProgressRequest>() }
+            .getOrNull()
+            ?.takeIf { it.entries.size <= MAX_DOWNLOAD_ITEMS }
+            ?: return call.respond(UnprocessableEntity)
+        if (request.userId != session.userId) return call.respond(Conflict)
+        streamService.addOfflineProgress(
+            userId = session.userId,
+            permissions = session.permissions,
+            entries = request.entries,
+            clockOffset = Clock.System.now() - request.sentAt,
+        )
+        call.respond(NoContent)
     }
 
     suspend fun RoutingContext.getHlsPlaylist() {
@@ -244,7 +244,7 @@ class StreamRoutes(
         } else {
             call.response.header(HttpHeaders.CacheControl, "private, no-store")
             try {
-                call.respond(OriginalFileContent(original, session.job))
+                call.respond(OriginalFileContent(original, original.contentType, session.job))
             } catch (e: Exception) {
                 if (session.job.isActive) throw e
                 // Ktor leaves the connection open, on which the player would wait for the rest.

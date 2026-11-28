@@ -1,0 +1,567 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.client.downloads
+
+import anystream.client.AnyStreamClient
+import anystream.client.PlayerTracks
+import anystream.client.SessionManager
+import anystream.client.api.InMemoryDataStore
+import anystream.client.json
+import anystream.models.AudioTrack
+import anystream.models.ClientCapabilities
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.PlaybackMethod
+import anystream.models.PlaybackSource
+import anystream.models.PlaybackState
+import anystream.models.PlaybackStateId
+import anystream.models.SubtitleCue
+import anystream.models.SubtitleCues
+import anystream.models.SubtitleTrack
+import anystream.models.TrackChoice
+import anystream.models.UserId
+import anystream.models.UserPublic
+import anystream.models.api.DownloadCheck
+import anystream.models.api.DownloadChecksRequest
+import anystream.models.api.DownloadInfo
+import anystream.models.api.DownloadInfoRequest
+import anystream.models.api.DownloadTracksRequest
+import anystream.models.api.PlaybackProgress
+import anystream.models.api.PlaybackProgressRequest
+import io.kotest.assertions.nondeterministic.eventually
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+private const val GIB = 1024L * 1024 * 1024
+
+private class MemoryFiles : DownloadFiles {
+    val content = ConcurrentHashMap<String, String>()
+
+    override fun list(directory: String) =
+        content.keys
+            .filter { it.startsWith("$directory/") }
+            .map { it.removePrefix("$directory/").substringBefore('/') }
+            .distinct()
+
+    override fun read(path: String) = content[path]
+
+    override fun write(
+        path: String,
+        text: String,
+    ) {
+        content[path] = text
+    }
+
+    override fun delete(path: String) {
+        content.keys.removeAll { it == path || it.startsWith("$path/") }
+    }
+}
+
+private class FakeTransfers : DownloadTransfers {
+    override val capabilities: suspend () -> ClientCapabilities = { ClientCapabilities() }
+    override val states = MutableStateFlow<Map<DownloadKey, TransferState>?>(emptyMap())
+    override val allowsMobileData = MutableStateFlow(false)
+    val started = CopyOnWriteArrayList<DownloadKey>()
+    var signedIn: UserId? = null
+    var free = 100 * GIB
+    var syncRequests = 0
+
+    override fun setAllowsMobileData(isAllowed: Boolean) {
+        allowsMobileData.value = isAllowed
+    }
+
+    override fun start(key: DownloadKey) {
+        started += key
+        set(key, TransferState(DownloadStatus.Running))
+    }
+
+    fun set(
+        key: DownloadKey,
+        state: TransferState,
+    ) = states.update { it.orEmpty() + (key to state) }
+
+    override fun remove(key: DownloadKey) = states.update { it.orEmpty() - key }
+
+    override fun freeSpace() = free
+
+    override fun setCurrentUser(userId: UserId?) {
+        signedIn = userId
+    }
+
+    override fun requestSync() {
+        syncRequests += 1
+    }
+
+    override fun urlOf(key: DownloadKey) = "local:$key"
+}
+
+class DownloadsTest :
+    FunSpec({
+        val file = MediaLinkId("link")
+        val title = DownloadTitle(MetadataId("movie"), "Movie")
+        val adult = UserPublic(UserId("adult"), "adult", "Adult")
+        val child = UserPublic(UserId("child"), "child", "Child")
+        val english = SubtitleTrack("embedded:1", codec = "subrip", language = "eng", url = "/subtitles/1")
+        val image = SubtitleTrack("embedded:2", codec = "hdmv_pgs_subtitle", isImage = true)
+
+        val german = AudioTrack(0, "aac", language = "deu")
+        val spoken = AudioTrack(1, "aac", language = "eng")
+
+        fun episode(number: Int) =
+            DownloadTitle(MetadataId("e$number"), "Show", DownloadTitle.Episode(MetadataId("show"), 1, number, number, "Episode"))
+
+        class Fixture {
+            val transfers = FakeTransfers()
+            val files = MemoryFiles()
+            val sessions = SessionManager(InMemoryDataStore())
+            val received = CopyOnWriteArrayList<PlaybackProgressRequest>()
+            val receivedTracks = CopyOnWriteArrayList<Pair<String, DownloadTracksRequest>>()
+
+            /** Then nothing is ever answered. */
+            var hangs = false
+
+            /** By path. */
+            val audioTracks = ConcurrentHashMap<String, List<AudioTrack>>()
+
+            var version = "1"
+            var isOnline = true
+            var subtitleStatus = HttpStatusCode.OK
+            var checks: Map<MediaLinkId, DownloadCheck> = emptyMap()
+            val positions = ConcurrentHashMap<MediaLinkId, PlaybackState>()
+            val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+
+            private val engine = MockEngine { request ->
+                if (!isOnline) throw IOException("offline")
+                if (hangs) awaitCancellation()
+                val body = request.body.toByteArray().decodeToString()
+                val jsonType = headersOf("Content-Type", "application/json")
+                val user = sessions.fetchUser()?.id
+                val path = request.url.encodedPath
+                when {
+                    path == "/api/stream/progress" -> {
+                        val progress = json.decodeFromString<PlaybackProgressRequest>(body)
+                        if (progress.userId == user) received += progress
+                        respond("", if (progress.userId == user) HttpStatusCode.NoContent else HttpStatusCode.Conflict)
+                    }
+
+                    path == "/api/downloads/check" -> {
+                        val ids = json.decodeFromString<DownloadChecksRequest>(body).mediaLinkIds
+                        val answer = ids.map { checks[it] ?: DownloadCheck(it, isAllowed = true, version, positions[it]) }
+                        respond(json.encodeToString(answer), headers = jsonType)
+                    }
+
+                    path.endsWith("/tracks") -> {
+                        receivedTracks += path to json.decodeFromString<DownloadTracksRequest>(body)
+                        respond("", HttpStatusCode.NoContent)
+                    }
+
+                    path.startsWith("/subtitles") -> {
+                        val cues = SubtitleCues(listOf(SubtitleCue(1.seconds, 2.seconds, "Hello")))
+                        respond(if (subtitleStatus == HttpStatusCode.OK) json.encodeToString(cues) else "", subtitleStatus, jsonType)
+                    }
+
+                    else -> {
+                        val source = PlaybackSource(
+                            url = "$path/file",
+                            mimeType = "video/mp4",
+                            method = PlaybackMethod.DIRECT,
+                            audioTrack = 0,
+                            audioTracks = audioTracks[path] ?: listOf(german, spoken),
+                            subtitleTracks = listOf(image, english),
+                            subtitleTrack = english.id,
+                        )
+                        check(json.decodeFromString<DownloadInfoRequest>(body).userId == user)
+                        respond(json.encodeToString(DownloadInfo(version, GIB, 100.minutes, source)), headers = jsonType)
+                    }
+                }
+            }
+            val client = AnyStreamClient("https://test.local", HttpClient(engine), sessions, InMemoryDataStore())
+            lateinit var downloads: Downloads
+
+            fun signIn(user: UserPublic) {
+                sessions.writeToken("token-${user.id}")
+                sessions.writeUser(user)
+            }
+
+            fun open() {
+                downloads = Downloads(client, files, transfers, scope)
+            }
+
+            fun key(
+                user: UserPublic = adult,
+                version: String = "1",
+            ) = DownloadKey(user.id, file, version)
+
+            suspend fun download(user: UserPublic = adult) {
+                downloads.start(file, title)
+                transfers.set(key(user, version), TransferState(DownloadStatus.Complete, 1f, GIB))
+            }
+
+            suspend fun awaitItems(matches: (List<DownloadItem>?) -> Boolean) =
+                eventually(5.seconds) {
+                    matches(downloads.items.value) shouldBe
+                        true
+                }
+
+            /** Plays for a moment, as the time has to pass. */
+            suspend fun play(vararg positions: Int) {
+                val handle = downloads.playbackSession(scope, file, null).shouldNotBeNull()
+                handle.initialPlaybackState.await()
+                positions.forEach {
+                    handle.updatePosition(it.minutes)
+                    delay(30.milliseconds)
+                }
+                handle.close()
+            }
+        }
+
+        fun downloadsTest(
+            name: String,
+            block: suspend Fixture.() -> Unit,
+        ) = test(name) {
+            with(Fixture()) {
+                try {
+                    signIn(adult)
+                    open()
+                    awaitItems { it != null }
+                    block()
+                } finally {
+                    scope.cancel()
+                    client.core.scope.cancel()
+                }
+            }
+        }
+
+        downloadsTest("a file is played with everything that belongs to it, without a connection") {
+            downloads.playbackSession(scope, file, null).shouldBeNull()
+            downloads.start(file, title)
+            transfers.started shouldBe listOf(key())
+            downloads.playbackSession(scope, file, null).shouldBeNull()
+            transfers.set(key(), TransferState(DownloadStatus.Complete, 1f, GIB))
+            eventually(5.seconds) { files.content.keys shouldContain "adult/link/subtitles-1.json" }
+            files.content.values.none { "token" in it } shouldBe true
+            isOnline = false
+
+            val handle = downloads.playbackSession(scope, file, null).shouldNotBeNull()
+            handle.initialPlaybackState.await().run { position to runtime } shouldBe (0.minutes to 100.minutes)
+            val source = handle.source.await()
+            source.url shouldBe "local:adult/link/1"
+            // Nothing could draw the image.
+            source.subtitleTracks.map { it.id } shouldBe listOf(english.id)
+            source.subtitleTrack shouldBe english.id
+            handle.origin
+                .getSubtitles(source.subtitleTracks.single(), 0.minutes)
+                .cues
+                .single()
+                .text shouldBe "Hello"
+            handle.origin.isReachable(source) shouldBe false
+            handle.origin.rememberTracks(file, "", TrackChoice(audioTrack = 2, subtitleTrack = TrackChoice.NO_SUBTITLES))
+            handle.close()
+
+            val next = downloads
+                .playbackSession(scope, file, null)
+                .shouldNotBeNull()
+                .source
+                .await()
+            next.run { audioTrack to subtitleTrack } shouldBe (2 to null)
+        }
+
+        downloadsTest("chosen audio stays for the title, also on the server") {
+            val next = MediaLinkId("next")
+            val film = MediaLinkId("film")
+            audioTracks["/api/downloads/next"] = listOf(spoken.copy(index = 0), german.copy(index = 1), german.copy(index = 2))
+            downloads.start(file, episode(1))
+            downloads.start(next, episode(2))
+            downloads.start(film, title)
+            transfers.states.update { states -> states!!.mapValues { TransferState(DownloadStatus.Complete, 1f, GIB) } }
+
+            suspend fun play(
+                id: MediaLinkId,
+                choice: TrackChoice? = null,
+            ): Int? {
+                val handle = downloads.playbackSession(scope, id, choice).shouldNotBeNull()
+                return handle.source
+                    .await()
+                    .audioTrack
+                    .also { handle.close() }
+            }
+            isOnline = false
+            play(next) shouldBe 0
+            // How the player starts again after a choice, without telling the origin.
+            val tracks = PlayerTracks(client.stream, scope)
+            val handle = downloads.playbackSession(scope, next, null).shouldNotBeNull()
+            tracks.begin(next, "", handle.source.await(), handle.origin) { 0.minutes }
+            tracks.chooseAudio(1) shouldBe true
+            handle.close()
+            play(next, tracks.choice) shouldBe 1
+            play(next) shouldBe 1
+            play(file) shouldBe german.index
+            play(file, TrackChoice(audioTrack = spoken.index)) shouldBe spoken.index
+            play(next) shouldBe 0
+            play(film) shouldBe 0
+            receivedTracks.shouldBeEmpty()
+
+            isOnline = true
+            downloads.sync() shouldBe true
+            downloads.sync() shouldBe true
+            receivedTracks.single().run { first to second.tracks.audioTrack } shouldBe ("/api/downloads/link/tracks" to spoken.index)
+        }
+
+        downloadsTest("a position reaches the server while the player is still open") {
+            download()
+            val handle = downloads.playbackSession(scope, file, null).shouldNotBeNull()
+            handle.initialPlaybackState.await()
+            handle.updatePosition(40.minutes)
+            eventually(15.seconds) {
+                received
+                    .single()
+                    .entries
+                    .single()
+                    .position shouldBe 40.minutes
+            }
+            // The user can end the app without closing the player.
+            isOnline = false
+            handle.updatePosition(41.minutes)
+            eventually(15.seconds) { transfers.syncRequests shouldBe 1 }
+            isOnline = true
+            handle.close()
+            eventually(5.seconds) {
+                received
+                    .last()
+                    .entries
+                    .single()
+                    .position shouldBe 41.minutes
+            }
+            received
+                .flatMap { it.entries }
+                .map { it.startedAt }
+                .distinct()
+                .size shouldBe 1
+        }
+
+        downloadsTest("a position that was watched offline is sent once") {
+            download()
+            isOnline = false
+            play(20, 21)
+            awaitItems { it!!.single().position == 21.minutes }
+            eventually(5.seconds) { transfers.syncRequests shouldBe 1 }
+            downloads.sync() shouldBe false
+
+            isOnline = true
+            downloads.sync() shouldBe true
+            downloads.sync() shouldBe true
+            received
+                .single()
+                .entries
+                .single()
+                .run { mediaLinkId to position } shouldBe (file to 21.minutes)
+        }
+
+        downloadsTest("the position of another device is used, unless this one has a newer one to send") {
+            download()
+            val now = Clock.System.now()
+            positions[file] =
+                PlaybackState(PlaybackStateId("state"), file, title.mediaId, adult.id, 60.minutes, 100.minutes, now, now)
+            downloads.playbackSession(scope, file, null)!!.run {
+                initialPlaybackState.await().position shouldBe 60.minutes
+                close()
+            }
+            isOnline = false
+            play(30)
+            awaitItems { it!!.single().position == 30.minutes }
+            isOnline = true
+            positions.clear()
+            downloads.sync()
+            // It was removed on the server.
+            awaitItems { it!!.single().position == null }
+        }
+
+        downloadsTest("users never see or send what belongs to others") {
+            download()
+            isOnline = false
+            play(20)
+            awaitItems { it!!.single().position == 20.minutes }
+
+            signIn(child)
+            isOnline = true
+            awaitItems { it?.isEmpty() == true }
+            transfers.signedIn shouldBe child.id
+            downloads.playbackSession(scope, file, null).shouldBeNull()
+            downloads.sync() shouldBe true
+            received.shouldBeEmpty()
+
+            download(child)
+            awaitItems { it!!.single().position == null }
+            transfers.states.value!!.keys shouldBe setOf(key(), key(child))
+            downloads.removeAll()
+            transfers.states.value!!.keys shouldBe setOf(key())
+
+            signIn(adult)
+            awaitItems { it?.size == 1 }
+            eventually(5.seconds) { received.single().userId shouldBe adult.id }
+            sessions.clear()
+            awaitItems { it == null }
+            downloads.playbackSession(scope, file, null).shouldBeNull()
+        }
+
+        downloadsTest("signing out only leaves what couldn't be sent") {
+            download()
+            play(20, 21)
+            eventually(5.seconds) { received.size shouldBe 1 }
+            downloads.sync() shouldBe true
+            isOnline = false
+            downloads.removeAll()
+            files.content.filterValues { "link" in it }.keys shouldBe emptySet()
+        }
+
+        downloadsTest("signing out doesn't wait for a server that doesn't answer") {
+            download()
+            hangs = true
+            val sync = scope.launch { downloads.sync() }
+            val download = scope.launch { downloads.start(MediaLinkId("other"), title) }
+            delay(100.milliseconds)
+            withTimeout(2.seconds) { downloads.removeAll() }
+            files.content.keys.shouldBeEmpty()
+            transfers.states.value!!
+                .keys
+                .shouldBeEmpty()
+            awaitItems { it!!.isEmpty() }
+            sessions.clear()
+            sync.cancel()
+            download.cancel()
+        }
+
+        downloadsTest("what is played while another user signs in is stored for the one who played it") {
+            download()
+            isOnline = false
+            val handle = downloads.playbackSession(scope, file, null)!!
+            handle.initialPlaybackState.await()
+            handle.updatePosition(20.minutes)
+            signIn(child)
+            awaitItems { it?.isEmpty() == true }
+            handle.close()
+            eventually(5.seconds) { ("PT20M" in files.content["adult/progress.json"].orEmpty()) shouldBe true }
+            files.content["child/progress.json"].orEmpty().contains("PT20M") shouldBe false
+        }
+
+        downloadsTest("a title that is no longer allowed is deleted, one that is gone stays") {
+            download()
+            checks = mapOf(file to DownloadCheck(file, isAllowed = true))
+            downloads.sync()
+            downloads.items.value!!
+                .single()
+                .status shouldBe DownloadStatus.Complete
+            checks = mapOf(file to DownloadCheck(file, isAllowed = false))
+            downloads.sync()
+            awaitItems { it!!.isEmpty() }
+            transfers.states.value!!
+                .keys
+                .shouldBeEmpty()
+            files.list("adult/link").shouldBeEmpty()
+        }
+
+        downloadsTest("a file that was replaced can be downloaded again") {
+            downloads.start(file, title)
+            version = "2"
+            downloads.sync()
+            awaitItems { it!!.single().status == DownloadStatus.Failed(DownloadStatus.Failed.Reason.REPLACED) }
+            transfers.set(key(), TransferState(DownloadStatus.Complete, 1f, GIB))
+            awaitItems { it!!.single().run { status == DownloadStatus.Complete && record.isOutdated } }
+            downloads.retry(file)
+            transfers.states.value!!.keys shouldBe setOf(key(version = "2"))
+            awaitItems { it!!.single().run { record.info.version == "2" && !record.isOutdated } }
+        }
+
+        downloadsTest("what failed is tried again with the next connection, unless it can't help") {
+            downloads.start(file, title)
+            transfers.set(key(), TransferState(DownloadStatus.Failed(DownloadStatus.Failed.Reason.SPACE)))
+            downloads.sync()
+            transfers.started.size shouldBe 1
+            transfers.set(key(), TransferState(DownloadStatus.Failed(DownloadStatus.Failed.Reason.OTHER)))
+            downloads.sync()
+            transfers.started.size shouldBe 2
+            // The app ended before it was started.
+            transfers.remove(key())
+            awaitItems { it!!.single().status == DownloadStatus.Failed(DownloadStatus.Failed.Reason.OTHER) }
+            transfers.set(key(version = "0"), TransferState(DownloadStatus.Running))
+            downloads.sync()
+            (key(version = "0") in transfers.states.value!!) shouldBe false
+        }
+
+        downloadsTest("downloads only start when there is space for all of them") {
+            transfers.free = GIB
+            shouldThrow<DownloadException> { downloads.start(file, title) }
+            downloads.items.value!!.shouldBeEmpty()
+            transfers.free = 2 * GIB
+            downloads.start(file, title)
+            shouldThrow<DownloadException> { downloads.start(MediaLinkId("other"), title) }
+            // Starting it again needs nothing more.
+            downloads.start(file, title)
+            isOnline = false
+            shouldThrow<DownloadException> { downloads.start(file, title) }
+        }
+
+        downloadsTest("a download that won't continue needs no space") {
+            transfers.free = 2 * GIB
+            downloads.start(file, title)
+            transfers.set(key(), TransferState(DownloadStatus.Failed(DownloadStatus.Failed.Reason.OTHER)))
+            // It is tried again with the next connection.
+            shouldThrow<DownloadException> { downloads.start(MediaLinkId("other"), title) }
+            transfers.set(key(), TransferState(DownloadStatus.Failed(DownloadStatus.Failed.Reason.MISSING)))
+            downloads.start(MediaLinkId("other"), title)
+        }
+
+        downloadsTest("downloads and positions are still there after a restart") {
+            download()
+            subtitleStatus = HttpStatusCode.Accepted
+            isOnline = false
+            play(20)
+            awaitItems { it!!.single().position == 20.minutes }
+            files.content["adult/other/record.json"] = "{broken"
+            open()
+            awaitItems { it?.singleOrNull()?.position == 20.minutes }
+        }
+    })

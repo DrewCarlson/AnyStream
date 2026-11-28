@@ -27,15 +27,22 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
+import anystream.client.downloads.DownloadItem
+import anystream.client.downloads.DownloadRecord
+import anystream.client.downloads.DownloadStatus
+import anystream.client.downloads.DownloadTitle
 import anystream.models.BonusFile
 import anystream.models.ExtraType
 import anystream.models.LibraryQuery
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PlaybackMethod
+import anystream.models.PlaybackSource
 import anystream.models.ServerValidation
 import anystream.models.UserListId
 import anystream.models.UserMediaState
 import anystream.models.api.CreateSessionResponse
+import anystream.models.api.DownloadInfo
 import anystream.models.api.HistoryEntry
 import anystream.models.api.Playlist
 import anystream.models.api.SearchResponse
@@ -45,6 +52,7 @@ import anystream.presentation.account.PasswordResult
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.message
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.downloads.DownloadsScreenModel
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.library.label
@@ -67,6 +75,7 @@ import anystream.ui.media.MediaScreen
 import anystream.ui.playlist.PlaylistScreen
 import anystream.ui.playlist.PlaylistsScreen
 import anystream.ui.profile.AccountScreen
+import anystream.ui.profile.DownloadsScreen
 import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.ProfilesScreen
 import anystream.ui.search.SearchScreen
@@ -345,6 +354,7 @@ class TelevisionTest :
                 "signup" to { SignupScreen(SignupScreenModel(), {}) },
                 "account" to { AccountScreen(AccountScreenModel(), {}) },
                 "profiles" to { ProfilesScreen(ProfilesScreenModel.Loaded(emptyList(), null), {}) },
+                "downloads" to { DownloadsScreen(DownloadsScreenModel(emptyList()), {}) },
                 "history" to { HistoryScreen(HistoryScreenModel(emptyList()), {}, {}) },
                 "playlists" to { PlaylistsScreen(PlaylistsScreenModel.Loaded(emptyList(), {}), {}, {}) },
                 "playlist" to { PlaylistScreen(PlaylistScreenModel.NotFound, { _, _ -> }, {}, {}) },
@@ -714,6 +724,55 @@ class TelevisionTest :
                 screen.press(Key.DirectionCenter)
                 isCleared shouldBe false
                 screen.names shouldContain "Clear history"
+            }
+        }
+
+        test("downloads are played and removed with the arrows") {
+            fun item(
+                number: Int,
+                status: DownloadStatus = DownloadStatus.Complete,
+            ): DownloadItem {
+                val source = PlaybackSource("/file", "video/mp4", PlaybackMethod.DIRECT)
+                val record = DownloadRecord(
+                    mediaLinkId = MediaLinkId("$number"),
+                    title = DownloadTitle(MetadataId("$number"), "Movie $number"),
+                    info = DownloadInfo("1", 1_000_000_000, 100.minutes, source),
+                    createdAt = Instant.fromEpochSeconds(0),
+                )
+                return DownloadItem(record, status, progress = .5f, position = null)
+            }
+            var played: MediaLinkId? = null
+            var retried: DownloadItem? = null
+            var model by mutableStateOf(DownloadsScreenModel())
+            model = DownloadsScreenModel(
+                items = listOf(item(1), item(2, DownloadStatus.Failed(DownloadStatus.Failed.Reason.OTHER)), item(3), item(4)),
+                onPlay = { played = it },
+                onRetry = { retried = it },
+                onRemove = { item -> model = model.copy(items = model.items.orEmpty() - item) },
+            )
+            ScreenFixture(isTelevision = false) { DownloadsScreen(model, {}) }.use { screen ->
+                screen.press(Key.DirectionDown)
+                screen.focused shouldStartWith "Movie 1"
+                screen.press(Key.Enter)
+                played shouldBe MediaLinkId("1")
+                screen.press(Key.DirectionRight)
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Delete download of Movie 2"
+                screen.press(Key.DirectionLeft)
+                screen.focused shouldBe "Download Movie 2 again"
+                screen.press(Key.Enter)
+                retried?.mediaLinkId shouldBe MediaLinkId("2")
+
+                screen.press(Key.DirectionRight)
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Delete download of Movie 3"
+                screen.press(Key.Enter)
+                screen.focused shouldBe "Cancel"
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Delete"
+                screen.press(Key.Enter)
+                model.items?.map { it.mediaLinkId.value } shouldBe listOf("1", "2", "4")
+                screen.focused shouldBe "Delete download of Movie 4"
             }
         }
 

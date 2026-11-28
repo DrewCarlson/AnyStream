@@ -100,6 +100,16 @@ class WatchedChanges(
             entries -= entry
             message = entry.change.failureMessage
         }
+        settle()
+    }
+
+    /** Something else has changed on the server, like positions. */
+    internal fun reload() {
+        revision += 1
+        settle()
+    }
+
+    private fun settle() {
         if (entries.all { it.revision != null }) settledRevision = revision
     }
 

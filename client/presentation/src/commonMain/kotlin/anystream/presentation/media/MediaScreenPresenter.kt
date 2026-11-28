@@ -29,6 +29,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.AnyStreamClientException
+import anystream.client.downloads.DownloadStatus
+import anystream.client.downloads.Downloads
+import anystream.client.downloads.toDownloadTitle
 import anystream.client.util.CommandAction
 import anystream.client.util.CommandFeedback
 import anystream.client.util.FeedbackLevel
@@ -46,6 +49,9 @@ import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
+import anystream.presentation.downloads.DownloadActionModel
+import anystream.presentation.downloads.actionLabel
+import anystream.presentation.downloads.launchDownloadTask
 import anystream.presentation.model.MenuOptionModel
 import anystream.presentation.playlist.producePlaylistPicker
 import anystream.routing.Routes
@@ -63,12 +69,14 @@ data class MediaScreenProps(
     val changes: WatchedChanges,
     val lastLoaded: LastLoaded = LastLoaded(),
     val onPlay: (MediaLinkId) -> Unit = {},
+    val onDownloadsClicked: () -> Unit = {},
 )
 
 @SingleIn(AppScope::class)
 @Inject
 class MediaScreenPresenter(
     private val client: AnyStreamClient,
+    private val downloads: Downloads? = null,
 ) : Presenter<MediaScreenProps, MediaScreenModel> {
     private sealed class DataState {
         data object Loading : DataState()
@@ -115,7 +123,7 @@ class MediaScreenPresenter(
         }
 
         return when (val state = state) {
-            is DataState.Loaded -> produceLoadedState(state.response, state.revision, changes, props.onPlay)
+            is DataState.Loaded -> produceLoadedState(state.response, state.revision, changes, props)
             DataState.Loading -> MediaScreenModel.Loading
             DataState.NotFound -> MediaScreenModel.NotFound
             DataState.LoadingFailed -> MediaScreenModel.LoadingFailed(onRetry)
@@ -127,7 +135,7 @@ class MediaScreenPresenter(
         response: MediaLookupResponse,
         revision: Int,
         changes: WatchedChanges,
-        onPlay: (MediaLinkId) -> Unit,
+        props: MediaScreenProps,
     ): MediaScreenModel.Loaded {
         val pending = changes.since(revision)
         val scope = rememberCoroutineScope()
@@ -164,7 +172,7 @@ class MediaScreenPresenter(
             scope.launch {
                 try {
                     client.library.setWatched(mediaId, isWatched = userStates[mediaId]?.isWatched == true)
-                    onPlay(mediaLinkId)
+                    props.onPlay(mediaLinkId)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -198,6 +206,7 @@ class MediaScreenPresenter(
             onSetWatched = if (canMark) onSetWatched else null,
             isInWatchlist = response.inWatchlist?.let { changes.watchlistSince(revision)[details.mediaId] ?: it },
             onSetInWatchlist = { changes.submit(MediaCardAction.SetInWatchlist(details.mediaId, it)) },
+            download = produceDownloadAction(response, play?.mediaLinkId, props.onDownloadsClicked) { feedback = it },
             onAddToPlaylist = { isChoosingPlaylist = true },
             playlistPicker = playlistPicker,
             onStartOver = play?.takeIf { canMark }?.run { resumedId?.let { { startOver(it, mediaLinkId) } } },
@@ -205,6 +214,36 @@ class MediaScreenPresenter(
             shareUrl = client.core.serverUrl?.let { "$it/${Routes.Details(details.mediaId).path}" },
             feedback = feedback ?: changes.message?.let { failedFeedback(it.removeSuffix(".")) },
             onFeedbackShown = { if (feedback != null) feedback = null else changes.message = null },
+        )
+    }
+
+    @Composable
+    private fun produceDownloadAction(
+        response: MediaLookupResponse,
+        mediaLinkId: MediaLinkId?,
+        onOpenDownloads: () -> Unit,
+        onFeedback: (CommandFeedback) -> Unit,
+    ): DownloadActionModel? {
+        val downloads = downloads ?: return null
+        val title = remember(response) { response.toDownloadTitle() } ?: return null
+        val items by downloads.items.collectAsState()
+        val scope = rememberCoroutineScope()
+        var isStarting by remember(mediaLinkId) { mutableStateOf(false) }
+        if (mediaLinkId == null) return null
+        val item = (items ?: return null).find { it.mediaLinkId == mediaLinkId }
+        if (item != null) return DownloadActionModel(item.actionLabel, item.status == DownloadStatus.Complete, onOpenDownloads)
+        return DownloadActionModel(
+            label = if (isStarting) "Starting download" else "Download",
+            isComplete = false,
+            onClick = {
+                if (!isStarting) {
+                    isStarting = true
+                    scope
+                        .launchDownloadTask({ onFeedback(CommandFeedback("Couldn't download", it, FeedbackLevel.Error)) }) {
+                            downloads.start(mediaLinkId, title)
+                        }.invokeOnCompletion { isStarting = false }
+                }
+            },
         )
     }
 
