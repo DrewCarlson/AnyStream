@@ -1,0 +1,172 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.routes
+
+import anystream.db.MediaLinkDao
+import anystream.db.MetadataDao
+import anystream.db.UserAccessDao
+import anystream.di.ServerScope
+import anystream.library.observability.NotificationBus
+import anystream.metadata.core.EditResult
+import anystream.metadata.core.ImageEditor
+import anystream.metadata.core.MetadataEditor
+import anystream.models.ContentAccess
+import anystream.models.ImageType
+import anystream.models.Metadata
+import anystream.models.MetadataId
+import anystream.models.Permission
+import anystream.models.api.ChooseImageBody
+import anystream.models.api.MAX_IMAGE_BYTES
+import anystream.models.api.MediaEditBody
+import anystream.models.api.MediaField
+import anystream.models.api.Notification
+import anystream.service.stream.StreamService
+import anystream.util.contentAccess
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.HttpStatusCode.Companion.NoContent
+import io.ktor.http.HttpStatusCode.Companion.NotFound
+import io.ktor.http.HttpStatusCode.Companion.PayloadTooLarge
+import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
+import io.ktor.http.HttpStatusCode.Companion.UnsupportedMediaType
+import io.ktor.server.auth.authenticate
+import io.ktor.server.request.contentLength
+import io.ktor.server.request.receive
+import io.ktor.server.request.receiveChannel
+import io.ktor.server.response.respond
+import io.ktor.server.routing.*
+import io.ktor.utils.io.readRemaining
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.io.readByteArray
+import org.drewcarlson.ktor.permissions.withPermission
+
+@SingleIn(ServerScope::class)
+@ContributesIntoSet(
+    scope = ServerScope::class,
+    binding = binding<RoutingController>(),
+)
+@Inject
+class MediaEditRoutes(
+    private val metadataDao: MetadataDao,
+    private val mediaLinkDao: MediaLinkDao,
+    private val userAccessDao: UserAccessDao,
+    private val metadataEditor: MetadataEditor,
+    private val imageEditor: ImageEditor,
+    private val streamService: StreamService,
+    private val notificationBus: NotificationBus,
+) : RoutingController {
+    override fun init(parent: Route) {
+        parent.route("/media/{metadataId}") {
+            authenticate {
+                withPermission(Permission.ManageCollection) {
+                    route("/edit") {
+                        get { getEdit() }
+                        patch { edit() }
+                    }
+                    route("/images") {
+                        get { findTitle()?.let { call.respond(imageEditor.findOptions(it)) } }
+                        route("/{imageType}") {
+                            put { chooseImage() }
+                            post { uploadImage() }
+                            delete {
+                                changeImage(refused = NotFound) { title, type ->
+                                    imageEditor.reset(title, type)
+                                    true
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun RoutingContext.getEdit() {
+        val title = findTitle() ?: return
+        val edit = metadataEditor.find(title.id)
+        if (edit == null) call.respond(NotFound) else call.respond(edit)
+    }
+
+    private suspend fun RoutingContext.edit() {
+        val title = findTitle() ?: return
+        val changes = runCatching { call.receive<MediaEditBody>() }.getOrNull()?.fields ?: return call.respond(UnprocessableEntity)
+        // Everyone hears about a change that was made, even when the client is gone.
+        val result = withContext(NonCancellable) {
+            metadataEditor.edit(title, changes).also { if (it == EditResult.Changed) publishEdit(title, changes.keys) }
+        }
+        when (result) {
+            EditResult.Changed -> call.respond(NoContent)
+            is EditResult.Invalid -> call.respond(UnprocessableEntity, result.field)
+            EditResult.NotFound -> call.respond(NotFound)
+        }
+    }
+
+    private suspend fun publishEdit(
+        title: Metadata,
+        fields: Set<MediaField>,
+    ) {
+        if (MediaField.CONTENT_RATING in fields) streamService.endForbiddenSessions()
+        mediaLinkDao
+            .findLibraryId(title.rootId ?: title.id, ContentAccess.All)
+            ?.let { notificationBus.emit(Notification.MediaChanged(it)) }
+    }
+
+    private suspend fun RoutingContext.chooseImage() {
+        val choice = runCatching { call.receive<ChooseImageBody>() }.getOrNull() ?: return call.respond(UnprocessableEntity)
+        changeImage(refused = UnprocessableEntity) { title, type -> imageEditor.choose(title, type, choice) }
+    }
+
+    /** The body is only the picture. What a client calls it doesn't matter. */
+    private suspend fun RoutingContext.uploadImage() {
+        changeImage(refused = UnsupportedMediaType) { title, type ->
+            val isTooLarge = (call.request.contentLength() ?: 0) > MAX_IMAGE_BYTES
+            val bytes = if (isTooLarge) null else call.receiveChannel().readRemaining(MAX_IMAGE_BYTES + 1L).readByteArray()
+            if (bytes == null || bytes.size > MAX_IMAGE_BYTES) {
+                call.respond(PayloadTooLarge)
+                return
+            }
+            imageEditor.upload(title, type, bytes)
+        }
+    }
+
+    private suspend inline fun RoutingContext.changeImage(
+        refused: HttpStatusCode,
+        change: (Metadata, ImageType) -> Boolean,
+    ) {
+        val title = findTitle() ?: return
+        val type = ImageType
+            .fromLegacyString(call.parameters["imageType"]!!)
+            ?.takeIf { it in imageEditor.typesOf(title) } ?: return call.respond(NotFound)
+        if (!change(title, type)) return call.respond(refused)
+        withContext(NonCancellable) {
+            notificationBus.emit(Notification.MediaImageChanged(title.id, type, System.currentTimeMillis()))
+        }
+        call.respond(NoContent)
+    }
+
+    /** Null when it was answered that there is no such title. */
+    private suspend fun RoutingContext.findTitle(): Metadata? {
+        val title = metadataDao.find(MetadataId(call.parameters["metadataId"]!!), contentAccess(userAccessDao))
+        if (title == null) call.respond(NotFound)
+        return title
+    }
+}

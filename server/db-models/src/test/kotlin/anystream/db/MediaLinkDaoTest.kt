@@ -25,11 +25,14 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import org.jooq.DSLContext
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 class MediaLinkDaoTest :
     FunSpec({
@@ -95,6 +98,37 @@ class MediaLinkDaoTest :
             found.id shouldBe link.id
             found.filePath shouldBe link.filePath
             found.descriptor shouldBe Descriptor.VIDEO
+        }
+
+        test("ready states are restored quickly while a large library is imported") {
+            val dirId = setupLibraryAndDirectory()
+            val movie = createMetadata()
+            metadataDao.insertMetadata(movie)
+            val analyzed = createMediaLink(dirId, metadataId = movie.id)
+            mediaLinkDao.insertLink(analyzed)
+            mediaLinkDao.setLifecycleState(analyzed.id, LifecycleState.MATCHED)
+            db.transaction { transaction ->
+                val columns = "directory_id, descriptor, media_kind, type, created_at, updated_at, metadata_id, lifecycle_state"
+                transaction.dsl().execute(
+                    """
+                    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4000)
+                    INSERT INTO media_link (id, file_path, $columns)
+                    SELECT 'waiting' || i, '/movies/' || i || '.mp4', $columns FROM media_link, n WHERE id = '${analyzed.id.value}'
+                    """.trimIndent(),
+                )
+                transaction.dsl().execute(
+                    """
+                    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000)
+                    INSERT INTO stream_encoding (id, codec_name, type, `index`, `default`, media_link_id)
+                    SELECT 'stream' || i, 'aac', 'AUDIO', i, 0, '${analyzed.id.value}' FROM n
+                    """.trimIndent(),
+                )
+            }
+
+            // Other writes wait for it. One search of the encodings per file takes many times as long.
+            measureTime { mediaLinkDao.restoreReadyStates() } shouldBeLessThan 3.seconds
+            mediaLinkDao.getLifecycleState(analyzed.id) shouldBe LifecycleState.READY
+            mediaLinkDao.getLifecycleState(MediaLinkId("waiting1")) shouldBe LifecycleState.MATCHED
         }
 
         test("findAnalyzedVideos returns the newest first") {

@@ -18,7 +18,10 @@
 package anystream.screens.settings.library
 
 import androidx.compose.runtime.Composable
+import anystream.components.DialogFrame
+import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.disabled
+import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 
@@ -32,64 +35,61 @@ fun LibraryModal(
     footer: @Composable (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    Div({
-        classes("as-modal-backdrop")
-        onClick { onClose() }
-    }) {
-        Div({
-            classes("as-modal", "d-flex", "flex-column")
-            attr("role", "dialog")
-            attr("aria-modal", "true")
-            attr("aria-label", title)
+    DialogFrame(
+        title = title,
+        onClose = onClose,
+        attrs = {
+            classes("d-flex", "flex-column")
             style { maxWidth(width.px) }
-            onClick { it.stopPropagation() }
+        },
+    ) {
+        Div({
+            classes("d-flex", "align-items-center", "border-bottom")
+            style {
+                gap(14.px)
+                padding(22.px, 24.px)
+            }
         }) {
-            Div({
-                classes("d-flex", "align-items-center", "border-bottom")
-                style {
-                    gap(14.px)
-                    padding(22.px, 24.px)
-                }
-            }) {
-                icon?.invoke()
-                Div({ classes("flex-grow-1", "overflow-hidden") }) {
-                    Div({
-                        classes("text-truncate")
-                        style {
-                            fontSize(20.px)
-                            fontWeight(600)
-                            letterSpacing((-0.3).px)
-                        }
-                    }) { Text(title) }
-                    if (subtitle != null) {
-                        Div({
-                            style {
-                                fontSize(12.px)
-                                opacity(0.55)
-                                marginTop(3.px)
-                            }
-                        }) { Text(subtitle) }
-                    }
-                }
-                A(attrs = {
-                    classes("as-iconbtn")
-                    onClick { onClose() }
-                }) { I({ classes("bi", "bi-x-lg") }) }
-            }
-            Div({
-                classes("flex-grow-1", "overflow-auto")
-                style { padding(20.px, 24.px) }
-            }) { content() }
-            if (footer != null) {
+            icon?.invoke()
+            Div({ classes("flex-grow-1", "overflow-hidden") }) {
                 Div({
-                    classes("d-flex", "border-top", "justify-content-end")
+                    classes("text-truncate")
                     style {
-                        padding(14.px, 24.px)
-                        gap(10.px)
-                        backgroundColor(rgba(0, 0, 0, 0.2))
+                        fontSize(20.px)
+                        fontWeight(600)
+                        letterSpacing((-0.3).px)
                     }
-                }) { footer() }
+                }) { Text(title) }
+                if (subtitle != null) {
+                    Div({
+                        style {
+                            fontSize(12.px)
+                            opacity(0.55)
+                            marginTop(3.px)
+                        }
+                    }) { Text(subtitle) }
+                }
             }
+            Button({
+                classes("as-iconbtn")
+                type(ButtonType.Button)
+                attr("aria-label", "Close")
+                onClick { onClose() }
+            }) { I({ classes("bi", "bi-x-lg") }) }
+        }
+        Div({
+            classes("flex-grow-1", "overflow-auto")
+            style { padding(20.px, 24.px) }
+        }) { content() }
+        if (footer != null) {
+            Div({
+                classes("d-flex", "border-top", "justify-content-end")
+                style {
+                    padding(14.px, 24.px)
+                    gap(10.px)
+                    backgroundColor(rgba(0, 0, 0, 0.2))
+                }
+            }) { footer() }
         }
     }
 }

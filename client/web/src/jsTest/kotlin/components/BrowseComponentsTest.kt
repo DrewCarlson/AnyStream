@@ -251,10 +251,17 @@ class BrowseComponentsTest {
     @Test
     fun theSearchBarOffersToTryAgain() {
         var retries = 0
-        render { SearchDropdown(SearchDropdownState.Failed, "alien", {}, {}, onRetry = { retries++ }) }
+        render { SearchDropdown(SearchDropdownState.Failed, "alien", {}, onRetry = { retries++ }) }
         assertTrue("didn't work" in root.querySelector("[role=alert]")!!.textContent!!)
         root.all("button").single().click()
         assertEquals(1, retries)
+    }
+
+    @Test
+    fun theSearchBarOffersNothingWhenNothingIsFound() {
+        render { SearchDropdown(SearchDropdownState.Empty, "alien", {}, {}) }
+        assertTrue("No results" in root.textContent!!)
+        assertEquals(emptyList(), root.all("a, button"))
     }
 
     @Test

@@ -51,6 +51,9 @@ class Toaster {
     val messages: List<ToastMessage> get() = _messages
     private var nextId: Long = 0L
 
+    /** The open ones, the last is in front. Nothing outside of it can be seen well or used, so it shows the messages. */
+    internal val dialogs = mutableStateListOf<Any>()
+
     fun show(
         text: String,
         level: ToastLevel = ToastLevel.Info,
@@ -116,14 +119,19 @@ fun ToasterContainer(
 ) {
     CompositionLocalProvider(LocalToaster provides toaster) {
         content()
-        Div({
-            classes("as-toast-stack")
-            attr("aria-label", "Notifications")
-        }) {
-            toaster.messages.forEach { message ->
-                key(message.id) {
-                    ToastView(message, onDismiss = { toaster.dismiss(message.id) })
-                }
+        if (toaster.dialogs.isEmpty()) ToastStack(toaster)
+    }
+}
+
+@Composable
+internal fun ToastStack(toaster: Toaster) {
+    Div({
+        classes("as-toast-stack")
+        attr("aria-label", "Notifications")
+    }) {
+        toaster.messages.forEach { message ->
+            key(message.id) {
+                ToastView(message, onDismiss = { toaster.dismiss(message.id) })
             }
         }
     }

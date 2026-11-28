@@ -26,6 +26,7 @@ import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
 import anystream.db.MetadataDao
+import anystream.db.missingEpisodeSuffix
 import anystream.di.ServerScope
 import anystream.library.CommandCoordinator
 import anystream.library.jobs.ClaimedJob
@@ -472,14 +473,15 @@ class Identifier(
     private val MediaLink.isRenamed: Boolean
         get() = metadataId != null && renamedAt != null
 
-    private fun List<ReleaseName>.fitOf(title: Metadata): TitleFit = fitOf(title.title.orEmpty(), title.releaseYear)
+    private suspend fun List<ReleaseName>.fitOf(title: Metadata): TitleFit =
+        listOf(title, metadataDao.findAsProvided(title)).maxOf { fitOf(it.title.orEmpty(), it.releaseYear) }
 
     /** Only the first name, the one of the show's own folder, makes a search unnecessary. The others often stay the same. */
-    private fun List<ReleaseName>.fitOfKept(show: Metadata): TitleFit =
+    private suspend fun List<ReleaseName>.fitOfKept(show: Metadata): TitleFit =
         if (take(1).fitOf(show) == TitleFit.SAME) TitleFit.SAME else minOf(TitleFit.PARTIAL, fitOf(show))
 
     /** Whether a renamed file gets the show of the other files in its folder. */
-    private fun replaces(
+    private suspend fun replaces(
         location: ShowLocation.Linked,
         kept: KeptTitle,
         names: List<ReleaseName>,
@@ -842,7 +844,7 @@ class Identifier(
             file.episodeNumber != null -> "S${file.seasonNumber}E${file.episodeNumber}"
             else -> "Episode ${file.absoluteNumber}"
         }
-        return "$episode not present in $showId metadata"
+        return episode + missingEpisodeSuffix(showId)
     }
 
     private companion object {

@@ -144,7 +144,7 @@ class ImageFetcherTest :
                 row.value2() shouldBe "https://x/poster.jpg"
 
                 // File exists at content-hash path
-                val resolved = store.get(metadataId, ImageType.POSTER)!!
+                val resolved = store.get(metadataId, ImageType.POSTER)!!.path
                 resolved.exists() shouldBe true
                 resolved.readBytes().contentEquals(bytes) shouldBe true
             }
@@ -272,7 +272,7 @@ class ImageFetcherTest :
                 ImageType.entries
                     .filter { it in setOf(ImageType.POSTER, ImageType.BACKDROP, ImageType.BANNER) }
                     .forEach { type ->
-                        val resolvedPath = store.get(metadataId, type)
+                        val resolvedPath = store.get(metadataId, type)?.path
                         (resolvedPath?.exists() == true) shouldBe true
                     }
             }

@@ -45,7 +45,7 @@ import kotlin.io.path.nameWithoutExtension
 import kotlin.math.abs
 
 /** The season of files that don't tell it, no folder is called like that. */
-private const val UNKNOWN_SEASON = -1
+internal const val UNKNOWN_SEASON = -1
 
 /** What is known about the show of an episode without asking a provider. */
 internal sealed interface ShowLocation {
@@ -183,7 +183,9 @@ internal class ShowLocator(
         if (folder == null) return shows.singleOrNull()
         // Another title was chosen by hand, unless the show is in a folder next to this one
         // too. Older versions linked files to the show of their neighbors.
-        return shows.firstOrNull { folder.isNamed(it.title.orEmpty(), it.releaseYear) }
+        return shows.firstOrNull { show ->
+            listOf(show, metadataDao.findAsProvided(show)).any { folder.isNamed(it.title.orEmpty(), it.releaseYear) }
+        }
             ?: shows.singleOrNull()?.takeIf { show ->
                 isMoved || mediaLinkDao
                     .findByRootMetadataIds(listOf(show.id), ContentAccess.All)

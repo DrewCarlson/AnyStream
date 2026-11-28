@@ -122,6 +122,17 @@ class UserServiceOidcTest :
             service.loginWithOidc(identity("second", "someone", ADMINS)).shouldBeInstanceOf<OidcLoginResult.Denied>()
         }
 
+        test("a new user can have the username of most providers") {
+            insertUser("other", AuthSource.INTERNAL)
+            val name = "maximilian.mustermann@example.org"
+            service()
+                .loginWithOidc(identity("long", name, VIEWERS))
+                .shouldBeInstanceOf<OidcLoginResult.Success>()
+                .login.user.username shouldBe name
+
+            service().loginWithOidc(identity("longer", "a".repeat(65), VIEWERS)).shouldBeInstanceOf<OidcLoginResult.Denied>()
+        }
+
         test("a returning user is recognized after changing their username") {
             val service = service()
             val first = service

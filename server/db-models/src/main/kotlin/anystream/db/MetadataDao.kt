@@ -23,6 +23,7 @@ import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.db.tables.references.METADATA_GENRE
 import anystream.db.tables.references.TAG
 import anystream.db.util.*
@@ -50,6 +51,7 @@ import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.lower
 import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
+import kotlin.time.Instant
 
 internal val PLAYABLE_DESCRIPTORS = Descriptor.entries.filter { it.isMediaFileLink() }
 
@@ -199,6 +201,21 @@ class MetadataDao(
             .awaitFirstOrNullInto()
     }
 
+    /** The [title] with the name and release date of its provider, which files are called after, however a user edited them. */
+    suspend fun findAsProvided(title: Metadata): Metadata {
+        val values = db
+            .select(METADATA_FIELD_SOURCE.FIELD_NAME, METADATA_FIELD_SOURCE.PROVIDER_VALUE)
+            .from(METADATA_FIELD_SOURCE)
+            .where(METADATA_FIELD_SOURCE.METADATA_ID.eq(title.id), METADATA_FIELD_SOURCE.LOCKED.isTrue)
+            .fetchAsync()
+            .await()
+            .associate { (name, value) -> name to value }
+        return title.copy(
+            title = values["title"] ?: title.title,
+            firstAvailableAt = values["release_date"]?.let(Instant::parse) ?: title.firstAvailableAt,
+        )
+    }
+
     /** Null for titles that the user can't see. */
     suspend fun findType(
         metadataId: MetadataId,
@@ -253,7 +270,7 @@ class MetadataDao(
         return db
             .select(
                 METADATA.ID,
-                METADATA.TITLE,
+                coalesce(METADATA.SORT_TITLE, METADATA.TITLE),
                 METADATA.FIRST_AVAILABLE_AT,
                 METADATA.CREATED_AT,
                 METADATA.RUNTIME,

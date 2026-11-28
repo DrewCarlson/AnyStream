@@ -1,0 +1,67 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.client.api
+
+import anystream.models.ImageType
+import anystream.models.MetadataId
+import anystream.models.api.EditedField
+import anystream.models.api.ImageOption
+import anystream.models.api.ImageOrigin
+import anystream.models.api.MediaField
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpMethod
+import io.ktor.http.content.TextContent
+
+class MediaEditApiClientTest :
+    FunSpec({
+        val id = MetadataId("m-1")
+
+        test("an edit tells empty fields from those that are given back") {
+            val (core, engine) = fakeCore { _ ->
+                respondJson("""{"fields":{"TITLE":{"value":"Mine","isLocked":true,"original":"Memento"}}}""")
+            }
+            val client = MediaEditApiClient(core)
+            client.find(id).fields shouldBe mapOf(MediaField.TITLE to EditedField("Mine", isLocked = true, original = "Memento"))
+            client.edit(id, mapOf(MediaField.TITLE to "Mine", MediaField.TAGLINE to "", MediaField.OVERVIEW to null))
+            engine.requestHistory.last().run {
+                method shouldBe HttpMethod.Patch
+                url.encodedPath shouldBe "/api/media/m-1/edit"
+                (body as TextContent).text shouldBe """{"fields":{"TITLE":"Mine","TAGLINE":"","OVERVIEW":null}}"""
+            }
+        }
+
+        test("pictures are chosen by their id if there is one, and uploaded without a name") {
+            val (core, engine) = fakeCore { _ -> respondJson("") }
+            val client = MediaEditApiClient(core)
+            client.chooseImage(id, ImageOption(ImageType.POSTER, ImageOrigin.PROVIDER, id = "hash", url = "https://x"))
+            client.chooseImage(id, ImageOption(ImageType.BACKDROP, ImageOrigin.PROVIDER, url = "https://x"))
+            client.uploadImage(id, ImageType.POSTER, byteArrayOf(1, 2))
+            client.resetImage(id, ImageType.POSTER)
+            val (stored, provided, upload, reset) = engine.requestHistory
+            stored.method shouldBe HttpMethod.Put
+            stored.url.encodedPath shouldBe "/api/media/m-1/images/poster"
+            (stored.body as TextContent).text shouldBe """{"id":"hash","url":null}"""
+            provided.url.encodedPath shouldBe "/api/media/m-1/images/backdrop"
+            (provided.body as TextContent).text shouldBe """{"id":null,"url":"https://x"}"""
+            upload.method shouldBe HttpMethod.Post
+            upload.body.toByteArray() shouldBe byteArrayOf(1, 2)
+            reset.method shouldBe HttpMethod.Delete
+        }
+    })

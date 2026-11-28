@@ -32,6 +32,8 @@ that is hidden, as if it didn't exist.
   rating or library anymore.
 - `StreamService.startPlayback` checks the access, and `endForbiddenSessions` ends what is playing after a change. The
   addresses of a stream only work as long as its session.
+- Only users with the permission to manage the collection can edit titles, in `MediaEditRoutes`. A changed rating can hide a
+  title from others, so the route ends what they play with `StreamService.endForbiddenSessions()`.
 - Images are loaded by players and browsers that can't send a header, so `/api/image` accepts the session as a cookie as
   well. Its name ends with the port, because all servers on a host share their cookies. Without a session,
   `findCommonAccess` only allows what no limited user is barred from. Household profiles don't count there, because every

@@ -111,7 +111,16 @@ class ExtrasTest :
             )
         })
         val discoverer by bindForTest({
-            Discoverer(scanner, libraryDao, mediaLinkDao, queue, LifecyclePublisher(), fs, mockk<FileSystemWatcher>(relaxed = true))
+            Discoverer(
+                scanner,
+                libraryDao,
+                mediaLinkDao,
+                queue,
+                LifecyclePublisher(),
+                fs,
+                mockk<FileSystemWatcher>(relaxed = true),
+                testLocalArtwork(db, fs),
+            )
         })
 
         beforeTest { libraryDao.insertDefaultLibraries() }

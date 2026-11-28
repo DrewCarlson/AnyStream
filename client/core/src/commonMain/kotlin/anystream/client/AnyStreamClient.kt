@@ -23,6 +23,7 @@ import anystream.client.api.AnyStreamApiCore
 import anystream.client.api.HouseholdApiClient
 import anystream.client.api.ImagesApiClient
 import anystream.client.api.LibraryApiClient
+import anystream.client.api.MediaEditApiClient
 import anystream.client.api.MetadataRefreshApiClient
 import anystream.client.api.NotificationsClient
 import anystream.client.api.PlaylistsApiClient
@@ -69,6 +70,7 @@ class AnyStreamClient(
     val images = ImagesApiClient(core = core)
     val library = LibraryApiClient(core = core, dataStore = dataStore)
     val playlists = PlaylistsApiClient(core = core)
+    val mediaEdit = MediaEditApiClient(core = core)
     val metadataRefresh = MetadataRefreshApiClient(core = core)
     val settings = SettingsApiClient(core = core)
     val activity = ActivityApiClient(core = core)

@@ -23,6 +23,7 @@ import anystream.commands.WorkerOutcome
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
+import anystream.db.TestLibrary
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
@@ -55,6 +56,7 @@ import anystream.metadata.core.api.ProviderRecord
 import anystream.models.Descriptor
 import anystream.models.Directory
 import anystream.models.ImageType
+import anystream.models.LifecycleState
 import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
@@ -68,12 +70,15 @@ import anystream.models.RefreshDepth
 import anystream.models.RemoteId
 import anystream.models.Stage
 import anystream.util.ObjectId
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.future.await
 import kotlin.io.path.readBytes
 import kotlin.time.Clock
@@ -329,7 +334,7 @@ class MetadataRefresherTest :
                     .run(queue.claimNext(Stage.FETCH_IMAGE, "test")!!)
                     .shouldBeInstanceOf<WorkerOutcome.Success<*>>()
 
-                imageStore.get(metadataId, ImageType.POSTER)!!.readBytes() shouldBe byteArrayOf(1)
+                imageStore.get(metadataId, ImageType.POSTER)!!.path.readBytes() shouldBe byteArrayOf(1)
             }
 
         test("SELF_AND_DESCENDANTS on a show writes children inline and does not fan out per-child refresh jobs")
@@ -691,6 +696,55 @@ class MetadataRefresherTest :
                     .shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
             }
 
+        /** Refreshes a movie with a ready file by calling [fetch], during which the file has to stay as it is. */
+        suspend fun refreshMovie(fetch: () -> WorkerOutcome<ProviderRecord>): Pair<LifecycleState?, WorkerOutcome<*>> {
+            val remoteId = RemoteId.parseOrThrow("wire:movie:1")
+            val titles = TestLibrary(db)
+            val movie = titles.addMovie("movie", hasFile = false)
+            db.execute("UPDATE metadata SET remote_id = ? WHERE id = ?", remoteId.canonical, movie.value)
+            val file = titles.addFile(movie)
+            mediaLinkDao.setLifecycleState(file, LifecycleState.READY)
+            val provider = object : MetadataProvider by StubProvider(record = ProviderRecord.Movie(remoteId = remoteId, title = "Movie")) {
+                override suspend fun fetch(remoteId: RemoteId): WorkerOutcome<ProviderRecord> {
+                    mediaLinkDao.getLifecycleState(file) shouldBe LifecycleState.READY
+                    return fetch()
+                }
+            }
+            val queue = SqliteJobQueue(SqliteJobDao(db))
+            val refresher = MetadataRefresher(
+                coreMetadataService = CoreMetadataService(
+                    ProviderChain(setOf(provider)),
+                    MetadataWriter(db, RefreshCadence(FakeSettings())),
+                ),
+                imageStore = imageStore,
+                metadataDao = metadataDao,
+                mediaLinkDao = mediaLinkDao,
+                queue = queue,
+                lifecycle = LifecyclePublisher(),
+            )
+            queue.submit(testNewJobRow(Stage.REFRESH_METADATA, TargetKind.METADATA, movie.value, "/metadata/movie", nextAttemptAt = 0))
+            val outcome = refresher.run(queue.claimNext(Stage.REFRESH_METADATA, "test")!!)
+            return mediaLinkDao.getLifecycleState(file) to outcome
+        }
+
+        val movieRecord = ProviderRecord.Movie(remoteId = RemoteId.parseOrThrow("wire:movie:1"), title = "Movie")
+
+        test("a file can be played while and after its title is refreshed") {
+            val (state, outcome) = refreshMovie { WorkerOutcome.Success(movieRecord) }
+            state shouldBe LifecycleState.READY
+            outcome.shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+        }
+
+        test("a file can still be played when its title can't be refreshed") {
+            val (state, outcome) = refreshMovie { error("unexpected") }
+            state shouldBe LifecycleState.READY
+            outcome.shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
+        }
+
+        test("a refresh that is cancelled is no failure") {
+            shouldThrow<CancellationException> { refreshMovie { throw CancellationException() } }
+        }
+
         test("a refresh with new episodes identifies the files that were missing one")
             .config(timeout = Duration.parse("10s")) {
                 val showRemote = RemoteId.parseOrThrow("wire:tv:99")
@@ -723,12 +777,14 @@ class MetadataRefresherTest :
                 val libraryId = libraryDao.all().first { it.mediaKind == MediaKind.TV }.id
                 val showFolder = libraryDao.insertDirectory(null, libraryId, "/tv/Show")
                 val otherFolder = libraryDao.insertDirectory(null, libraryId, "/tv/Other")
+                val specialsFolder = libraryDao.insertDirectory(null, libraryId, "/tv/Show Specials")
                 val now = Clock.System.now()
 
                 suspend fun addFile(
                     id: String,
                     parent: Directory,
                     metadataId: MetadataId? = null,
+                    problem: String? = null,
                 ) {
                     val folder = libraryDao.insertDirectory(parent.id, libraryId, "${parent.filePath}/$id")
                     mediaLinkDao.insertLink(
@@ -751,6 +807,7 @@ class MetadataRefresherTest :
                         .set(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID, MediaLinkId(id))
                         .set(MEDIA_LINK_PROBLEM.STAGE, Stage.IDENTIFY.name)
                         .set(MEDIA_LINK_PROBLEM.CODE, ProblemCode.NEEDS_EPISODE.name)
+                        .set(MEDIA_LINK_PROBLEM.MESSAGE, problem)
                         .set(MEDIA_LINK_PROBLEM.FIRST_AT, 1L)
                         .set(MEDIA_LINK_PROBLEM.LAST_AT, 1L)
                         .set(MEDIA_LINK_PROBLEM.CAUSE, "SYSTEM")
@@ -758,7 +815,8 @@ class MetadataRefresherTest :
                 }
                 addFile("linked", showFolder, show.episodeIds.single())
                 addFile("special", showFolder)
-                addFile("unrelated", otherFolder)
+                addFile("unrelated", otherFolder, problem = "S0E1 not present in wire:tv:199 metadata")
+                addFile("only-specials", specialsFolder, problem = "S0E1 not present in wire:tv:99 metadata")
 
                 val queue = SqliteJobQueue(SqliteJobDao(db))
                 val provider = StubProvider(record = record.copy(seasons = listOf(season(0), season(1))))
@@ -786,10 +844,13 @@ class MetadataRefresherTest :
                         .shouldBeInstanceOf<WorkerOutcome.Success<Unit>>()
                 }
                 refresh()
-                queue
-                    .claimNext(Stage.IDENTIFY, "test")
-                    .shouldNotBeNull()
-                    .row.targetId shouldBe "special"
+                val identified = List(2) {
+                    queue
+                        .claimNext(Stage.IDENTIFY, "test")
+                        .shouldNotBeNull()
+                        .row.targetId
+                }
+                identified shouldContainExactlyInAnyOrder listOf("special", "only-specials")
                 queue.claimNext(Stage.IDENTIFY, "test").shouldBeNull()
 
                 // Nothing new, so the files that are still unknown are left alone.

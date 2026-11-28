@@ -24,6 +24,7 @@ import anystream.db.tables.references.JOB
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.MEDIA_LINK_PROBLEM
+import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_HISTORY
 import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.tables.references.STREAM_ENCODING
@@ -478,8 +479,23 @@ class MediaLinkDao(
             .awaitFirstOrNullInto()
     }
 
-    /** Unlinked or renamed files next to those of the show [showId], whose episode its metadata didn't contain. */
+    /**
+     * Unlinked or renamed files whose episode the metadata of the show [showId] didn't contain. They are next to its
+     * other files, or were identified as this show, which can be without any other file.
+     */
     suspend fun findFilesMissingEpisode(showId: MetadataId): List<MediaLink> {
+        val remoteId: String? = db
+            .select(METADATA.REMOTE_ID)
+            .from(METADATA)
+            .where(METADATA.ID.eq(showId))
+            .awaitFirstOrNullInto()
+        val identified = DSL
+            .select(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID)
+            .from(MEDIA_LINK_PROBLEM)
+            .where(
+                MEDIA_LINK_PROBLEM.CODE.eq(ProblemCode.NEEDS_EPISODE.name),
+                MEDIA_LINK_PROBLEM.MESSAGE.endsWith(missingEpisodeSuffix(remoteId ?: showId.value)),
+            )
         val showFiles = MEDIA_LINK.`as`("show_files")
         val seasonFolder = DIRECTORY.`as`("season_folder")
         return db
@@ -496,15 +512,34 @@ class MediaLinkDao(
                         .where(MEDIA_LINK_PROBLEM.CODE.eq(ProblemCode.NEEDS_EPISODE.name)),
                 ),
             ).and(
-                DIRECTORY.PARENT_ID.`in`(
-                    DSL
-                        .select(seasonFolder.PARENT_ID)
-                        .from(showFiles)
-                        .join(seasonFolder)
-                        .on(seasonFolder.ID.eq(showFiles.DIRECTORY_ID))
-                        .where(showFiles.ROOT_METADATA_ID.eq(showId)),
-                ),
+                DIRECTORY.PARENT_ID
+                    .`in`(
+                        DSL
+                            .select(seasonFolder.PARENT_ID)
+                            .from(showFiles)
+                            .join(seasonFolder)
+                            .on(seasonFolder.ID.eq(showFiles.DIRECTORY_ID))
+                            .where(showFiles.ROOT_METADATA_ID.eq(showId)),
+                    ).or(MEDIA_LINK.ID.`in`(identified)),
             ).awaitInto()
+    }
+
+    /**
+     * Makes analyzed files ready again that nothing works on. Earlier versions took the state away while they refreshed
+     * a title, and could end before they gave it back.
+     */
+    suspend fun restoreReadyStates() {
+        db
+            .update(MEDIA_LINK)
+            .set(MEDIA_LINK.LIFECYCLE_STATE, LifecycleState.READY.name)
+            .set(MEDIA_LINK.LIFECYCLE_UPDATED_AT, System.currentTimeMillis())
+            .where(
+                MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.MATCHED.name),
+                MEDIA_LINK.METADATA_ID.isNotNull,
+                // Not one search per file, the encodings have no index for it.
+                MEDIA_LINK.ID.`in`(DSL.select(STREAM_ENCODING.MEDIA_LINK_ID).from(STREAM_ENCODING)),
+                hasOpenJob().not(),
+            ).awaitFirstOrNull()
     }
 
     /**
@@ -521,16 +556,7 @@ class MediaLinkDao(
                 MEDIA_LINK.RENAMED_AT.isNotNull,
                 MEDIA_LINK.METADATA_ID.isNotNull,
                 hasProblem(listOf(ProblemCode.NEEDS_EPISODE)).not(),
-                DSL.notExists(
-                    DSL
-                        .selectOne()
-                        .from(JOB)
-                        .where(
-                            JOB.STAGE.eq(Stage.IDENTIFY.name),
-                            JOB.TARGET_ID.eq(MEDIA_LINK.ID.cast(String::class.java)),
-                            JOB.STATE.`in`("PENDING", "RUNNING"),
-                        ),
-                ),
+                hasOpenJob(JOB.STAGE.eq(Stage.IDENTIFY.name)).not(),
             ).awaitInto<MediaLinkId>()
             .toSet()
 
@@ -555,6 +581,25 @@ class MediaLinkDao(
             .and(MEDIA_LINK.DESCRIPTOR.`in`(descriptor))
             .awaitInto()
     }
+
+    /** Whether the movie, show, season or episode [titleId] has media files at or below [basePath], also missing ones. */
+    suspend fun hasMedia(
+        basePath: String,
+        titleId: MetadataId,
+    ): Boolean =
+        db
+            .selectOne()
+            .from(MEDIA_LINK)
+            .where(
+                MEDIA_LINK.FILE_PATH.isWithinPath(basePath),
+                MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS),
+                DSL.or(
+                    MEDIA_LINK.METADATA_ID.eq(titleId),
+                    MEDIA_LINK.ROOT_METADATA_ID.eq(titleId),
+                    MEDIA_LINK.METADATA_ID.`in`(DSL.select(METADATA.ID).from(METADATA).where(METADATA.PARENT_ID.eq(titleId))),
+                ),
+            ).limit(1)
+            .awaitFirstOrNull() != null
 
     /** The files at or below [basePath] with an open problem of the kind [code]. */
     suspend fun findIdsWithProblem(
@@ -1099,6 +1144,26 @@ private fun retriedState(): Field<String?> =
                 .and(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS)),
             LifecycleState.NEW.name,
         ).otherwise(MEDIA_LINK.LIFECYCLE_STATE)
+
+private fun hasOpenJob(condition: Condition = DSL.noCondition()): Condition =
+    DSL.exists(
+        DSL
+            .selectOne()
+            .from(JOB)
+            .where(
+                condition,
+                JOB.TARGET_KIND.eq("MEDIA_LINK"),
+                JOB.TARGET_ID.eq(MEDIA_LINK.ID.cast(String::class.java)),
+                JOB.STATE.`in`("PENDING", "RUNNING"),
+            ),
+    )
+
+/**
+ * How the message of a [ProblemCode.NEEDS_EPISODE] ends. Nothing else tells which show a file without a title belongs to.
+ *
+ * @param showId the remote id of the show.
+ */
+fun missingEpisodeSuffix(showId: String): String = " not present in $showId metadata"
 
 /** True for media links with an open problem of one of [codes]. */
 fun hasProblem(codes: Collection<ProblemCode>): Condition =

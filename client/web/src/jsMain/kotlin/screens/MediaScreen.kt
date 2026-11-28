@@ -140,6 +140,10 @@ private fun MediaDetailsPage(
     }
     val filesResponse = if (hasEpisodes) season else response
     model.playlistPicker?.let { PlaylistPicker(it) }
+    var isEditingDetails by remember { mutableStateOf(false) }
+    var isEditingArtwork by remember { mutableStateOf(false) }
+    if (isEditingDetails) EditDetailsDialog(id, onChanged = { reloads++ }, onClose = { isEditingDetails = false })
+    if (isEditingArtwork) ArtworkDialog(id, onClose = { isEditingArtwork = false })
     Div({ classes("as-media-page") }) {
         Div({
             classes("as-media-backdrop")
@@ -157,6 +161,8 @@ private fun MediaDetailsPage(
             onWatchlistChange = model.onSetInWatchlist,
             onAddToPlaylist = model.onAddToPlaylist,
             options = model.menuOptions,
+            onEditDetails = { isEditingDetails = true },
+            onEditArtwork = { isEditingArtwork = true },
             shareUrl = model.shareUrl,
             onFiles = ::openFiles,
         )

@@ -51,16 +51,16 @@ import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
 
 /**
  * `REFRESH_METADATA` stage worker. Resolves the [RemoteId] for a metadata
  * target, drives [CoreMetadataService.import] (which writes via
  * [anystream.metadata.core.MetadataWriter]), enqueues per-image FETCH_IMAGE
- * jobs, and bumps a previously-READY MediaLink back to READY once the
- * canonical row has been rewritten. Children (seasons / episodes) are
- * persisted inline by the writer rather than fanned out as their own
- * refresh jobs.
+ * jobs. Files keep their state, they can be played while their title is
+ * refreshed. Children (seasons / episodes) are persisted inline by the
+ * writer rather than fanned out as their own refresh jobs.
  */
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(scope = ServerScope::class, binding = binding<Worker>())
@@ -105,16 +105,10 @@ class MetadataRefresher(
             )
         val metadataId = record?.id ?: targetIdInput
 
-        // Drop any READY MediaLinks bound to this metadata to MATCHED while
-        // we rewrite the canonical row.
-        val existingLinks = mediaLinkDao.findByMetadataId(metadataId, ContentAccess.All)
-        val priorReadyLinkIds = existingLinks
-            .filter { it.lifecycleState == LifecycleState.READY.name }
-            .map { it.id }
-        priorReadyLinkIds.forEach { mediaLinkDao.setLifecycleState(it, LifecycleState.MATCHED) }
-
         val outcome = try {
             coreMetadataService.import(remoteId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             logger.error("Refresh failed importing $remoteId", t)
             return WorkerOutcome.Failure.ProviderFailure(providerId = remoteId.provider, cause = t)
@@ -135,17 +129,14 @@ class MetadataRefresher(
                 if (mutation is MetadataMutation.TvShow && !mutation.inserted && mutation.newEpisodeIds.isNotEmpty()) {
                     retryMissingEpisodes(mutation.metadataId, job)
                 }
-                priorReadyLinkIds.forEach { id ->
-                    mediaLinkDao.setLifecycleState(id, LifecycleState.READY)
-                    lifecycle.emit(LifecycleEvent.Refreshed(id))
-                }
+                mediaLinkDao
+                    .findByMetadataId(metadataId, ContentAccess.All)
+                    .filter { it.lifecycleState == LifecycleState.READY.name }
+                    .forEach { lifecycle.emit(LifecycleEvent.Refreshed(it.id)) }
                 WorkerOutcome.Success(JobResult(change = ItemChange(ItemChangeKind.METADATA_UPDATED)))
             }
 
             is WorkerOutcome.Failure -> {
-                priorReadyLinkIds.forEach { id ->
-                    mediaLinkDao.setLifecycleState(id, LifecycleState.READY)
-                }
                 outcome
             }
         }

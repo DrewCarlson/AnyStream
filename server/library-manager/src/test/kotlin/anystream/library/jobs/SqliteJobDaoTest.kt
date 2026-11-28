@@ -17,8 +17,12 @@
  */
 package anystream.library.jobs
 
+import anystream.db.TestLibrary
 import anystream.db.bindTestDatabase
+import anystream.db.tables.references.MEDIA_LINK_PROBLEM
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.ProblemCode
 import anystream.models.Stage
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
@@ -534,6 +538,30 @@ class SqliteJobDaoTest :
             identify.total shouldBe 2
             identify.done shouldBe 2
             summary.state shouldBe ScanState.Partial
+        }
+
+        test("a refresh concerns all files of a title, once, also those with it as another episode") {
+            val titles = TestLibrary(db)
+            val show = titles.addShow("dark", mapOf(1 to 3), hasFile = { _, _ -> false })
+            val first = titles.addFile(listOf(MetadataId("dark-s1e1"), MetadataId("dark-s1e2")), show)
+            val second = titles.addFile(MetadataId("dark-s1e2"), show)
+            val third = titles.addFile(MetadataId("dark-s1e3"), show)
+            mapOf(
+                "dark" to listOf(first, second, third),
+                "dark-s1" to listOf(first, second, third),
+                "dark-s1e1" to listOf(first),
+                "dark-s1e2" to listOf(first, second),
+                "dark-s1e3" to listOf(third),
+            ).forEach { (title, files) ->
+                val job = dao.enqueue(
+                    testNewJobRow(Stage.REFRESH_METADATA, TargetKind.METADATA, title, "/metadata/$title", 0, maxAttempts = 1),
+                )
+                dao.fail(job, "down", 1, terminal = true, problem = JobProblem(ProblemCode.PROVIDER_UNAVAILABLE))
+                listOf(first, second, third).filter { file ->
+                    dao.findItemSummary(file)!!.problems.any { it.code == ProblemCode.PROVIDER_UNAVAILABLE }
+                } shouldBe files
+                db.deleteFrom(MEDIA_LINK_PROBLEM).execute()
+            }
         }
 
         test("findItemSummary returns the same summary as itemDetail without the timeline") {

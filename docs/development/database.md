@@ -82,6 +82,21 @@ database even earlier, so nothing may connect to the database before `restorePre
 Never run `VACUUM` or `VACUUM INTO`: `searchable_person` is connected with `tag` by the rowid, which SQLite may change.
 Backups are made with the backup API of SQLite, which copies the pages as they are.
 
+## Edited Metadata
+
+A user can enter another value for a field of a title. Its row in `metadata_field_source` is then `locked` and remembers
+what the provider says in `provider_value`, which gets back into `metadata` when the field is unlocked.
+
+- `MediaField` lists the fields that can be edited. Whatever else writes one of their columns has to leave locked ones
+  alone and call `updateProviderValues()`, like `MetadataWriter` and `MetadataExtrasWriter`.
+- Imports and edits of a title run one after the other, see `TitleLocks`.
+- Compare the names of files with both the title and `MetadataDao.findAsProvided()`.
+
+All pictures of a title are in `metadata_image`. `MetadataImageStore.shown()` decides which one is shown: the `selected`
+one, the one next to the files (with a `local_path`), or the newest one of a provider. Those that a user uploaded or picked
+from the provider have the source `user`, those that are only next to the files `local`. A picture that a provider has as
+well keeps the source of the provider. Check pictures from anywhere but the provider with `readPicture()`.
+
 ## Using jOOQ
 
 ### Coroutines Support

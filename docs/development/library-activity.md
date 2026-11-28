@@ -21,6 +21,9 @@ Subsequent processing counts as updated; files checked without processing count
 as unchanged. Failed or unresolved files count as needing attention. Job retries
 and artwork downloads do not increase file totals.
 
+A metadata refresh never changes the lifecycle state of files: titles without a READY
+file are hidden.
+
 Discovery has no percentage. After discovery, the UI reports processed files
 against discovered files. For scans and identification runs, background artwork
 can continue after the file result completes. The run settles only when every

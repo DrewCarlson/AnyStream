@@ -179,6 +179,15 @@ class LibraryBrowsingTest :
             movieIds(LibraryQuery(descending = true)).shouldContainExactly("zodiac", "original", "remake", "elite", "apple")
         }
 
+        test("a sort title takes the place of the title") {
+            addTitle("matrix", "The Matrix")
+            addTitle("alien", "Alien")
+            addTitle("zodiac", "Zodiac")
+            db.execute("UPDATE metadata SET sort_title = 'Matrix 1' WHERE id = 'matrix'")
+            db.execute("UPDATE metadata SET sort_title = '\u00c1a' WHERE id = 'zodiac'")
+            movieIds().shouldContainExactly("zodiac", "alien", "matrix")
+        }
+
         test("every sort starts with the highest and leaves titles without a value for last") {
             addTitle("a", released = "1999-01-01", added = 3, runtime = 2.hours, rating = 70)
             addTitle("b", released = "2010-01-01", added = 1, runtime = 100.minutes, rating = 85)

@@ -46,12 +46,19 @@ import anystream.service.stream.StreamService
 import anystream.service.stream.StreamServiceQueries
 import anystream.service.stream.TranscodeSessionManager
 import anystream.util.WebsocketAuthorization
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import io.kotest.assertions.nondeterministic.eventually
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldStartWith
+import io.kotest.matchers.types.shouldNotBeInstanceOf
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.websocket.webSocketSession
@@ -89,12 +96,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
+import org.slf4j.LoggerFactory
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.nio.file.FileSystems
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -140,11 +149,15 @@ class OriginalFileRouteTest :
             /** Requests the whole file and reads the first kilobyte of the response. */
             suspend fun <T> startReading(
                 session: PlayerSession,
+                connection: String = "close",
                 block: suspend (InputStream) -> T,
             ): T =
                 withContext(IO) {
                     Socket("127.0.0.1", port).use { socket ->
-                        val request = "GET ${path(session)} HTTP/1.1\r\nHost: localhost\r\nRange: bytes=0-\r\nConnection: close\r\n\r\n"
+                        socket.soTimeout = 10_000
+                        val request = "GET ${path(
+                            session,
+                        )} HTTP/1.1\r\nHost: localhost\r\nRange: bytes=0-\r\nConnection: $connection\r\n\r\n"
                         socket.getOutputStream().write(request.toByteArray())
                         val input = socket.getInputStream()
                         input.readNBytes(1024).decodeToString() shouldStartWith "HTTP/1.1 206"
@@ -322,6 +335,32 @@ class OriginalFileRouteTest :
                     }
                     received shouldBeLessThan LARGE_SIZE / 2
                 }
+            }
+        }
+
+        listOf("leaves", "ends its session").forEach { reason ->
+            test("a player that $reason during a response is no error, and the connection is closed") {
+                val events = ListAppender<ILoggingEvent>().apply { start() }
+                val logger = LoggerFactory.getLogger("io.ktor.server.Application") as Logger
+                logger.addAppender(events)
+                try {
+                    withServer(size = LARGE_SIZE) {
+                        val session = play()
+                        startReading(session, connection = "keep-alive") { input ->
+                            if (reason == "leaves") return@startReading
+                            service.stopSession(session.token, user.userId, deleteOutput = true) shouldBe true
+                            val end = shouldThrow<IOException> { input.skipNBytes(LARGE_SIZE) }
+                            end.shouldNotBeInstanceOf<SocketTimeoutException>()
+                        }
+                        eventually(5.seconds) { events.list.toList().any { "direct/video.mkv" in it.formattedMessage } shouldBe true }
+                    }
+                } finally {
+                    logger.detachAppender(events)
+                }
+                events.list
+                    .filter { it.level.isGreaterOrEqual(Level.WARN) }
+                    .map { it.formattedMessage }
+                    .shouldBeEmpty()
             }
         }
 

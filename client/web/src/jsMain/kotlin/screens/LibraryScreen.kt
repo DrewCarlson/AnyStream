@@ -284,7 +284,6 @@ private data class LibraryEmptyConfig(
     val title: String,
     val body: String,
     val primaryLabel: String,
-    val secondaryLabel: String,
     val features: List<String>,
 )
 
@@ -298,7 +297,6 @@ private fun configFor(mediaKind: MediaKind): LibraryEmptyConfig =
                 "identify them, fetch posters, and metadata, and make them streamable " +
                 "everywhere.",
             primaryLabel = "Add movies library",
-            secondaryLabel = "Request a movie",
             features = listOf(
                 "MP4, MKV, MOV, WebM",
                 "HDR10, Dolby Vision",
@@ -314,7 +312,6 @@ private fun configFor(mediaKind: MediaKind): LibraryEmptyConfig =
                 "AnyStream will organize them into seasons, track new episodes, and keep you " +
                 "watching across devices.",
             primaryLabel = "Add TV library",
-            secondaryLabel = "Request a show",
             features = listOf(
                 "Automatic season grouping",
                 "New episode tracking",
@@ -330,7 +327,6 @@ private fun configFor(mediaKind: MediaKind): LibraryEmptyConfig =
                 "album, fetch cover art, and stream your collection to any device — on Wi-Fi or over " +
                 "the web.",
             primaryLabel = "Add music library",
-            secondaryLabel = "Browse genres",
             features = listOf(
                 "FLAC, MP3, Opus, AAC",
                 "Artist & album grouping",
@@ -345,7 +341,6 @@ private fun configFor(mediaKind: MediaKind): LibraryEmptyConfig =
             body = "Add a folder of ${mediaKind.libraryName.lowercase()} and AnyStream will scan it " +
                 "and make everything available here.",
             primaryLabel = "Add a folder",
-            secondaryLabel = "Back to search",
             features = emptyList(),
         )
     }
@@ -358,7 +353,6 @@ private fun LibraryEmpty(library: Library) {
         client.user.permissions
     }.collectAsState(client.user.userPermissions())
     val canConfigure = Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
-    val canRequest = Permission.check(Permission.ManageTorrents, permissions.orEmpty())
     val config = remember(library.mediaKind) { configFor(library.mediaKind) }
 
     Div({
@@ -407,15 +401,6 @@ private fun LibraryEmpty(library: Library) {
                     label = config.primaryLabel,
                     icon = "bi-plus-lg",
                     onClick = { router.navigate("/settings/library") },
-                )
-            } else {
-                null
-            },
-            secondary = if (canRequest) {
-                EmptyAction(
-                    label = config.secondaryLabel,
-                    icon = "bi-search",
-                    onClick = { router.navigate("/search") },
                 )
             } else {
                 null

@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Path
 import kotlin.io.path.isExecutable
@@ -61,9 +62,29 @@ internal suspend fun <T> runInBackground(
         }
     }
 
-/** Tries again before a file is called broken: ffprobe is also ended when the server stops, which cancels the caller meanwhile. */
-internal suspend fun MediaFileProbe.probeInBackground(file: Path): MediaInfo? =
-    probeFile(file) ?: run {
-        delay(PROBE_RETRY_DELAY)
-        probeFile(file)
+/** Whether [ffmpeg] and the ffprobe next to it can be started, nothing is known about a file otherwise. */
+internal suspend fun isFFmpegAvailable(ffmpeg: Path): Boolean =
+    try {
+        listOf(ffmpeg, ffmpeg.resolveSibling("ffprobe")).all { program ->
+            runInBackground(listOf(program.toString(), "-version")) { it.readAllBytes() }.first == 0
+        }
+    } catch (_: IOException) {
+        false
     }
+
+/**
+ * Null for a file that can't be read. Tries again before a file is called broken: ffprobe is also ended when the server
+ * stops, which cancels the caller meanwhile.
+ *
+ * @throws IOException when [ffmpeg] or its ffprobe can't be started.
+ */
+internal suspend fun MediaFileProbe.probeInBackground(
+    file: Path,
+    ffmpeg: Path,
+): MediaInfo? {
+    probeFile(file)?.let { return it }
+    delay(PROBE_RETRY_DELAY)
+    probeFile(file)?.let { return it }
+    if (!isFFmpegAvailable(ffmpeg)) throw IOException("ffmpeg or ffprobe can't be started")
+    return null
+}

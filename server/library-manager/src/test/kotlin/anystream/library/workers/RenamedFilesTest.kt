@@ -29,12 +29,14 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.library.CommandCoordinator
 import anystream.library.jobs.ClaimedJob
+import anystream.library.jobs.CommandTarget
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobProblem
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.encode
+import anystream.library.jobs.resolveScope
 import anystream.library.jobs.stubJobScopeResolver
 import anystream.library.jobs.testNewJobRow
 import anystream.library.observability.testMediaChangeNotifier
@@ -44,6 +46,7 @@ import anystream.library.watcher.FileSystemWatcher
 import anystream.media.scanner.MediaFileScanner
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.DatabaseSettingsLookup
+import anystream.metadata.core.MetadataEditor
 import anystream.metadata.core.MetadataWriter
 import anystream.metadata.core.ProviderChain
 import anystream.metadata.core.RefreshCadence
@@ -64,6 +67,7 @@ import anystream.models.MetadataId
 import anystream.models.ProblemCode
 import anystream.models.RemoteId
 import anystream.models.Stage
+import anystream.models.api.MediaField
 import anystream.models.api.MediaScanResult
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -137,7 +141,16 @@ class RenamedFilesTest :
         })
 
         val discoverer by bindForTest({
-            Discoverer(scanner, libraryDao, mediaLinkDao, queue, LifecyclePublisher(), fs, mockk<FileSystemWatcher>(relaxed = true))
+            Discoverer(
+                scanner,
+                libraryDao,
+                mediaLinkDao,
+                queue,
+                LifecyclePublisher(),
+                fs,
+                mockk<FileSystemWatcher>(relaxed = true),
+                testLocalArtwork(db, fs),
+            )
         })
 
         beforeTest { libraryDao.insertDefaultLibraries() }
@@ -471,6 +484,39 @@ class RenamedFilesTest :
                     process(root)
                     find("/movies/$newName").metadataId shouldBe chosen
                 }
+        }
+
+        test("an edited title keeps its files when they are renamed") {
+            val movies = addRoot(MediaKind.MOVIE)
+            val tv = addRoot(MediaKind.TV)
+            write("/movies/Dune.mkv")
+            write("/tv/Dark/Dark S01E01.mkv")
+            val movie = addTitle(MediaKind.MOVIE, "Dune", 2021)
+            val show = addTitle(MediaKind.TV, "Dark", 2017)
+            listOf(movies, tv).forEach { process(it) }
+            listOf(movie, show).forEach { id ->
+                MetadataEditor(db, MetadataWriter(db, RefreshCadence(DatabaseSettingsLookup(db))))
+                    .edit(
+                        metadataDao.find(id).shouldNotBeNull(),
+                        mapOf(MediaField.TITLE to "Mine", MediaField.RELEASE_DATE to "1950-01-01"),
+                    )
+            }
+            provider.matches.clear()
+
+            rename("/movies/Dune.mkv", "/movies/Dune (2021).mkv")
+            rename("/tv/Dark", "/tv/Dark (2017)")
+            write("/tv/Dark (2017)/Dark S01E02.mkv")
+            listOf(movies, tv).forEach { process(it) }
+            find("/movies/Dune (2021).mkv").metadataId shouldBe movie
+            find("/tv/Dark (2017)/Dark S01E02.mkv").rootMetadataId shouldBe show
+            listOf("/movies/Dune (2021).mkv", "/tv/Dark (2017)/Dark S01E01.mkv", "/tv/Dark (2017)/Dark S01E02.mkv")
+                .filter { isUncertain(it) }
+                .shouldBeEmpty()
+
+            rename("/movies/Dune (2021).mkv", "/movies/Mine (1950).mkv")
+            process(movies)
+            find("/movies/Mine (1950).mkv").metadataId shouldBe movie
+            isUncertain("/movies/Mine (1950).mkv") shouldBe false
         }
 
         test("a title that doesn't fit the new name is kept but listed when nothing is found") {
@@ -863,6 +909,22 @@ class RenamedFilesTest :
             process(root)
 
             mediaLinkDao.all().map { it.rootMetadataId to isUncertain(it.filePath!!) } shouldBe List(3) { dark to false }
+        }
+
+        test("specials of a show without other files are looked up again when its metadata has them") {
+            val root = addRoot(MediaKind.TV)
+            val dark = addTitle(MediaKind.TV, "Dark", 2017)
+            val kingdom = addTitle(MediaKind.TV, "Kingdom", 2019)
+            val path = "/tv/Dark/Specials/Dark S00E01.mkv"
+            write(path)
+            write("/tv/Kingdom/Specials/Kingdom S00E01.mkv")
+            process(root)
+            problemsOf(path) shouldBe listOf(ProblemCode.NEEDS_EPISODE)
+
+            mediaLinkDao.findFilesMissingEpisode(dark).map { it.filePath } shouldBe listOf(path)
+            mediaLinkDao.findFilesMissingEpisode(kingdom).map { it.filePath } shouldBe listOf("/tv/Kingdom/Specials/Kingdom S00E01.mkv")
+            // Its next refresh needs a folder.
+            CommandTarget.Metadata(dark).resolveScope(libraryDao, mediaLinkDao, metadataDao)?.directoryId shouldBe find(path).directoryId
         }
 
         listOf(true, false).forEach { isReachable ->

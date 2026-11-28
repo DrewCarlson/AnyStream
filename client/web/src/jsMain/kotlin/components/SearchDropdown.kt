@@ -49,7 +49,6 @@ fun SearchDropdown(
     state: SearchDropdownState,
     query: String,
     onPick: () -> Unit,
-    onRequest: () -> Unit,
     onRetry: () -> Unit,
 ) {
     Div({ classes("as-search-dropdown") }) {
@@ -58,7 +57,7 @@ fun SearchDropdown(
 
             SearchDropdownState.Failed -> FailedState(onRetry)
 
-            SearchDropdownState.Empty -> EmptyState(query, onRequest)
+            SearchDropdownState.Empty -> EmptyState(query)
 
             is SearchDropdownState.Results -> ResultsState(
                 response = state.response,
@@ -107,17 +106,14 @@ private fun FailedState(onRetry: () -> Unit) {
         Div({ classes("as-search-empty-title") }) { Text("The search didn't work") }
         Div({ classes("as-search-empty-body") }) { Text("Check your connection and try again.") }
         Button({
-            classes("as-search-request-btn")
+            classes("as-search-retry")
             onClick { onRetry() }
         }) { Text("Try again") }
     }
 }
 
 @Composable
-private fun EmptyState(
-    query: String,
-    onRequest: () -> Unit,
-) {
+private fun EmptyState(query: String) {
     Div({ classes("as-search-empty") }) {
         Div({ classes("as-search-empty-icon") }) {
             I({ classes("bi", "bi-search") })
@@ -126,14 +122,7 @@ private fun EmptyState(
             Text("No results for \"$query\"")
         }
         Div({ classes("as-search-empty-body") }) {
-            Text("Try another title, or request it and AnyStream will fetch it for you.")
-        }
-        Button(attrs = {
-            classes("as-search-request-btn")
-            onClick { onRequest() }
-        }) {
-            I({ classes("bi", "bi-plus-lg") })
-            Span({ classes("ms-2") }) { Text("Request \"${truncate(query, 22)}\"") }
+            Text("Check the spelling or try another title.")
         }
     }
 }

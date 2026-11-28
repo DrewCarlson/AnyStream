@@ -73,6 +73,7 @@ class Discoverer(
     private val lifecycle: LifecyclePublisher,
     private val fs: FileSystem,
     private val watcher: FileSystemWatcher,
+    private val localArtwork: LocalArtwork,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -165,6 +166,7 @@ class Discoverer(
             .remove(directory)
             .mediaLinks.existingIds
             .map(::MediaLinkId)
+        localArtwork.removeMissing(directory.filePath)
         // Files in other library folders that took over the title of a removed one.
         val unprocessed = copies
             .chunked(MAX_LINKS)
@@ -254,6 +256,8 @@ class Discoverer(
         // They stay as they are until then, so that they can be played.
         renamed.forEach { submitIdentify(it, directory, rootJobId, trigger) }
         linkSupplementaryFiles(current)
+        localArtwork.removeMissing(directory.filePath)
+        localArtwork.update(current)
         return WorkerOutcome.Success(JobResult.None)
     }
 

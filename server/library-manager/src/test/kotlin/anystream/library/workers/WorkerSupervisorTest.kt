@@ -166,7 +166,8 @@ class WorkerSupervisorTest :
 
                 val realVideo = movieDir.resolve("Test (2020).mp4").createFile()
 
-                val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs, mockk(relaxed = true))
+                val discoverer =
+                    Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs, mockk(relaxed = true), testLocalArtwork(db, fs))
                 val identifier = Identifier(
                     mediaLinkDao = mediaLinkDao,
                     libraryDao = libraryDao,
@@ -179,7 +180,7 @@ class WorkerSupervisorTest :
                     scanner = scanner,
                 )
                 val analyzer = Analyzer(analyzerImpl, mediaLinkDao, queue, publisher)
-                val enricher = Enricher(mediaLinkDao, libraryDao, queue, publisher, mediaChangeNotifier)
+                val enricher = Enricher(mediaLinkDao, libraryDao, queue, publisher, mediaChangeNotifier, testLocalArtwork(db, fs))
                 val loops = mapOf(
                     Stage.DISCOVER to WorkerLoop(discoverer, queue),
                     Stage.IDENTIFY to WorkerLoop(identifier, queue),

@@ -42,6 +42,7 @@ import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.http.content.*
 import io.ktor.server.auth.*
 import io.ktor.server.http.content.*
+import io.ktor.server.netty.NettyApplicationCall
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -59,6 +60,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import org.drewcarlson.ktor.permissions.withPermission
+import java.io.IOException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -241,7 +243,15 @@ class StreamRoutes(
             call.respond(NotFound)
         } else {
             call.response.header(HttpHeaders.CacheControl, "private, no-store")
-            call.respond(OriginalFileContent(original, session.job))
+            try {
+                call.respond(OriginalFileContent(original, session.job))
+            } catch (e: Exception) {
+                if (session.job.isActive) throw e
+                // Ktor leaves the connection open, on which the player would wait for the rest.
+                (call.pipelineCall.engineCall as? NettyApplicationCall)?.context?.close()
+                // Ends the call without an error in the log.
+                throw IOException("The session ended", e)
+            }
         }
     }
 

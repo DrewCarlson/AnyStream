@@ -191,7 +191,13 @@ fun Application.module(serverGraph: ServerGraph) {
             minimumSize(1024)
         }
         // Pictures for seeking have no type of their own.
-        excludeContentType(ContentType.Video.Any, ContentType.Application.OctetStream)
+        excludeContentType(
+            ContentType.Video.Any,
+            ContentType.Application.OctetStream,
+            ContentType.Image.JPEG,
+            ContentType.Image.PNG,
+            ContentType.Image.WEBP,
+        )
     }
 
     install(CORS) {

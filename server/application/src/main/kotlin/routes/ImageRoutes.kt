@@ -42,6 +42,9 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
+import io.ktor.http.content.EntityTagVersion
+import io.ktor.http.content.versions
+import io.ktor.server.http.content.LocalPathContent
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.sessions.*
@@ -129,19 +132,16 @@ class ImageRoutes(
         // The path has either the id or the remote id, but `metadata_image` only the id.
         val metadataId = accesses.firstNotNullOfOrNull { metadataDao.find(MetadataId(imageKey), it) }?.id
             ?: return call.respond(NotFound)
-        val imagePath = imageStore.get(metadataId, imageType)
-        if (imagePath?.exists() == true) {
-            try {
-                call.response.header(
-                    name = HttpHeaders.ContentType,
-                    value = ContentType.Image.JPEG.toString(),
-                )
-                call.respondPath(imagePath)
-            } catch (_: ClosedByteChannelException) {
-                // request was cancelled while reading file
-            }
-        } else {
-            call.respond(NotFound)
+        val image = imageStore.get(metadataId, imageType, hash = call.parameters["image"]) ?: return call.respond(NotFound)
+        call.response.header("X-Content-Type-Options", "nosniff")
+        val content = LocalPathContent(image.path, ContentType.parse(image.mimeType)).apply {
+            // The time of the file says nothing, because users can choose an older picture again.
+            versions = listOf(EntityTagVersion(image.hash))
+        }
+        try {
+            call.respond(content)
+        } catch (_: ClosedByteChannelException) {
+            // request was cancelled while reading file
         }
     }
 }

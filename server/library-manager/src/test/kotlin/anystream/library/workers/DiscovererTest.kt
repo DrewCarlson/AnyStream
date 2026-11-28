@@ -41,6 +41,8 @@ import anystream.library.observability.testMediaChangeNotifier
 import anystream.library.watcher.FileSystemWatcher
 import anystream.media.createMovieDirectory
 import anystream.media.scanner.MediaFileScanner
+import anystream.metadata.core.MetadataImageStore
+import anystream.metadata.testing.testPicture
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
 import anystream.models.MediaType
@@ -65,10 +67,12 @@ import org.jooq.DSLContext
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import kotlin.io.path.absolutePathString
+import kotlin.io.path.createDirectories
 import kotlin.io.path.createDirectory
 import kotlin.io.path.createFile
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.setLastModifiedTime
+import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -102,7 +106,7 @@ class DiscovererTest :
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
-                val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs, watcher)
+                val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs, watcher, testLocalArtwork(db, fs))
 
                 val rootJobId = queue.submit(
                     testNewJobRow(
@@ -153,7 +157,7 @@ class DiscovererTest :
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
-                val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs, watcher)
+                val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs, watcher, testLocalArtwork(db, fs))
 
                 val jobId = queue.submit(
                     testNewJobRow(
@@ -191,7 +195,16 @@ class DiscovererTest :
                 ),
             )
             val claimed = queue.claimNext(Stage.DISCOVER, "test").shouldNotBeNull()
-            return Discoverer(scanner, libraryDao, mediaLinkDao, queue, LifecyclePublisher(), fs, watcher).run(claimed)
+            return Discoverer(
+                scanner,
+                libraryDao,
+                mediaLinkDao,
+                queue,
+                LifecyclePublisher(),
+                fs,
+                watcher,
+                testLocalArtwork(db, fs),
+            ).run(claimed)
         }
 
         test("removing a library root deletes its records whether or not it is available")
@@ -209,6 +222,25 @@ class DiscovererTest :
                     libraryDao.fetchDirectory(directory.id) shouldBe null
                 }
                 mediaLinkDao.all().shouldHaveSize(0)
+            }
+
+        test("a title loses the pictures that were in a removed library root")
+            .config(timeout = Duration.parse("10s")) {
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+                val folder = fs.getPath("/movies/Movie").createDirectories()
+                folder.resolve("Movie.mkv").writeText("movie")
+                val directory = libraryDao.insertDirectory(null, library.id, "/movies")
+                val movie = TestLibrary(db).addMovie("Movie", hasFile = false)
+                discover(TargetKind.DIRECTORY, directory.id.value)
+                mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(mediaLinkDao.all().single().id, movie, movie))
+                folder.resolve("poster.jpg").writeBytes(testPicture())
+                discover(TargetKind.DIRECTORY, directory.id.value)
+                val store = MetadataImageStore(fs.getPath("/data"), db)
+                store.findAll(movie).shouldHaveSize(1)
+
+                discover(TargetKind.DIRECTORY, directory.id.value, JobPayload.RemoveLibraryRoot.encode())
+                store.findAll(movie).shouldHaveSize(0)
             }
 
         test("copies that take over the titles of a removed library root are processed again")
@@ -346,7 +378,8 @@ class DiscovererTest :
                 val files = listOf("A", "BB", "CCC").map { root.resolve("$it.mkv").apply { writeText(it) } }
                 val scanner = MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, testMediaChangeNotifier())
                 val queue = mockk<JobQueue>(relaxed = true)
-                val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, LifecyclePublisher(), fs, watcher)
+                val discoverer =
+                    Discoverer(scanner, libraryDao, mediaLinkDao, queue, LifecyclePublisher(), fs, watcher, testLocalArtwork(db, fs))
                 val job = ClaimedJob(
                     mockk(relaxed = true) {
                         every { targetKind } returns TargetKind.DIRECTORY

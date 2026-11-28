@@ -22,13 +22,23 @@ import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.SettingsDao
+import anystream.db.TestLibrary
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.library.jobs.SqliteJobDao
+import anystream.library.jobs.TargetKind
+import anystream.library.jobs.testNewJobRow
 import anystream.library.observability.testMediaChangeNotifier
 import anystream.media.scanner.MediaFileScanner
 import anystream.models.Directory
+import anystream.models.LifecycleState
+import anystream.models.MediaLinkId
 import anystream.models.RunCause
+import anystream.models.Stage
+import anystream.models.StreamEncoding
+import anystream.models.StreamEncodingId
+import anystream.models.StreamEncodingType
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -78,6 +88,34 @@ class LibraryMaintenanceTest :
 
         val now = System.currentTimeMillis()
         val later = now + 31.days.inWholeMilliseconds
+
+        test("files that a refresh of an earlier version left behind can be played again") {
+            val titles = TestLibrary(db)
+            val movie = titles.addMovie("movie", hasFile = false)
+
+            suspend fun addMatchedFile(isAnalyzed: Boolean): MediaLinkId {
+                val file = titles.addFile(movie)
+                val stream = StreamEncoding(
+                    id = StreamEncodingId(file.value),
+                    mediaLinkId = file,
+                    codecName = "h264",
+                    type = StreamEncodingType.VIDEO,
+                    default = true,
+                )
+                if (isAnalyzed) mediaLinkDao.insertStreamDetails(listOf(stream))
+                mediaLinkDao.setLifecycleState(file, LifecycleState.MATCHED)
+                return file
+            }
+            val left = addMatchedFile(isAnalyzed = true)
+            val new = addMatchedFile(isAnalyzed = false)
+            val working = addMatchedFile(isAnalyzed = true)
+            SqliteJobDao(db).enqueue(testNewJobRow(Stage.ANALYZE, TargetKind.MEDIA_LINK, working.value, "/movie", nextAttemptAt = 0))
+
+            maintenance.tick(now)
+            mediaLinkDao.getLifecycleState(left) shouldBe LifecycleState.READY
+            mediaLinkDao.getLifecycleState(new) shouldBe LifecycleState.MATCHED
+            mediaLinkDao.getLifecycleState(working) shouldBe LifecycleState.MATCHED
+        }
 
         test("missing files are removed once they are missing for the configured days") {
             val root = scannedRoot()

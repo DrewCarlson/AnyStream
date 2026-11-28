@@ -21,6 +21,7 @@ import anystream.service.stream.INTERRUPTED_EXIT_CODES
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
 import anystream.service.stream.encoding.ToneMapper
+import anystream.service.stream.isFFmpegAvailable
 import anystream.service.stream.probeInBackground
 import anystream.service.stream.runInBackground
 import anystream.util.writeBifFile
@@ -61,13 +62,8 @@ class PreviewGenerator(
     private val ffmpeg: Path,
     private val probe: MediaFileProbe,
 ) {
-    /** Whether ffmpeg can be started, nothing is known about a video otherwise. */
-    suspend fun isAvailable(): Boolean =
-        try {
-            run(listOf(ffmpeg.toString(), "-version")).first == 0
-        } catch (_: IOException) {
-            false
-        }
+    /** Whether ffmpeg and ffprobe can be started, nothing is known about a video otherwise. */
+    suspend fun isAvailable(): Boolean = isFFmpegAvailable(ffmpeg)
 
     /**
      * Write the pictures of [mediaFile] to [target] as a BIF file.
@@ -81,7 +77,7 @@ class PreviewGenerator(
         mediaFile: Path,
         target: Path,
     ) {
-        val info = probe.probeInBackground(mediaFile) ?: throw PreviewException("The file can't be read")
+        val info = probe.probeInBackground(mediaFile, ffmpeg) ?: throw PreviewException("The file can't be read")
         val video = info.video ?: throw PreviewException("The file has no video")
         withContext(IO) {
             val directory = target.resolveSibling("${target.name}.frames")

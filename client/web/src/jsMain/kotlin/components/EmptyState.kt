@@ -42,8 +42,8 @@ data class EmptyAction(
 
 /**
  * Reusable empty-state shell: decorative art, eyebrow, headline, body, and
- * up to two action buttons. Gate any action that requires elevated
- * permissions on the caller side, pass `primary = null` when the user
+ * an action button. Gate any action that requires elevated permissions on
+ * the caller side, pass `primary = null` when the user
  * can't perform it.
  */
 @Composable
@@ -53,7 +53,6 @@ fun EmptyState(
     body: String? = null,
     eyebrow: String? = null,
     primary: EmptyAction? = null,
-    secondary: EmptyAction? = null,
     content: (@Composable () -> Unit)? = null,
 ) {
     Div({ classes("as-empty-state") }) {
@@ -65,23 +64,17 @@ fun EmptyState(
         if (body != null) {
             P({ classes("as-empty-body") }) { Text(body) }
         }
-        if (primary != null || secondary != null) {
-            Div({ classes("as-empty-actions") }) {
-                primary?.let { EmptyActionButton(it, primary = true) }
-                secondary?.let { EmptyActionButton(it, primary = false) }
-            }
+        if (primary != null) {
+            Div({ classes("as-empty-actions") }) { EmptyActionButton(primary) }
         }
         content?.invoke()
     }
 }
 
 @Composable
-private fun EmptyActionButton(
-    action: EmptyAction,
-    primary: Boolean,
-) {
+private fun EmptyActionButton(action: EmptyAction) {
     Button(attrs = {
-        classes(if (primary) "as-empty-primary" else "as-empty-secondary")
+        classes("as-empty-primary")
         action.onClick?.let { handler -> onClick { handler() } }
     }) {
         if (action.icon != null) {

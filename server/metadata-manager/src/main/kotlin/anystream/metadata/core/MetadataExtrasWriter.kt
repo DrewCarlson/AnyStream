@@ -36,6 +36,7 @@ import anystream.models.MetadataId
 import anystream.models.RemoteId
 import anystream.models.TagId
 import anystream.models.TagType
+import anystream.models.api.MediaField
 import anystream.util.ObjectId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -73,36 +74,48 @@ internal class MetadataExtrasWriter(
     suspend fun replace(
         metadataId: MetadataId,
         record: ProviderRecord.Movie,
-    ) = transaction { tx ->
-        tx
-            .update(METADATA)
-            .set(METADATA.ORIGINAL_TITLE, record.originalTitle?.ifBlank { null })
-            .set(METADATA.TAGLINE, record.tagline?.ifBlank { null })
-            .set(METADATA.TRAILER_ID, record.validTrailerId)
-            .where(METADATA.ID.eq(metadataId))
-            .execute()
-        tx.replaceGenres(metadataId, record.genres)
-        tx.replaceCompanies(metadataId, record.companies)
-        tx.replaceRatings(metadataId, record.ratings)
-        tx.replaceRecommendations(metadataId, record.recommendations)
-        tx.replaceCollection(record.remoteId, record.collection)
+        locked: Set<MediaField>,
+    ) {
+        val originalTitle = record.originalTitle?.ifBlank { null }
+        val tagline = record.tagline?.ifBlank { null }
+        db.updateProviderValues(metadataId, locked, mapOf(MediaField.ORIGINAL_TITLE to originalTitle, MediaField.TAGLINE to tagline))
+        transaction { tx ->
+            tx
+                .update(METADATA)
+                .set(METADATA.TRAILER_ID, record.validTrailerId)
+                .apply {
+                    if (MediaField.ORIGINAL_TITLE !in locked) set(METADATA.ORIGINAL_TITLE, originalTitle)
+                    if (MediaField.TAGLINE !in locked) set(METADATA.TAGLINE, tagline)
+                }.where(METADATA.ID.eq(metadataId))
+                .execute()
+            tx.replaceGenres(metadataId, record.genres)
+            tx.replaceCompanies(metadataId, record.companies)
+            tx.replaceRatings(metadataId, record.ratings)
+            tx.replaceRecommendations(metadataId, record.recommendations)
+            tx.replaceCollection(record.remoteId, record.collection)
+        }
     }
 
     suspend fun replace(
         metadataId: MetadataId,
         record: ProviderRecord.TvShow,
-    ) = transaction { tx ->
-        tx
-            .update(METADATA)
-            .set(METADATA.ORIGINAL_TITLE, record.originalTitle?.ifBlank { null })
-            .set(METADATA.TRAILER_ID, record.validTrailerId)
-            .set(METADATA.SHOW_STATUS, parseShowStatus(record.status))
-            .set(METADATA.NETWORK, record.networks.firstOrNull(String::isNotBlank))
-            .where(METADATA.ID.eq(metadataId))
-            .execute()
-        tx.replaceGenres(metadataId, record.genres)
-        tx.replaceRatings(metadataId, record.ratings)
-        tx.replaceRecommendations(metadataId, record.recommendations)
+        locked: Set<MediaField>,
+    ) {
+        val originalTitle = record.originalTitle?.ifBlank { null }
+        db.updateProviderValues(metadataId, locked, mapOf(MediaField.ORIGINAL_TITLE to originalTitle))
+        transaction { tx ->
+            tx
+                .update(METADATA)
+                .set(METADATA.TRAILER_ID, record.validTrailerId)
+                .set(METADATA.SHOW_STATUS, parseShowStatus(record.status))
+                .set(METADATA.NETWORK, record.networks.firstOrNull(String::isNotBlank))
+                .apply { if (MediaField.ORIGINAL_TITLE !in locked) set(METADATA.ORIGINAL_TITLE, originalTitle) }
+                .where(METADATA.ID.eq(metadataId))
+                .execute()
+            tx.replaceGenres(metadataId, record.genres)
+            tx.replaceRatings(metadataId, record.ratings)
+            tx.replaceRecommendations(metadataId, record.recommendations)
+        }
     }
 
     private suspend fun transaction(block: (DSLContext) -> Unit) =

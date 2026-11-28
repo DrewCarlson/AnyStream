@@ -107,6 +107,9 @@ Numbers without a season can mean different episodes. When a show has several se
 before or after the date in the name, the file is matched but also listed as a match that may be wrong, so that you can
 keep it or choose another one. Files in folders like `Extras` or `Trailers` that only have a number are not matched.
 
+When the metadata of a show doesn't have an episode yet, its file is listed as well. It is matched by itself once a refresh
+of the show finds the episode.
+
 Files that an older version of AnyStream could not match are tried again with "Retry processing" on their page in the
 activity of the web client.
 
@@ -197,6 +200,36 @@ part of the address, so a filtered library can be bookmarked and shared.
 
 The search finds titles by their name or original name, episodes, and people. The page of a person lists everything they
 took part in. Only titles with a file on the server are found.
+
+## Editing Titles
+
+Users who manage libraries can correct the details of movies, shows, seasons and episodes in the web client: open the
+title and select **More > Edit details**. What you enter stays when the metadata is updated, all other details
+still get the newest values of the metadata provider. "Undo edit" gives a single detail back to the provider. An empty field
+stays empty.
+
+- **Sort title** is the name that a title is sorted by, for example `Alien 2` for "Aliens".
+- **Content rating** also decides who can see the title, see [Limiting Users](#limiting-users).
+- Files are still recognized by the original title when you rename them.
+
+**More > Change artwork** shows the pictures that the metadata provider has for the title, to choose another poster or
+background, and accepts your own pictures. They can be JPEG, PNG or WebP files with up to 20 MB, 12000 pixels on
+each side and 40 megapixels. "Automatic" goes back to the picture that the title has without your choice. The web client shows a
+change at once, the apps show it a little later, at the latest when they are started again after 10 minutes. The browser loads
+the pictures that aren't on the server yet from the metadata provider.
+
+### Artwork Files
+
+A picture next to the files of a title is used instead of the one of the metadata provider, unless you chose another one:
+
+      /../Movies/Primer (2004)/poster.jpg
+      /../Movies/Primer (2004)/fanart.jpg
+      /../TV/Noir (2001)/poster.jpg
+      /../TV/Noir (2001)/Season 01/poster.jpg
+
+`poster` is the poster and `fanart` the background, as `.jpg`, `.jpeg`, `.png` or `.webp`. The folder must belong to one
+movie, show or season only. AnyStream copies these pictures when it scans the folder, and forgets them when the file is
+deleted or the movie or show is moved to another folder.
 
 ## Watched State
 

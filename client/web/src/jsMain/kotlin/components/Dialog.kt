@@ -18,12 +18,14 @@
 package anystream.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.browser.document
+import org.jetbrains.compose.web.dom.AttrBuilderContext
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.ElementBuilder
 import org.jetbrains.compose.web.dom.H2
@@ -34,15 +36,36 @@ import org.w3c.dom.HTMLElement
 
 private val dialogBuilder = ElementBuilder.createBuilder<HTMLElement>("dialog")
 
-/** Keeps the keyboard inside until it is closed, also with Escape or a click next to it. The browser does most of it. */
 @Composable
 fun Dialog(
     title: String,
     onClose: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    DialogFrame(title, onClose) {
+        Div({ classes("as-dialog-content") }) {
+            H2 { Text(title) }
+            content()
+        }
+    }
+}
+
+/** Keeps the keyboard inside until it is closed, also with Escape or a click next to it. The browser does most of it. */
+@Composable
+fun DialogFrame(
+    title: String,
+    onClose: () -> Unit,
+    attrs: AttrBuilderContext<HTMLElement> = {},
+    content: @Composable () -> Unit,
+) {
+    val toaster = LocalToaster.current
     val currentOnClose by rememberUpdatedState(onClose)
     var isPressedOutside by remember { mutableStateOf(false) }
+    val id = remember { Any() }
+    DisposableEffect(toaster) {
+        toaster.dialogs += id
+        onDispose { toaster.dialogs -= id }
+    }
     TagElement(
         elementBuilder = dialogBuilder,
         applyAttrs = {
@@ -60,12 +83,11 @@ fun Dialog(
                 element.asDynamic().showModal()
                 onDispose { opener?.takeIf { it.isConnected }?.focus() }
             }
+            attrs()
         },
     ) {
-        Div({ classes("as-dialog-content") }) {
-            H2 { Text(title) }
-            content()
-        }
+        content()
+        if (toaster.dialogs.lastOrNull() === id) ToastStack(toaster)
     }
 }
 

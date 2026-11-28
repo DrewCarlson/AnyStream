@@ -59,6 +59,8 @@ internal fun MediaHero(
     onWatchlistChange: (Boolean) -> Unit,
     onAddToPlaylist: () -> Unit,
     options: List<MenuOptionModel>,
+    onEditDetails: () -> Unit,
+    onEditArtwork: () -> Unit,
     shareUrl: String?,
     onFiles: () -> Unit,
 ) {
@@ -152,7 +154,7 @@ internal fun MediaHero(
                             Span { Text("Open in the app") }
                         }
                     }
-                    if (options.isNotEmpty()) MediaMenu(details, play, options, onFiles)
+                    if (options.isNotEmpty()) MediaMenu(details, play, options, onEditDetails, onEditArtwork, onFiles)
                 }
                 val remaining = play?.remaining
                 if (play?.progress != null && remaining != null) {
@@ -226,6 +228,8 @@ private fun MediaMenu(
     details: MediaDetails,
     play: PlayModel?,
     options: List<MenuOptionModel>,
+    onEditDetails: () -> Unit,
+    onEditArtwork: () -> Unit,
     onFiles: () -> Unit,
 ) {
     val router = Router.current
@@ -244,7 +248,10 @@ private fun MediaMenu(
             anchor?.let { element ->
                 menu.openFrom(
                     element,
-                    options.map { option ->
+                    listOf(
+                        ContextMenuItem.action("Edit details", icon = "bi-pencil", onClick = onEditDetails),
+                        ContextMenuItem.action("Change artwork", icon = "bi-image", onClick = onEditArtwork),
+                    ) + options.map { option ->
                         if (option.label == "Fix Match") {
                             ContextMenuItem.action("Fix match", icon = "bi-search", onClick = {
                                 if (details.response is MovieResponse || details.response is EpisodeResponse) {
@@ -351,14 +358,17 @@ internal fun MediaArtwork(
             if (type != "backdrop") MediaIcon("film")
         }
     } else {
-        Img(url, description) {
-            if (type != "backdrop") attr("loading", "lazy")
-            ref { element ->
-                element.onerror = { _, _, _, _, _ ->
-                    failed = true
-                    null
+        // The handler belongs to one address.
+        key(url) {
+            Img(url, description) {
+                if (type != "backdrop") attr("loading", "lazy")
+                ref { element ->
+                    element.onerror = { _, _, _, _, _ ->
+                        failed = true
+                        null
+                    }
+                    onDispose { element.onerror = null }
                 }
-                onDispose { element.onerror = null }
             }
         }
     }

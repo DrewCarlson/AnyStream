@@ -139,10 +139,10 @@ class StreamService(
         permissions: Set<Permission>,
     ): Boolean = queries.fetchMediaLink(state.mediaLinkId, queries.fetchAccess(state.userId, permissions)) != null
 
-    /** End what the user plays but can no longer see, after their access was changed. */
-    suspend fun endForbiddenSessions(userId: UserId) {
+    /** End what the user, or anyone, plays but can no longer see, after their access or a title was changed. */
+    suspend fun endForbiddenSessions(userId: UserId? = null) {
         activeSessions()
-            .filter { it.state.userId == userId && !canPlay(it.state, it.permissions) }
+            .filter { (userId == null || it.state.userId == userId) && !canPlay(it.state, it.permissions) }
             .forEach { finishSession(it, deleteOutput = true) }
     }
 

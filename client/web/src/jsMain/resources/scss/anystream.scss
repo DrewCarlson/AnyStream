@@ -316,21 +316,8 @@ html, body, #root, #main-panel {
 }
 
 // ── Modal shell ──────────────────────────────────────────────────
-.as-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1050;
-  background: rgba(4, 5, 8, 0.74);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30px;
-}
-
 .as-modal {
-  width: 100%;
+  width: calc(100% - 32px);
   max-height: 90%;
   background: #121418;
   border-radius: 16px;
@@ -874,8 +861,7 @@ html, body, #root, #main-panel {
   justify-content: center;
 }
 
-.as-empty-primary,
-.as-empty-secondary {
+.as-empty-primary {
   display: inline-flex;
   align-items: center;
   padding: 12px 20px;
@@ -894,14 +880,6 @@ html, body, #root, #main-panel {
   box-shadow: 0 8px 24px -8px color-mix(in oklab, $primary 60%, transparent);
 
   &:hover { background: darken($primary, 5%); }
-}
-
-.as-empty-secondary {
-  background: rgba(255, 255, 255, 0.04);
-  color: #fff;
-  border-color: var(--bs-border-color);
-
-  &:hover { background: rgba(255, 255, 255, 0.08); }
 }
 
 // Decorative art
@@ -1060,54 +1038,6 @@ html, body, #root, #main-panel {
   font-size: 13px;
   color: rgba(255, 255, 255, 0.72);
   line-height: 1.5;
-}
-
-// Requests how-it-works panel
-.as-empty-howto {
-  margin-top: 34px;
-  padding: 18px;
-  max-width: 440px;
-  width: 100%;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid var(--bs-border-color);
-  text-align: left;
-}
-
-.as-empty-howto-eyebrow {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 1.2px;
-  color: rgba(255, 255, 255, 0.55);
-  text-transform: uppercase;
-  margin-bottom: 12px;
-}
-
-.as-empty-howto-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.as-empty-howto-step {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.as-empty-howto-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--bs-border-color);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: rgba(255, 255, 255, 0.72);
-  flex-shrink: 0;
-
-  i { font-size: 13px; }
 }
 
 // ── Shimmer (skeleton loading) ──────────────────────────────────
@@ -1396,7 +1326,7 @@ html, body, #root, #main-panel {
   line-height: 1.5;
 }
 
-.as-search-request-btn {
+.as-search-retry {
   margin-top: 14px;
   padding: 8px 14px;
   border-radius: 8px;
@@ -1408,8 +1338,6 @@ html, body, #root, #main-panel {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-
-  i { font-size: 12px; }
 
   &:hover {
     background: color-mix(in oklab, $primary 24%, transparent);
@@ -1535,40 +1463,6 @@ html, body, #root, #main-panel {
   text-align: center;
 }
 
-.as-search-request {
-  padding: 22px;
-  border-radius: 14px;
-  border: 1px dashed var(--bs-border-color);
-  display: flex;
-  align-items: center;
-  gap: 18px;
-}
-
-.as-search-request-icon {
-  width: 42px;
-  height: 42px;
-  border-radius: 10px;
-  background: color-mix(in oklab, $primary 18%, transparent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: $primary;
-  flex-shrink: 0;
-
-  i { font-size: 22px; }
-}
-
-.as-search-request-title {
-  font-weight: 600;
-  color: #fff;
-}
-
-.as-search-request-body {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.55);
-  margin-top: 2px;
-}
-
 .as-search-no-matches {
   text-align: center;
   padding: 60px 20px;
@@ -1583,6 +1477,7 @@ html, body, #root, #main-panel {
 .as-search-no-matches-body {
   color: rgba(255, 255, 255, 0.55);
   margin-bottom: 22px;
+  overflow-wrap: anywhere;
 }
 
 // ── Auth layout ──────────────────────────────────────────────────

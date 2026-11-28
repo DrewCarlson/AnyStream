@@ -65,11 +65,6 @@ class MediaRoutes(
                         delete("/progress") { removeFromWatching() }
                     }
                 }
-
-                withAnyPermission(Permission.ManageCollection) {
-                    route("/{metadataId}") {
-                    }
-                }
             }
         }
     }

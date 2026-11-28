@@ -20,7 +20,6 @@ package anystream.screens
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.components.ContextMenuItem
-import anystream.components.EmptyAction
 import anystream.components.EmptyState
 import anystream.components.EmptyStateKind
 import anystream.components.FullSizeCenteredLoader
@@ -29,7 +28,6 @@ import anystream.libs.*
 import anystream.models.Permission
 import anystream.models.api.ServerStats
 import anystream.util.ExternalClickMask
-import app.softwork.routingcompose.Router
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.mapLatest
@@ -94,40 +92,22 @@ fun DownloadsScreen() {
 
 @Composable
 private fun RequestsHeader() {
-    Div({
-        classes("d-flex", "align-items-baseline", "justify-content-between", "flex-wrap")
-        style {
-            marginBottom(28.px)
-            property("gap", "16px")
-        }
-    }) {
-        Div {
-            H1({
-                style {
-                    margin(0.px)
-                    fontSize(44.px)
-                    letterSpacing((-1.1).px)
-                    fontWeight(700)
-                }
-            }) { Text("Requests") }
-            Div({
-                style {
-                    opacity(0.55)
-                    fontSize(13.px)
-                    marginTop(4.px)
-                }
-            }) { Text("Missing media your server is tracking down.") }
-        }
-        // TODO: wire up once a "request new media" backend exists.
-        Button(attrs = {
-            classes("as-btn-primary", "d-inline-flex", "align-items-center")
-            attr("disabled", "true")
-            attr("title", "Requesting new media is not available yet")
-            style { property("gap", "8px") }
-        }) {
-            I({ classes("bi", "bi-plus-lg") })
-            Text("New request")
-        }
+    Div({ style { marginBottom(28.px) } }) {
+        H1({
+            style {
+                margin(0.px)
+                fontSize(44.px)
+                letterSpacing((-1.1).px)
+                fontWeight(700)
+            }
+        }) { Text("Requests") }
+        Div({
+            style {
+                opacity(0.55)
+                fontSize(13.px)
+                marginTop(4.px)
+            }
+        }) { Text("What the torrent client of your server downloads.") }
     }
 }
 
@@ -342,7 +322,6 @@ private fun RequestRow(
                 }
             }
             Div({ classes("as-requests-row-meta") }) {
-                MetaChip("Requested by —")
                 MetaChip(formatBytes(torrent.size))
                 if (torrent.dlspeed > 0) MetaChip(formatBytesPerSecond(torrent.dlspeed))
                 if (isDownloading && torrent.eta > 0) MetaChip("${formatEta(torrent.eta)} left")
@@ -406,43 +385,11 @@ private fun MetaChip(text: String) {
 
 @Composable
 private fun RequestsEmpty() {
-    val router = Router.current
     EmptyState(
         kind = EmptyStateKind.REQUESTS,
         title = "Nothing in the queue.",
-        body = "Ask AnyStream to find a movie or show that isn't in your library yet. " +
-            "When it's ready we'll download it and drop you a notification.",
-        primary = EmptyAction(
-            label = "Search to request",
-            icon = "bi-search",
-            onClick = { router.navigate("/search") },
-        ),
-    ) {
-        Div({ classes("as-empty-howto") }) {
-            Div({ classes("as-empty-howto-eyebrow") }) { Text("How it works") }
-            Div({ classes("as-empty-howto-list") }) {
-                HowToStep("bi-search", "Search or type a title.")
-                HowToStep("bi-cloud-arrow-down", "AnyStream fetches it in the background.")
-                HowToStep("bi-bell", "We notify you when it's ready to watch.")
-            }
-        }
-    }
-}
-
-@Composable
-private fun HowToStep(
-    icon: String,
-    text: String,
-) {
-    Div({ classes("as-empty-howto-step") }) {
-        Div({ classes("as-empty-howto-icon") }) { I({ classes("bi", icon) }) }
-        Div({
-            style {
-                fontSize(13.px)
-                opacity(0.85)
-            }
-        }) { Text(text) }
-    }
+        body = "Downloads that are added to the torrent client of your server appear here.",
+    )
 }
 
 private enum class RequestGroup { ACTIVE, QUEUED, COMPLETE, OTHER }

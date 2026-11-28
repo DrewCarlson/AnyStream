@@ -1,0 +1,92 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.client.api
+
+import anystream.models.ImageType
+import anystream.models.MetadataId
+import anystream.models.api.ChooseImageBody
+import anystream.models.api.ImageOption
+import anystream.models.api.ImageOptionsResponse
+import anystream.models.api.MediaEditBody
+import anystream.models.api.MediaEditResponse
+import anystream.models.api.MediaField
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.patch
+import io.ktor.client.request.post
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+
+/** What users with the permission to manage the collection can change about a title. */
+class MediaEditApiClient(
+    private val core: AnyStreamApiCore,
+) {
+    suspend fun find(id: MetadataId): MediaEditResponse = core.http.get("/api/media/$id/edit").bodyOrThrow()
+
+    /** Enters the values of [changes], or gives a field back to the provider when it is null. */
+    suspend fun edit(
+        id: MetadataId,
+        changes: Map<MediaField, String?>,
+    ) {
+        core.http
+            .patch("/api/media/$id/edit") {
+                contentType(ContentType.Application.Json)
+                setBody(MediaEditBody(changes))
+            }.orThrow()
+    }
+
+    suspend fun findImages(id: MetadataId): ImageOptionsResponse = core.http.get("/api/media/$id/images").bodyOrThrow()
+
+    suspend fun chooseImage(
+        id: MetadataId,
+        option: ImageOption,
+    ) {
+        core.http
+            .put(imagePath(id, option.type)) {
+                contentType(ContentType.Application.Json)
+                setBody(ChooseImageBody(id = option.id, url = option.url.takeIf { option.id == null }))
+            }.orThrow()
+    }
+
+    suspend fun uploadImage(
+        id: MetadataId,
+        type: ImageType,
+        bytes: ByteArray,
+    ) {
+        core.http
+            .post(imagePath(id, type)) {
+                contentType(ContentType.Application.OctetStream)
+                setBody(bytes)
+            }.orThrow()
+    }
+
+    /** Shows the picture again that the title has when nobody chooses one. */
+    suspend fun resetImage(
+        id: MetadataId,
+        type: ImageType,
+    ) {
+        core.http.delete(imagePath(id, type)).orThrow()
+    }
+
+    private fun imagePath(
+        id: MetadataId,
+        type: ImageType,
+    ) = "/api/media/$id/images/${type.name.lowercase()}"
+}

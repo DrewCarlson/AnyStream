@@ -41,9 +41,11 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import java.awt.Color
 import java.awt.image.BufferedImage
+import java.io.IOException
 import java.nio.file.Path
 import javax.imageio.ImageIO
 import kotlin.io.path.createDirectories
+import kotlin.io.path.createSymbolicLinkPointingTo
 import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
@@ -130,6 +132,22 @@ class PreviewGeneratorTest :
             val missing = PreviewGenerator(dir.resolve("ffmpeg"), MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) })
             missing.isAvailable() shouldBe false
             generator.isAvailable() shouldBe true
+        }
+
+        test("a missing ffprobe is no problem of the file") {
+            val alone = dir
+                .resolve("alone")
+                .createDirectories()
+                .resolve("ffmpeg")
+                .createSymbolicLinkPointingTo(FFMPEG_DIR.resolve("ffmpeg"))
+            val incomplete = PreviewGenerator(alone, MediaFileProbe { FFprobe.atPath(alone.parent) })
+            incomplete.isAvailable() shouldBe false
+            shouldThrow<IOException> {
+                incomplete.generate(
+                    createVideo("unprobed.mkv", "testsrc2=d=12"),
+                    alone.resolveSibling("index.bif"),
+                )
+            }
         }
 
         test("an ffmpeg that is ended from outside is no problem of the file") {

@@ -44,7 +44,7 @@ class V31MigrationTest :
                     .dataSource(dataSource)
                     .target(target)
                     .load()
-            flyway("27").migrate()
+            flyway("30").migrate()
             val db = DSL.using(dataSource, SQLDialect.SQLITE)
             listOf("user", "other").forEach {
                 db.execute(

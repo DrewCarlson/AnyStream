@@ -31,6 +31,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
 import wire.client.WireApiClient
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readText
@@ -67,6 +68,8 @@ object WireFixtures {
         Fixture("search-tv-Pitt", "/search?query=The%20Pitt&filter=TV&offset=0&limit=20"),
         Fixture("search-tv-empty", "/search?query=$EMPTY_TV_QUERY&filter=TV&offset=0&limit=20"),
     )
+
+    private val contents = ConcurrentHashMap<String, String>()
 
     init {
         if (RECORD_MODE) refreshAll()
@@ -125,7 +128,10 @@ object WireFixtures {
 
     private fun mockEngine(): MockEngine = MockEngine(wireRequestHandler())
 
-    private fun loadJson(name: String): String {
+    /** Every test server has its own handler, copies of the large files would fill the memory. */
+    private fun loadJson(name: String): String = contents.computeIfAbsent(name, ::readJson)
+
+    private fun readJson(name: String): String {
         WireFixtures::class.java.getResourceAsStream("/wire/$name.json")?.use { stream ->
             return stream.bufferedReader().readText()
         }

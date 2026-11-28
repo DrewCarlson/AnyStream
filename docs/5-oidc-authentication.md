@@ -77,7 +77,7 @@ standard username/password login.
   Linked accounts get the permissions of their groups when they log in with the provider, and the stored ones when they
   log in with their password. Once an administrator saved them in AnyStream, these are used for both.
 
-New users get their provider's username (determined by `username_fields`), which must have 4 to 12 characters.
+New users get their provider's username (determined by `username_fields`), which must have 4 to 64 characters.
 
 ## Managing Users
 

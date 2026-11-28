@@ -18,7 +18,9 @@
 package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
+import anystream.db.tables.records.MetadataImageRecord
 import anystream.db.tables.references.METADATA_IMAGE
+import anystream.db.util.isWithinPath
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
 import anystream.metadata.core.api.ProviderId
@@ -30,15 +32,45 @@ import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.security.MessageDigest
 import kotlin.io.path.createParentDirectories
+import kotlin.io.path.deleteIfExists
 import kotlin.io.path.exists
 import kotlin.io.path.fileSize
 import kotlin.io.path.writeBytes
+
+/** Pictures that a user uploaded, or chose from those of a provider. They are only shown while they are chosen. */
+val USER_IMAGE = ProviderId("user")
+
+/** Pictures that are only next to the files. Those with a [StoredImage.localPath] are shown instead of others of a provider. */
+val LOCAL_IMAGE = ProviderId("local")
+
+class StoredImage(
+    val metadataId: MetadataId,
+    /** Of its content. */
+    val hash: String,
+    val type: ImageType,
+    val source: ProviderId,
+    val sourceUrl: String?,
+    /** The file next to the media with the same picture, also when a provider has it. */
+    val localPath: String?,
+    val localReadAt: Long?,
+    val path: Path,
+    val mimeType: String,
+    val width: Int?,
+    val height: Int?,
+    val bytes: Long?,
+    val fetchedAt: Long,
+    /** By a user. */
+    val isSelected: Boolean,
+)
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -49,57 +81,73 @@ class MetadataImageStore(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
+    /** A picture must not be deleted while the same one is saved or chosen. */
+    private val fileMutex = Mutex()
+
+    /** @param sourceUrl the path of the file for a [LOCAL_IMAGE]. */
     suspend fun save(
         metadataId: MetadataId,
         imageType: ImageType,
         bytes: ProviderImageBytes,
         source: ProviderId,
         sourceUrl: String?,
-    ): WorkerOutcome<Path> {
-        return try {
-            val hash = sha256Hex(bytes.bytes)
-            val ext = extensionFor(bytes.mimeType)
-            val path = withContext(Dispatchers.IO) {
-                pathFor(metadataId, imageType, hash, ext).also { p ->
-                    p.createParentDirectories()
-                    if (!p.exists() || p.fileSize() != bytes.bytes.size.toLong()) {
-                        p.writeBytes(bytes.bytes)
+    ): WorkerOutcome<Path> =
+        fileMutex.withLock {
+            try {
+                val hash = sha256Hex(bytes.bytes)
+                val ext = extensionFor(bytes.mimeType)
+                val path = withContext(Dispatchers.IO) {
+                    pathFor(metadataId, imageType, hash, ext).also { p ->
+                        p.createParentDirectories()
+                        if (!p.exists() || p.fileSize() != bytes.bytes.size.toLong()) {
+                            p.writeBytes(bytes.bytes)
+                        }
                     }
                 }
+                val now = System.currentTimeMillis()
+                // Having the same picture in another way doesn't take it away from its provider.
+                val isProvided = source != LOCAL_IMAGE && source != USER_IMAGE
+                val isNewSource = if (isProvided) {
+                    METADATA_IMAGE.SOURCE.`in`(USER_IMAGE.value, LOCAL_IMAGE.value)
+                } else {
+                    DSL.falseCondition()
+                }
+                val localPath = sourceUrl.takeIf { source == LOCAL_IMAGE }
+                val remoteUrl = sourceUrl.takeIf { source != LOCAL_IMAGE }
+                val localReadAt = localPath?.let { now }
+                db
+                    .insertInto(METADATA_IMAGE)
+                    .set(METADATA_IMAGE.METADATA_ID, metadataId)
+                    .set(METADATA_IMAGE.IMAGE_TYPE, imageType.name)
+                    .set(METADATA_IMAGE.CONTENT_HASH, hash)
+                    .set(METADATA_IMAGE.SOURCE, source.value)
+                    .set(METADATA_IMAGE.SOURCE_URL, remoteUrl)
+                    .set(METADATA_IMAGE.WIDTH, bytes.width)
+                    .set(METADATA_IMAGE.HEIGHT, bytes.height)
+                    .set(METADATA_IMAGE.BYTES, bytes.bytes.size.toLong())
+                    .set(METADATA_IMAGE.MIME_TYPE, bytes.mimeType)
+                    .set(METADATA_IMAGE.FETCHED_AT, now)
+                    .set(METADATA_IMAGE.LOCAL_PATH, localPath)
+                    .set(METADATA_IMAGE.LOCAL_READ_AT, localReadAt)
+                    .onConflict(METADATA_IMAGE.METADATA_ID, METADATA_IMAGE.IMAGE_TYPE, METADATA_IMAGE.CONTENT_HASH)
+                    .doUpdate()
+                    // The newest image of a provider is the one that is shown.
+                    .set(METADATA_IMAGE.FETCHED_AT, if (isProvided) DSL.value(now) else METADATA_IMAGE.FETCHED_AT)
+                    .set(METADATA_IMAGE.SOURCE, DSL.`when`(isNewSource, source.value).otherwise(METADATA_IMAGE.SOURCE))
+                    .set(METADATA_IMAGE.SOURCE_URL, DSL.`when`(isNewSource, remoteUrl).otherwise(METADATA_IMAGE.SOURCE_URL))
+                    .set(METADATA_IMAGE.LOCAL_PATH, DSL.coalesce(DSL.value(localPath), METADATA_IMAGE.LOCAL_PATH))
+                    .set(METADATA_IMAGE.LOCAL_READ_AT, DSL.coalesce(DSL.value(localReadAt), METADATA_IMAGE.LOCAL_READ_AT))
+                    .executeAsync()
+                    .await()
+                WorkerOutcome.Success(path)
+            } catch (e: Throwable) {
+                logger.warn("Failed to persist image for {} type={}", metadataId, imageType, e)
+                WorkerOutcome.Failure.IoFailure(cause = e)
             }
-            val now = System.currentTimeMillis()
-            db
-                .insertInto(METADATA_IMAGE)
-                .set(METADATA_IMAGE.METADATA_ID, metadataId)
-                .set(METADATA_IMAGE.IMAGE_TYPE, imageType.name)
-                .set(METADATA_IMAGE.CONTENT_HASH, hash)
-                .set(METADATA_IMAGE.SOURCE, source.value)
-                .set(METADATA_IMAGE.SOURCE_URL, sourceUrl)
-                .set(METADATA_IMAGE.WIDTH, bytes.width)
-                .set(METADATA_IMAGE.HEIGHT, bytes.height)
-                .set(METADATA_IMAGE.BYTES, bytes.bytes.size.toLong())
-                .set(METADATA_IMAGE.MIME_TYPE, bytes.mimeType)
-                .set(METADATA_IMAGE.FETCHED_AT, now)
-                .onConflict(METADATA_IMAGE.METADATA_ID, METADATA_IMAGE.IMAGE_TYPE, METADATA_IMAGE.CONTENT_HASH)
-                .doUpdate()
-                // The newest image is the one that is shown.
-                .set(METADATA_IMAGE.FETCHED_AT, now)
-                .executeAsync()
-                .await()
-            WorkerOutcome.Success(path)
-        } catch (e: Throwable) {
-            logger.warn("Failed to persist image for {} type={}", metadataId, imageType, e)
-            WorkerOutcome.Failure.IoFailure(cause = e)
         }
-    }
-
-    suspend fun exists(
-        metadataId: MetadataId,
-        imageType: ImageType,
-    ): Boolean = existingTypes(listOf(metadataId)).getOrDefault(metadataId, emptySet()).contains(imageType)
 
     /**
-     * Bulk variant of [exists]. Returns the set of [ImageType]s already on
+     * Returns the set of [ImageType]s of a provider that are already on
      * disk for each metadata id, in one query. The refresher uses this to
      * skip queueing redundant fetches for hundreds of records without paying
      * one round-trip per record.
@@ -109,8 +157,10 @@ class MetadataImageStore(
         val rows = db
             .select(METADATA_IMAGE.METADATA_ID, METADATA_IMAGE.IMAGE_TYPE)
             .from(METADATA_IMAGE)
-            .where(METADATA_IMAGE.METADATA_ID.`in`(metadataIds))
-            .fetchAsync()
+            .where(
+                METADATA_IMAGE.METADATA_ID.`in`(metadataIds),
+                METADATA_IMAGE.SOURCE.notIn(USER_IMAGE.value, LOCAL_IMAGE.value),
+            ).fetchAsync()
             .await()
         val out = HashMap<MetadataId, MutableSet<ImageType>>(metadataIds.size)
         for (row in rows) {
@@ -121,24 +171,110 @@ class MetadataImageStore(
         return out
     }
 
+    /** The picture that is shown, or the one with the [hash]. */
     suspend fun get(
         metadataId: MetadataId,
         imageType: ImageType,
-    ): Path? {
-        val record = db
-            .select(METADATA_IMAGE.CONTENT_HASH, METADATA_IMAGE.MIME_TYPE)
-            .from(METADATA_IMAGE)
-            .where(METADATA_IMAGE.METADATA_ID.eq(metadataId))
-            .and(METADATA_IMAGE.IMAGE_TYPE.eq(imageType.name))
-            .orderBy(METADATA_IMAGE.FETCHED_AT.desc())
-            .limit(1)
+        hash: String? = null,
+    ): StoredImage? {
+        // Files can be missing after a backup of the database was restored.
+        val images = findAll(metadataId, imageType).filter { it.path.exists() }
+        return if (hash == null) images.shown(imageType) else images.firstOrNull { it.hash == hash }
+    }
+
+    /** The pictures of a title, the newest first. */
+    suspend fun findAll(
+        metadataId: MetadataId,
+        imageType: ImageType? = null,
+    ): List<StoredImage> =
+        db
+            .selectFrom(METADATA_IMAGE)
+            .where(
+                METADATA_IMAGE.METADATA_ID.eq(metadataId),
+                imageType?.let { METADATA_IMAGE.IMAGE_TYPE.eq(it.name) } ?: DSL.noCondition(),
+            ).orderBy(METADATA_IMAGE.FETCHED_AT.desc())
             .fetchAsync()
             .await()
-            .firstOrNull() ?: return null
-        val hash = record.getValue(METADATA_IMAGE.CONTENT_HASH) ?: return null
-        val mime = record.getValue(METADATA_IMAGE.MIME_TYPE) ?: "application/octet-stream"
-        val candidate = pathFor(metadataId, imageType, hash, extensionFor(mime))
-        return candidate.takeIf { it.exists() }
+            .mapNotNull { it.toStoredImage() }
+
+    /** Shows the picture with the [hash], or the default when it is null. False when there is no such picture. */
+    suspend fun select(
+        metadataId: MetadataId,
+        imageType: ImageType,
+        hash: String?,
+    ): Boolean =
+        fileMutex.withLock {
+            if (hash != null && get(metadataId, imageType, hash) == null) return false
+            db
+                .update(METADATA_IMAGE)
+                .set(METADATA_IMAGE.SELECTED, if (hash == null) DSL.falseCondition() else METADATA_IMAGE.CONTENT_HASH.eq(hash))
+                .where(METADATA_IMAGE.METADATA_ID.eq(metadataId), METADATA_IMAGE.IMAGE_TYPE.eq(imageType.name))
+                .executeAsync()
+                .await()
+            true
+        }
+
+    /** The pictures that are next to files in [folder] or below it. */
+    suspend fun findLocal(folder: String): List<StoredImage> =
+        db
+            .selectFrom(METADATA_IMAGE)
+            .where(METADATA_IMAGE.LOCAL_PATH.isWithinPath(folder))
+            .fetchAsync()
+            .await()
+            .mapNotNull { it.toStoredImage() }
+
+    /** Forgets that [image] is next to the files. One that a provider has or a user chose stays. */
+    suspend fun removeLocal(image: StoredImage) =
+        fileMutex.withLock {
+            val isImage = listOf(
+                METADATA_IMAGE.METADATA_ID.eq(image.metadataId),
+                METADATA_IMAGE.IMAGE_TYPE.eq(image.type.name),
+                METADATA_IMAGE.CONTENT_HASH.eq(image.hash),
+            )
+            val deleted = db
+                .deleteFrom(METADATA_IMAGE)
+                .where(isImage)
+                .and(METADATA_IMAGE.SOURCE.eq(LOCAL_IMAGE.value))
+                .and(METADATA_IMAGE.SELECTED.isFalse)
+                .executeAsync()
+                .await()
+            if (deleted > 0) {
+                withContext(Dispatchers.IO) { image.path.deleteIfExists() }
+            } else {
+                db
+                    .update(METADATA_IMAGE)
+                    .set(
+                        METADATA_IMAGE.SOURCE,
+                        DSL.`when`(METADATA_IMAGE.SOURCE.eq(LOCAL_IMAGE.value), USER_IMAGE.value).otherwise(METADATA_IMAGE.SOURCE),
+                    ).setNull(METADATA_IMAGE.LOCAL_PATH)
+                    .setNull(METADATA_IMAGE.LOCAL_READ_AT)
+                    .where(isImage)
+                    .executeAsync()
+                    .await()
+            }
+        }
+
+    private fun MetadataImageRecord.toStoredImage(): StoredImage? {
+        val type = ImageType.entries.firstOrNull { it.name == imageType } ?: return null
+        val mimeType = mimeType ?: "application/octet-stream"
+        val extension = extensionFor(mimeType)
+        return StoredImage(
+            metadataId = metadataId,
+            hash = contentHash,
+            type = type,
+            source = ProviderId(source),
+            sourceUrl = sourceUrl,
+            localPath = localPath,
+            localReadAt = localReadAt?.toLong(),
+            path = pathFor(metadataId, type, contentHash, extension),
+            // Pictures without a usable type were always sent as a JPEG.
+            mimeType = if (extension == "bin") "image/jpeg" else mimeType.substringBefore(';').trim(),
+            width = width,
+            height = height,
+            bytes = bytes?.toLong(),
+            fetchedAt = fetchedAt.toLong(),
+            isSelected = selected == true,
+        )
     }
 
     private fun pathFor(
@@ -175,6 +311,14 @@ class MetadataImageStore(
                 "image/avif" -> "avif"
                 else -> "bin"
             }
+
+        /** The one of these pictures of a title that is shown. */
+        fun List<StoredImage>.shown(type: ImageType): StoredImage? {
+            val images = filter { it.type == type }
+            return images.firstOrNull { it.isSelected }
+                ?: images.filter { it.localPath != null }.maxByOrNull { it.localReadAt ?: 0 }
+                ?: images.filter { it.source != USER_IMAGE }.maxByOrNull { it.fetchedAt }
+        }
 
         private val HEX = "0123456789abcdef".toCharArray()
     }

@@ -226,7 +226,6 @@ private fun SearchBar(hidden: Boolean = false) {
                     state = if (debouncedQuery.trim() == query.trim()) searchState else SearchDropdownState.Loading,
                     query = query,
                     onPick = { clearSearch() },
-                    onRequest = { goToSearchPage() },
                     onRetry = {
                         // The button goes away.
                         inputRef.value?.focus()

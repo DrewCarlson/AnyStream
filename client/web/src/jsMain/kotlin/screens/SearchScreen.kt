@@ -163,7 +163,6 @@ private fun SearchResults(
             response.people.forEach { person -> key(person.id) { PersonCard(person) } }
         }
     }
-    RequestPrompt(query = state.query)
     menu.Render()
 }
 
@@ -208,7 +207,7 @@ private fun SearchPageInput(
             Input(InputType.Text) {
                 value(value)
                 attr("aria-label", "Search")
-                placeholder("Search your library, or request something new…")
+                placeholder("Search your library…")
                 classes("as-search-input-field")
                 autoFocus()
                 onInput { onChange(it.value) }
@@ -253,38 +252,11 @@ private fun TopResultCard(entry: MediaEntry) {
 }
 
 @Composable
-private fun RequestPrompt(query: String) {
-    Div({ classes("as-search-request") }) {
-        Div({ classes("as-search-request-icon") }) {
-            I({ classes("bi", "bi-stars") })
-        }
-        Div({ classes("flex-grow-1") }) {
-            Div({ classes("as-search-request-title") }) {
-                Text("Can't find what you're looking for?")
-            }
-            Div({ classes("as-search-request-body") }) {
-                Text("Request \"$query\" and AnyStream will find and download it to your library.")
-            }
-        }
-        Button(attrs = {
-            classes("as-btn-primary")
-        }) {
-            I({ classes("bi", "bi-plus-lg", "me-2") })
-            Text("Request")
-        }
-    }
-}
-
-@Composable
 private fun NoMatches(query: String) {
     Div({ classes("as-search-no-matches") }) {
         H2({ classes("as-search-no-matches-title") }) { Text("No matches in your library") }
         P({ classes("as-search-no-matches-body") }) {
-            Text("But AnyStream can find \"$query\" and download it for you.")
-        }
-        Button(attrs = { classes("as-btn-primary") }) {
-            I({ classes("bi", "bi-plus-lg", "me-2") })
-            Text("Request \"$query\"")
+            Text("Nothing is called \"$query\". Check the spelling or try another title.")
         }
     }
 }

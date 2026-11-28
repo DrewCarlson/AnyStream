@@ -30,6 +30,7 @@ import anystream.db.tables.references.JOB_SEQUENCE
 import anystream.db.tables.references.LIBRARY
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_CHANGE
+import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.MEDIA_LINK_PROBLEM
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.SETTING
@@ -186,6 +187,9 @@ class SqliteJobDao(
                         .awaitFirstOrNull()
                         ?.value1() ?: return emptyList()
                     val children = select(METADATA.ID).from(METADATA).where(METADATA.PARENT_ID.eq(metadataId))
+                    val withOtherEpisodes = select(MEDIA_LINK_EPISODE.MEDIA_LINK_ID)
+                        .from(MEDIA_LINK_EPISODE)
+                        .where(MEDIA_LINK_EPISODE.METADATA_ID.eq(metadataId).or(MEDIA_LINK_EPISODE.METADATA_ID.`in`(children)))
                     tx
                         .select(MEDIA_LINK.ID)
                         .from(MEDIA_LINK)
@@ -193,7 +197,8 @@ class SqliteJobDao(
                             MEDIA_LINK.METADATA_ID
                                 .eq(metadataId)
                                 .or(MEDIA_LINK.ROOT_METADATA_ID.eq(metadataId))
-                                .or(MEDIA_LINK.METADATA_ID.`in`(children)),
+                                .or(MEDIA_LINK.METADATA_ID.`in`(children))
+                                .or(MEDIA_LINK.ID.`in`(withOtherEpisodes)),
                         ).and(MEDIA_LINK.DESCRIPTOR.`in`(Descriptor.VIDEO, Descriptor.AUDIO))
                         .fetchAsync()
                         .await()

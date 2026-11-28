@@ -67,6 +67,7 @@ class LibraryMaintenance(
         now: Long = System.currentTimeMillis(),
         scansAll: Boolean = false,
     ) {
+        mediaLinkDao.restoreReadyStates()
         val missing = mediaLinkDao.findMissing()
         val keptDays = settings.getInt("libraries.trash_days", DEFAULT_KEPT_DAYS)
         if (keptDays > 0) {

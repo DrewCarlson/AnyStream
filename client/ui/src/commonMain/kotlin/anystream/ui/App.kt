@@ -81,6 +81,7 @@ import anystream.ui.theme.AppTheme
 import anystream.ui.util.KeyNavigation
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.RememberFocus
+import anystream.ui.util.RevalidatingCacheStrategy
 import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.TV_SIDE_MARGIN
 import anystream.ui.util.asImageInterceptor
@@ -89,12 +90,14 @@ import anystream.ui.util.isTelevision
 import anystream.ui.video.VideoPlayer
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
+import coil3.network.ktor3.KtorNetworkFetcherFactory
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeProgressive
 import dev.chrisbanes.haze.blur.blurEffect
 import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
+import io.ktor.client.HttpClient
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
@@ -117,7 +120,12 @@ fun App(
     val appUiModel = appModel.appUiModel
     ReceiveNotifications(client)
     setSingletonImageLoaderFactory { context ->
-        ImageLoader.Builder(context).components { add(client.asImageInterceptor()) }.build()
+        ImageLoader
+            .Builder(context)
+            .components {
+                add(client.asImageInterceptor())
+                add(KtorNetworkFetcherFactory(httpClient = { HttpClient() }, cacheStrategy = { RevalidatingCacheStrategy() }))
+            }.build()
     }
     val hazeState = remember { HazeState() }
     val scrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }

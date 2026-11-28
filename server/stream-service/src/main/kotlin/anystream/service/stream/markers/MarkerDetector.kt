@@ -22,6 +22,7 @@ import anystream.models.MediaMarkerType
 import anystream.service.stream.INTERRUPTED_EXIT_CODES
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
+import anystream.service.stream.isFFmpegAvailable
 import anystream.service.stream.probeInBackground
 import anystream.service.stream.runInBackground
 import java.io.IOException
@@ -87,14 +88,7 @@ class MarkerDetector(
     private val probe: MediaFileProbe,
 ) {
     /** Whether ffmpeg and ffprobe can be started, nothing is known about a file otherwise. */
-    suspend fun isAvailable(): Boolean =
-        try {
-            listOf(ffmpeg, ffmpeg.resolveSibling("ffprobe")).all { program ->
-                runInBackground(listOf(program.toString(), "-version")) { it.readAllBytes() }.first == 0
-            }
-        } catch (_: IOException) {
-            false
-        }
+    suspend fun isAvailable(): Boolean = isFFmpegAvailable(ffmpeg)
 
     /**
      * Listen to the parts of an episode where its intro and credits are.
@@ -157,11 +151,8 @@ class MarkerDetector(
         return MediaMarker(MediaMarkerType.CREDITS, offset + credits.start, minOf(offset + credits.endInclusive, info.runtime))
     }
 
-    private suspend fun probe(file: Path): MediaInfo {
-        probe.probeInBackground(file)?.let { return it }
-        if (!isAvailable()) throw IOException("ffmpeg or ffprobe can't be started")
-        throw MarkerException("The file can't be read")
-    }
+    private suspend fun probe(file: Path): MediaInfo =
+        probe.probeInBackground(file, ffmpeg) ?: throw MarkerException("The file can't be read")
 
     private suspend fun fingerprint(
         file: Path,

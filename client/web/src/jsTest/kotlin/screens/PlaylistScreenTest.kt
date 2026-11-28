@@ -20,6 +20,7 @@ package anystream.screens
 import androidx.compose.runtime.Composition
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.FakeApp
 import anystream.FakeRouter
@@ -27,6 +28,8 @@ import anystream.FakeServer
 import anystream.all
 import anystream.client.json
 import anystream.components.Dialog
+import anystream.components.Toaster
+import anystream.components.ToasterContainer
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.UserListId
@@ -112,7 +115,9 @@ class PlaylistScreenTest {
         runTest {
             var closed = 0
             composition = renderComposable(root) {
-                Dialog("Name", onClose = { closed += 1 }) { Button { Text("Inside") } }
+                ToasterContainer(remember { Toaster() }) {
+                    Dialog("Name", onClose = { closed += 1 }) { Button { Text("Inside") } }
+                }
             }
             waitUntil { root.all("dialog button").isNotEmpty() }
             val dialog = root.all("dialog").single()
@@ -143,7 +148,7 @@ class PlaylistScreenTest {
                     id("opener")
                     onClick { isOpen = true }
                 }) { Text("Open") }
-                if (isOpen) PlaylistPicker(picker)
+                ToasterContainer(remember { Toaster() }) { if (isOpen) PlaylistPicker(picker) }
             }
             val opener = document.getElementById("opener") as HTMLElement
             opener.focus()

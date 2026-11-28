@@ -105,7 +105,11 @@ suspend fun CommandTarget.resolveScope(
             val links = mediaLinkDao.findByMetadataId(metadataId, ContentAccess.All)
             val link = links.firstOrNull() ?: when (metadataDao.findType(metadataId, ContentAccess.All)) {
                 MediaType.TV_SHOW -> {
-                    mediaLinkDao.findByRootMetadataIds(listOf(metadataId), ContentAccess.All).minByOrNull { it.id.value }
+                    val files = mediaLinkDao
+                        .findByRootMetadataIds(listOf(metadataId), ContentAccess.All)
+                        // A refresh is what these wait for.
+                        .ifEmpty { mediaLinkDao.findFilesMissingEpisode(metadataId) }
+                    files.minByOrNull { it.id.value }
                 }
 
                 MediaType.TV_SEASON -> {

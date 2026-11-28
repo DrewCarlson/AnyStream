@@ -28,6 +28,7 @@ import anystream.metadata.core.api.ProviderRecord
 import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.MetadataId
+import anystream.models.api.MediaField
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -90,6 +91,7 @@ class MetadataWriter(
 
     // Both add tags, which must not be added twice.
     private val tagMutex = Mutex()
+    internal val titleLocks = TitleLocks()
     private val creditsWriter = MetadataCreditsWriter(db, tagMutex)
     private val extrasWriter = MetadataExtrasWriter(db, tagMutex)
 
@@ -100,7 +102,7 @@ class MetadataWriter(
         try {
             WorkerOutcome.Success(
                 when (record) {
-                    is ProviderRecord.Movie -> writeMovie(record, providerId)
+                    is ProviderRecord.Movie -> titleLocks.withLock(record.remoteId.canonical) { writeMovie(record, providerId) }
                     is ProviderRecord.TvShow -> writeTvShow(record, providerId)
                     is ProviderRecord.TvSeason -> error("Season-only writes are not supported in Step 6")
                     is ProviderRecord.TvEpisode -> error("Episode-only writes are not supported in Step 6")
@@ -124,6 +126,7 @@ class MetadataWriter(
         val nextRevision = (existingRevision ?: 0) + 1
         val inserted = existingRevision == null
         val nextRefreshAt = refreshCadence.computeNextRefreshAt(record, now).toEpochMilliseconds()
+        val locked = db.findLockedFields(provisionalId)
 
         val metadataId = upsertMetadataRow(
             id = provisionalId,
@@ -146,6 +149,7 @@ class MetadataWriter(
             now = now,
             insert = inserted,
             nextRefreshAt = nextRefreshAt,
+            locked = locked,
         )
 
         writeFieldSources(
@@ -157,7 +161,7 @@ class MetadataWriter(
         )
 
         creditsWriter.replace(metadataId, record.credits)
-        extrasWriter.replace(metadataId, record)
+        extrasWriter.replace(metadataId, record, locked[metadataId].orEmpty())
 
         val pending = record.images.distinctBy { it.imageType }.map { source ->
             PendingImageDownload(
@@ -179,13 +183,34 @@ class MetadataWriter(
         record: ProviderRecord.TvShow,
         providerId: ProviderId,
     ): MetadataMutation.TvShow {
+        val titleId = record.remoteId.canonical
+        val now = Clock.System.now()
+        val show = titleLocks.withLock(titleId) { writeShow(record, providerId, now) }
+        // An edit doesn't have to wait for all seasons.
+        val seasons = record.seasons.map { season ->
+            titleLocks.withLock(titleId) { writeSeason(season, show.metadataId, providerId, now) }
+        }
+        return show.copy(
+            seasonIds = seasons.map { it.id },
+            episodeIds = seasons.flatMap { it.episodeIds },
+            newEpisodeIds = seasons.flatMap { it.newEpisodeIds },
+            pendingImages = show.pendingImages + seasons.flatMap { it.pendingImages },
+        )
+    }
+
+    /** Without its seasons. */
+    private suspend fun writeShow(
+        record: ProviderRecord.TvShow,
+        providerId: ProviderId,
+        now: Instant,
+    ): MetadataMutation.TvShow {
         val showRemote = record.remoteId.canonical
         val provisionalShowId = resolveOrAllocateId(showRemote)
-        val now = Clock.System.now()
         val existingRevision = currentRevisionByRemoteId(showRemote)
         val nextRevision = (existingRevision ?: 0) + 1
         val inserted = existingRevision == null
         val nextRefreshAt = refreshCadence.computeNextRefreshAt(record, now).toEpochMilliseconds()
+        val locked = db.findLockedFields(provisionalShowId)
 
         val showId = upsertMetadataRow(
             id = provisionalShowId,
@@ -206,6 +231,7 @@ class MetadataWriter(
             now = now,
             insert = inserted,
             nextRefreshAt = nextRefreshAt,
+            locked = locked,
         )
         writeFieldSources(
             metadataId = showId,
@@ -219,90 +245,102 @@ class MetadataWriter(
                 "trailer_id" to record.validTrailerId,
                 "show_status" to parseShowStatus(record.status)?.name,
                 "network" to record.networks.firstOrNull(),
-                "first_air_date" to record.firstAirDate?.toString(),
+                "release_date" to record.firstAirDate?.toString(),
                 "tmdb_rating" to record.tmdbRating?.toString(),
-                "certification" to record.certification,
+                "content_rating" to record.certification,
             ),
         )
 
         creditsWriter.replace(showId, record.credits)
-        extrasWriter.replace(showId, record)
-
-        val seasonIds = mutableListOf<MetadataId>()
-        val episodeIds = mutableListOf<MetadataId>()
-        val newEpisodeIds = mutableListOf<MetadataId>()
-        val pending = mutableListOf<PendingImageDownload>()
-        record.images.distinctBy { it.imageType }.forEach { src -> pending += PendingImageDownload(showId, src) }
-
-        for (season in record.seasons) {
-            val seasonRemote = season.remoteId.canonical
-            val provisionalSeasonId = resolveOrAllocateId(seasonRemote)
-            val seasonExisting = currentRevisionByRemoteId(seasonRemote)
-            val seasonRevision = (seasonExisting ?: 0) + 1
-            val seasonId = upsertMetadataRow(
-                id = provisionalSeasonId,
-                remoteId = seasonRemote,
-                parentId = showId,
-                rootId = showId,
-                title = season.title ?: if (season.seasonNumber == 0) "Specials" else "Season ${season.seasonNumber}",
-                overview = season.overview ?: "",
-                tmdbId = season.tmdbId,
-                firstAvailableAt = season.airDate,
-                index = season.seasonNumber,
-                mediaType = MediaType.TV_SEASON,
-                mediaKind = MediaKind.TV,
-                providerId = providerId,
-                revision = seasonRevision,
-                now = now,
-                insert = seasonExisting == null,
-            )
-            seasonIds += seasonId
-            season.images.distinctBy { it.imageType }.forEach { src ->
-                pending += PendingImageDownload(seasonId, src)
-            }
-            for (episode in season.episodes) {
-                val episodeRemote = episode.remoteId.canonical
-                val provisionalEpisodeId = resolveOrAllocateId(episodeRemote)
-                val episodeExisting = currentRevisionByRemoteId(episodeRemote)
-                val episodeRevision = (episodeExisting ?: 0) + 1
-                val episodeId = upsertMetadataRow(
-                    id = provisionalEpisodeId,
-                    remoteId = episodeRemote,
-                    parentId = seasonId,
-                    rootId = showId,
-                    title = episode.title,
-                    overview = episode.overview ?: "",
-                    tmdbId = episode.tmdbId,
-                    firstAvailableAt = episode.airDate,
-                    index = episode.episodeNumber,
-                    parentIndex = episode.seasonNumber,
-                    runtime = episode.runtime,
-                    tmdbRating = episode.tmdbRating,
-                    mediaType = MediaType.TV_EPISODE,
-                    mediaKind = MediaKind.TV,
-                    providerId = providerId,
-                    revision = episodeRevision,
-                    now = now,
-                    insert = episodeExisting == null,
-                )
-                creditsWriter.replace(episodeId, episode.credits)
-                episodeIds += episodeId
-                if (episodeExisting == null) newEpisodeIds += episodeId
-                episode.images.distinctBy { it.imageType }.forEach { src ->
-                    pending += PendingImageDownload(episodeId, src)
-                }
-            }
-        }
+        extrasWriter.replace(showId, record, locked[showId].orEmpty())
 
         return MetadataMutation.TvShow(
             metadataId = showId,
             revision = nextRevision,
             inserted = inserted,
-            seasonIds = seasonIds,
-            episodeIds = episodeIds,
-            newEpisodeIds = newEpisodeIds,
-            pendingImages = pending,
+            seasonIds = emptyList(),
+            episodeIds = emptyList(),
+            newEpisodeIds = emptyList(),
+            pendingImages = record.images.distinctBy { it.imageType }.map { PendingImageDownload(showId, it) },
         )
+    }
+
+    private class WrittenSeason(
+        val id: MetadataId,
+        val episodeIds: List<MetadataId>,
+        val newEpisodeIds: List<MetadataId>,
+        val pendingImages: List<PendingImageDownload>,
+    )
+
+    private suspend fun writeSeason(
+        season: ProviderRecord.TvSeason,
+        showId: MetadataId,
+        providerId: ProviderId,
+        now: Instant,
+    ): WrittenSeason {
+        val episodeIds = mutableListOf<MetadataId>()
+        val newEpisodeIds = mutableListOf<MetadataId>()
+        val pending = mutableListOf<PendingImageDownload>()
+        val seasonRemote = season.remoteId.canonical
+        val provisionalSeasonId = resolveOrAllocateId(seasonRemote)
+        val seasonExisting = currentRevisionByRemoteId(seasonRemote)
+        val seasonRevision = (seasonExisting ?: 0) + 1
+        val locked = db.findLockedFields(provisionalSeasonId)
+        val seasonId = upsertMetadataRow(
+            id = provisionalSeasonId,
+            remoteId = seasonRemote,
+            parentId = showId,
+            rootId = showId,
+            title = season.title ?: if (season.seasonNumber == 0) "Specials" else "Season ${season.seasonNumber}",
+            overview = season.overview ?: "",
+            tmdbId = season.tmdbId,
+            firstAvailableAt = season.airDate,
+            index = season.seasonNumber,
+            mediaType = MediaType.TV_SEASON,
+            mediaKind = MediaKind.TV,
+            providerId = providerId,
+            revision = seasonRevision,
+            now = now,
+            insert = seasonExisting == null,
+            locked = locked,
+        )
+        season.images.distinctBy { it.imageType }.forEach { src ->
+            pending += PendingImageDownload(seasonId, src)
+        }
+        for (episode in season.episodes) {
+            val episodeRemote = episode.remoteId.canonical
+            val provisionalEpisodeId = resolveOrAllocateId(episodeRemote)
+            val episodeExisting = currentRevisionByRemoteId(episodeRemote)
+            val episodeRevision = (episodeExisting ?: 0) + 1
+            val episodeId = upsertMetadataRow(
+                id = provisionalEpisodeId,
+                remoteId = episodeRemote,
+                parentId = seasonId,
+                rootId = showId,
+                title = episode.title,
+                overview = episode.overview ?: "",
+                tmdbId = episode.tmdbId,
+                firstAvailableAt = episode.airDate,
+                index = episode.episodeNumber,
+                parentIndex = episode.seasonNumber,
+                runtime = episode.runtime,
+                tmdbRating = episode.tmdbRating,
+                mediaType = MediaType.TV_EPISODE,
+                mediaKind = MediaKind.TV,
+                providerId = providerId,
+                revision = episodeRevision,
+                now = now,
+                insert = episodeExisting == null,
+                locked = locked,
+            )
+            creditsWriter.replace(episodeId, episode.credits)
+            episodeIds += episodeId
+            if (episodeExisting == null) newEpisodeIds += episodeId
+            episode.images.distinctBy { it.imageType }.forEach { src ->
+                pending += PendingImageDownload(episodeId, src)
+            }
+        }
+        return WrittenSeason(seasonId, episodeIds, newEpisodeIds, pending)
     }
 
     // ---- helpers ------------------------------------------------------------
@@ -332,6 +370,8 @@ class MetadataWriter(
         @Suppress("UNUSED_PARAMETER") insert: Boolean,
         /** Null for seasons and episodes, which are refreshed with their show. */
         nextRefreshAt: Long? = null,
+        /** By the id of their title. */
+        locked: Map<MetadataId, Set<MediaField>>,
     ): MetadataId {
         // Find-then-update / insert-new, keyed on `remote_id`. Two callers
         // racing the same record may both reach the INSERT branch; the
@@ -347,6 +387,7 @@ class MetadataWriter(
         if (existing != null) {
             updateRow(
                 existing,
+                locked[existing].orEmpty(),
                 parentId,
                 rootId,
                 title,
@@ -408,6 +449,7 @@ class MetadataWriter(
                 ?: throw e
             updateRow(
                 winner,
+                locked[winner].orEmpty(),
                 parentId,
                 rootId,
                 title,
@@ -489,6 +531,7 @@ class MetadataWriter(
     @Suppress("LongParameterList")
     private suspend fun updateRow(
         id: MetadataId,
+        locked: Set<MediaField>,
         parentId: MetadataId?,
         rootId: MetadataId?,
         title: String,
@@ -513,18 +556,12 @@ class MetadataWriter(
             .update(METADATA)
             .set(METADATA.PARENT_ID, parentId)
             .set(METADATA.ROOT_ID, rootId)
-            .set(METADATA.TITLE, title)
-            .set(METADATA.OVERVIEW, overview)
             .set(METADATA.TMDB_ID, tmdbId)
             .set(METADATA.IMDB_ID, imdbId)
-            .set(METADATA.FIRST_AVAILABLE_AT, firstAvailableAt)
             .set(METADATA.INDEX, index)
             .set(METADATA.PARENT_INDEX, parentIndex)
             .set(METADATA.RUNTIME, runtime)
             .set(METADATA.TMDB_RATING, tmdbRating)
-            .set(METADATA.CONTENT_RATING, contentRating)
-            .set(METADATA.CONTENT_RATING_COUNTRY, contentRatingCountry)
-            .set(METADATA.MIN_AGE, findMinimumAge(contentRating, contentRatingCountry))
             .set(METADATA.UPDATED_AT, now)
             .set(METADATA.MEDIA_KIND, mediaKind)
             .set(METADATA.MEDIA_TYPE, mediaType)
@@ -532,9 +569,28 @@ class MetadataWriter(
             .set(METADATA.PROVIDER_ID, providerId.value)
             .set(METADATA.LAST_REFRESHED_AT, epochSeconds(now))
             .set(METADATA.NEXT_REFRESH_AT, nextRefreshAt)
-            .where(METADATA.ID.eq(id))
+            .apply {
+                if (MediaField.TITLE !in locked) set(METADATA.TITLE, title)
+                if (MediaField.OVERVIEW !in locked) set(METADATA.OVERVIEW, overview)
+                if (MediaField.RELEASE_DATE !in locked) set(METADATA.FIRST_AVAILABLE_AT, firstAvailableAt)
+                if (MediaField.CONTENT_RATING !in locked) {
+                    set(METADATA.CONTENT_RATING, contentRating)
+                    set(METADATA.CONTENT_RATING_COUNTRY, contentRatingCountry)
+                    set(METADATA.MIN_AGE, findMinimumAge(contentRating, contentRatingCountry))
+                }
+            }.where(METADATA.ID.eq(id))
             .executeAsync()
             .await()
+        db.updateProviderValues(
+            id,
+            locked,
+            mapOf(
+                MediaField.TITLE to title,
+                MediaField.OVERVIEW to overview,
+                MediaField.RELEASE_DATE to firstAvailableAt?.toString(),
+                MediaField.CONTENT_RATING to ContentRating(contentRating, contentRatingCountry).encode(),
+            ),
+        )
     }
 
     private suspend fun resolveOrAllocateId(remoteId: String): MetadataId {
@@ -597,7 +653,7 @@ class MetadataWriter(
             "tagline" to record.tagline,
             "runtime" to record.runtime?.toString(),
             "release_date" to record.releaseDate?.toString(),
-            "certification" to record.certification,
+            "content_rating" to record.certification,
             "tmdb_id" to record.tmdbId?.toString(),
             "imdb_id" to record.imdbId,
             "tmdb_rating" to record.tmdbRating?.toString(),

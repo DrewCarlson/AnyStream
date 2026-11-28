@@ -1,0 +1,177 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.metadata.core
+
+import anystream.commands.WorkerOutcome
+import anystream.db.MetadataDao
+import anystream.db.TestLibrary
+import anystream.db.bindFileSystem
+import anystream.db.bindForTest
+import anystream.db.bindTestDatabase
+import anystream.metadata.core.api.MetadataProvider
+import anystream.metadata.core.api.ProviderId
+import anystream.metadata.core.api.ProviderImageBytes
+import anystream.metadata.core.api.ProviderImageSource
+import anystream.metadata.core.api.ProviderMatch
+import anystream.metadata.core.api.ProviderQuery
+import anystream.metadata.core.api.ProviderRecord
+import anystream.metadata.testing.testPicture
+import anystream.models.ImageType
+import anystream.models.MediaKind
+import anystream.models.Metadata
+import anystream.models.MetadataId
+import anystream.models.RemoteId
+import anystream.models.api.ChooseImageBody
+import anystream.models.api.ImageOption
+import anystream.models.api.ImageOptionsResponse
+import anystream.models.api.ImageOrigin
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+
+private class PictureProvider : MetadataProvider {
+    override val id = ProviderId("wire")
+    override val mediaKinds = setOf(MediaKind.MOVIE, MediaKind.TV)
+    var record: ProviderRecord? = null
+    val pictures = mutableMapOf<String, ByteArray>()
+    val opened = mutableListOf<String>()
+
+    override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> = WorkerOutcome.Success(emptyList())
+
+    override suspend fun fetch(remoteId: RemoteId): WorkerOutcome<ProviderRecord> =
+        record?.takeIf { it.remoteId == remoteId }?.let { WorkerOutcome.Success(it) } ?: WorkerOutcome.Failure.ProviderFailure("wire")
+
+    override suspend fun fetchImageBytes(source: ProviderImageSource): WorkerOutcome<ProviderImageBytes> {
+        opened += source.remoteUrl
+        return pictures[source.remoteUrl]?.let { WorkerOutcome.Success(ProviderImageBytes(it, "text/html")) }
+            ?: WorkerOutcome.Failure.IoFailure()
+    }
+}
+
+class ImageEditorTest :
+    FunSpec({
+        val db by bindTestDatabase()
+        val fs by bindFileSystem()
+        val metadataDao by bindForTest({ MetadataDao(db) })
+        val titles by bindForTest({ TestLibrary(db) })
+        val store by bindForTest({ MetadataImageStore(fs.getPath("/data"), db) })
+        val provider by bindForTest({ PictureProvider() })
+        val editor by bindForTest({ ImageEditor(store, ProviderChain(setOf(provider)), metadataDao) })
+
+        fun poster(url: String) = ProviderImageSource(url, ImageType.POSTER)
+
+        suspend fun find(id: String): Metadata = metadataDao.find(MetadataId(id)).shouldNotBeNull()
+
+        suspend fun setRemoteId(
+            id: String,
+            remoteId: String,
+        ) = db.execute("UPDATE metadata SET remote_id = ? WHERE id = ?", remoteId, id)
+
+        suspend fun addMovie(): Metadata {
+            titles.addMovie("movie")
+            setRemoteId("movie", "wire:movie:1")
+            provider.record = ProviderRecord.Movie(
+                remoteId = RemoteId.parseOrThrow("wire:movie:1"),
+                title = "movie",
+                images = listOf(
+                    poster("https://x/1"),
+                    poster("https://x/2"),
+                    poster("https://x/2"),
+                    ProviderImageSource("https://x/3", ImageType.LOGO),
+                ),
+            )
+            return find("movie")
+        }
+
+        test("a picture of the provider can be chosen and given back") {
+            val movie = addMovie()
+            val first = testPicture(1)
+            val second = testPicture(2)
+            provider.pictures["https://x/2"] = second
+            store.save(movie.id, ImageType.POSTER, ProviderImageBytes(first, "image/jpeg"), provider.id, "https://x/1")
+            val firstHash = MetadataImageStore.sha256Hex(first)
+            val secondHash = MetadataImageStore.sha256Hex(second)
+            val shownFirst = ImageOption(ImageType.POSTER, ImageOrigin.PROVIDER, id = firstHash, isShown = true)
+            editor.findOptions(movie) shouldBe ImageOptionsResponse(
+                types = listOf(ImageType.POSTER, ImageType.BACKDROP),
+                options = listOf(shownFirst, ImageOption(ImageType.POSTER, ImageOrigin.PROVIDER, url = "https://x/2")),
+            )
+
+            editor.choose(movie, ImageType.POSTER, ChooseImageBody(url = "https://x/2")) shouldBe true
+            store.get(movie.id, ImageType.POSTER)?.mimeType shouldBe "image/jpeg"
+            val second2 = ImageOption(ImageType.POSTER, ImageOrigin.PROVIDER, id = secondHash, width = 100, height = 150, isShown = true)
+            editor.findOptions(movie).run {
+                options shouldBe listOf(shownFirst.copy(isShown = false), second2)
+                chosenTypes shouldBe setOf(ImageType.POSTER)
+            }
+
+            editor.reset(movie, ImageType.POSTER)
+            store.get(movie.id, ImageType.POSTER)?.hash shouldBe firstHash
+            editor.choose(movie, ImageType.POSTER, ChooseImageBody(id = secondHash)) shouldBe true
+            store.get(movie.id, ImageType.POSTER)?.hash shouldBe secondHash
+        }
+
+        test("the server only opens addresses of the provider, and only keeps pictures") {
+            val movie = addMovie()
+            provider.pictures["https://x/1"] = "<html>".encodeToByteArray()
+            provider.pictures["http://localhost/admin"] = testPicture()
+            listOf(
+                ChooseImageBody(url = "http://localhost/admin"),
+                ChooseImageBody(url = "https://x/3"),
+                ChooseImageBody(id = "../../secret"),
+                ChooseImageBody(),
+            ).forEach { editor.choose(movie, ImageType.POSTER, it) shouldBe false }
+            provider.opened shouldBe emptyList()
+            editor.choose(movie, ImageType.POSTER, ChooseImageBody(url = "https://x/1")) shouldBe false
+            editor.choose(movie, ImageType.POSTER, ChooseImageBody(url = "https://x/2")) shouldBe false
+            store.findAll(movie.id) shouldBe emptyList()
+        }
+
+        test("a fake picture isn't stored, and an uploaded one can be chosen while the provider is away") {
+            val movie = addMovie()
+            provider.record = null
+            editor.upload(movie, ImageType.BACKDROP, "<html>".encodeToByteArray()) shouldBe false
+            store.findAll(movie.id) shouldBe emptyList()
+            editor.upload(movie, ImageType.BACKDROP, testPicture()) shouldBe true
+            editor.findOptions(movie).run {
+                isComplete shouldBe false
+                options.map { it.type to it.origin } shouldBe listOf(ImageType.BACKDROP to ImageOrigin.UPLOAD)
+                options.single().isShown shouldBe true
+            }
+        }
+
+        test("seasons and episodes get their own pictures") {
+            titles.addShow("show", mapOf(1 to 1))
+            val ids = mapOf("show" to "wire:tv:1", "show-s1" to "wire:tv:1-1", "show-s1e1" to "wire:tv:1-1-1")
+            ids.forEach { (id, remoteId) -> setRemoteId(id, remoteId) }
+            val remote = ids.mapValues { RemoteId.parseOrThrow(it.value) }
+            val show = remote.getValue("show")
+            val episode = ProviderRecord.TvEpisode(remote.getValue("show-s1e1"), show, 1, 1, "episode", images = listOf(poster("episode")))
+            val season = ProviderRecord.TvSeason(
+                remote.getValue("show-s1"),
+                show,
+                1,
+                images = listOf(poster("season")),
+                episodes = listOf(episode),
+            )
+            provider.record = ProviderRecord.TvShow(show, "show", images = listOf(poster("show")), seasons = listOf(season))
+
+            ids.keys.map { id -> editor.findOptions(find(id)).options.map { it.url } } shouldBe
+                listOf(listOf("show"), listOf("season"), listOf("episode"))
+        }
+    })

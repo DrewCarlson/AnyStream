@@ -83,7 +83,8 @@ class ServerHealth(
                         if (previewGenerator.isAvailable()) {
                             HealthStatus.OK to "Works"
                         } else {
-                            HealthStatus.ERROR to "Can't be started from ${config.paths.ffmpeg}. Videos can't be analyzed or converted."
+                            HealthStatus.ERROR to
+                                "ffmpeg or ffprobe can't be started from ${config.paths.ffmpeg}. Videos can't be analyzed or converted."
                         }
                     }
                 },

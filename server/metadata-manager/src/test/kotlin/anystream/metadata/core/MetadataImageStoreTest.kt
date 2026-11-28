@@ -105,7 +105,7 @@ class MetadataImageStoreTest :
             row.value7() shouldBe bytes.size
 
             val resolved = store.get(metadataId, ImageType.POSTER).shouldNotBeNull()
-            resolved.toString() shouldBe path.toString()
+            resolved.path shouldBe path
         }
 
         test("save and get use the per-record metadataId in the disk path so child records resolve correctly") {
@@ -127,7 +127,7 @@ class MetadataImageStoreTest :
                     sourceUrl = "https://example/season.jpg",
                 ).shouldBeInstanceOf<WorkerOutcome.Success<java.nio.file.Path>>()
 
-            val resolved = store.get(seasonId, ImageType.POSTER).shouldNotBeNull()
+            val resolved = store.get(seasonId, ImageType.POSTER).shouldNotBeNull().path
             resolved.exists() shouldBe true
             resolved.readBytes().contentEquals(bytes) shouldBe true
             // Path is sharded: metadata/{xx}/{metadataId}/{imageType}/...
@@ -154,11 +154,87 @@ class MetadataImageStoreTest :
             val first = save("first")
             delay(5)
             val second = save("second")
-            store.get(metadataId, ImageType.POSTER) shouldBe second
+            store.get(metadataId, ImageType.POSTER)?.path shouldBe second
 
             delay(5)
             save("first") shouldBe first
-            store.get(metadataId, ImageType.POSTER) shouldBe first
+            store.get(metadataId, ImageType.POSTER)?.path shouldBe first
             db.fetchCount(METADATA_IMAGE) shouldBe 2
+        }
+
+        test("a chosen picture is shown, then the one next to the files, then the newest of the provider") {
+            val id = MetadataId("wire:movie:79")
+            seedMetadata(id)
+
+            suspend fun save(
+                content: String,
+                source: ProviderId,
+            ): String {
+                delay(5)
+                store.save(id, ImageType.POSTER, ProviderImageBytes(content.toByteArray(), "image/png"), source, content)
+                return MetadataImageStore.sha256Hex(content.toByteArray())
+            }
+
+            suspend fun shown() = store.get(id, ImageType.POSTER)?.hash
+
+            val uploaded = save("uploaded", USER_IMAGE)
+            shown() shouldBe null
+            store.existingTypes(listOf(id)) shouldBe emptyMap()
+            val local = save("local", LOCAL_IMAGE)
+            store.existingTypes(listOf(id)) shouldBe emptyMap()
+            val provided = save("provided", ProviderId("wire"))
+            store.existingTypes(listOf(id)) shouldBe mapOf(id to setOf(ImageType.POSTER))
+            shown() shouldBe local
+
+            store.select(id, ImageType.POSTER, uploaded) shouldBe true
+            save("newer", ProviderId("wire"))
+            shown() shouldBe uploaded
+            store.select(id, ImageType.POSTER, "unknown") shouldBe false
+            store.select(id, ImageType.BACKDROP, provided) shouldBe false
+            shown() shouldBe uploaded
+            store.select(id, ImageType.POSTER, provided) shouldBe true
+            shown() shouldBe provided
+            store.findAll(id).count { it.isSelected } shouldBe 1
+
+            store.select(id, ImageType.POSTER, null) shouldBe true
+            shown() shouldBe local
+            store.removeLocal(store.get(id, ImageType.POSTER).shouldNotBeNull())
+            store.get(id, ImageType.POSTER, local) shouldBe null
+            shown() shouldBe MetadataImageStore.sha256Hex("newer".toByteArray())
+            // Choosing an older one of the provider doesn't make it the newest.
+            save("provided", USER_IMAGE)
+            shown() shouldBe MetadataImageStore.sha256Hex("newer".toByteArray())
+        }
+
+        test("a picture next to the files and the same one of a provider don't replace each other") {
+            val id = MetadataId("wire:movie:81")
+            seedMetadata(id)
+            val picture = ProviderImageBytes(byteArrayOf(1), "image/png")
+            val wire = ProviderId("wire")
+            store.save(id, ImageType.POSTER, picture, LOCAL_IMAGE, "/movies/a/poster.png")
+            store.existingTypes(listOf(id)) shouldBe emptyMap()
+            store.save(id, ImageType.POSTER, picture, wire, "https://x")
+            store.existingTypes(listOf(id)) shouldBe mapOf(id to setOf(ImageType.POSTER))
+            store.save(id, ImageType.POSTER, picture, LOCAL_IMAGE, "/movies/b/poster.png")
+
+            val image = store.findLocal("/movies/b").single()
+            image.source shouldBe wire
+            image.sourceUrl shouldBe "https://x"
+            store.removeLocal(image)
+            val left = store.get(id, ImageType.POSTER).shouldNotBeNull()
+            left.source shouldBe wire
+            left.localPath shouldBe null
+        }
+
+        test("a chosen picture stays when its file next to the title is gone") {
+            val id = MetadataId("wire:movie:80")
+            seedMetadata(id)
+            store.save(id, ImageType.POSTER, ProviderImageBytes(byteArrayOf(1), "image/png"), LOCAL_IMAGE, "/movies/a/poster.png")
+            val image = store.findLocal("/movies/a").single()
+            store.findLocal("/movies/ab") shouldBe emptyList()
+            store.select(id, ImageType.POSTER, image.hash)
+            store.removeLocal(image)
+            store.get(id, ImageType.POSTER).shouldNotBeNull().source shouldBe USER_IMAGE
+            store.findLocal("/movies/a") shouldBe emptyList()
         }
     })
