@@ -56,7 +56,8 @@ Devices that signed in before the server remembered them get their name the next
 ## Household Profiles
 
 People who share an account on one device, like a family with a TV, can each have a profile with their own history,
-positions, watchlist, playlists and limits. Profiles have no password. Everyone in the household can switch between them:
+positions, watchlist, playlists, ratings and limits. Profiles have no password. Everyone in the household can switch
+between them:
 
 - in the apps with **Profile > Switch profile**
 - in the web client with **Switch profile** in the menu of the user, or in **Settings > Account & users**

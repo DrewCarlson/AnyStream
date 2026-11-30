@@ -28,6 +28,9 @@ import kotlin.time.Instant
 
 private val ACCENTS = Regex("\\p{M}+")
 
+/** SQLite only ignores the case of ASCII letters and puts accented ones after Z. */
+internal fun String.toSortTitle(): String = Normalizer.normalize(trim(), Normalizer.Form.NFD).replace(ACCENTS, "").lowercase()
+
 /** The part of a title that a library is sorted and filtered by, so that only the requested page is read completely. */
 class LibraryTitle(
     val id: MetadataId,
@@ -37,9 +40,9 @@ class LibraryTitle(
     val runtime: Duration?,
     val rating: Int?,
     val contentRating: String?,
+    val userRating: Int?,
 ) {
-    /** SQLite only ignores the case of ASCII letters and puts accented ones after Z. */
-    val sortTitle: String = Normalizer.normalize(title.trim(), Normalizer.Form.NFD).replace(ACCENTS, "").lowercase()
+    val sortTitle: String = title.toSortTitle()
 
     val decade: Int? = releasedAt?.run { toLocalDateTime(TimeZone.UTC).year / 10 * 10 }
 }
@@ -53,6 +56,7 @@ internal fun LibraryQuery.comparator(): Comparator<LibraryTitle> {
         LibrarySort.RELEASED -> by(LibraryTitle::releasedAt).then(byTitle)
         LibrarySort.RATING -> by { title -> title.rating?.takeIf { it > 0 } }.then(byTitle)
         LibrarySort.RUNTIME -> by { title -> title.runtime?.takeIf(Duration::isPositive) }.then(byTitle)
+        LibrarySort.MY_RATING -> by(LibraryTitle::userRating).then(byTitle)
     }
 }
 

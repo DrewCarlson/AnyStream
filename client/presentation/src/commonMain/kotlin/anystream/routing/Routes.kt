@@ -17,6 +17,7 @@
  */
 package anystream.routing
 
+import anystream.models.CollectionId
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -88,6 +89,19 @@ sealed class Routes {
         override val path: String = "playlists/$playlistId"
     }
 
+    /** Those with titles of the library. */
+    data class Collections(
+        val libraryId: LibraryId,
+    ) : Routes() {
+        override val path: String = "library/$libraryId/collections"
+    }
+
+    data class Collection(
+        val collectionId: CollectionId,
+    ) : Routes() {
+        override val path: String = "collections/$collectionId"
+    }
+
     data object Profile : Routes() {
         override val path: String = "profile"
     }
@@ -123,6 +137,8 @@ sealed class Routes {
                 -> true
 
                 Account,
+                is Collection,
+                is Collections,
                 is Details,
                 Downloads,
                 History,

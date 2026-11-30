@@ -18,6 +18,7 @@
 package anystream.integration
 
 import anystream.config.getPath
+import anystream.db.CollectionDao
 import anystream.db.MediaLinkDao
 import anystream.db.PlaylistDao
 import anystream.db.TagsDao
@@ -29,11 +30,13 @@ import anystream.json
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
+import anystream.models.CollectionId
 import anystream.models.ContentAccess
 import anystream.models.CreditType
 import anystream.models.ImageType
 import anystream.models.InviteCode
 import anystream.models.LibraryId
+import anystream.models.LibraryQuery
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataCredit
@@ -44,6 +47,7 @@ import anystream.models.TagId
 import anystream.models.TagType
 import anystream.models.UserId
 import anystream.models.UserListId
+import anystream.models.api.CollectionFilter
 import anystream.models.api.CreateInviteBody
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.CreateUserBody
@@ -111,6 +115,8 @@ class ContentAccessIntegrationTest :
                         "/api/library/{libraryId}/filters",
                         "/api/history",
                         "/api/playlists",
+                        "/api/collections",
+                        "/api/collections/{collectionId}",
                         "/api/playlists/{playlistId}",
                         "/api/admin/backups/{name}",
                         "/api/admin/logs",
@@ -142,6 +148,8 @@ class ContentAccessIntegrationTest :
                     listOf(
                         "/api/media/hidden-by-age",
                         "/api/playlists/$unlimitedPlaylist",
+                        "/api/collections/${content.hiddenCollection}",
+                        "/api/playlists/${content.hiddenCollection}",
                         "/api/image/hidden-by-age/poster.jpg",
                         "/api/image/${content.hiddenPerson}/people.jpg",
                         "/api/image/previews/${content.hiddenFile}",
@@ -166,6 +174,12 @@ class ContentAccessIntegrationTest :
                             withSession(restricted)
                         }.status shouldBe HttpStatusCode.NotFound
                 }
+                client
+                    .put("/api/media/hidden-by-age/rating") {
+                        withSession(restricted)
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"value":5}""")
+                    }.status shouldBe HttpStatusCode.NotFound
             }
         }
 
@@ -229,9 +243,10 @@ class ContentAccessIntegrationTest :
                 val admin = signupAdmin()
                 addContent()
                 val session = signup("downloader", createInvite(admin, ContentAccess.All, Permission.ManageTorrents))
-                listOf("home", "home/watching", "home/popular", "history", "playlists", "library", "media/visible").forEach { path ->
-                    withClue(path) { client.get("/api/$path") { withSession(session) }.status shouldBe HttpStatusCode.Forbidden }
-                }
+                listOf("home", "home/watching", "home/popular", "history", "playlists", "collections", "library", "media/visible")
+                    .forEach { path ->
+                        withClue(path) { client.get("/api/$path") { withSession(session) }.status shouldBe HttpStatusCode.Forbidden }
+                    }
             }
         }
 
@@ -316,6 +331,7 @@ private class Content(
     val visibleFile: MediaLinkId,
     val hiddenFile: MediaLinkId,
     val hiddenPerson: TagId,
+    val hiddenCollection: CollectionId,
     val hiddenIds: Set<String>,
     val visibleIds: Set<String>,
 ) {
@@ -399,7 +415,41 @@ private suspend fun IntegrationTestScope.addContent(): Content {
     val hiddenGenre = tags.insertTag("hidden genre", TagType.GENRE, 3)
     tags.insertMetadataGenreLink(byAge, hiddenGenre)
 
+    val collections = CollectionDao(db)
+
+    suspend fun addCollection(
+        name: String,
+        vararg titles: String,
+    ): CollectionId {
+        val id = collections.create(name, description = "About $name", filter = null)
+        titles.forEach { collections.add(id, MetadataId(it)) }
+        return id
+    }
+
+    fun addSeries(
+        name: String,
+        vararg movies: String,
+    ): CollectionId {
+        db.execute("INSERT INTO metadata_collection (id, remote_id, name) VALUES (?, ?, ?)", name, name, name)
+        movies.forEach {
+            db.execute("INSERT INTO metadata_collection_item (collection_id, remote_id) VALUES (?, ?)", name, "wire:movie:$it")
+        }
+        return CollectionId(name)
+    }
+
+    addSeries("series", "visible", "hidden-by-age", "hidden-by-library")
     val visibleLibrary = library.libraryId(MediaKind.MOVIE)
+    val hiddenCollection = addCollection("hidden collection", "hidden-by-age", "hidden-show")
+    val hiddenCollections = listOf(
+        hiddenCollection,
+        addSeries("hidden-series", "hidden-by-age", "hidden-by-library"),
+        collections.create("hidden filter", null, CollectionFilter(otherLibrary.libraryId!!, LibraryQuery())),
+        collections.create("hidden age", null, CollectionFilter(visibleLibrary, LibraryQuery(contentRating = "hidden-by-age-rating"))),
+    )
+    val visibleCollections = listOf(
+        addCollection("visible collection", "visible", "visible-show", "hidden-by-age", "hidden-by-library", "hidden-show"),
+        collections.create("visible filter", null, CollectionFilter(visibleLibrary, LibraryQuery())),
+    )
     val showLibrary = library.libraryId(MediaKind.TV)
     val hiddenTitles = listOf("hidden-by-age", "hidden-unrated", "hidden-by-library", "hidden-show", "hidden-show-s1") +
         (1..3).map { "hidden-show-s1e$it" } +
@@ -416,7 +466,8 @@ private suspend fun IntegrationTestScope.addContent(): Content {
         visibleFile = visibleFiles.first(),
         hiddenFile = hiddenFiles.first(),
         hiddenPerson = hiddenPerson,
-        hiddenIds = hiddenTitles.toSet() + hiddenFiles.map { it.value } +
+        hiddenCollection = hiddenCollection,
+        hiddenIds = hiddenTitles.toSet() + hiddenFiles.map { it.value } + hiddenCollections.map { it.value } +
             listOf(checkNotNull(otherLibrary.libraryId).value, otherLibrary.id.value, hiddenPerson.value, hiddenGenre.value),
         visibleIds =
             setOf(
@@ -428,7 +479,8 @@ private suspend fun IntegrationTestScope.addContent(): Content {
                 showLibrary.value,
                 person.value,
             ) +
-                (visibleFiles + visibleExtras).map { it.value },
+                (visibleFiles + visibleExtras).map { it.value } +
+                visibleCollections.map { it.value },
     )
 }
 
@@ -484,7 +536,7 @@ private suspend fun IntegrationTestScope.startPlayback(
     return withTimeout(5.seconds) { socket.closeReason.await() }.shouldNotBeNull().message
 }
 
-private suspend fun IntegrationTestScope.createInvite(
+internal suspend fun IntegrationTestScope.createInvite(
     admin: String,
     access: ContentAccess,
     permission: Permission = Permission.ViewCollection,
@@ -496,7 +548,7 @@ private suspend fun IntegrationTestScope.createInvite(
             setBody(CreateInviteBody(setOf(permission), access))
         }.body()
 
-private suspend fun IntegrationTestScope.signup(
+internal suspend fun IntegrationTestScope.signup(
     username: String,
     invite: InviteCode,
 ): String {

@@ -32,6 +32,7 @@ import anystream.components.Toaster
 import anystream.components.ToasterContainer
 import anystream.components.activity.label
 import anystream.di.JsAppGraph
+import anystream.models.CollectionId
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -42,6 +43,8 @@ import anystream.models.api.OperationStateView
 import anystream.presentation.app.AppProps
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.collection.CollectionScreenModel
+import anystream.presentation.collection.CollectionsScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.playlist.PlaylistScreenModel
@@ -228,8 +231,21 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                 noMatch { currentRoute = Routes.SignUp }
             }
             route("library") {
-                isWebExclusiveRoute = true
-                string { id -> LibraryScreen(LibraryId(id)) }
+                string { id ->
+                    route("collections") {
+                        isWebExclusiveRoute = false
+                        noMatch { currentRoute = Routes.Collections(LibraryId(id)) }
+                    }
+                    noMatch {
+                        isWebExclusiveRoute = true
+                        LibraryScreen(LibraryId(id))
+                    }
+                }
+                noMatch { redirect("/home") }
+            }
+            route("collections") {
+                isWebExclusiveRoute = false
+                string { id -> currentRoute = Routes.Collection(CollectionId(id)) }
                 noMatch { redirect("/home") }
             }
             route("requests") {
@@ -314,6 +330,14 @@ private fun ContentContainer(appGraph: JsAppGraph) {
 
                     is MediaScreenModel -> {
                         MediaScreen(screenModel)
+                    }
+
+                    is CollectionsScreenModel -> {
+                        CollectionsScreen(screenModel)
+                    }
+
+                    is CollectionScreenModel -> {
+                        CollectionScreen(screenModel)
                     }
 
                     is PlaylistsScreenModel -> {

@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.presentation.library.LibraryScreenModel
@@ -61,6 +62,7 @@ fun LibraryScreen(
     onPlayMediaClick: (mediaLinkId: MediaLinkId) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onCollectionsClick: (libraryId: LibraryId) -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
@@ -84,7 +86,7 @@ fun LibraryScreen(
         AnimatedContent(targetState = model, contentKey = { it::class }) { targetState ->
             when (targetState) {
                 is LibraryScreenModel.Loaded -> {
-                    LibraryContent(targetState, onMediaClick, onPlayMediaClick)
+                    LibraryContent(targetState, onMediaClick, onPlayMediaClick, onCollectionsClick)
                 }
 
                 LibraryScreenModel.Loading -> {
@@ -111,13 +113,14 @@ private fun LibraryContent(
     model: LibraryScreenModel.Loaded,
     onMediaClick: (metadataId: MetadataId) -> Unit,
     onPlayMediaClick: (mediaLinkId: MediaLinkId) -> Unit,
+    onCollectionsClick: (libraryId: LibraryId) -> Unit,
 ) {
     var menuCard by remember { mutableStateOf<MediaCardModel?>(null) }
     val isFiltered = model.loadedQuery.filterCount > 0
     Column {
         model.filters
             ?.takeIf { isFiltered || model.query.filterCount > 0 || model.cards.isNotEmpty() }
-            ?.let { LibraryControls(model, it) }
+            ?.let { LibraryControls(model, it, onCollectionsClick = { onCollectionsClick(model.library.id) }) }
         Box(modifier = Modifier.fillMaxWidth().height(2.dp)) {
             if (model.query != model.loadedQuery) {
                 LinearProgressIndicator(
@@ -130,7 +133,10 @@ private fun LibraryContent(
         RefreshBox(isRefreshing = model.isRefreshing, onRefresh = model.onRefresh) {
             when {
                 model.cards.isNotEmpty() -> MediaItemGrid(
-                    model = model,
+                    cards = model.cards,
+                    paging = model.paging,
+                    onLoadMore = model.onLoadMore,
+                    selection = model.loadedQuery,
                     onMediaClick = onMediaClick,
                     onPlayMediaClick = onPlayMediaClick,
                     onMenuClick = { menuCard = it },

@@ -29,6 +29,10 @@ import anystream.presentation.auth.AuthScreenProps
 import anystream.presentation.auth.AuthScreenType
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.collection.CollectionScreenPresenter
+import anystream.presentation.collection.CollectionScreenProps
+import anystream.presentation.collection.CollectionsScreenPresenter
+import anystream.presentation.collection.CollectionsScreenProps
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
@@ -91,6 +95,8 @@ class AppUiPresenter(
     private val client: AnyStreamClient,
     private val deepLinks: DeepLinks,
     private val accountScreenPresenter: AccountScreenPresenter,
+    private val collectionScreenPresenter: CollectionScreenPresenter,
+    private val collectionsScreenPresenter: CollectionsScreenPresenter,
     private val downloadsScreenPresenter: DownloadsScreenPresenter,
     private val historyScreenPresenter: HistoryScreenPresenter,
     private val homeScreenPresenter: HomeScreenPresenter,
@@ -348,6 +354,22 @@ class AppUiPresenter(
                         changes = changes,
                         lastLoaded = lastLoaded,
                         onDeleted = { router.replaceStack(listOf(Routes.Home, Routes.Profile, Routes.Playlists)) },
+                    ),
+                )
+            }
+
+            is Routes.Collections -> {
+                collectionsScreenPresenter.model(CollectionsScreenProps(route.libraryId, lastLoaded))
+            }
+
+            is Routes.Collection -> {
+                collectionScreenPresenter.model(
+                    CollectionScreenProps(
+                        collectionId = route.collectionId,
+                        changes = changes,
+                        lastLoaded = lastLoaded,
+                        onPlay = { mediaLinkId, listId -> router.pushRoute(Routes.Player(mediaLinkId, listId)) },
+                        onDeleted = { router.popCurrentRoute() },
                     ),
                 )
             }

@@ -21,6 +21,8 @@ import androidx.compose.runtime.Composable
 import anystream.components.media.PersonImage
 import anystream.models.MetadataId
 import anystream.models.api.SearchResponse
+import anystream.presentation.collection.sizeLabel
+import anystream.routing.Routes
 import js.uri.encodeURIComponent
 import org.jetbrains.compose.web.css.percent
 import org.jetbrains.compose.web.css.width
@@ -149,6 +151,12 @@ private fun ResultsState(
         val show = result.tvShow
         val detail = "${show.name} · S${episode.seasonNumber} E${episode.number}"
         ResultRow("/media/${episode.id}", episode.name, "Episode", detail, query, onPick) { ResultPoster(show.id) }
+    }
+    response.collections.take(3).forEach { collection ->
+        val url = "/${Routes.Collection(collection.id).path}"
+        ResultRow(url, collection.name, "Collection", collection.sizeLabel, query, onPick) {
+            Div({ classes("as-search-collection") }) { CollectionPosters(collection.posterIds) }
+        }
     }
     response.people.take(3).forEach { person ->
         ResultRow("/person/${person.id}", person.name, "Person", null, query, onPick) {

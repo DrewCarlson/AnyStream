@@ -20,6 +20,7 @@ package anystream.util
 import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
 import anystream.models.TagId
+import anystream.models.VideoResolution
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -41,13 +42,16 @@ class LibraryAddressTest {
             decade = 1990,
             contentRating = "TV-MA 18+",
             watched = false,
+            minRating = 80,
+            resolution = VideoResolution.FULL_HD,
+            addedWithin = 30,
         )
         assertEquals(query, parseLibraryQuery("/library/a" + query.toAddressQuery()))
     }
 
     @Test
     fun ignoresWhatItDoesNotKnow() {
-        val address = "/library/a?sort=smell&decade=old&watched=maybe&genre=&descending=1&other=2"
+        val address = "/library/a?sort=smell&decade=old&watched=maybe&genre=&descending=1&other=2&minRating=a&resolution=b"
         assertEquals(LibraryQuery(), parseLibraryQuery(address))
     }
 

@@ -18,7 +18,9 @@
 package anystream.presentation.media
 
 import anystream.models.Episode
+import anystream.models.MediaCollection
 import anystream.models.MetadataId
+import anystream.models.PersonalRating
 import anystream.models.UserMediaState
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
@@ -40,6 +42,22 @@ internal val MediaLookupResponse.inWatchlist: Boolean?
     get() = when (this) {
         is MovieResponse -> inWatchlist
         is TvShowResponse -> inWatchlist
+        is SeasonResponse, is EpisodeResponse -> null
+    }
+
+/** Null for what can't be rated, and when the server is too old. */
+internal val MediaLookupResponse.personalRating: PersonalRating?
+    get() = when (this) {
+        is MovieResponse -> personalRating
+        is TvShowResponse -> personalRating
+        is SeasonResponse, is EpisodeResponse -> null
+    }
+
+/** Null for what can't be in there, and when the server is too old. */
+internal val MediaLookupResponse.collections: List<MediaCollection>?
+    get() = when (this) {
+        is MovieResponse -> collections
+        is TvShowResponse -> collections
         is SeasonResponse, is EpisodeResponse -> null
     }
 

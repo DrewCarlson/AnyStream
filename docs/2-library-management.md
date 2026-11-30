@@ -194,12 +194,13 @@ earlier. Connect all disks before, files of a disk inside of a library folder ar
 
 ## Browsing
 
-Movie and TV libraries can be sorted by title, date added, release date and rating, movies also by length. Filters limit
-them to a genre, a decade, a content rating, or to what you have or haven't watched. In the web client these choices are
-part of the address, so a filtered library can be bookmarked and shared.
+Movie and TV libraries can be sorted by title, date added, release date, rating and your own rating, movies also by
+length. Filters limit them to a genre, a decade, a content rating, a lowest rating, a resolution, what was added lately, or
+to what you have or haven't watched. In the web client these choices are part of the address, so a filtered library can be
+bookmarked and shared.
 
-The search finds titles by their name or original name, episodes, and people. The page of a person lists everything they
-took part in. Only titles with a file on the server are found.
+The search finds titles by their name or original name, episodes, people and collections. The page of a person lists
+everything they took part in. Only titles with a file on the server are found.
 
 ## Editing Titles
 
@@ -257,6 +258,30 @@ The menu of a title in a playlist moves it up, down or to an end, or removes it.
 that you haven't watched, and the player then goes on with the next title of the playlist instead of the next episode.
 Titles whose files are missing keep their place and are skipped. When you change a playlist while it is playing, the
 player notices it near the end of the current title. Nobody else can see your playlists.
+
+## Collections
+
+A library has a "Collections" button that lists collections with titles of this library. The page of a movie or show links
+to those that it is in. There are three kinds:
+
+- **Automatic:** movies that belong together according to the metadata provider, from the oldest to the newest. They
+  appear once the library has at least two of them, and can't be changed.
+- **Your own:** movies and shows in any order, also from several libraries. "Add to collection" on the page of a title
+  adds it to one of them or to a new one. The menu of a title in a collection moves or removes it.
+- **Smart:** filter a library and choose "Save as collection". It always shows the titles that match now, in the chosen
+  order. "Unwatched" and "My rating" refer to the person who looks at it. The filters can't be changed afterwards.
+
+Everybody sees all collections, but only the titles that they may see, and no collection of which they may see nothing.
+Creating, changing and deleting them needs the permission to manage libraries. Titles stay in a collection while their
+files are missing.
+
+"Play all" starts with the first title that you haven't watched and goes on like a playlist. Shows are played with all of
+their episodes except specials. Only the first 500 titles of a collection are played.
+
+## Personal Ratings
+
+"Rate" on the page of a movie or show gives it 1 to 10 stars, which are shown next to the public ratings. Every user has
+their own ratings, nobody else sees them. Sort a library by "My rating" to find your favorites.
 
 ## Limiting Users
 

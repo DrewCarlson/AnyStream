@@ -32,6 +32,7 @@ import anystream.db.tables.references.TAG
 import anystream.metadata.core.api.ProviderCollection
 import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
+import anystream.models.CollectionId
 import anystream.models.MetadataId
 import anystream.models.RemoteId
 import anystream.models.TagId
@@ -195,7 +196,7 @@ internal class MetadataExtrasWriter(
         deleteFrom(METADATA_COLLECTION_ITEM).where(METADATA_COLLECTION_ITEM.REMOTE_ID.eq(movie.canonical)).execute()
         if (collection == null || collection.name.isBlank()) return
         insertInto(METADATA_COLLECTION)
-            .set(METADATA_COLLECTION.ID, TagId(ObjectId.next()))
+            .set(METADATA_COLLECTION.ID, CollectionId(ObjectId.next()))
             .set(METADATA_COLLECTION.REMOTE_ID, collection.remoteId)
             .set(METADATA_COLLECTION.NAME, collection.name)
             .onConflict(METADATA_COLLECTION.REMOTE_ID)

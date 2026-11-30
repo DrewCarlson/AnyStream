@@ -131,44 +131,70 @@ private fun PlaylistList(
 /** Lets the user choose a playlist, or name a new one. */
 @Composable
 internal fun PlaylistPicker(model: PlaylistPickerModel) {
+    ListPicker(
+        title = "Add to playlist",
+        newLabel = "New playlist",
+        loadingLabel = "Loading playlists",
+        lists = model.playlists,
+        failure = model.failure,
+        name = Playlist::name,
+        detail = { it.sizeText },
+        onSelect = model.onSelect,
+        onCreate = model.onCreate,
+        onDismiss = model.onDismiss,
+    )
+}
+
+/** @param lists null until they are loaded. */
+@Composable
+internal fun <T> ListPicker(
+    title: String,
+    newLabel: String,
+    loadingLabel: String,
+    lists: List<T>?,
+    failure: String?,
+    name: (T) -> String,
+    detail: (T) -> String,
+    onSelect: (T) -> Unit,
+    onCreate: (name: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
     var isCreating by rememberSaveable { mutableStateOf(false) }
     if (isCreating) {
-        PlaylistNameDialog("New playlist", "Add", model.onCreate, model.onDismiss)
+        PlaylistNameDialog(newLabel, "Add", onCreate, onDismiss)
         return
     }
-    BottomSheet(model.onDismiss) {
+    BottomSheet(onDismiss) {
         Text(
-            text = "Add to playlist",
+            text = title,
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp).semantics { heading() },
         )
-        val playlists = model.playlists
-        val failure = model.failure
         when {
             failure != null -> {
                 Text(failure, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-                PlaylistRow("Close", model.onDismiss, Modifier.takesFocus())
+                PlaylistRow("Close", onDismiss, Modifier.takesFocus())
             }
 
-            playlists == null -> {
+            lists == null -> {
                 CircularProgressIndicator(
                     Modifier
                         .padding(16.dp)
                         .align(Alignment.CenterHorizontally)
-                        .semantics { contentDescription = "Loading playlists" },
+                        .semantics { contentDescription = loadingLabel },
                 )
             }
 
             else -> {
-                playlists.forEachIndexed { index, playlist ->
+                lists.forEachIndexed { index, list ->
                     PlaylistRow(
-                        text = playlist.name,
-                        onClick = { model.onSelect(playlist) },
-                        detail = playlist.sizeText,
+                        text = name(list),
+                        onClick = { onSelect(list) },
+                        detail = detail(list),
                         modifier = Modifier.takesFocus(index == 0),
                     )
                 }
-                PlaylistRow("New playlist", { isCreating = true }, Modifier.takesFocus(playlists.isEmpty()), icon = Icons.Default.Add)
+                PlaylistRow(newLabel, { isCreating = true }, Modifier.takesFocus(lists.isEmpty()), icon = Icons.Default.Add)
             }
         }
     }

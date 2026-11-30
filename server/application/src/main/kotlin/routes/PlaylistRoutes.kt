@@ -17,10 +17,12 @@
  */
 package anystream.routes
 
+import anystream.data.CollectionQueries
 import anystream.data.MetadataDbQueries
 import anystream.db.PlaylistDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
+import anystream.models.CollectionId
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.UserId
@@ -51,6 +53,7 @@ import org.drewcarlson.ktor.permissions.withAnyPermission
 class PlaylistRoutes(
     private val playlistDao: PlaylistDao,
     private val queries: MetadataDbQueries,
+    private val collectionQueries: CollectionQueries,
     private val userAccessDao: UserAccessDao,
 ) : RoutingController {
     override fun init(parent: Route) {
@@ -60,7 +63,7 @@ class PlaylistRoutes(
                     get { call.respond(playlistDao.findAll(userId(), contentAccess(userAccessDao))) }
                     post { createPlaylist() }
                     route("/{playlistId}") {
-                        get { respondOrNotFound(queries.findPlaylist(userId(), playlistId(), contentAccess(userAccessDao))) }
+                        get { getPlaylist() }
                         put { renamePlaylist() }
                         delete { respondDone(playlistDao.delete(userId(), playlistId())) }
                         route("/items/{metadataId}") {
@@ -72,6 +75,14 @@ class PlaylistRoutes(
                 }
             }
         }
+    }
+
+    /** Players go through a collection like through a playlist, with its id. */
+    private suspend fun RoutingContext.getPlaylist() {
+        val access = contentAccess(userAccessDao)
+        val playlist = queries.findPlaylist(userId(), playlistId(), access)
+            ?: collectionQueries.findPlaylist(CollectionId(playlistId().value), userId(), access)
+        respondOrNotFound(playlist)
     }
 
     private suspend fun RoutingContext.createPlaylist() {

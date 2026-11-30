@@ -25,6 +25,7 @@ import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
 import anystream.models.MediaKind
 import anystream.models.TagId
+import anystream.presentation.library.addedWithinLabel
 import anystream.util.isDescending
 import anystream.util.isFiltered
 import anystream.util.withoutFilters
@@ -46,7 +47,14 @@ internal fun LibraryControls(
         ControlSelect(
             label = "Sort by",
             options = LibrarySort.entries
-                .filter { it != LibrarySort.RUNTIME || mediaKind == MediaKind.MOVIE || it == query.sort }
+                .filter {
+                    when (it) {
+                        query.sort -> true
+                        LibrarySort.RUNTIME -> mediaKind == MediaKind.MOVIE
+                        LibrarySort.MY_RATING -> filters.hasCollections
+                        else -> true
+                    }
+                }
                 .map { it to it.label },
             selected = query.sort,
             onSelect = { onChange(query.copy(sort = it, descending = null)) },
@@ -79,6 +87,15 @@ internal fun LibraryControls(
         FilterSelect("Rating", filters.contentRatings.map { it to it }, query.contentRating, { it }) {
             onChange(query.copy(contentRating = it))
         }
+        FilterSelect("Score", filters.minRatings.map { it to "$it% or better" }, query.minRating, { "$it% or better" }) {
+            onChange(query.copy(minRating = it))
+        }
+        FilterSelect("Resolution", filters.resolutions.map { it to it.label }, query.resolution, { it.label }) {
+            onChange(query.copy(resolution = it))
+        }
+        FilterSelect("Added", filters.addedWithin.map { it to addedWithinLabel(it) }, query.addedWithin, ::addedWithinLabel) {
+            onChange(query.copy(addedWithin = it))
+        }
         if (query.isFiltered) {
             Button({
                 classes("as-library-clear")
@@ -99,6 +116,7 @@ private val LibrarySort.label: String
         LibrarySort.RELEASED -> "Release date"
         LibrarySort.RATING -> "Score"
         LibrarySort.RUNTIME -> "Length"
+        LibrarySort.MY_RATING -> "My rating"
     }
 
 /** Hidden when there is nothing to choose. */

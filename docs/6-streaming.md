@@ -216,7 +216,8 @@ AnyStream tracks your playback position so you can resume where you left off. Pl
 60 seconds of viewing. When you finish watching (when the credits start, or at 90% of the media when the server
 [doesn't know where they are](#skipping-intros-and-credits)), the playback state is cleared
 and the media is marked as watched. TV shows then continue with the next episode,
-and [playlists](2-library-management.md#playlists) with their next title.
+and [playlists](2-library-management.md#playlists) and [collections](2-library-management.md#collections) with their next
+title.
 
 From there on the video goes on in a small player in the corner, next to what is up next: the following episode or title
 of the playlist, and everything under "Continue watching". The next one starts 10 seconds after the end. Select the small

@@ -18,15 +18,22 @@
 package anystream.presentation
 
 import anystream.client.json
+import anystream.models.CollectionId
+import anystream.models.CollectionType
 import anystream.models.Library
 import anystream.models.LibraryFilters
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
+import anystream.models.MediaCollection
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.Movie
+import anystream.models.Permission
 import anystream.models.UserMediaState
+import anystream.models.VideoResolution
+import anystream.models.api.CollectionBody
+import anystream.models.api.CollectionFilter
 import anystream.models.api.MoviesResponse
 import anystream.models.api.TvShowsResponse
 import anystream.presentation.library.LibraryScreenModel
@@ -35,6 +42,7 @@ import anystream.presentation.library.LibraryScreenProps
 import anystream.presentation.library.LibrarySession
 import anystream.presentation.library.Paging
 import anystream.presentation.library.countLabel
+import anystream.presentation.library.filterCount
 import anystream.presentation.library.sorts
 import anystream.presentation.media.MediaCardAction.SetWatched
 import io.kotest.core.spec.style.FunSpec
@@ -44,6 +52,8 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import io.ktor.http.HttpMethod
+import io.ktor.http.content.TextContent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.time.Duration.Companion.minutes
@@ -90,8 +100,9 @@ private suspend fun presentLibrary(
     block: suspend (StateFlow<Any>) -> Unit,
 ) {
     server.libraries = listOf(library)
-    val presenter = LibraryScreenPresenter(server.client())
-    val props = LibraryScreenProps(library.id, server.changes(), session)
+    val client = server.client()
+    val presenter = LibraryScreenPresenter(client)
+    val props = LibraryScreenProps(library.id, server.changes(client), session)
     present({ presenter.model(props) }, block)
 }
 
@@ -253,5 +264,35 @@ class LibraryScreenPresenterTest :
             movies.countLabel(12345) shouldBe "12,345 movies"
             movies.sorts() shouldContain LibrarySort.RUNTIME
             shows.sorts() shouldNotContain LibrarySort.RUNTIME
+            // Older servers would sort by the title.
+            shows.sorts() shouldNotContain LibrarySort.MY_RATING
+            shows.sorts(LibraryFilters(hasCollections = true)) shouldContain LibrarySort.MY_RATING
+        }
+
+        test("what is filtered can be kept as a collection by those who manage the library") {
+            val server = browsableServer()
+            server.bodies["$PATH/filters"] = { json.encodeToString(LibraryFilters(hasCollections = true)) }
+            server.bodies["/api/collections"] = {
+                json.encodeToString(MediaCollection(CollectionId("new"), "Best in 4K", CollectionType.SMART))
+            }
+            presentLibrary(server) { models ->
+                val loaded = models.awaitModel<LibraryScreenModel.Loaded>()
+                loaded.onSaveAsCollection.shouldBeNull()
+                loaded.onQueryChange(LibraryQuery(minRating = 80, resolution = VideoResolution.UHD, addedWithin = 30))
+                models.awaitModel<LibraryScreenModel.Loaded> { it.query.filterCount == 3 }.onSaveAsCollection.shouldBeNull()
+                server.session.writePermissions(setOf(Permission.ManageCollection))
+                models.awaitModel<LibraryScreenModel.Loaded> { it.onSaveAsCollection != null }.onSaveAsCollection!!("Best in 4K")
+                models.awaitModel<LibraryScreenModel.Loaded> { it.message == "Best in 4K was added to the collections." }
+            }
+            val sent = server.requests.single { it.method == HttpMethod.Post }.body as TextContent
+            json.decodeFromString<CollectionBody>(sent.text) shouldBe CollectionBody(
+                name = "Best in 4K",
+                filter = CollectionFilter(
+                    LibraryId("movies"),
+                    LibraryQuery(minRating = 80, resolution = VideoResolution.UHD, addedWithin = 30),
+                ),
+            )
+            val request = server.requests.last { it.url.encodedPath == PATH }.url.parameters
+            listOf("minRating", "resolution", "addedWithin").map { request[it] } shouldBe listOf("80", "UHD", "30")
         }
     })

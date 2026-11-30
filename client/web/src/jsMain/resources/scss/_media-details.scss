@@ -143,6 +143,15 @@
   &::backdrop { background: rgba(4, 5, 8, .74); }
 }
 .as-dialog-content { max-height: 80dvh; padding: 24px; overflow: auto; h2 { font-size: 20px; margin: 0 0 16px; overflow-wrap: anywhere; } }
+.as-rating-stars { display: flex;
+  button { flex: 1; min-width: 0; height: 48px; padding: 0; border: 0; background: none; color: #ffffff38; font-size: 22px; border-radius: 6px; }
+  .filled { color: #ff4263; }
+  // Shows the choice before it is made.
+  &:hover button { color: #ff4263; }
+  button:hover ~ button { color: #ffffff38; }
+  button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+}
+.as-collection-description { max-width: 800px; white-space: pre-line; overflow-wrap: anywhere; }
 .as-dialog-field { display: grid; gap: 8px; }
 .as-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 .as-edit-field { margin-bottom: 18px; }

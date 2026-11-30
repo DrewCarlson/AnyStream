@@ -101,3 +101,11 @@ value class UserListId(
 ) : IdBase {
     override fun toString(): String = value
 }
+
+/** Of a [MediaCollection]. */
+@JvmInline @Serializable
+value class CollectionId(
+    override val value: String,
+) : IdBase {
+    override fun toString(): String = value
+}

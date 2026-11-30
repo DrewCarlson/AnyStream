@@ -29,6 +29,7 @@ import anystream.models.LibraryQuery
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PersonalRating
 import anystream.models.RefreshDepth
 import anystream.models.TagId
 import anystream.models.api.AddLibraryFolderRequest
@@ -179,6 +180,9 @@ class LibraryApiClient(
         parameter("decade", query.decade)
         parameter("contentRating", query.contentRating)
         parameter("watched", query.watched)
+        parameter("minRating", query.minRating)
+        parameter("resolution", query.resolution?.name)
+        parameter("addedWithin", query.addedWithin)
     }
 
     suspend fun getLibraryFilters(libraryId: LibraryId): LibraryFilters =
@@ -198,6 +202,18 @@ class LibraryApiClient(
     /** Forget the position of a movie, or of all episodes of the show, so it isn't continued on the home screen. */
     suspend fun removeFromWatching(mediaId: MetadataId) {
         core.http.delete("/api/media/${mediaId.value}/progress").orThrow()
+    }
+
+    /** Rate a movie or show, null forgets it. */
+    suspend fun setRating(
+        mediaId: MetadataId,
+        rating: Int?,
+    ) {
+        core.http
+            .put("/api/media/${mediaId.value}/rating") {
+                contentType(ContentType.Application.Json)
+                setBody(PersonalRating(rating))
+            }.orThrow()
     }
 
     /** Add a movie or show to what the user wants to watch, or remove it. */

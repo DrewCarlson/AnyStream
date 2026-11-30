@@ -20,9 +20,13 @@ package anystream.screens
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.components.*
+import anystream.components.activity.BiIcon
 import anystream.models.*
+import anystream.models.api.CollectionBody
+import anystream.models.api.CollectionFilter
 import anystream.models.api.Notification
 import anystream.playerMediaLinkId
+import anystream.routing.Routes
 import anystream.state.LibraryTitles
 import anystream.state.PlaybackEndEffect
 import anystream.state.WatchStates
@@ -262,11 +266,59 @@ private fun LibraryHeader(
                 classes("as-library-count")
                 attr("role", "status")
             }) { Text(total?.let { library.mediaKind.countLabel(it) }.orEmpty()) }
+            if (filters?.hasCollections == true) {
+                LinkedText("/${Routes.Collections(library.id).path}", attrs = { classes("as-library-link") }) {
+                    BiIcon("bi-collection-play")
+                    Text(" Collections")
+                }
+                if (query.isFiltered) SaveAsCollection(library.id, query)
+            }
         }
         if (filters != null || query != LibraryQuery()) {
             LibraryControls(library.mediaKind, query, filters ?: LibraryFilters(), onQueryChange)
         }
     }
+}
+
+/** Keeps the filters as a smart collection. */
+@Composable
+private fun SaveAsCollection(
+    libraryId: LibraryId,
+    query: LibraryQuery,
+) {
+    val client = LocalAnyStreamClient.current
+    val toaster = LocalToaster.current
+    val scope = rememberCoroutineScope()
+    val permissions by client.user.permissions.collectAsState(client.user.userPermissions())
+    var isOpen by remember { mutableStateOf(false) }
+    if (!Permission.check(Permission.ManageCollection, permissions.orEmpty())) return
+    Button({
+        classes("as-library-link")
+        attr("type", "button")
+        onClick { isOpen = true }
+    }) {
+        BiIcon("bi-plus-lg")
+        Text(" Save as collection")
+    }
+    if (!isOpen) return
+    PlaylistNameDialog(
+        title = "Save as collection",
+        confirmLabel = "Save",
+        onConfirm = { name ->
+            scope.launch {
+                try {
+                    val collection = client.collections.create(CollectionBody(name, filter = CollectionFilter(libraryId, query)))
+                    val action = ToastAction("Open", "/${Routes.Collection(collection.id).path}")
+                    toaster.show("$name was added to the collections", ToastLevel.Success, action = action)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    toaster.show("Couldn't create $name", ToastLevel.Error, "Check your connection and try again.")
+                }
+            }
+        },
+        onClose = { isOpen = false },
+    )
 }
 
 private fun MediaKind.countLabel(count: Int): String {

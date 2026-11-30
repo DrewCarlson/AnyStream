@@ -19,7 +19,6 @@ package anystream.presentation.playlist
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,19 +42,13 @@ import anystream.presentation.media.PlayModel
 import anystream.presentation.media.PlaylistEdit
 import anystream.presentation.media.WatchedChanges
 import anystream.presentation.media.applyTo
+import anystream.presentation.media.targetOf
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import kotlin.concurrent.Volatile
 
 data class PlaylistScreenProps(
     val playlistId: UserListId,
@@ -90,7 +83,7 @@ class PlaylistScreenPresenter(
         val id = props.playlistId
         val changes = props.changes
         val scope = rememberCoroutineScope()
-        val edits = remember { PlaylistEdits(scope) }
+        val edits = remember { ListEdits<PlaylistResponse>(scope, "Couldn't change the playlist.") }
         var loads by remember { mutableIntStateOf(0) }
         var state by remember { mutableStateOf<State?>(props.lastLoaded.content as? State.Loaded) }
         LaunchedEffect(loads, edits.settled, changes.settledRevision) {
@@ -172,7 +165,7 @@ class PlaylistScreenPresenter(
             }
         }
 
-    private fun PlaylistEdits.apply(
+    private fun ListEdits<PlaylistResponse>.apply(
         action: MediaCardAction.EditPlaylist,
         response: PlaylistResponse,
     ) {
@@ -181,79 +174,14 @@ class PlaylistScreenPresenter(
         if (index == -1) return
         val item = response.items[index]
         val others = response.items - item
-        val target = when (action.edit) {
-            PlaylistEdit.MOVE_TO_TOP -> {
-                0
-            }
-
-            PlaylistEdit.MOVE_UP -> {
-                index - 1
-            }
-
-            PlaylistEdit.MOVE_DOWN -> {
-                index + 1
-            }
-
-            PlaylistEdit.MOVE_TO_END -> {
-                others.size
-            }
-
-            PlaylistEdit.REMOVE -> {
-                submit(response.with(items = others)) { client.playlists.remove(playlistId, item.metadataId) }
-                return
-            }
+        if (action.edit == PlaylistEdit.REMOVE) {
+            submit(response.with(items = others)) { client.playlists.remove(playlistId, item.metadataId) }
+            return
         }
-        // The menu can be older than the list.
-        if (target !in 0..others.size) return
+        val target = action.edit.targetOf(index, response.items.size) ?: return
         val before: MetadataId? = others.getOrNull(target)?.metadataId
         submit(response.with(items = others.take(target) + item + others.drop(target))) {
             client.playlists.move(playlistId, item.metadataId, before)
-        }
-    }
-}
-
-/** Shows what the user changes about a playlist at once, and sends it in the same order. */
-@Stable
-private class PlaylistEdits(
-    private val scope: CoroutineScope,
-) {
-    /** The playlist with the changes that weren't loaded yet. */
-    var edited by mutableStateOf<PlaylistResponse?>(null)
-    var message by mutableStateOf<String?>(null)
-
-    /** Changes when everything was sent, a reason to load again. */
-    var settled by mutableIntStateOf(0)
-        private set
-
-    private val requests = Mutex()
-
-    @Volatile
-    private var last: PlaylistResponse? = null
-
-    val isPending: Boolean get() = last != null
-
-    fun submit(
-        result: PlaylistResponse,
-        request: suspend () -> Unit,
-    ) {
-        edited = result
-        last = result
-        // Leaving the screen doesn't take it back.
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            withContext(NonCancellable) {
-                requests.withLock {
-                    try {
-                        request()
-                    } catch (_: Throwable) {
-                        edited = null
-                        message = "Couldn't change the playlist."
-                    }
-                }
-                if (last === result) {
-                    last = null
-                    settled += 1
-                }
-            }
         }
     }
 }

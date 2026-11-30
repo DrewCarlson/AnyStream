@@ -19,7 +19,9 @@ package anystream.screens
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.components.CollectionCard
 import anystream.components.LocalToaster
+import anystream.components.MediaShelf
 import anystream.components.media.*
 import anystream.components.show
 import anystream.models.*
@@ -140,6 +142,7 @@ private fun MediaDetailsPage(
     }
     val filesResponse = if (hasEpisodes) season else response
     model.playlistPicker?.let { PlaylistPicker(it) }
+    model.collectionPicker?.let { CollectionPicker(it) }
     var isEditingDetails by remember { mutableStateOf(false) }
     var isEditingArtwork by remember { mutableStateOf(false) }
     if (isEditingDetails) EditDetailsDialog(id, onChanged = { reloads++ }, onClose = { isEditingDetails = false })
@@ -160,6 +163,9 @@ private fun MediaDetailsPage(
             isInWatchlist = model.isInWatchlist,
             onWatchlistChange = model.onSetInWatchlist,
             onAddToPlaylist = model.onAddToPlaylist,
+            personalRating = model.personalRating,
+            onRate = model.onRate,
+            onAddToCollection = model.onAddToCollection,
             options = model.menuOptions,
             onEditDetails = { isEditingDetails = true },
             onEditArtwork = { isEditingArtwork = true },
@@ -269,6 +275,7 @@ private fun MediaDetailsPage(
             }
             MediaFacts(details, filesResponse)
         }
+        MediaShelf("Collections", model.collections, key = { it.id.value }) { CollectionCard(it) }
         MediaRelated(details.extras, id, states)
     }
 }

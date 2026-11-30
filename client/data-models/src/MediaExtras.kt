@@ -32,7 +32,7 @@ data class Rating(
 /** Movies that belong together, only with those in the library. */
 @Serializable
 data class MovieCollection(
-    val id: TagId,
+    val id: CollectionId,
     val name: String,
     val movies: List<Movie> = emptyList(),
 )

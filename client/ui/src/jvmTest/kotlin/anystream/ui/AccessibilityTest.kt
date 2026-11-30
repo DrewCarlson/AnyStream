@@ -22,6 +22,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import anystream.models.CollectionId
+import anystream.models.CollectionType
+import anystream.models.MediaCollection
 import anystream.models.MetadataId
 import anystream.models.Person
 import anystream.models.ServerValidation
@@ -34,6 +37,8 @@ import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.collection.CollectionScreenModel
+import anystream.presentation.collection.CollectionsScreenModel
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.media.TitleModel
 import anystream.presentation.person.PersonScreenModel
@@ -43,6 +48,8 @@ import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.welcome.WelcomeScreenModel
+import anystream.ui.collection.CollectionScreen
+import anystream.ui.collection.CollectionsScreen
 import anystream.ui.home.HomeScreen
 import anystream.ui.login.LoginScreen
 import anystream.ui.login.SignupScreen
@@ -64,6 +71,8 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 private val epoch = Instant.fromEpochSeconds(0)
+
+private val collection = MediaCollection(CollectionId("a"), "Best", CollectionType.CUSTOM, "The best films", size = 3)
 
 private val screens = mapOf<String, @Composable () -> Unit>(
     "home" to { HomeScreen(homeModel, {}, {}, {}, emptyFlow()) },
@@ -111,6 +120,8 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     "playlist" to {
         PlaylistScreen(PlaylistScreenModel.Loaded(UserListId("a"), "Weekend", listOf(card("Film")), play = null), { _, _ -> }, {}, {})
     },
+    "collections" to { CollectionsScreen(CollectionsScreenModel.Loaded(listOf(collection), onCreate = { _, _ -> }), {}, {}) },
+    "collection" to { CollectionScreen(CollectionScreenModel.Loaded(collection, libraryModel.cards, canEdit = true), {}, {}, {}) },
 )
 
 class AccessibilityTest :

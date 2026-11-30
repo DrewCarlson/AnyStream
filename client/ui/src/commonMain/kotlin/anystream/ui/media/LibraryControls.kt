@@ -29,8 +29,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import anystream.models.LibraryFilters
 import anystream.models.LibraryQuery
 import anystream.presentation.library.LibraryScreenModel
+import anystream.presentation.library.addedWithinLabel
 import anystream.presentation.library.countLabel
 import anystream.presentation.library.directionLabel
 import anystream.presentation.library.filterCount
@@ -65,6 +68,7 @@ import anystream.presentation.library.label
 import anystream.presentation.library.sorts
 import anystream.presentation.library.withoutFilters
 import anystream.ui.components.BottomSheet
+import anystream.ui.playlist.PlaylistNameDialog
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.takesFocus
 
@@ -73,11 +77,13 @@ import anystream.ui.util.takesFocus
 internal fun LibraryControls(
     model: LibraryScreenModel.Loaded,
     filters: LibraryFilters,
+    onCollectionsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val query = model.query
     val onQueryChange = model.onQueryChange
     var isSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var isSaving by rememberSaveable { mutableStateOf(false) }
     Row(
         modifier = modifier
             .focusRestorer()
@@ -99,6 +105,14 @@ internal fun LibraryControls(
             icon = Icons.Default.FilterList,
             onClick = { isSheetOpen = true },
         )
+        if (filters.hasCollections) {
+            ChoiceChip(
+                label = "Collections",
+                isSelected = false,
+                icon = Icons.Default.VideoLibrary,
+                onClick = onCollectionsClick,
+            )
+        }
         ChoiceChip(
             label = "Unwatched",
             isSelected = query.watched == false,
@@ -116,6 +130,26 @@ internal fun LibraryControls(
         query.contentRating?.let { rating ->
             RemovableChip(rating) { onQueryChange(query.copy(contentRating = null)) }
         }
+        query.minRating?.let { rating ->
+            RemovableChip("$rating% or better") { onQueryChange(query.copy(minRating = null)) }
+        }
+        query.resolution?.let { resolution ->
+            RemovableChip(resolution.label) { onQueryChange(query.copy(resolution = null)) }
+        }
+        query.addedWithin?.let { days ->
+            RemovableChip("Added: ${addedWithinLabel(days)}") { onQueryChange(query.copy(addedWithin = null)) }
+        }
+        if (model.onSaveAsCollection != null) {
+            ChoiceChip(
+                label = "Save as collection",
+                isSelected = false,
+                icon = Icons.Default.Add,
+                onClick = { isSaving = true },
+            )
+        }
+    }
+    model.onSaveAsCollection?.takeIf { isSaving }?.let { onSave ->
+        PlaylistNameDialog("Save as collection", "Save", onSave, onDismiss = { isSaving = false })
     }
     if (isSheetOpen) {
         BottomSheet(onDismiss = { isSheetOpen = false }) {
@@ -142,7 +176,7 @@ private fun LibrarySheet(
     ) {
         ChoiceGroup(
             title = "Sort by",
-            options = model.library.sorts().map { it to it.label },
+            options = model.library.sorts(filters).map { it to it.label },
             selected = query.sort,
             takesFocus = true,
             onSelect = { onQueryChange(query.copy(sort = it, descending = null)) },
@@ -176,6 +210,24 @@ private fun LibrarySheet(
             options = filters.contentRatings.map { it to it },
             selected = query.contentRating,
             onSelect = { onQueryChange(query.copy(contentRating = it)) },
+        )
+        OptionalChoiceGroup(
+            title = "Rating",
+            options = filters.minRatings.map { it to "$it% or better" },
+            selected = query.minRating,
+            onSelect = { onQueryChange(query.copy(minRating = it)) },
+        )
+        OptionalChoiceGroup(
+            title = "Resolution",
+            options = filters.resolutions.map { it to it.label },
+            selected = query.resolution,
+            onSelect = { onQueryChange(query.copy(resolution = it)) },
+        )
+        OptionalChoiceGroup(
+            title = "Added",
+            options = filters.addedWithin.map { it to addedWithinLabel(it) },
+            selected = query.addedWithin,
+            onSelect = { onQueryChange(query.copy(addedWithin = it)) },
         )
         Row {
             TextButton(

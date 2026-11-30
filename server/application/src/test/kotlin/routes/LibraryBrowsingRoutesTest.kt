@@ -232,7 +232,7 @@ class LibraryBrowsingRoutesTest :
             val music = addLibrary(MediaKind.MUSIC).value
             withServer {
                 read<LibraryFilters>("/library/$movies/filters") shouldBe
-                    LibraryFilters(decades = listOf(1990, 1980), contentRatings = listOf("PG"))
+                    LibraryFilters(decades = listOf(1990, 1980), contentRatings = listOf("PG"), hasCollections = true)
                 read<LibraryFilters>("/library/$music/filters") shouldBe LibraryFilters()
                 request("/library/$music").status shouldBe HttpStatusCode.NotFound
                 request("/library/unknown/filters").status shouldBe HttpStatusCode.NotFound

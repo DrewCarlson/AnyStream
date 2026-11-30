@@ -41,10 +41,15 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.Record7
+import org.jooq.ResultQuery
 import org.jooq.impl.DSL.count
 import org.jooq.impl.DSL.lower
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
+import kotlin.time.Instant
+
+private val SHOW = METADATA.`as`("show")
 
 /** Movies and episodes that users play in an order of their own. Everything is null or false for the playlist of another user. */
 @SingleIn(ServerScope::class)
@@ -86,25 +91,50 @@ class PlaylistDao(
     suspend fun findItems(
         playlistId: UserListId,
         access: ContentAccess,
+    ): List<PlaylistItem> =
+        selectItems()
+            .join(USER_LIST_ITEM)
+            .on(USER_LIST_ITEM.METADATA_ID.eq(METADATA.ID))
+            .where(USER_LIST_ITEM.LIST_ID.eq(playlistId), access.allowsTitle())
+            .orderBy(USER_LIST_ITEM.POSITION)
+            .awaitItems()
+
+    /** Like a playlist to which [titleIds] were added, movies and shows. */
+    internal suspend fun findItemsOf(
+        titleIds: List<MetadataId>,
+        access: ContentAccess,
     ): List<PlaylistItem> {
-        val show = METADATA.`as`("show")
-        return db
+        if (titleIds.isEmpty()) return emptyList()
+        // SQLite reads every episode when both are searched at once.
+        val movies = selectItems()
+            .where(METADATA.ID.`in`(titleIds), METADATA.MEDIA_TYPE.eq(MediaType.MOVIE), access.allowsTitle())
+            .awaitItems()
+        val episodes = selectItems()
+            .where(METADATA.ROOT_ID.`in`(titleIds), METADATA.isRegularEpisode(), hasFile(METADATA.ID, access))
+            .orderBy(METADATA.PARENT_INDEX, METADATA.INDEX)
+            .awaitItems()
+        val items = (movies + episodes).groupBy { it.episode?.showId ?: it.metadataId }
+        return titleIds.flatMap { items[it].orEmpty() }
+    }
+
+    private fun selectItems() =
+        db
             .select(
                 METADATA.ID,
                 METADATA.TITLE,
                 METADATA.FIRST_AVAILABLE_AT,
                 METADATA.PARENT_INDEX,
                 METADATA.INDEX,
-                show.ID,
-                show.TITLE,
-            ).from(USER_LIST_ITEM)
-            .join(METADATA)
-            .on(METADATA.ID.eq(USER_LIST_ITEM.METADATA_ID))
-            .leftJoin(show)
-            .on(show.ID.eq(METADATA.ROOT_ID))
-            .where(USER_LIST_ITEM.LIST_ID.eq(playlistId), access.allowsTitle())
-            .orderBy(USER_LIST_ITEM.POSITION)
-            .fetchAsync()
+                SHOW.ID,
+                SHOW.TITLE,
+            ).from(METADATA)
+            .leftJoin(SHOW)
+            .on(SHOW.ID.eq(METADATA.ROOT_ID))
+
+    private suspend fun ResultQuery<
+        Record7<MetadataId?, String?, Instant?, Int?, Int?, MetadataId?, String?>,
+    >.awaitItems(): List<PlaylistItem> =
+        fetchAsync()
             .await()
             .map { (id, title, releasedAt, seasonNumber, number, showId, showTitle) ->
                 PlaylistItem(
@@ -114,7 +144,6 @@ class PlaylistDao(
                     year = releasedAt?.toLocalDateTime(TimeZone.UTC)?.year,
                 )
             }
-    }
 
     suspend fun create(
         userId: UserId,

@@ -17,6 +17,8 @@
  */
 package anystream.routing
 
+import anystream.playFromPlaylist
+import anystream.playerMediaLinkId
 import app.softwork.routingcompose.Router
 import kotlinx.browser.window
 
@@ -31,6 +33,12 @@ class WebRouter(
     }
 
     override fun pushRoute(route: Routes) {
+        // The player has no address, it is on top of every page.
+        if (route is Routes.Player) {
+            val playlistId = route.playlistId
+            if (playlistId == null) playerMediaLinkId.value = route.mediaLinkId else playFromPlaylist(route.mediaLinkId, playlistId)
+            return
+        }
         router.navigate("/${route.path}")
     }
 

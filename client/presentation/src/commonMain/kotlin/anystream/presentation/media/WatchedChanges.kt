@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.models.MetadataId
+import anystream.models.PersonalRating
 import anystream.models.UserMediaState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -92,6 +93,7 @@ class WatchedChanges(
             when (val change = entry.change) {
                 is MediaCardAction.SetWatched -> client.library.setWatched(change.metadataId, change.isWatched)
                 is MediaCardAction.SetInWatchlist -> client.library.setInWatchlist(change.metadataId, change.isInWatchlist)
+                is MediaCardAction.SetRating -> client.library.setRating(change.metadataId, change.rating)
                 is MediaCardAction.RemoveFromWatching -> client.library.removeFromWatching(change.metadataId)
             }
             entry.revision = revision + 1
@@ -114,13 +116,20 @@ class WatchedChanges(
     }
 
     /** What was watched or forgotten and isn't contained in something that was loaded at [revision]. */
-    internal fun since(revision: Int): List<Entry> = allSince(revision).filter { it.change !is MediaCardAction.SetInWatchlist }
+    internal fun since(revision: Int): List<Entry> =
+        allSince(revision).filter { it.change is MediaCardAction.SetWatched || it.change is MediaCardAction.RemoveFromWatching }
 
     /** Like [since], whether titles were added to the watchlist or removed. */
     internal fun watchlistSince(revision: Int): Map<MetadataId, Boolean> =
         allSince(revision)
             .mapNotNull { it.change as? MediaCardAction.SetInWatchlist }
             .associate { it.metadataId to it.isInWatchlist }
+
+    /** Like [since], the ratings of titles. */
+    internal fun ratingsSince(revision: Int): Map<MetadataId, PersonalRating> =
+        allSince(revision)
+            .mapNotNull { it.change as? MediaCardAction.SetRating }
+            .associate { it.metadataId to PersonalRating(it.rating) }
 
     private fun allSince(revision: Int): List<Entry> = entries.filter { entry -> entry.revision.let { it == null || it > revision } }
 }
@@ -150,12 +159,13 @@ internal fun WatchedChanges.Entry.applyTo(state: UserMediaState): UserMediaState
 
         is MediaCardAction.RemoveFromWatching -> state.copy(progress = null)
 
-        is MediaCardAction.SetInWatchlist -> state
+        is MediaCardAction.SetInWatchlist, is MediaCardAction.SetRating -> state
     }
 
 private val MediaCardAction.Change.failureMessage: String
     get() = when (this) {
         is MediaCardAction.SetWatched -> if (isWatched) "Couldn't mark as watched." else "Couldn't mark as unwatched."
         is MediaCardAction.SetInWatchlist -> "Couldn't ${if (isInWatchlist) "add it to" else "remove it from"} your watchlist."
+        is MediaCardAction.SetRating -> "Couldn't save your rating."
         is MediaCardAction.RemoveFromWatching -> "Couldn't remove it."
     }

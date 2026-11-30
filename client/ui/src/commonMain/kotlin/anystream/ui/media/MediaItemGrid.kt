@@ -37,6 +37,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -45,7 +46,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
-import anystream.presentation.library.LibraryScreenModel
 import anystream.presentation.library.Paging
 import anystream.presentation.media.MediaCardModel
 import anystream.ui.components.PosterCard
@@ -57,14 +57,18 @@ private const val PREFETCH_DISTANCE = 40
 
 @Composable
 internal fun MediaItemGrid(
-    model: LibraryScreenModel.Loaded,
+    cards: List<MediaCardModel>,
+    paging: Paging,
+    onLoadMore: () -> Unit,
     onMediaClick: (metadataId: MetadataId) -> Unit,
     onPlayMediaClick: (mediaLinkId: MediaLinkId) -> Unit,
     onMenuClick: (MediaCardModel) -> Unit,
     modifier: Modifier = Modifier,
+    selection: Any = Unit,
+    header: (@Composable () -> Unit)? = null,
 ) {
     // Another selection starts at the top.
-    val gridState = key(model.loadedQuery) { rememberLazyGridState() }
+    val gridState = key(selection) { rememberLazyGridState() }
     val isNearEnd by remember(gridState) {
         derivedStateOf {
             val layout = gridState.layoutInfo
@@ -72,8 +76,9 @@ internal fun MediaItemGrid(
             lastVisible >= layout.totalItemsCount - PREFETCH_DISTANCE
         }
     }
-    LaunchedEffect(isNearEnd, model.paging, model.cards.size) {
-        if (isNearEnd && model.paging == Paging.READY) model.onLoadMore()
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
+    LaunchedEffect(isNearEnd, paging, cards.size) {
+        if (isNearEnd && paging == Paging.READY) currentOnLoadMore()
     }
     val size = windowSize
     LazyVerticalGrid(
@@ -84,28 +89,29 @@ internal fun MediaItemGrid(
         horizontalArrangement = Arrangement.spacedBy(size.cardSpacing),
         contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 8.dp + navigationBarHeight()),
     ) {
-        itemsIndexed(model.cards, key = { _, card -> card.metadataId.value }) { index, card ->
+        if (header != null) item(key = "header", span = { GridItemSpan(maxLineSpan) }) { header() }
+        itemsIndexed(cards, key = { _, card -> card.metadataId.value }) { index, card ->
             PosterCard(
                 title = card.title,
                 mediaId = card.metadataId,
                 onClick = { onMediaClick(card.metadataId) },
                 onPlayClick = card.mediaLinkId?.let { { onPlayMediaClick(it) } },
                 width = Dp.Unspecified,
-                isFirst = index == 0,
+                isFirst = index == 0 && header == null,
                 subtitle = card.subtitle,
                 state = card.state,
                 onMenuClick = { onMenuClick(card) }.takeIf { card.actions.isNotEmpty() },
                 modifier = Modifier.animateItem(),
             )
         }
-        if (model.paging != Paging.COMPLETE) {
+        if (paging != Paging.COMPLETE) {
             item(key = "paging", span = { GridItemSpan(maxLineSpan) }) {
                 Box(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (model.paging == Paging.FAILED) {
-                        TextButton(onClick = model.onLoadMore) { Text("Couldn't load more. Retry") }
+                    if (paging == Paging.FAILED) {
+                        TextButton(onClick = onLoadMore) { Text("Couldn't load more. Retry") }
                     } else {
                         CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading more titles" })
                     }

@@ -19,6 +19,7 @@ package anystream.presentation.media
 
 import anystream.models.BonusFile
 import anystream.models.CastCredit
+import anystream.models.CollectionId
 import anystream.models.CreditJob
 import anystream.models.CrewCredit
 import anystream.models.ExtraType
@@ -138,14 +139,14 @@ class MediaDetailsModelTest :
 
         test("a title isn't part of its own collection and related titles") {
             val extras = MediaExtras(
-                collection = MovieCollection(TagId("c"), "Alien Collection", listOf(movie("Alien"), movie("Aliens"))),
+                collection = MovieCollection(CollectionId("c"), "Alien Collection", listOf(movie("Alien"), movie("Aliens"))),
                 related = RelatedTitles(movies = listOf(movie("Alien"), movie("The Thing")), tvShows = listOf(show("Raised by Wolves"))),
             )
             val details = MovieResponse(movie("Alien"), extras = extras).toDetails()
             details.collection?.titles?.map { it.name } shouldBe listOf("Aliens")
             details.related?.titles?.map { it.name } shouldBe listOf("The Thing", "Raised by Wolves")
 
-            val alone = MediaExtras(collection = MovieCollection(TagId("c"), "Alien Collection", listOf(movie("Alien"))))
+            val alone = MediaExtras(collection = MovieCollection(CollectionId("c"), "Alien Collection", listOf(movie("Alien"))))
             MovieResponse(movie("Alien"), extras = alone).toDetails().collection.shouldBeNull()
         }
 

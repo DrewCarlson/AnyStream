@@ -50,6 +50,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.BonusFile
+import anystream.models.CollectionId
+import anystream.models.MediaCollection
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.TagId
@@ -59,12 +61,14 @@ import anystream.presentation.media.FileModel
 import anystream.presentation.media.PersonModel
 import anystream.presentation.media.TitleListModel
 import anystream.presentation.media.summary
+import anystream.ui.collection.CollectionCard
 import anystream.ui.components.PersonImage
 import anystream.ui.components.PosterCard
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.scrollsWithKeys
+import anystream.ui.util.windowSize
 
 private val PersonImageSize = 104.dp
 
@@ -176,6 +180,17 @@ internal fun ExtrasRow(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun CollectionRow(
+    collections: List<MediaCollection>,
+    onCollectionClick: (collectionId: CollectionId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SectionRow("Collections", collections, key = { it.id.value }, modifier) { collection ->
+        CollectionCard(collection, { onCollectionClick(collection.id) }, width = windowSize.stillWidth)
     }
 }
 

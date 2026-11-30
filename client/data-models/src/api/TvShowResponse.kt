@@ -22,10 +22,12 @@ import anystream.models.CastCredit
 import anystream.models.CrewCredit
 import anystream.models.Genre
 import anystream.models.LibraryId
+import anystream.models.MediaCollection
 import anystream.models.MediaExtras
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PersonalRating
 import anystream.models.PlaybackState
 import anystream.models.ProductionCompany
 import anystream.models.StreamEncoding
@@ -57,6 +59,10 @@ class TvShowResponse(
     val inWatchlist: Boolean? = null,
     /** Trailers, deleted scenes and the like, which aren't in [mediaLinks]. */
     val bonusFiles: List<BonusFile> = emptyList(),
+    /** Of the user who asked, null for older servers. */
+    val personalRating: PersonalRating? = null,
+    /** What it belongs to, without smart ones. Null for older servers. */
+    val collections: List<MediaCollection>? = null,
 ) : MediaLookupResponse {
     override val title: String = tvShow.name
 }

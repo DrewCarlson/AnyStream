@@ -31,9 +31,12 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import anystream.models.MediaLinkId
 import anystream.models.MediaType
 import anystream.models.MetadataId
+import anystream.models.PersonalRating
 import anystream.models.asFriendlyString
 import anystream.presentation.media.FileModel
 import anystream.presentation.media.MediaDetailsModel
@@ -135,7 +139,7 @@ internal fun MediaHeader(
                     width = if (isWide) 200.dp else windowSize.posterWidth,
                 )
                 Column(Modifier.weight(1f)) {
-                    MediaMetadata(details, onMetadataClick)
+                    MediaMetadata(details, model.personalRating?.value, onMetadataClick)
                     if (isWide) {
                         // A long summary would move the play button out of sight on phones.
                         val isSummaryLast = isShortWindow && !LocalKeyFocus.current.isTelevision
@@ -180,6 +184,7 @@ private fun Backdrop(
 @Composable
 private fun MediaMetadata(
     details: MediaDetailsModel,
+    personalRating: Int?,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
 ) {
     Column {
@@ -208,12 +213,14 @@ private fun MediaMetadata(
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
-        if (details.ratings.isNotEmpty()) {
+        val ownRating = personalRating?.let { RatingModel("My rating", "$it/${PersonalRating.MAX}") }
+        val ratings = details.ratings + listOfNotNull(ownRating)
+        if (ratings.isNotEmpty()) {
             FlowRow(
                 modifier = Modifier.padding(top = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                details.ratings.forEach { Rating(it) }
+                ratings.forEach { Rating(it) }
             }
         }
     }
@@ -309,16 +316,36 @@ private fun MediaActions(
                     },
                 )
             }
+            model.personalRating?.let { RateButton(details.title, it, model.onRate) }
             model.download?.let {
                 ActionButton(it.label, if (it.isComplete) Icons.Default.DownloadDone else Icons.Default.Download, it.onClick)
             }
             ActionButton("Add to playlist", Icons.AutoMirrored.Filled.PlaylistAdd, model.onAddToPlaylist)
+            model.onAddToCollection?.let { ActionButton("Add to collection", Icons.Outlined.VideoLibrary, it) }
             details.trailerUrl?.let { url ->
                 ActionButton("Trailer", Icons.Outlined.Movie, onClick = { onTrailerClick(url) })
             }
             share?.let { ActionButton(it.label, Icons.Default.Share, it.onClick) }
         }
     }
+}
+
+@Composable
+private fun RateButton(
+    title: String,
+    rating: PersonalRating,
+    onRate: (Int?) -> Unit,
+) {
+    var isRating by remember { mutableStateOf(false) }
+    ActionButton(
+        text = rating.value?.let { "Rated $it" } ?: "Rate",
+        icon = if (rating.value == null) Icons.Outlined.StarOutline else Icons.Filled.Star,
+        onClick = { isRating = true },
+        modifier = Modifier.semantics {
+            if (rating.value != null) stateDescription = "Activate to change"
+        },
+    )
+    if (isRating) RatingSheet(title, rating, onRate, onDismiss = { isRating = false })
 }
 
 @Composable

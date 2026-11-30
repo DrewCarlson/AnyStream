@@ -214,7 +214,7 @@ private fun PlaylistRow(
     }
 }
 
-private val MediaCardAction.icon: String
+internal val MediaCardAction.icon: String
     get() = when (this) {
         is MediaCardAction.Play -> "play-fill"
 
@@ -229,6 +229,8 @@ private val MediaCardAction.icon: String
             PlaylistEdit.MOVE_TO_END -> "chevron-bar-down"
             PlaylistEdit.REMOVE -> "x-lg"
         }
+
+        is MediaCardAction.SetRating -> "star"
 
         is MediaCardAction.SetInWatchlist, is MediaCardAction.RemoveFromWatching -> "x-lg"
     }

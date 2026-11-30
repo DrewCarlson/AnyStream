@@ -19,11 +19,14 @@ package anystream.presentation.media
 
 import anystream.client.util.CommandFeedback
 import anystream.models.Episode
+import anystream.models.MediaCollection
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PersonalRating
 import anystream.models.TvSeason
 import anystream.models.UserMediaState
 import anystream.models.api.MediaLookupResponse
+import anystream.presentation.collection.CollectionPickerModel
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.downloads.DownloadActionModel
 import anystream.presentation.model.MenuOptionModel
@@ -61,6 +64,15 @@ sealed interface MediaScreenModel : ScreenModel {
         val onAddToPlaylist: () -> Unit = {},
         /** Shown while a playlist is chosen. */
         val playlistPicker: PlaylistPickerModel? = null,
+        /** What the user thinks of it, null when it can't be rated. */
+        val personalRating: PersonalRating? = null,
+        /** Null takes the rating back. */
+        val onRate: (Int?) -> Unit = {},
+        val collections: List<MediaCollection> = emptyList(),
+        /** Null when the user can't. */
+        val onAddToCollection: (() -> Unit)? = null,
+        /** Shown while a collection is chosen. */
+        val collectionPicker: CollectionPickerModel? = null,
         /** Plays from the beginning, null when it would do that anyway. */
         val onStartOver: (() -> Unit)? = null,
         /** Choose the file to play. */

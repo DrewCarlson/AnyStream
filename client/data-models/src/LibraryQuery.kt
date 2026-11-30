@@ -28,9 +28,16 @@ enum class LibrarySort {
 
     /** Only for movies. */
     RUNTIME,
+
+    /** What the user thinks, see [LibraryFilters.hasCollections]. */
+    MY_RATING,
 }
 
-/** Which titles of a library to list and in which order, sent as query parameters with the same names. */
+/**
+ * Which titles of a library to list and in which order, sent as query parameters with the same names. The filters of
+ * smart collections are stored like this.
+ */
+@Serializable
 data class LibraryQuery(
     val sort: LibrarySort = LibrarySort.TITLE,
     /** Null for the usual direction: titles from A to Z, everything else from the highest. */
@@ -40,6 +47,12 @@ data class LibraryQuery(
     val decade: Int? = null,
     val contentRating: String? = null,
     val watched: Boolean? = null,
+    /** The lowest public rating in percent. */
+    val minRating: Int? = null,
+    /** Of one of the files. */
+    val resolution: VideoResolution? = null,
+    /** How many days ago a title was added at most. */
+    val addedWithin: Int? = null,
 )
 
 /** The choices that lead to at least one title in a library. */
@@ -48,4 +61,11 @@ data class LibraryFilters(
     val genres: List<Genre> = emptyList(),
     val decades: List<Int> = emptyList(),
     val contentRatings: List<String> = emptyList(),
+    /** For [LibraryQuery.minRating], like the next two only known to newer servers. */
+    val minRatings: List<Int> = emptyList(),
+    val resolutions: List<VideoResolution> = emptyList(),
+    /** For [LibraryQuery.addedWithin]. */
+    val addedWithin: List<Int> = emptyList(),
+    /** Whether the server knows collections and personal ratings. */
+    val hasCollections: Boolean = false,
 )

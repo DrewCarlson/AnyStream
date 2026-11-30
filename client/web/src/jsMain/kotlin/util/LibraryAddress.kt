@@ -20,6 +20,7 @@ package anystream.util
 import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
 import anystream.models.TagId
+import anystream.models.VideoResolution
 import io.ktor.http.formUrlEncode
 import io.ktor.http.parseQueryString
 
@@ -32,6 +33,9 @@ internal fun LibraryQuery.toAddressQuery(): String {
         decade?.let { "decade" to it.toString() },
         contentRating?.let { "contentRating" to it },
         watched?.let { "watched" to it.toString() },
+        minRating?.let { "minRating" to it.toString() },
+        resolution?.let { "resolution" to it.name.lowercase() },
+        addedWithin?.let { "addedWithin" to it.toString() },
     )
     return if (parameters.isEmpty()) "" else "?" + parameters.formUrlEncode()
 }
@@ -46,11 +50,14 @@ internal fun parseLibraryQuery(address: String): LibraryQuery {
         decade = parameters["decade"]?.toIntOrNull(),
         contentRating = parameters["contentRating"]?.takeIf(String::isNotBlank),
         watched = parameters["watched"]?.toBooleanStrictOrNull(),
+        minRating = parameters["minRating"]?.toIntOrNull(),
+        resolution = VideoResolution.entries.firstOrNull { it.name.equals(parameters["resolution"], ignoreCase = true) },
+        addedWithin = parameters["addedWithin"]?.toIntOrNull(),
     )
 }
 
 internal val LibraryQuery.isFiltered: Boolean
-    get() = genre != null || decade != null || contentRating != null || watched != null
+    get() = this != withoutFilters()
 
 internal fun LibraryQuery.withoutFilters(): LibraryQuery = LibraryQuery(sort, descending)
 

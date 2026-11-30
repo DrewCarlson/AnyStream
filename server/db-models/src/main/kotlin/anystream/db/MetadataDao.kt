@@ -26,6 +26,7 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.db.tables.references.METADATA_GENRE
 import anystream.db.tables.references.TAG
+import anystream.db.tables.references.USER_RATING
 import anystream.db.util.*
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.di.ServerScope
@@ -44,13 +45,23 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Record1
 import org.jooq.Select
+import org.jooq.impl.DSL.and
 import org.jooq.impl.DSL.coalesce
+import org.jooq.impl.DSL.exists
+import org.jooq.impl.DSL.falseCondition
 import org.jooq.impl.DSL.lower
 import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.selectOne
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 internal val PLAYABLE_DESCRIPTORS = Descriptor.entries.filter { it.isMediaFileLink() }
@@ -72,18 +83,45 @@ internal fun playableIds(access: ContentAccess): Select<Record1<MetadataId?>> =
 internal fun playableTitleIds(
     access: ContentAccess,
     libraryId: LibraryId? = null,
-): Select<Record1<MetadataId?>> {
-    val directories = select(DIRECTORY.ID).from(DIRECTORY).where(DIRECTORY.LIBRARY_ID.eq(libraryId))
-    return select(coalesce(MEDIA_LINK.ROOT_METADATA_ID, MEDIA_LINK.METADATA_ID))
+): Select<Record1<MetadataId?>> =
+    select(coalesce(MEDIA_LINK.ROOT_METADATA_ID, MEDIA_LINK.METADATA_ID))
         .from(MEDIA_LINK)
-        .where(
-            MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS),
-            MEDIA_LINK.EXTRA_TYPE.isNull,
-            isPresent(),
-            access.allowsFile(),
-            if (libraryId == null) noCondition() else MEDIA_LINK.DIRECTORY_ID.`in`(directories),
-        )
+        .where(isPlayable(access, libraryId))
+
+/**
+ * Restricts a query of [METADATA] to the [playableTitleIds]. It is faster when only a few titles are needed, because
+ * SQLite then doesn't read all files.
+ */
+internal fun hasTitleFile(
+    access: ContentAccess,
+    libraryId: LibraryId? = null,
+): Condition =
+    exists(
+        selectOne()
+            .from(MEDIA_LINK)
+            .where(
+                MEDIA_LINK.METADATA_ID.eq(METADATA.ID).or(MEDIA_LINK.ROOT_METADATA_ID.eq(METADATA.ID)),
+                isPlayable(access, libraryId),
+            ),
+    )
+
+/** Restricts a query of [MEDIA_LINK] to the files to play that the user can see, in [libraryId] or in any library. */
+internal fun isPlayable(
+    access: ContentAccess,
+    libraryId: LibraryId?,
+): Condition {
+    val directories = select(DIRECTORY.ID).from(DIRECTORY).where(DIRECTORY.LIBRARY_ID.eq(libraryId))
+    return MEDIA_LINK.DESCRIPTOR
+        .`in`(PLAYABLE_DESCRIPTORS)
+        .and(MEDIA_LINK.EXTRA_TYPE.isNull)
+        .and(isPresent())
+        .and(access.allowsFile())
+        .and(if (libraryId == null) noCondition() else MEDIA_LINK.DIRECTORY_ID.`in`(directories))
 }
+
+/** What users can choose for [LibraryQuery.minRating] and [LibraryQuery.addedWithin]. */
+private val MIN_RATINGS = listOf(90, 80, 70, 60, 50)
+private val ADDED_WITHIN = listOf(7, 30, 90, 365)
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -256,17 +294,7 @@ class MetadataDao(
         query: LibraryQuery = LibraryQuery(),
         userId: UserId? = null,
     ): List<LibraryTitle> {
-        val conditions = listOfNotNull(
-            METADATA.MEDIA_TYPE.eq(type),
-            libraryId?.let { METADATA.ID.`in`(playableTitleIds(access, it)) } ?: access.allowsTitle(),
-            query.contentRating?.let(METADATA.CONTENT_RATING::eq),
-            query.genre?.let { genre ->
-                METADATA.ID.`in`(
-                    select(METADATA_GENRE.METADATA_ID).from(METADATA_GENRE).where(METADATA_GENRE.GENRE_ID.eq(genre)),
-                )
-            },
-            query.watched?.let { watched -> userId?.let { isWatched(it, type, watched, access) } },
-        )
+        val isVisible = libraryId?.let { METADATA.ID.`in`(playableTitleIds(access, it)) } ?: access.allowsTitle()
         return db
             .select(
                 METADATA.ID,
@@ -276,14 +304,65 @@ class MetadataDao(
                 METADATA.RUNTIME,
                 METADATA.TMDB_RATING,
                 METADATA.CONTENT_RATING,
+                USER_RATING.RATING,
             ).from(METADATA)
-            .where(conditions)
+            .leftJoin(USER_RATING)
+            .on(USER_RATING.METADATA_ID.eq(METADATA.ID), USER_RATING.USER_ID.eq(userId))
+            .where(METADATA.MEDIA_TYPE.eq(type), isVisible, matches(type, libraryId, access, query, userId))
             .fetchAsync()
             .await()
-            .map { (id, title, releasedAt, addedAt, runtime, rating, contentRating) ->
-                LibraryTitle(id!!, title.orEmpty(), releasedAt, addedAt!!, runtime, rating, contentRating)
-            }.filter { query.decade == null || it.decade == query.decade }
-            .sortedWith(query.comparator())
+            .map { (id, title, releasedAt, addedAt, runtime, rating, contentRating, userRating) ->
+                LibraryTitle(id!!, title.orEmpty(), releasedAt, addedAt!!, runtime, rating, contentRating, userRating)
+            }.sortedWith(query.comparator())
+    }
+
+    /** Like [findLibraryTitles], but only the newest [limit] titles. */
+    suspend fun findNewestTitles(
+        type: MediaType,
+        libraryId: LibraryId,
+        access: ContentAccess,
+        query: LibraryQuery,
+        userId: UserId?,
+        limit: Int,
+    ): List<MetadataId> =
+        db
+            .select(METADATA.ID)
+            .from(METADATA)
+            .where(METADATA.MEDIA_TYPE.eq(type), hasTitleFile(access, libraryId), matches(type, libraryId, access, query, userId))
+            .orderBy(METADATA.CREATED_AT.desc())
+            .limit(limit)
+            .awaitInto()
+
+    /** The filters of [query], for a query of [METADATA] that is restricted to visible titles of the [type]. */
+    private fun matches(
+        type: MediaType,
+        libraryId: LibraryId?,
+        access: ContentAccess,
+        query: LibraryQuery,
+        userId: UserId?,
+    ): Condition =
+        and(
+            listOfNotNull(
+                query.contentRating?.let(METADATA.CONTENT_RATING::eq),
+                query.genre?.let { genre ->
+                    METADATA.ID.`in`(
+                        select(METADATA_GENRE.METADATA_ID).from(METADATA_GENRE).where(METADATA_GENRE.GENRE_ID.eq(genre)),
+                    )
+                },
+                query.decade?.let(::isReleasedIn),
+                query.minRating?.let(METADATA.TMDB_RATING::ge),
+                query.resolution?.let { METADATA.ID.`in`(titleIdsIn(it, access, libraryId)) },
+                query.addedWithin?.let { METADATA.CREATED_AT.ge(Clock.System.now() - it.days) },
+                query.watched?.let { watched -> userId?.let { isWatched(it, type, watched, access) } },
+            ),
+        )
+
+    private fun isReleasedIn(decade: Int): Condition {
+        // Dates are compared as text, which needs four digits.
+        if (decade !in 1000..9989) return falseCondition()
+
+        fun startOfYear(year: Int): Instant = LocalDate(year, 1, 1).atStartOfDayIn(TimeZone.UTC)
+        return METADATA.FIRST_AVAILABLE_AT.ge(startOfYear(decade)).and(METADATA.FIRST_AVAILABLE_AT.lt(startOfYear(decade + 10)))
     }
 
     suspend fun findLibraryFilters(
@@ -292,6 +371,7 @@ class MetadataDao(
         access: ContentAccess,
     ): LibraryFilters {
         val titles = findLibraryTitles(type, libraryId, access)
+        val now = Clock.System.now()
         val genres = db
             .selectDistinct(TAG.ID, TAG.NAME, TAG.TMDB_ID)
             .from(METADATA)
@@ -307,6 +387,10 @@ class MetadataDao(
             genres = genres.sortedBy { it.name.lowercase() },
             decades = titles.mapNotNull(LibraryTitle::decade).distinct().sortedDescending(),
             contentRatings = titles.mapNotNull { it.contentRating?.ifBlank { null } }.distinct().sorted(),
+            minRatings = MIN_RATINGS.filter { rating -> titles.any { it.rating != null && it.rating >= rating } },
+            resolutions = db.findResolutions(libraryId, access),
+            addedWithin = ADDED_WITHIN.filter { days -> titles.any { it.addedAt >= now - days.days } },
+            hasCollections = true,
         )
     }
 

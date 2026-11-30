@@ -24,9 +24,11 @@ import anystream.models.MediaLinkId
 import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.Movie
+import anystream.models.PersonalRating
 import anystream.models.PlaybackState
 import anystream.models.TvShow
 import anystream.models.UserMediaState
+import anystream.models.api.CollectionItem
 import anystream.models.api.NextUp
 import anystream.models.api.PlaylistItem
 import anystream.models.api.WatchlistItem
@@ -61,13 +63,12 @@ sealed interface MediaCardAction {
         override val label: String,
     ) : MediaCardAction
 
-    /** Changes the playlist that shows the title. */
+    /** Changes the playlist or collection that shows the title. */
     data class EditPlaylist(
         val metadataId: MetadataId,
         val edit: PlaylistEdit,
-    ) : MediaCardAction {
-        override val label: String = edit.label
-    }
+        override val label: String = edit.label,
+    ) : MediaCardAction
 
     /** Changes what is stored about the user. */
     sealed interface Change : MediaCardAction {
@@ -89,6 +90,14 @@ sealed interface MediaCardAction {
         override val label: String = if (isInWatchlist) "Add to watchlist" else "Remove from watchlist"
     }
 
+    /** Only movies and shows, null forgets it. */
+    data class SetRating(
+        override val metadataId: MetadataId,
+        val rating: Int?,
+    ) : Change {
+        override val label: String = if (rating == null) "Remove rating" else "Rate $rating of ${PersonalRating.MAX}"
+    }
+
     /** For episodes [metadataId] is the show. */
     data class RemoveFromWatching(
         override val metadataId: MetadataId,
@@ -105,6 +114,19 @@ enum class PlaylistEdit(
     MOVE_TO_END("Move to the end"),
     REMOVE("Remove from playlist"),
 }
+
+/** Returns the new position in a list of [size] titles, null for one that doesn't exist. The menu can be older than the list. */
+internal fun PlaylistEdit.targetOf(
+    index: Int,
+    size: Int,
+): Int? =
+    when (this) {
+        PlaylistEdit.MOVE_TO_TOP -> 0
+        PlaylistEdit.MOVE_UP -> index - 1
+        PlaylistEdit.MOVE_DOWN -> index + 1
+        PlaylistEdit.MOVE_TO_END -> size - 1
+        PlaylistEdit.REMOVE -> null
+    }.takeIf { it in 0..<size }
 
 /** For screen readers, null when there is nothing to tell. */
 val UserMediaState.description: String?
@@ -144,6 +166,26 @@ internal class CardFactory(
     fun watchlistItem(item: WatchlistItem): MediaCardModel? {
         val card = item.movie?.let { movie(it, item.mediaLinkId) } ?: item.tvShow?.let { show(it) } ?: return null
         return card.copy(actions = card.actions + MediaCardAction.SetInWatchlist(card.metadataId, false))
+    }
+
+    /**
+     * @param index of [size] titles that were loaded.
+     * @param canMoveToEnd whether another one follows after the next.
+     */
+    fun collectionItem(
+        item: CollectionItem,
+        index: Int,
+        size: Int,
+        canMoveToEnd: Boolean,
+        canEdit: Boolean,
+    ): MediaCardModel? {
+        val card = item.movie?.let { movie(it, item.mediaLinkId) } ?: item.tvShow?.let { show(it) } ?: return null
+        if (!canEdit) return card
+        val edits = playlistEdits(index, size, canMoveToEnd).map { edit ->
+            val label = if (edit == PlaylistEdit.REMOVE) "Remove from collection" else edit.label
+            MediaCardAction.EditPlaylist(card.metadataId, edit, label)
+        }
+        return card.copy(actions = card.actions + edits)
     }
 
     fun libraryItem(item: MediaItem): MediaCardModel {
@@ -193,13 +235,7 @@ internal class CardFactory(
     ): MediaCardModel {
         val id = item.metadataId
         val episode = item.episode
-        val edits = listOfNotNull(
-            PlaylistEdit.MOVE_UP.takeIf { index > 0 },
-            PlaylistEdit.MOVE_DOWN.takeIf { index < size - 1 },
-            PlaylistEdit.MOVE_TO_TOP.takeIf { index > 1 },
-            PlaylistEdit.MOVE_TO_END.takeIf { index < size - 2 },
-            PlaylistEdit.REMOVE,
-        )
+        val edits = playlistEdits(index, size)
         return MediaCardModel(
             metadataId = id,
             title = item.title,
@@ -214,6 +250,19 @@ internal class CardFactory(
             ) + changeWatched(id) + edits.map { MediaCardAction.EditPlaylist(id, it) },
         )
     }
+
+    private fun playlistEdits(
+        index: Int,
+        size: Int,
+        canMoveToEnd: Boolean = index < size - 2,
+    ): List<PlaylistEdit> =
+        listOfNotNull(
+            PlaylistEdit.MOVE_UP.takeIf { index > 0 },
+            PlaylistEdit.MOVE_DOWN.takeIf { index < size - 1 },
+            PlaylistEdit.MOVE_TO_TOP.takeIf { index > 1 },
+            PlaylistEdit.MOVE_TO_END.takeIf { canMoveToEnd },
+            PlaylistEdit.REMOVE,
+        )
 
     fun resumedMovie(
         movie: Movie,

@@ -157,6 +157,12 @@ private fun SearchResults(
             }
         }
     }
+    if (response.collections.isNotEmpty()) {
+        SectionLabel("Collections (${response.collections.size})")
+        Div({ classes("as-poster-grid", "wide") }) {
+            response.collections.forEach { collection -> key(collection.id) { CollectionCard(collection) } }
+        }
+    }
     if (response.people.isNotEmpty()) {
         SectionLabel("People (${response.people.size})")
         Div({ classes("as-search-people") }) {

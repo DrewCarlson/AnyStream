@@ -139,6 +139,7 @@ class SearchScreenPresenter(
                 mediaLink = results.mediaLink,
                 userStates = changes.applyTo(results.userStates),
                 people = results.people,
+                collections = results.collections,
             ),
         )
     }

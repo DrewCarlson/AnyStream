@@ -52,6 +52,8 @@ sealed interface LibraryScreenModel : ScreenModel {
         val isRefreshing: Boolean = false,
         val onRefresh: () -> Unit = {},
         val onChange: (MediaCardAction.Change) -> Unit = {},
+        /** Keeps the [query] as a smart collection, null when the user can't or nothing is filtered. */
+        val onSaveAsCollection: ((name: String) -> Unit)? = null,
         /** Something that failed and was undone. */
         val message: String? = null,
         val onMessageShown: () -> Unit = {},
@@ -74,7 +76,7 @@ enum class Paging {
 }
 
 val LibraryQuery.filterCount: Int
-    get() = listOfNotNull(genre, decade, contentRating, watched).size
+    get() = listOfNotNull(genre, decade, contentRating, watched, minRating, resolution, addedWithin).size
 
 fun LibraryQuery.withoutFilters(): LibraryQuery = LibraryQuery(sort, descending)
 
@@ -87,6 +89,7 @@ val LibrarySort.label: String
         LibrarySort.ADDED -> "Date added"
         LibrarySort.RELEASED -> "Release date"
         LibrarySort.RATING -> "Rating"
+        LibrarySort.MY_RATING -> "My rating"
         LibrarySort.RUNTIME -> "Length"
     }
 
@@ -94,11 +97,28 @@ fun LibrarySort.directionLabel(isDescending: Boolean): String =
     when (this) {
         LibrarySort.TITLE -> if (isDescending) "Z to A" else "A to Z"
         LibrarySort.ADDED, LibrarySort.RELEASED -> if (isDescending) "Newest first" else "Oldest first"
-        LibrarySort.RATING -> if (isDescending) "Highest first" else "Lowest first"
+        LibrarySort.RATING, LibrarySort.MY_RATING -> if (isDescending) "Highest first" else "Lowest first"
         LibrarySort.RUNTIME -> if (isDescending) "Longest first" else "Shortest first"
     }
 
-fun Library.sorts(): List<LibrarySort> = LibrarySort.entries.filter { it != LibrarySort.RUNTIME || mediaKind == MediaKind.MOVIE }
+fun Library.sorts(filters: LibraryFilters = LibraryFilters()): List<LibrarySort> =
+    LibrarySort.entries.filter { sort ->
+        when (sort) {
+            LibrarySort.RUNTIME -> mediaKind == MediaKind.MOVIE
+            LibrarySort.MY_RATING -> filters.hasCollections
+            else -> true
+        }
+    }
+
+/** For [LibraryQuery.addedWithin]. */
+fun addedWithinLabel(days: Int): String =
+    when (days) {
+        7 -> "Last week"
+        30 -> "Last month"
+        90 -> "Last 3 months"
+        365 -> "Last year"
+        else -> "Last $days days"
+    }
 
 /** Like "1 movie" or "1,204 shows". */
 fun Library.countLabel(count: Int): String {

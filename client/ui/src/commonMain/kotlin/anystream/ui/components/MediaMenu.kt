@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VerticalAlignBottom
 import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -165,6 +166,7 @@ private fun MenuRow(
                 is MediaCardAction.Open -> Icons.AutoMirrored.Filled.ArrowForward
                 is MediaCardAction.SetWatched -> if (action.isWatched) Icons.Default.Check else Icons.Default.VisibilityOff
                 is MediaCardAction.SetInWatchlist -> if (action.isInWatchlist) Icons.Default.Add else Icons.Default.Close
+                is MediaCardAction.SetRating -> Icons.Default.Star
                 is MediaCardAction.RemoveFromWatching -> Icons.Default.Close
                 is MediaCardAction.EditPlaylist -> action.edit.icon
             },

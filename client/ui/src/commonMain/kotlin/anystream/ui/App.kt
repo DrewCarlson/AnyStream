@@ -39,6 +39,8 @@ import anystream.presentation.app.AppModel
 import anystream.presentation.app.AppUiModel
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.collection.CollectionScreenModel
+import anystream.presentation.collection.CollectionsScreenModel
 import anystream.presentation.downloads.DownloadsScreenModel
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.home.HomeScreenModel
@@ -55,6 +57,8 @@ import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.presentation.welcome.WelcomeScreenModel
 import anystream.routing.Routes
+import anystream.ui.collection.CollectionScreen
+import anystream.ui.collection.CollectionsScreen
 import anystream.ui.components.BottomNavigation
 import anystream.ui.components.LinkPromptDialog
 import anystream.ui.components.SideNavigation
@@ -417,6 +421,7 @@ private fun DisplayScreenModel(
                     appUiModel.navigate(Routes.Details(metadataId))
                 },
                 onPersonClick = { personId -> appUiModel.navigate(Routes.Person(personId)) },
+                onCollectionClick = { appUiModel.navigate(Routes.Collection(it)) },
                 onBackClick = { appUiModel.goBack() },
             )
         }
@@ -465,6 +470,29 @@ private fun DisplayScreenModel(
             )
         }
 
+        is CollectionsScreenModel -> {
+            CollectionsScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onCollectionClick = { appUiModel.navigate(Routes.Collection(it)) },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is CollectionScreenModel -> {
+            CollectionScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onPlayMediaClick = { appUiModel.navigate(Routes.Player(it)) },
+                onMediaClick = { appUiModel.navigate(Routes.Details(it)) },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
         is LibraryScreenModel -> {
             LibraryScreen(
                 model = screenModel,
@@ -477,6 +505,7 @@ private fun DisplayScreenModel(
                 onPlayMediaClick = { mediaLinkId ->
                     appUiModel.navigate(Routes.Player(mediaLinkId))
                 },
+                onCollectionsClick = { appUiModel.navigate(Routes.Collections(it)) },
                 onBackClick = { appUiModel.goBack() },
             )
         }
@@ -495,6 +524,7 @@ private fun DisplayScreenModel(
                     appUiModel.navigate(Routes.Player(mediaLinkId))
                 },
                 onPersonClick = { personId -> appUiModel.navigate(Routes.Person(personId)) },
+                onCollectionClick = { appUiModel.navigate(Routes.Collection(it)) },
                 scrollToTopRequests = scrollToTopRequests,
             )
         }

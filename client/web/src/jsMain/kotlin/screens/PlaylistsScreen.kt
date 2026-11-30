@@ -91,29 +91,50 @@ private fun PlaylistsPage(model: PlaylistsScreenModel.Loaded) {
 /** Lets the user choose a playlist, or name a new one. */
 @Composable
 internal fun PlaylistPicker(model: PlaylistPickerModel) {
+    ListPicker(
+        title = "Add to playlist",
+        newLabel = "New playlist",
+        lists = model.playlists,
+        failure = model.failure,
+        onSelect = model.onSelect,
+        onCreate = model.onCreate,
+        onDismiss = model.onDismiss,
+    ) { PlaylistName(it) }
+}
+
+/** @param lists null until they are loaded. */
+@Composable
+internal fun <T> ListPicker(
+    title: String,
+    newLabel: String,
+    lists: List<T>?,
+    failure: String?,
+    onSelect: (T) -> Unit,
+    onCreate: (name: String) -> Unit,
+    onDismiss: () -> Unit,
+    name: @Composable (T) -> Unit,
+) {
     var isCreating by remember { mutableStateOf(false) }
     if (isCreating) {
-        PlaylistNameDialog("New playlist", "Add", model.onCreate, model.onDismiss)
+        PlaylistNameDialog(newLabel, "Add", onCreate, onDismiss)
         return
     }
-    Dialog("Add to playlist", model.onDismiss) {
-        val playlists = model.playlists
-        val failure = model.failure
+    Dialog(title, onDismiss) {
         when {
             failure != null -> {
                 P({ attr("role", "alert") }) { Text(failure) }
             }
 
-            playlists == null -> {
-                MediaLoading("Loading playlists")
+            lists == null -> {
+                MediaLoading("Loading")
             }
 
             else -> {
-                playlists.forEach { playlist ->
+                lists.forEach { list ->
                     Button({
                         classes("as-playlist-choice")
-                        onClick { model.onSelect(playlist) }
-                    }) { PlaylistName(playlist) }
+                        onClick { onSelect(list) }
+                    }) { name(list) }
                 }
                 Button({
                     classes("as-playlist-choice")
@@ -121,19 +142,25 @@ internal fun PlaylistPicker(model: PlaylistPickerModel) {
                 }) {
                     Span {
                         MediaIcon("plus-lg")
-                        Text(" New playlist")
+                        Text(" $newLabel")
                     }
                 }
             }
         }
-        Div({ classes("as-dialog-actions") }) { CancelButton(model.onDismiss) }
+        Div({ classes("as-dialog-actions") }) { CancelButton(onDismiss) }
     }
 }
 
 @Composable
-private fun PlaylistName(playlist: Playlist) {
-    Span({ classes("text-truncate") }) { Text(playlist.name) }
-    Span({ classes("as-media-muted") }) { Text(count(playlist.size, "title")) }
+private fun PlaylistName(playlist: Playlist) = ListName(playlist.name, count(playlist.size, "title"))
+
+@Composable
+internal fun ListName(
+    name: String,
+    detail: String,
+) {
+    Span({ classes("text-truncate") }) { Text(name) }
+    Span({ classes("as-media-muted") }) { Text(detail) }
 }
 
 @Composable

@@ -47,6 +47,7 @@ import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
+import anystream.presentation.collection.produceCollectionPicker
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.downloads.DownloadActionModel
@@ -107,7 +108,8 @@ class MediaScreenPresenter(
         val changes = props.changes
         var state by remember { mutableStateOf<DataState>(props.lastLoaded.content as? DataState.Loaded ?: DataState.Loading) }
         var isUpToDate by remember { mutableStateOf(false) }
-        LaunchedEffect(changes.settledRevision) {
+        var reloads by remember { mutableIntStateOf(0) }
+        LaunchedEffect(changes.settledRevision, reloads) {
             val revision = changes.revision
             try {
                 state = DataState.Loaded(client.library.lookupMedia(props.mediaId), revision)
@@ -123,7 +125,7 @@ class MediaScreenPresenter(
         }
 
         return when (val state = state) {
-            is DataState.Loaded -> produceLoadedState(state.response, state.revision, changes, props)
+            is DataState.Loaded -> produceLoadedState(state.response, state.revision, changes, props, onReload = { reloads += 1 })
             DataState.Loading -> MediaScreenModel.Loading
             DataState.NotFound -> MediaScreenModel.NotFound
             DataState.LoadingFailed -> MediaScreenModel.LoadingFailed(onRetry)
@@ -136,6 +138,7 @@ class MediaScreenPresenter(
         revision: Int,
         changes: WatchedChanges,
         props: MediaScreenProps,
+        onReload: () -> Unit,
     ): MediaScreenModel.Loaded {
         val pending = changes.since(revision)
         val scope = rememberCoroutineScope()
@@ -192,6 +195,16 @@ class MediaScreenPresenter(
             onDismiss = { isChoosingPlaylist = false },
             onFeedback = { feedback = it },
         )
+        val collections = response.collections
+        var isChoosingCollection by remember { mutableStateOf(false) }
+        val collectionPicker = produceCollectionPicker(
+            client = client,
+            mediaId = details.mediaId,
+            isOpen = isChoosingCollection,
+            onDismiss = { isChoosingCollection = false },
+            onAdded = onReload,
+            onFeedback = { feedback = it },
+        )
         return MediaScreenModel.Loaded(
             response = response,
             menuOptions = menuOptions,
@@ -209,6 +222,11 @@ class MediaScreenPresenter(
             download = produceDownloadAction(response, play?.mediaLinkId, props.onDownloadsClicked) { feedback = it },
             onAddToPlaylist = { isChoosingPlaylist = true },
             playlistPicker = playlistPicker,
+            personalRating = response.personalRating?.let { changes.ratingsSince(revision)[details.mediaId] ?: it },
+            onRate = { changes.submit(MediaCardAction.SetRating(details.mediaId, it)) },
+            collections = collections.orEmpty(),
+            onAddToCollection = if (hasManagePermission && collections != null) ({ isChoosingCollection = true }) else null,
+            collectionPicker = collectionPicker,
             onStartOver = play?.takeIf { canMark }?.run { resumedId?.let { { startOver(it, mediaLinkId) } } },
             onSelectFile = { selectedFile = it },
             shareUrl = client.core.serverUrl?.let { "$it/${Routes.Details(details.mediaId).path}" },

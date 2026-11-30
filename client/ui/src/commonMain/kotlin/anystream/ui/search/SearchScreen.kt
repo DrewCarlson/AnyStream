@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -76,13 +77,17 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import anystream.models.CollectionId
+import anystream.models.MediaCollection
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Person
 import anystream.models.TagId
+import anystream.presentation.collection.sizeLabel
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.description
 import anystream.presentation.search.SearchScreenModel
+import anystream.ui.collection.CollectionPosters
 import anystream.ui.components.MediaImage
 import anystream.ui.components.MediaMenu
 import anystream.ui.components.MenuButton
@@ -107,6 +112,7 @@ internal fun SearchScreen(
     onPersonClick: (personId: TagId) -> Unit,
     scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
+    onCollectionClick: (collectionId: CollectionId) -> Unit = {},
 ) {
     var menuCard by remember { mutableStateOf<MediaCardModel?>(null) }
     val focusManager = LocalFocusManager.current
@@ -161,6 +167,7 @@ internal fun SearchScreen(
                         onPlayMediaClick = onPlayMediaClick,
                         onMenuClick = { menuCard = it },
                         onPersonClick = onPersonClick,
+                        onCollectionClick = onCollectionClick,
                         scrollToTopRequests = scrollToTopRequests,
                     )
                     MessageBar(
@@ -255,12 +262,14 @@ private fun SearchResults(
     onPlayMediaClick: (mediaLinkId: MediaLinkId) -> Unit,
     onMenuClick: (MediaCardModel) -> Unit,
     onPersonClick: (personId: TagId) -> Unit,
+    onCollectionClick: (collectionId: CollectionId) -> Unit,
     scrollToTopRequests: Flow<Unit>,
 ) {
     // Without the key, new results above the visible ones stay out of sight.
     val people = state.results.people
     val titles = state.sections.flatMap { section -> section.cards.map(MediaCardModel::metadataId) }
-    val gridState = key(titles, people) { rememberLazyGridState() }
+    val collections = state.results.collections
+    val gridState = key(titles, people, collections) { rememberLazyGridState() }
     LaunchedEffect(gridState, scrollToTopRequests) {
         scrollToTopRequests.collect { launch { gridState.animateScrollToItem(0) } }
     }
@@ -283,6 +292,12 @@ private fun SearchResults(
                 )
             }
         }
+        if (collections.isNotEmpty()) {
+            sectionTitle("Collections")
+            items(collections, key = { "collection/${it.id}" }) { collection ->
+                CollectionResult(collection, onClick = { onCollectionClick(collection.id) })
+            }
+        }
         if (people.isNotEmpty()) {
             sectionTitle("People")
             items(people, key = { it.id.value }) { person ->
@@ -301,6 +316,29 @@ private fun LazyGridScope.sectionTitle(title: String) {
                 .padding(horizontal = 8.dp, vertical = 8.dp)
                 .semantics { heading() },
         )
+    }
+}
+
+@Composable
+private fun CollectionResult(
+    collection: MediaCollection,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .keepsFocus()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClickLabel = "Open collection", role = Role.Button, onClick = onClick)
+            .padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CollectionPosters(collection.posterIds, Modifier.width(107.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(collection.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(collection.sizeLabel, style = MaterialTheme.typography.bodyMedium, color = SecondaryLabelColor, maxLines = 1)
+        }
     }
 }
 

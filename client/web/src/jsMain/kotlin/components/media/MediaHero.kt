@@ -58,6 +58,9 @@ internal fun MediaHero(
     isInWatchlist: Boolean?,
     onWatchlistChange: (Boolean) -> Unit,
     onAddToPlaylist: () -> Unit,
+    personalRating: PersonalRating?,
+    onRate: (Int?) -> Unit,
+    onAddToCollection: (() -> Unit)?,
     options: List<MenuOptionModel>,
     onEditDetails: () -> Unit,
     onEditArtwork: () -> Unit,
@@ -65,6 +68,8 @@ internal fun MediaHero(
     onFiles: () -> Unit,
 ) {
     val toaster = LocalToaster.current
+    var isRating by remember { mutableStateOf(false) }
+    if (isRating && personalRating != null) RatingDialog(details.title, personalRating, onRate, onClose = { isRating = false })
     val streams = details.response.streamEncodings[play?.mediaLinkId].orEmpty()
     val isVideo = details.response is MovieResponse || details.response is EpisodeResponse
     Section({ classes("as-media-hero") }) {
@@ -108,7 +113,7 @@ internal fun MediaHero(
                 if (details.item.genres.isNotEmpty()) {
                     Div({ classes("as-media-genres") }) { details.item.genres.forEach { GenreLink(it, details) } }
                 }
-                if (details.ratings.isNotEmpty()) MediaRatings(details)
+                if (details.ratings.isNotEmpty() || personalRating?.value != null) MediaRatings(details, personalRating?.value)
                 Div({ classes("as-media-actions") }) {
                     Button({
                         classes("as-media-play")
@@ -135,7 +140,17 @@ internal fun MediaHero(
                             isActive = isInWatchlist,
                         ) { onWatchlistChange(!isInWatchlist) }
                     }
+                    if (personalRating != null) {
+                        val value = personalRating.value
+                        MediaAction(
+                            label = if (value == null) "Rate" else "Rated $value",
+                            icon = if (value == null) "star" else "star-fill",
+                            description = value?.let { "My rating is $it of ${PersonalRating.MAX}, change it" },
+                            isActive = value != null,
+                        ) { isRating = true }
+                    }
                     MediaAction("Add to playlist", "plus-lg", onClick = onAddToPlaylist)
+                    onAddToCollection?.let { MediaAction("Add to collection", "collection-play", onClick = it) }
                     details.extras.trailerId?.let { id ->
                         A("https://www.youtube.com/watch?v=${encodeURIComponent(id)}", {
                             classes("as-media-action")
@@ -305,11 +320,20 @@ internal fun GenreLink(
 }
 
 @Composable
-private fun MediaRatings(details: MediaDetails) {
+private fun MediaRatings(
+    details: MediaDetails,
+    personalRating: Int?,
+) {
     Ul({
         classes("as-media-ratings")
         attr("aria-label", "Ratings")
     }) {
+        if (personalRating != null) {
+            Li {
+                Span({ classes("as-media-muted") }) { Text("My rating") }
+                B { Text("$personalRating/${PersonalRating.MAX}") }
+            }
+        }
         details.ratings.forEach { rating ->
             Li({ rating.votes?.let { title("$it votes") } }) {
                 val content = @Composable {

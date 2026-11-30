@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import anystream.models.CollectionId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.TagId
@@ -47,6 +48,7 @@ import anystream.models.api.TvShowResponse
 import anystream.presentation.media.MediaDetailsModel
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.model.MenuOptionModel
+import anystream.ui.collection.CollectionPicker
 import anystream.ui.components.BackButton
 import anystream.ui.components.StatusScreen
 import anystream.ui.components.navigationBarHeight
@@ -76,6 +78,7 @@ fun MediaScreen(
     onPersonClick: (personId: TagId) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onCollectionClick: (collectionId: CollectionId) -> Unit = {},
 ) {
     when (model) {
         is MediaScreenModel.Loaded -> {
@@ -86,6 +89,7 @@ fun MediaScreen(
                     onPlayClick = onPlayClick,
                     onMetadataClick = onMetadataClick,
                     onPersonClick = onPersonClick,
+                    onCollectionClick = onCollectionClick,
                     onBackClick = onBackClick,
                     modifier = modifier,
                 )
@@ -137,6 +141,7 @@ private fun MediaDetails(
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
     onPersonClick: (personId: TagId) -> Unit,
+    onCollectionClick: (collectionId: CollectionId) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -173,6 +178,7 @@ private fun MediaDetails(
     }
 
     model.playlistPicker?.let { PlaylistPicker(it) }
+    model.collectionPicker?.let { CollectionPicker(it) }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -208,7 +214,7 @@ private fun MediaDetails(
                 episodes(model, isWide, onPlayClick, onMetadataClick, contentModifier)
             }
 
-            val sections = sections(model, onPlayClick, onMetadataClick, onPersonClick)
+            val sections = sections(model, onPlayClick, onMetadataClick, onPersonClick, onCollectionClick)
             val sideSections = sideSections(details, onPlayClick)
             if (hasSideColumn) {
                 item(key = "columns") {
@@ -265,6 +271,7 @@ private fun sections(
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
     onPersonClick: (personId: TagId) -> Unit,
+    onCollectionClick: (collectionId: CollectionId) -> Unit,
 ): List<Section> {
     val details = model.details
     return buildList {
@@ -297,6 +304,7 @@ private fun sections(
             add(Section("people") { PeopleRow(details.people, onPersonClick) })
         }
         details.collection?.let { add(Section("collection") { TitleRow(it, model.userStates, onMetadataClick) }) }
+        if (model.collections.isNotEmpty()) add(Section("collections") { CollectionRow(model.collections, onCollectionClick) })
         details.related?.let { add(Section("related") { TitleRow(it, model.userStates, onMetadataClick) }) }
     }
 }

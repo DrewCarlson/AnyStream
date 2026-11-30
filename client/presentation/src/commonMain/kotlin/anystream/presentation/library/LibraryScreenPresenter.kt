@@ -38,8 +38,11 @@ import anystream.models.MediaItem
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
+import anystream.models.api.CollectionBody
+import anystream.models.api.CollectionFilter
 import anystream.models.api.Notification
 import anystream.models.toMediaItems
+import anystream.presentation.collection.canEditCollections
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.media.CardFactory
@@ -214,6 +217,23 @@ class LibraryScreenPresenter(
             }
         }
 
+        fun saveAsCollection(
+            name: String,
+            query: LibraryQuery,
+        ) {
+            scope.launch {
+                message = try {
+                    client.collections.create(CollectionBody(name, filter = CollectionFilter(library.id, query)))
+                    "$name was added to the collections."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    "Couldn't create $name."
+                }
+            }
+        }
+
+        val canEditCollections = client.canEditCollections()
         val shown = content ?: return if (hasFailed) LibraryScreenModel.LoadingFailed(onRetry) else LibraryScreenModel.Loading
         val pending = changes.since(shown.revision)
         val changedIds = pending.changedIds
@@ -248,6 +268,11 @@ class LibraryScreenPresenter(
                 refetchTick += 1
             },
             onChange = changes::submit,
+            onSaveAsCollection = if (canEditCollections && shown.filters?.hasCollections == true && query.filterCount > 0) {
+                { name -> saveAsCollection(name, query) }
+            } else {
+                null
+            },
             message = message ?: changes.message,
             onMessageShown = { if (message != null) message = null else changes.message = null },
         )

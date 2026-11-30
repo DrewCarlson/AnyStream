@@ -32,6 +32,7 @@ import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.Permission
 import anystream.models.TagId
+import anystream.models.VideoResolution
 import anystream.models.api.AddLibraryFolderRequest
 import anystream.models.api.AddLibraryFolderResponse
 import anystream.util.contentAccess
@@ -227,5 +228,8 @@ private fun Parameters.toLibraryQuery(): LibraryQuery {
         decade = text("decade")?.toIntOrNull(),
         contentRating = text("contentRating"),
         watched = text("watched")?.toBooleanStrictOrNull(),
+        minRating = text("minRating")?.toIntOrNull(),
+        resolution = VideoResolution.entries.firstOrNull { it.name.equals(text("resolution"), ignoreCase = true) },
+        addedWithin = text("addedWithin")?.toIntOrNull(),
     )
 }

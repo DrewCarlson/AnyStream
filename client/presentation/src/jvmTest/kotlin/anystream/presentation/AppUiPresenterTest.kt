@@ -52,6 +52,8 @@ import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.LoginScreenPresenter
 import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.auth.signup.SignupScreenPresenter
+import anystream.presentation.collection.CollectionScreenPresenter
+import anystream.presentation.collection.CollectionsScreenPresenter
 import anystream.presentation.downloads.DownloadsScreenPresenter
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.history.HistoryScreenPresenter
@@ -443,6 +445,8 @@ internal fun appUiPresenter(
         client = client,
         deepLinks = deepLinks,
         accountScreenPresenter = AccountScreenPresenter(client),
+        collectionScreenPresenter = CollectionScreenPresenter(client),
+        collectionsScreenPresenter = CollectionsScreenPresenter(client),
         downloadsScreenPresenter = DownloadsScreenPresenter(),
         historyScreenPresenter = HistoryScreenPresenter(client),
         homeScreenPresenter = HomeScreenPresenter(client),

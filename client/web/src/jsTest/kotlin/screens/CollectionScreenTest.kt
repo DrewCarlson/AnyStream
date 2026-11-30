@@ -1,0 +1,201 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.screens
+
+import androidx.compose.runtime.Composition
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import anystream.FakeApp
+import anystream.FakeRouter
+import anystream.FakeServer
+import anystream.all
+import anystream.client.json
+import anystream.components.LibraryControls
+import anystream.components.media.RatingDialog
+import anystream.models.CollectionId
+import anystream.models.CollectionType
+import anystream.models.LibraryFilters
+import anystream.models.LibraryQuery
+import anystream.models.MediaCollection
+import anystream.models.MediaKind
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.Movie
+import anystream.models.Permission
+import anystream.models.PersonalRating
+import anystream.models.UserListId
+import anystream.models.VideoResolution
+import anystream.models.api.CollectionItem
+import anystream.models.api.CollectionResponse
+import anystream.models.api.Playlist
+import anystream.models.api.PlaylistItem
+import anystream.models.api.PlaylistResponse
+import anystream.playerMediaLinkId
+import anystream.playerPlaylist
+import anystream.presentation.collection.CollectionScreenPresenter
+import anystream.presentation.collection.CollectionScreenProps
+import anystream.presentation.collection.CollectionsScreenModel
+import anystream.presentation.media.WatchedChanges
+import anystream.routing.Routes
+import anystream.routing.WebRouter
+import anystream.settle
+import anystream.waitUntil
+import kotlinx.browser.document
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
+import org.jetbrains.compose.web.renderComposable
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+
+class CollectionScreenTest {
+    private val root = document.createElement("div").also { document.body!!.appendChild(it) }
+    private val server = FakeServer()
+    private var composition: Composition? = null
+
+    @AfterTest
+    fun cleanUp() {
+        composition?.dispose()
+        root.remove()
+        playerMediaLinkId.value = null
+        playerPlaylist.value = null
+    }
+
+    private fun movie(name: String) =
+        Movie(
+            id = MetadataId(name),
+            title = name,
+            overview = "",
+            tmdbId = 1,
+            imdbId = null,
+            runtime = 90.minutes,
+            releaseDate = null,
+            createdAt = Instant.fromEpochSeconds(0),
+            contentRating = null,
+        )
+
+    private fun titles() = root.all("a.as-poster-title").map { it.textContent }
+
+    @Test
+    fun titlesAreOrderedAndPlayedAsAPlaylist() =
+        runTest {
+            fun collectionIs(vararg names: String) {
+                server.bodies["/api/collections/best"] = json.encodeToString(
+                    CollectionResponse(
+                        MediaCollection(CollectionId("best"), "Best", CollectionType.CUSTOM, "About it"),
+                        names.map { CollectionItem(movie(it), mediaLinkId = MediaLinkId("file-$it")) },
+                        total = names.size,
+                    ),
+                )
+            }
+            collectionIs("A", "B", "C")
+            server.session.writePermissions(setOf(Permission.ManageCollection))
+            val list = UserListId("best")
+            server.bodies["/api/playlists/best"] = json.encodeToString(
+                PlaylistResponse(
+                    playlist = Playlist(list, "Best", 1),
+                    items = listOf(PlaylistItem(MetadataId("A"), "A", mediaLinkId = MediaLinkId("file-A"))),
+                ),
+            )
+            val router = WebRouter(FakeRouter())
+            val presenter = CollectionScreenPresenter(server.client)
+            val props = CollectionScreenProps(
+                collectionId = CollectionId("best"),
+                changes = WatchedChanges(server.client, MainScope()),
+                onPlay = { file, listId -> router.pushRoute(Routes.Player(file, listId)) },
+            )
+            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { CollectionScreen(presenter.model(props)) } }
+            waitUntil { titles().size == 3 }
+            settle()
+
+            collectionIs("A", "C", "B")
+            root.all("[aria-label='More options for C']").single().click()
+            waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+            root.all("[role=menuitem]").first { it.textContent == "Move up" }.click()
+            waitUntil { titles() == listOf("A", "C", "B") }
+            settle()
+            assertEquals(listOf("A", "C", "B"), titles())
+            assertEquals("More options for C", document.activeElement?.getAttribute("aria-label"))
+            assertEquals(listOf("""{"before":"B"}"""), server.changes)
+
+            root.all("button.as-media-play").single().click()
+            waitUntil { playerMediaLinkId.value != null }
+            assertEquals(MediaLinkId("file-A"), playerMediaLinkId.value)
+            assertEquals(list, playerPlaylist.value?.playlistId)
+        }
+
+    @Test
+    fun everyCollectionIsOneLinkForTheKeyboard() =
+        runTest {
+            val collections = listOf(
+                MediaCollection(CollectionId("a"), "Trilogy", CollectionType.AUTOMATIC, size = 3, posterIds = listOf(MetadataId("m"))),
+                MediaCollection(CollectionId("b"), "New", CollectionType.SMART),
+            )
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) { CollectionsScreen(CollectionsScreenModel.Loaded(collections)) }
+            }
+            waitUntil { root.all("a").isNotEmpty() }
+            val links = root.all("a:not([tabindex='-1'])")
+            assertEquals(listOf("Trilogy, 3 titles", "New, Smart collection"), links.map { it.getAttribute("aria-label") })
+            assertEquals(listOf("/collections/a", "/collections/b"), links.map { it.getAttribute("href") })
+            assertEquals(emptyList(), root.all("button").filter { it.textContent == "New collection" })
+        }
+
+    @Test
+    fun aRatingIsChosenOnce() =
+        runTest {
+            val ratings = mutableListOf<Int?>()
+            var isOpen by mutableStateOf(true)
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) {
+                    if (isOpen) RatingDialog("Film", PersonalRating(4), onRate = { ratings += it }, onClose = { isOpen = false })
+                }
+            }
+            waitUntil { root.all("dialog").isNotEmpty() }
+            assertEquals("4 of 10", root.all("[aria-pressed=true]").single().getAttribute("aria-label"))
+            root.all("[aria-label='4 of 10']").single().click()
+            waitUntil { root.all("dialog").isEmpty() }
+            assertEquals(emptyList(), ratings)
+            isOpen = true
+            waitUntil { root.all("dialog").isNotEmpty() }
+            root.all("button").first { it.textContent == "Remove my rating" }.click()
+            assertEquals(listOf<Int?>(null), ratings)
+        }
+
+    @Test
+    fun newFiltersAreOnlyOfferedByServersThatKnowThem() {
+        val filters = LibraryFilters(
+            minRatings = listOf(80),
+            resolutions = listOf(VideoResolution.UHD),
+            addedWithin = listOf(7),
+            hasCollections = true,
+        )
+        composition = renderComposable(root) {
+            LibraryControls(MediaKind.TV, LibraryQuery(), filters) {}
+            LibraryControls(MediaKind.TV, LibraryQuery(), LibraryFilters()) {}
+        }
+        val (new, old) = root.all(".as-library-controls").map { controls ->
+            controls.all("option").map { it.textContent.orEmpty() }.toSet()
+        }
+        assertEquals(setOf("My rating", "80% or better", "4K", "Last week"), new - old)
+    }
+}

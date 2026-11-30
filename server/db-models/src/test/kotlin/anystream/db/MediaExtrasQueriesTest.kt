@@ -176,14 +176,14 @@ class MediaExtrasQueriesTest :
             recommend(id, "wire:movie:one", "wire:movie:other")
             db
                 .insertInto(METADATA_COLLECTION)
-                .set(METADATA_COLLECTION.ID, TagId("collection"))
+                .set(METADATA_COLLECTION.ID, CollectionId("collection"))
                 .set(METADATA_COLLECTION.REMOTE_ID, "wire:collection:1")
                 .set(METADATA_COLLECTION.NAME, "Collection")
                 .execute()
             listOf("one", "two", "three").forEach { name ->
                 db
                     .insertInto(METADATA_COLLECTION_ITEM)
-                    .set(METADATA_COLLECTION_ITEM.COLLECTION_ID, TagId("collection"))
+                    .set(METADATA_COLLECTION_ITEM.COLLECTION_ID, CollectionId("collection"))
                     .set(METADATA_COLLECTION_ITEM.REMOTE_ID, "wire:movie:$name")
                     .execute()
             }
@@ -192,7 +192,7 @@ class MediaExtrasQueriesTest :
                 .shouldNotBeNull()
                 .extras.collection
                 .shouldNotBeNull()
-            collection.id shouldBe TagId("collection")
+            collection.id shouldBe CollectionId("collection")
             collection.name shouldBe "Collection"
             collection.movies.map { it.title }.shouldContainExactly("one", "two")
             relatedTo(id).shouldContainExactly("other")

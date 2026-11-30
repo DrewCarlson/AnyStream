@@ -261,6 +261,30 @@
   h1 { margin: 0; font-size: 28px; font-weight: 700; overflow-wrap: anywhere; }
 }
 
+.as-library-link {
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: rgba(255, 255, 255, .8);
+  font-size: 14px;
+  text-decoration: none;
+  &:hover { color: white; text-decoration: underline; }
+  &:focus-visible { outline: 2px solid white; outline-offset: 2px; border-radius: 4px; }
+}
+
+// Always the space of three posters, so that all collections look alike.
+.as-collection-posters {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  height: 100%;
+  > div { min-width: 0; height: 100%; overflow: hidden; }
+  > .bi { grid-column: 1 / -1; place-self: center; font-size: 32px; color: rgba(255, 255, 255, .5); }
+  .as-poster-image { display: block; }
+}
+
+.as-search-collection { flex: none; width: 72px; height: 40px; border-radius: 4px; overflow: hidden; .as-collection-posters > .bi { font-size: 18px; } }
+
 .as-library-count { color: rgba(255, 255, 255, .6); font-size: 14px; }
 
 .as-library-controls {

@@ -43,6 +43,8 @@ class MetadataDbQueries(
     private val extrasQueries = MediaExtrasQueries(db)
     private val watchlistDao = WatchlistDao(db)
     private val playlistDao = PlaylistDao(db)
+    private val collectionDao = CollectionDao(db)
+    private val ratingDao = UserRatingDao(db)
 
     suspend fun findMovies(
         access: ContentAccess,
@@ -136,6 +138,8 @@ class MetadataDbQueries(
             extras = extras,
             libraryId = mediaLinkDao.findLibraryId(movieId, access),
             inWatchlist = includePlaybackStateForUser?.let { watchlistDao.contains(it, movieId) },
+            personalRating = includePlaybackStateForUser?.let { PersonalRating(ratingDao.find(it, movieId)) },
+            collections = collectionDao.findWithTitle(movieId, access),
             bonusFiles = if (includeLinks) findBonusFiles(mediaRecord, access) else emptyList(),
             filePositions = findFilePositions(mediaLinks, streamEncodings, includePlaybackStateForUser),
         )
@@ -238,6 +242,8 @@ class MetadataDbQueries(
             extras = extras,
             libraryId = mediaLinkDao.findLibraryId(showId, access),
             inWatchlist = includePlaybackStateForUser?.let { watchlistDao.contains(it, showId) },
+            personalRating = includePlaybackStateForUser?.let { PersonalRating(ratingDao.find(it, showId)) },
+            collections = collectionDao.findWithTitle(showId, access),
             bonusFiles = if (includeLinks) findBonusFiles(show, access) else emptyList(),
         )
     }
@@ -450,7 +456,7 @@ class MetadataDbQueries(
     }
 
     /** What is played of each of the movies and episodes [ids] that has a file. */
-    private suspend fun findFirstFiles(
+    internal suspend fun findFirstFiles(
         ids: List<MetadataId>,
         access: ContentAccess,
         userId: UserId?,

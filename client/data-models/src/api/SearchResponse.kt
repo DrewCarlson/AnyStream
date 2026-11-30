@@ -18,6 +18,7 @@
 package anystream.models.api
 
 import anystream.models.Episode
+import anystream.models.MediaCollection
 import anystream.models.MediaLink
 import anystream.models.MetadataId
 import anystream.models.Movie
@@ -38,9 +39,11 @@ class SearchResponse(
     val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
     /** With titles in the library. */
     val people: List<Person> = emptyList(),
+    val collections: List<MediaCollection> = emptyList(),
 ) {
     fun hasResult(): Boolean {
-        return movies.isNotEmpty() || tvShows.isNotEmpty() || episodes.isNotEmpty() || people.isNotEmpty()
+        return movies.isNotEmpty() || tvShows.isNotEmpty() || episodes.isNotEmpty() || people.isNotEmpty() ||
+            collections.isNotEmpty()
     }
 
     @Poko

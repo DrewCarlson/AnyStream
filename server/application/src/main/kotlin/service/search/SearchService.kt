@@ -17,6 +17,7 @@
  */
 package anystream.service.search
 
+import anystream.data.CollectionQueries
 import anystream.data.UserMediaStateQueries
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
@@ -35,6 +36,7 @@ class SearchService(
     private val mediaDao: MetadataDao,
     private val mediaLinkDao: MediaLinkDao,
     private val userMediaStateQueries: UserMediaStateQueries,
+    private val collectionQueries: CollectionQueries,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -44,11 +46,11 @@ class SearchService(
         access: ContentAccess,
         userId: UserId? = null,
     ): SearchResponse {
-        val query = inputQuery
+        val words = inputQuery
             .trim()
             .replace("\"", "")
             .split("\\s+".toRegex())
-            .joinToString(" ", postfix = "*") { "\"$it\"" }
+        val query = words.joinToString(" ", postfix = "*") { "\"$it\"" }
         return try {
             val movieIds = searchableContentDao.search(query, MediaType.MOVIE, limit, access)
             val tvShowIds = searchableContentDao.search(query, MediaType.TV_SHOW, limit, access)
@@ -95,6 +97,9 @@ class SearchService(
                     shows = (tvShowIds + episodeShowIds).distinct(),
                 ),
                 people = searchableContentDao.searchPeople(query, limit, access),
+                collections = userId
+                    ?.let { collectionQueries.search(words.filter(String::isNotEmpty), it, access, limit) }
+                    .orEmpty(),
             )
         } catch (e: Throwable) {
             logger.error("Search query failed", e)

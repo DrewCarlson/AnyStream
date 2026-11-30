@@ -17,10 +17,14 @@
  */
 package anystream.service.search
 
+import anystream.data.CollectionQueries
+import anystream.data.MetadataDbQueries
 import anystream.data.UserMediaStateQueries
+import anystream.db.CollectionDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
+import anystream.db.PlaylistDao
 import anystream.db.SearchableContentDao
 import anystream.db.TagsDao
 import anystream.db.TestLibrary
@@ -56,8 +60,12 @@ class SearchServiceTest :
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
         val library by bindForTest({ TestLibrary(db) })
         val searchService by bindForTest({
-            val userStates = UserMediaStateQueries(db, metadataDao, PlaybackStatesDao(db), WatchedMediaDao(db))
-            SearchService(searchDao, metadataDao, mediaLinkDao, userStates)
+            val playbackStatesDao = PlaybackStatesDao(db)
+            val watchedMediaDao = WatchedMediaDao(db)
+            val userStates = UserMediaStateQueries(db, metadataDao, playbackStatesDao, watchedMediaDao)
+            val queries = MetadataDbQueries(db, metadataDao, TagsDao(db), mediaLinkDao, playbackStatesDao, watchedMediaDao, userStates)
+            val collections = CollectionQueries(CollectionDao(db), metadataDao, PlaylistDao(db), queries, userStates)
+            SearchService(searchDao, metadataDao, mediaLinkDao, userStates, collections)
         })
 
         fun createMovie(
