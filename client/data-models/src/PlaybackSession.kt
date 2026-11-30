@@ -83,6 +83,9 @@ enum class PlaybackReason {
     /** Image subtitles are drawn into the video. */
     SUBTITLES,
 
+    /** The picture is on another device, which only shows text subtitles that are part of an HLS stream. */
+    STREAMED_SUBTITLES,
+
     /** The player couldn't play a previous method. */
     PLAYER_FAILED,
 }

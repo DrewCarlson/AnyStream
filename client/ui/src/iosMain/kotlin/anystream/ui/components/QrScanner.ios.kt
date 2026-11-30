@@ -33,13 +33,16 @@ import platform.Foundation.NSError
 import platform.QuartzCore.CALayer
 import platform.QuartzCore.CATransaction
 import platform.UIKit.UIColor
-import platform.UIKit.UIDevice
-import platform.UIKit.UIDeviceOrientation.UIDeviceOrientationLandscapeLeft
-import platform.UIKit.UIDeviceOrientation.UIDeviceOrientationLandscapeRight
-import platform.UIKit.UIDeviceOrientation.UIDeviceOrientationPortraitUpsideDown
+import platform.UIKit.UIInterfaceOrientation
+import platform.UIKit.UIInterfaceOrientationLandscapeLeft
+import platform.UIKit.UIInterfaceOrientationLandscapeRight
+import platform.UIKit.UIInterfaceOrientationPortraitUpsideDown
 import platform.UIKit.UIView
 import platform.darwin.NSObject
 import platform.darwin.dispatch_get_main_queue
+import kotlin.time.Duration.Companion.milliseconds
+
+private val ORIENTATION_CHECK_INTERVAL = 500.milliseconds
 
 private enum class PermissionState {
     UNSET,
@@ -122,6 +125,15 @@ private fun UIKitScannerView(
         }
     }
 
+    var view by remember { mutableStateOf<UIView?>(null) }
+    LaunchedEffect(view) {
+        // Turned by 180 degrees, the view keeps its size and nothing lays it out again.
+        while (true) {
+            delay(ORIENTATION_CHECK_INTERVAL)
+            view?.setNeedsLayout()
+        }
+    }
+
     UIKitView(
         factory = {
             object : UIView(cValue { CGRectZero }) {
@@ -132,9 +144,9 @@ private fun UIKitScannerView(
 
                 override fun layoutSubviews() {
                     super.layoutSubviews()
-                    cameraScannerController.setFrame(bounds)
+                    cameraScannerController.setFrame(bounds, window?.windowScene?.interfaceOrientation)
                 }
-            }
+            }.also { view = it }
         },
         modifier = modifier
             .fillMaxSize()
@@ -188,8 +200,6 @@ private class CameraScannerController(
 
         cameraPreview = AVCaptureVideoPreviewLayer(session = captureSession).apply {
             videoGravity = AVLayerVideoGravityResizeAspectFill
-            orientation = currentVideoOrientation()
-            connection?.setVideoOrientation(orientation)
             frame = viewLayer.bounds
             viewLayer.addSublayer(this)
         }
@@ -197,11 +207,14 @@ private class CameraScannerController(
         scope.launch { captureSession.startRunning() }
     }
 
-    fun setFrame(frame: CValue<CGRect>) {
+    fun setFrame(
+        frame: CValue<CGRect>,
+        orientation: UIInterfaceOrientation?,
+    ) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         cameraPreview.setFrame(frame)
-        cameraPreview.orientation = currentVideoOrientation()
+        cameraPreview.orientation = orientation.toVideoOrientation()
         cameraPreview.connection?.let { connection ->
             if (connection.isVideoOrientationSupported()) {
                 connection.videoOrientation = cameraPreview.orientation
@@ -245,12 +258,12 @@ private class CameraScannerController(
         stopRunning()
     }
 
-    private fun currentVideoOrientation(): AVCaptureVideoOrientation {
-        return when (UIDevice.currentDevice.orientation) {
-            UIDeviceOrientationLandscapeLeft -> AVCaptureVideoOrientationLandscapeRight
-            UIDeviceOrientationLandscapeRight -> AVCaptureVideoOrientationLandscapeLeft
-            UIDeviceOrientationPortraitUpsideDown -> AVCaptureVideoOrientationPortraitUpsideDown
+    /** The one of the window, a tablet that lies on a table has no other. */
+    private fun UIInterfaceOrientation?.toVideoOrientation(): AVCaptureVideoOrientation =
+        when (this) {
+            UIInterfaceOrientationLandscapeLeft -> AVCaptureVideoOrientationLandscapeLeft
+            UIInterfaceOrientationLandscapeRight -> AVCaptureVideoOrientationLandscapeRight
+            UIInterfaceOrientationPortraitUpsideDown -> AVCaptureVideoOrientationPortraitUpsideDown
             else -> AVCaptureVideoOrientationPortrait
         }
-    }
 }

@@ -195,6 +195,7 @@ class PlaybackSessionTest :
                 failedMethod = PlaybackMethod.HLS_COPY,
                 quality = VideoQuality(720, 4_000_000),
                 audioMode = AudioMode.NIGHT,
+                streamsSubtitles = true,
             ) { handle, _ ->
                 requests.receive() shouldBe
                     PlaybackRequest(
@@ -206,6 +207,7 @@ class PlaybackSessionTest :
                         quality = VideoQuality(720, 4_000_000),
                         audioMode = AudioMode.NIGHT,
                         burnsSubtitles = true,
+                        streamsSubtitles = true,
                     )
                 handle.initialPlaybackState.await()
                 handle.token shouldBe "token"
@@ -227,6 +229,8 @@ class PlaybackSessionTest :
             }
 
             val resolved = source.copy(url = "http://localhost/api/stream/link/x.m3u8?token=a")
+            receiveSource(json.encodeToString(source.copy(masterUrl = "/api/master.m3u8?token=a"))) shouldBe
+                resolved.copy(masterUrl = "http://localhost/api/master.m3u8?token=a")
             val sourceJson = json.encodeToString(source)
             receiveSource(sourceJson) shouldBe resolved
             receiveSource(sourceJson.replace("HLS_COPY", "TELEPATHY")) shouldBe resolved.copy(method = null)
@@ -323,6 +327,7 @@ private suspend fun withSession(
     failedMethod: PlaybackMethod? = null,
     quality: VideoQuality? = null,
     audioMode: AudioMode? = null,
+    streamsSubtitles: Boolean = false,
     block: suspend (PlaybackSessionHandle, CoroutineScope) -> Unit,
 ) = testApplication {
     application {
@@ -348,6 +353,7 @@ private suspend fun withSession(
                 failedMethod = failedMethod,
                 quality = quality,
                 audioMode = audioMode,
+                streamsSubtitles = streamsSubtitles,
             )
             block(handle, scope)
         }

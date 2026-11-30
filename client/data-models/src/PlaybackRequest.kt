@@ -37,6 +37,11 @@ data class PlaybackRequest(
     val quality: VideoQuality? = null,
     /** Whether the player understands [PlaybackSource.burnedSubtitle], servers don't draw image subtitles for others. */
     val burnsSubtitles: Boolean = false,
+    /**
+     * Whether a text subtitle has to be part of the stream, because the picture is shown by another device.
+     * Older servers can still choose the original file.
+     */
+    val streamsSubtitles: Boolean = false,
     /** Null for the original sound. */
     @Serializable(with = AudioModeSerializer::class)
     val audioMode: AudioMode? = null,

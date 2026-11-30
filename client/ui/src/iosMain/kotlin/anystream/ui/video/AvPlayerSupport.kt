@@ -80,6 +80,10 @@ internal fun PlaybackSource.findExtraAudio(tracks: List<PlayerTrack>): List<Int>
     return audio.filterIndexed { position, index -> position != audioTrack && tracks[index].isPlaying }
 }
 
+/** The position of the subtitle [id] among those of [PlaybackSource.masterUrl], null when it isn't one of them. */
+internal fun PlaybackSource.streamedSubtitleIndex(id: String?): Int? =
+    subtitleTracks.filter { it.url != null }.indexOfFirst { it.id == id }.takeIf { masterUrl != null && it >= 0 }
+
 /** Whether the format is the problem, and not the connection that may be behind it. */
 internal fun NSError.isUnplayable(): Boolean {
     val errors = generateSequence(this) { it.userInfo[NSUnderlyingErrorKey] as? NSError }

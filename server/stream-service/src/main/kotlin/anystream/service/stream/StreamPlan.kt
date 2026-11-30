@@ -92,6 +92,7 @@ data class StreamPlan(
  * @param limit for the bitrate of the whole stream.
  * @param subtitle to draw into the video.
  * @param audioMode changes the audio.
+ * @param streamsSubtitle why the original isn't played, even if it could.
  * @param findKeyframes only called when the client can play the video as it is.
  */
 internal suspend fun createStreamPlan(
@@ -104,10 +105,22 @@ internal suspend fun createStreamPlan(
     limit: VideoQuality? = null,
     subtitle: ImageSubtitle? = null,
     audioMode: AudioMode? = null,
+    streamsSubtitle: Boolean = false,
     findKeyframes: suspend () -> List<Duration>?,
 ): StreamPlan {
     fun choose(allowVideoCopy: Boolean) =
-        choosePlayback(info, capabilities, failedMethod, quality, ceiling, limit, allowVideoCopy, subtitle != null, audioMode)
+        choosePlayback(
+            info = info,
+            capabilities = capabilities,
+            failedMethod = failedMethod,
+            quality = quality,
+            ceiling = ceiling,
+            limit = limit,
+            allowVideoCopy = allowVideoCopy,
+            burnsSubtitle = subtitle != null,
+            audioMode = audioMode,
+            streamsSubtitle = streamsSubtitle,
+        )
     val preferred = choose(allowVideoCopy = true)
     val copiedSegments = when {
         info.video == null || !preferred.copyVideo -> null

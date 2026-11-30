@@ -19,6 +19,7 @@ package anystream.ui.video
 
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
+import anystream.models.SubtitleTrack
 import platform.AVFAudio.AVAudioSessionInterruptionOptionShouldResume
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
 import platform.AVFAudio.AVAudioSessionInterruptionTypeEnded
@@ -65,6 +66,23 @@ class AvPlayerSupportTest {
         assertFalse(file.canPlay(otherTrackPlays))
         assertTrue(file.copy(audioTrack = 1).canPlay(otherTrackPlays))
         assertTrue(file.copy(method = PlaybackMethod.HLS_COPY, audioTrack = 1).canPlay(listOf(video, audio)))
+    }
+
+    @Test
+    fun findsSubtitlesOfTheStream() {
+        val stream = PlaybackSource(
+            url = "/playlist.m3u8",
+            mimeType = "application/vnd.apple.mpegURL",
+            masterUrl = "/master.m3u8",
+            subtitleTracks = listOf(
+                SubtitleTrack("a", "subrip", url = "/a"),
+                SubtitleTrack("image", "hdmv_pgs_subtitle", isImage = true),
+                SubtitleTrack("b", "ass", url = "/b"),
+            ),
+        )
+
+        assertEquals(listOf(0, null, 1, null), listOf("a", "image", "b", null).map(stream::streamedSubtitleIndex))
+        assertEquals(null, stream.copy(masterUrl = null).streamedSubtitleIndex("a"))
     }
 
     @Test

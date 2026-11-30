@@ -55,7 +55,7 @@ These subtitles can be shown:
 - **Files** next to the video or in a `Subs` or `Subtitles` folder there, such as `Movie.en.srt`, `Movie.en.forced.srt` or
   `Subs/English.srt`. SRT, ASS, SSA and WebVTT files are supported.
 
-ASS subtitles are shown with simplified styles. Text subtitles are not visible with AirPlay or in the picture-in-picture of browsers.
+ASS subtitles are shown with simplified styles. Text subtitles are not visible in the picture-in-picture of browsers.
 
 Embedded text subtitles are extracted when they are first needed and kept in the `subtitles` folder of the data path.
 
@@ -323,13 +323,26 @@ The Android and iOS apps share the sound with your other apps:
 Choose what happens to a playing video when you leave the app in **Profile > Playback > When leaving the app**:
 
 - **Continue in a small window** is the default on Android 8 and newer and on iPhones. Closing the window or turning off
-  the screen pauses the video. On iPhones, text subtitles are not visible in the window.
+  the screen pauses the video. On iPhones, text subtitles are not visible in the window while the original file is played.
 - **Continue with the sound only** also works while the screen is off, with controls in the notifications and on the lock
   screen. The picture returns when you open the app again.
 - **Pause** keeps it paused until you start it again.
 
 With the first two the next episode starts as well. With the sound only it starts at once, as nobody could dismiss it.
 TVs always pause when you leave the app.
+
+## AirPlay
+
+Choose a TV with the AirPlay button at the top of the player in the iOS app. The TV loads the video from the server
+itself, so it has to reach the address that the app is connected to.
+
+The TV also shows text subtitles, in the style that is set on it. The app doesn't draw them meanwhile. They have to be
+part of the stream, so a file that was played directly continues as Direct Stream at the same position when you turn on
+subtitles. Without subtitles the original file is played. Text subtitles are not visible with profile 5 of Dolby Vision,
+and when the video would have to be converted for them but the server can't do that, for example because of its limit.
+
+When a file with embedded subtitles is played for the first time, the server has to read it completely. Until it has done
+so, the TV can stop for some seconds after seeking or turning on subtitles.
 
 ## Active Sessions
 

@@ -24,6 +24,7 @@ import anystream.models.AudioTrack
 import anystream.models.ClientCapabilities
 import anystream.models.ContentAccess
 import anystream.models.Descriptor
+import anystream.models.DynamicRange
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
@@ -58,6 +59,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -72,6 +74,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.nio.file.FileSystems
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.writeText
@@ -1064,6 +1067,213 @@ class StreamServiceTest :
             service.start(PlaybackRequest(tracks = TrackChoice(subtitleTrack = TrackChoice.NO_SUBTITLES))).tracks.subtitle shouldBe null
             service.start().tracks.subtitle shouldBe null
             service.stopAll()
+        }
+
+        test("subtitles that can't be read don't stop the video") {
+            val dir = tempdir()
+            val storage = FakeQueries(createMediaLink("$dir/movie.mkv"))
+            val file = dir.resolve("movie.en.srt").apply { writeText("1\n00:00:01,000 --> 00:00:02,000\nHi\n") }
+            storage.subtitleLinks += mockk<MediaLink> {
+                every { id } returns MediaLinkId("subtitle")
+                every { descriptor } returns Descriptor.SUBTITLE
+                every { filePath } returns file.path
+            }
+            val service = serviceFor(storage = storage)
+            val session = service.start()
+
+            suspend fun read(
+                index: Int = 0,
+                token: String = session.token,
+                trackId: String = "file-subtitle",
+            ) = service.getSubtitleSegment(linkId, token, trackId, index)
+
+            file.delete()
+            read() shouldBe "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:126000,LOCAL:00:00:00.000\n"
+            file.writeText("1\n00:00:01,000 --> 00:00:02,000\nHi\n")
+            read().shouldNotBeNull() shouldContain "Hi"
+            read(-1).shouldBeNull()
+            read(token = "other").shouldBeNull()
+            read(trackId = "file-other").shouldBeNull()
+            service.closeSession(session)
+            read().shouldBeNull()
+            service.getMasterPlaylist(linkId, session.token).shouldBeNull()
+            service.getSubtitlePlaylist(linkId, session.token, "file-subtitle").shouldBeNull()
+        }
+
+        test("an original file is only streamed for another device when it shows a text subtitle") {
+            val file = tempfile(suffix = ".mkv").apply { writeText("movie") }
+            val text = SubtitleTrack("embedded-2", "subrip", "eng")
+            val image = SubtitleTrack("embedded-3", "hdmv_pgs_subtitle", "eng", isImage = true)
+            val info = MediaInfo(
+                formats = setOf("matroska"),
+                runtime = 100.minutes,
+                video = MediaInfo.VideoTrack(0, "h264", 1920, 1080, hasBFrames = true),
+                audio = MediaInfo.AudioTrack(1, "aac"),
+                container = "mkv",
+                subtitleTracks = listOf(text, image),
+            )
+            val videoProbe = mockk<MediaFileProbe> {
+                coEvery { probeFile(any(), any()) } answers { info }
+                coEvery { findKeyframes(any(), any(), any()) } returns List(3000) { (it * 2).seconds }
+                coEvery { findImageSubtitle(any(), any(), any()) } returns ImageSubtitle(3, FrameSize(1920, 1080))
+            }
+            val service = serviceFor(FakeEncoder(), FakeQueries(createMediaLink(file.path)), videoProbe)
+            val video = VideoFormat("h264", dynamicRanges = DynamicRange.entries.toSet())
+            val formats = listOf(PlayableFormat(setOf("mkv", "ts"), listOf(video), listOf(AudioFormat("aac"))))
+            val request = PlaybackRequest(capabilities = ClientCapabilities(formats, formats), burnsSubtitles = true)
+
+            suspend fun play(
+                subtitle: String,
+                streams: Boolean = true,
+            ) = service.start(request.copy(tracks = TrackChoice(subtitleTrack = subtitle), streamsSubtitles = streams))
+
+            play(text.id, streams = false).run {
+                method shouldBe PlaybackMethod.DIRECT
+                service.getMasterPlaylist(linkId, token).shouldBeNull()
+                service.getSubtitlePlaylist(linkId, token, text.id).shouldBeNull()
+                service.getSubtitleSegment(linkId, token, text.id, 0).shouldBeNull()
+            }
+            play(TrackChoice.NO_SUBTITLES).method shouldBe PlaybackMethod.DIRECT
+            play(text.id).run {
+                method shouldBe PlaybackMethod.HLS_COPY
+                reasons shouldBe setOf(PlaybackReason.STREAMED_SUBTITLES)
+                tracks.subtitle shouldBe text
+                service.getMasterPlaylist(linkId, token).shouldNotBeNull() shouldContain "subtitles/${text.id}/"
+                service.getSubtitlePlaylist(linkId, token, image.id).shouldBeNull()
+            }
+            play(image.id).reasons shouldBe setOf(PlaybackReason.SUBTITLES)
+
+            // It couldn't be shown with subtitles either way.
+            val dolbyVision = info.copy(video = info.video!!.copy(dynamicRange = DynamicRange.DOLBY_VISION))
+            coEvery { videoProbe.probeFile(any(), any()) } returns dolbyVision
+            play(text.id).method shouldBe PlaybackMethod.DIRECT
+            service.stopAll()
+        }
+
+        test("an original file continues without subtitles when the stream with them can't start") {
+            val file = tempfile(suffix = ".mp4").apply { writeText("movie") }
+            val text = SubtitleTrack("embedded-2", "mov_text", "eng")
+            val videoProbe = mockk<MediaFileProbe> {
+                coEvery { probeFile(any(), any()) } returns
+                    MediaInfo(
+                        formats = setOf("mov"),
+                        runtime = 100.minutes,
+                        video = MediaInfo.VideoTrack(0, "av1", 1920, 1080, hasBFrames = false),
+                        audio = MediaInfo.AudioTrack(1, "aac"),
+                        container = "mp4",
+                        subtitleTracks = listOf(text),
+                    )
+            }
+            val storage = FakeQueries(createMediaLink(file.path)).apply { maxVideoEncodings = 1 }
+            val encoder = FakeEncoder()
+            val service = serviceFor(encoder, storage, videoProbe)
+            val original = PlayableFormat(setOf("mp4"), listOf(VideoFormat("av1")), listOf(AudioFormat("aac")))
+            val request = PlaybackRequest(
+                capabilities = ClientCapabilities(direct = listOf(original)),
+                tracks = TrackChoice(subtitleTrack = text.id),
+            )
+            val other = service.start(user = UserId("other"))
+            other.method shouldBe PlaybackMethod.HLS_FULL
+            val direct = service.start(request)
+            direct.method shouldBe PlaybackMethod.DIRECT
+            // Too early to be stored.
+            service.updatePosition(direct, 30.seconds)
+
+            val onTv = request.copy(streamsSubtitles = true)
+            val limited = service.start(onTv.copy(replaces = direct.token))
+            limited.method shouldBe PlaybackMethod.DIRECT
+            limited.reasons.shouldBeEmpty()
+            limited.tracks.subtitle shouldBe text
+            limited.state.position shouldBe 30.seconds
+            service.getOriginalSession(linkId, limited.token) shouldBe limited
+            service.getPlaybackSessions().sessions.map { it.id } shouldContainExactlyInAnyOrder listOf(other.id, limited.id)
+
+            // The player can't play the original.
+            shouldThrow<StreamStartException> { service.start(onTv.copy(failedMethod = PlaybackMethod.DIRECT)) }
+            service.closeSession(other)
+            service.start(onTv).run {
+                method shouldBe PlaybackMethod.HLS_FULL
+                service.closeSession(this)
+            }
+            encoder.failOnStart = true
+            service.start(onTv).method shouldBe PlaybackMethod.DIRECT
+            service.stopAll()
+        }
+
+        context("a stream of an original file because of its subtitles") {
+            val file = tempfile(suffix = ".mkv").apply { writeText("movie") }
+            val info = MediaInfo(
+                formats = setOf("matroska"),
+                runtime = 100.minutes,
+                video = null,
+                audio = MediaInfo.AudioTrack(0, "aac"),
+                container = "mkv",
+                subtitleTracks = listOf(SubtitleTrack("embedded-1", "subrip", "eng")),
+            )
+            val request = playsOriginal.copy(tracks = TrackChoice(subtitleTrack = "embedded-1"), streamsSubtitles = true)
+            val storage = FakeQueries(createMediaLink(file.path))
+
+            suspend fun StreamService.stopOnly() =
+                stopSession(
+                    tokenOrId = getPlaybackSessions()
+                        .sessions
+                        .single()
+                        .id.value,
+                    userId = null,
+                    deleteOutput = true,
+                )
+
+            test("isn't replaced by the original when it is stopped while it is starting") {
+                val encoder = FakeEncoder(autoFinish = false)
+                val service = serviceFor(encoder, storage, mockk { coEvery { probeFile(any(), any()) } returns info })
+                coroutineScope {
+                    val start = async { runCatching { service.start(request) } }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 1 }
+                    service.stopOnly() shouldBe true
+                    start.await().isFailure shouldBe true
+                }
+                service.getPlaybackSessions().sessions.shouldBeEmpty()
+            }
+
+            test("isn't replaced by the original when it is stopped while that is starting") {
+                val isStartingAgain = CompletableDeferred<Unit>()
+                val isStopped = CompletableDeferred<Unit>()
+                val slowProbe = mockk<MediaFileProbe> {
+                    coEvery { probeFile(any(), any()) } returns info coAndThen {
+                        isStartingAgain.complete(Unit)
+                        isStopped.await()
+                        info
+                    }
+                }
+                val service = serviceFor(FakeEncoder().apply { failOnStart = true }, storage, slowProbe)
+                coroutineScope {
+                    val start = async { runCatching { service.start(request) } }
+                    isStartingAgain.await()
+                    service.stopOnly() shouldBe true
+                    isStopped.complete(Unit)
+                    start.await().isFailure shouldBe true
+                }
+                service.getPlaybackSessions().sessions.shouldBeEmpty()
+            }
+
+            test("is replaced by the original before apps give up") {
+                val encoder = FakeEncoder(autoFinish = false)
+                val service = serviceFor(encoder, storage, mockk { coEvery { probeFile(any(), any()) } returns info })
+                service.subtitlesStartTimeout = 100.milliseconds
+                withTimeout(5.seconds) { service.start(request) }.method shouldBe PlaybackMethod.DIRECT
+                encoder.running() shouldBe 0
+                service.getPlaybackSessions().sessions.size shouldBe 1
+
+                // There is nothing to replace it with.
+                coroutineScope {
+                    val start = async { service.start(request.copy(failedMethod = PlaybackMethod.DIRECT)) }
+                    eventually(5.seconds) { encoder.running() shouldBe 1 }
+                    delay(300.milliseconds)
+                    encoder.runs.last().writeUntil(50)
+                    start.await().method shouldBe PlaybackMethod.HLS_FULL
+                }
+                service.stopAll()
+            }
         }
 
         test("image subtitles are drawn into the video") {

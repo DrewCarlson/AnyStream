@@ -42,6 +42,11 @@ data class PlaybackSource(
     val canBurnSubtitles: Boolean = false,
     /** The subtitle that is part of the picture, players must not load or draw it. */
     val burnedSubtitle: String? = null,
+    /**
+     * The same HLS stream with the text subtitles of [subtitleTracks] in their order, for players that can't draw them
+     * over the picture. Null without any, for original files and older servers.
+     */
+    val masterUrl: String? = null,
     /** What can be chosen instead of the original, best first. Empty for older servers and without video. */
     val qualities: List<VideoQuality> = emptyList(),
     /** One of [qualities], null when the original wasn't reduced. The first one is the best that [limits] allow. */

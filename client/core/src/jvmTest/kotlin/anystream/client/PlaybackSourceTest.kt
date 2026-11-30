@@ -36,6 +36,7 @@ class PlaybackSourceTest :
 
         test("sources of older servers have no previews and markers") {
             val source = json.decodeFromString<PlaybackSource>("""{"url":"/video","mimeType":"video/mp4"}""")
+            source.masterUrl.shouldBeNull()
             source.previewsUrl.shouldBeNull()
             source.markers.shouldBeEmpty()
             source.isNightModeOn.shouldBeNull()

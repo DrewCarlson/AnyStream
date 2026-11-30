@@ -17,7 +17,7 @@ targets:
         PROJECT_BUNDLE_NAME: AnyStream
         PROJECT_BUNDLE_SHORT_VERSION: 0.0.1
         PROJECT_BUNDLE_VERSION: 3
-        TARGETED_DEVICE_FAMILY: 1
+        TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
         ENABLE_USER_SCRIPT_SANDBOXING: NO
@@ -64,6 +64,12 @@ targets:
         UIUserInterfaceStyle: Dark
         UIViewControllerBasedStatusBarAppearance: true
         #UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Windows beside other apps need all of them.
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         UILaunchStoryboardName: SplashScreen
         NSCameraUsageDescription: Your camera is used to scan QR codes.
         NSFaceIDUsageDescription: FaceID is used to protect your account.

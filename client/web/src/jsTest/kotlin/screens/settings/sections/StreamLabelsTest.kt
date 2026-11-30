@@ -69,6 +69,7 @@ class StreamLabelsTest {
         assertEquals("Bandwidth limit", reasonsLabel(setOf(PlaybackReason.BANDWIDTH_LIMIT)))
         assertEquals("Night mode", reasonsLabel(setOf(PlaybackReason.AUDIO_MODE)))
         assertEquals("Image subtitles", reasonsLabel(setOf(PlaybackReason.SUBTITLES)))
+        assertEquals("Subtitles for another device", reasonsLabel(setOf(PlaybackReason.STREAMED_SUBTITLES)))
         assertEquals(
             "HDR, audio codec",
             reasonsLabel(setOf(PlaybackReason.VIDEO_DYNAMIC_RANGE, PlaybackReason.AUDIO_CODEC)),

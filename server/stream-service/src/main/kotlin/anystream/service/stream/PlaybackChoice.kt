@@ -80,6 +80,7 @@ internal data class PlaybackChoice(
  * @param allowVideoCopy false when the video can't be cut into segments.
  * @param burnsSubtitle whether a subtitle is drawn into the video, which has to be encoded then.
  * @param audioMode changes the audio, which has to be encoded then.
+ * @param streamsSubtitle whether a text subtitle has to be next to the video, which original files don't allow.
  */
 internal fun choosePlayback(
     info: MediaInfo,
@@ -91,6 +92,7 @@ internal fun choosePlayback(
     allowVideoCopy: Boolean = true,
     burnsSubtitle: Boolean = false,
     audioMode: AudioMode? = null,
+    streamsSubtitle: Boolean = false,
 ): PlaybackChoice {
     val directMismatches = directMismatches(info, capabilities)
     val changesAudio = audioMode != null && info.audio != null
@@ -104,7 +106,7 @@ internal fun choosePlayback(
         )
     } ?: AudioOutput()
     val isTooLarge = limit != null && info.exceeds(limit.bitrate)
-    val isOriginalWanted = quality == null && !isTooLarge && !burnsSubtitle && !changesAudio
+    val isOriginalWanted = quality == null && !isTooLarge && !burnsSubtitle && !changesAudio && !streamsSubtitle
     if (failedMethod == null && isOriginalWanted && directMismatches?.isEmpty() == true) {
         return PlaybackChoice(
             isDirect = true,
@@ -143,6 +145,7 @@ internal fun choosePlayback(
             setOfNotNull(
                 quality?.let { PlaybackReason.QUALITY },
                 PlaybackReason.BANDWIDTH_LIMIT.takeIf { isTooLarge },
+                PlaybackReason.STREAMED_SUBTITLES.takeIf { streamsSubtitle },
                 failedMethod?.let { PlaybackReason.PLAYER_FAILED },
             ),
     )

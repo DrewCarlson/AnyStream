@@ -27,6 +27,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -127,12 +129,12 @@ class AvPlayerHandle(
         source: PlaybackSource,
         startPosition: Duration,
     ) {
-        val item = AVPlayerItem.playerItemWithURL(checkNotNull(NSURL.URLWithString(source.url)))
         pendingSeek = null
         end.reset()
-        player.replaceCurrentItemWithPlayerItem(item)
-        while (item.status == AVPlayerItemStatusUnknown) {
-            delay(PLAYER_STATE_UPDATE_INTERVAL)
+        var item = openItem(source.masterUrl ?: source.url)
+        if (source.masterUrl != null && item.status == AVPlayerItemStatusFailed) {
+            println("[player] the stream can't be played with subtitles: ${item.error}")
+            item = openItem(source.url)
         }
         if (item.status == AVPlayerItemStatusReadyToPlay) {
             if (source.method == PlaybackMethod.DIRECT && !source.canPlay(item.playerTracks())) {
@@ -166,6 +168,7 @@ class AvPlayerHandle(
                 fail(isUnplayable = error is NSError && error.isUnplayable())
             }
             try {
+                launch { showStreamedSubtitles(source, item) }
                 launch {
                     while (!confirmWhenPlaying(source, item)) {
                         isInBackground.first { !it }
@@ -180,10 +183,44 @@ class AvPlayerHandle(
         }
     }
 
+    /** Returns once it is known whether [url] can be played. */
+    private suspend fun openItem(url: String): AVPlayerItem {
+        val item = AVPlayerItem.playerItemWithURL(checkNotNull(NSURL.URLWithString(url)))
+        player.replaceCurrentItemWithPlayerItem(item)
+        while (item.status == AVPlayerItemStatusUnknown) {
+            delay(PLAYER_STATE_UPDATE_INTERVAL)
+        }
+        return item
+    }
+
     /** They are drawn over the picture, like those of HLS streams. */
     private fun AVPlayerItem.hideEmbeddedSubtitles() {
-        asset.loadMediaSelectionGroupForMediaCharacteristic(AVMediaCharacteristicLegible) { group, _ ->
-            group?.let { scope.launch { selectMediaOption(null, inMediaSelectionGroup = it) } }
+        scope.launch { findSubtitles()?.let { selectMediaOption(null, inMediaSelectionGroup = it) } }
+    }
+
+    private suspend fun AVPlayerItem.findSubtitles(): AVMediaSelectionGroup? =
+        suspendCancellableCoroutine { continuation ->
+            asset.loadMediaSelectionGroupForMediaCharacteristic(AVMediaCharacteristicLegible) { group, _ -> continuation.resume(group) }
+        }
+
+    /** Nothing is drawn over the picture on a TV and in the small window. */
+    private suspend fun showStreamedSubtitles(
+        source: PlaybackSource,
+        item: AVPlayerItem,
+    ) {
+        if (source.masterUrl == null) return
+        // The stream was opened without them if it's null.
+        val group = item.findSubtitles() ?: return
+        try {
+            combine(isOnOtherDevice, isInPictureInPicture, tracksFlow) { isOnOtherDevice, isInPictureInPicture, tracks ->
+                if (isOnOtherDevice || isInPictureInPicture) source.streamedSubtitleIndex(tracks.subtitleTrack) else null
+            }.distinctUntilChanged().collect { index ->
+                val option = index?.let(group.options::getOrNull) as AVMediaSelectionOption?
+                item.selectMediaOption(option, inMediaSelectionGroup = group)
+                showsSubtitles.value = option != null
+            }
+        } finally {
+            showsSubtitles.value = false
         }
     }
 
@@ -244,6 +281,7 @@ class AvPlayerHandle(
     private suspend fun updateState(item: AVPlayerItem) {
         val systemPause = SystemPauseDetector()
         while (true) {
+            isOnOtherDevice.value = player.externalPlaybackActive
             if (item.status == AVPlayerItemStatusFailed) {
                 println("[player] playback failed: ${item.error}")
                 fail(isUnplayable = item.error?.isUnplayable() == true)

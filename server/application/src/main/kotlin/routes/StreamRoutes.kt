@@ -70,6 +70,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private val HLS_CONTENT_TYPE = ContentType("application", "vnd.apple.mpegURL")
+private val WEB_VTT_CONTENT_TYPE = ContentType("text", "vtt")
 
 /** All of them are video types, which are never compressed. */
 private val ORIGINAL_CONTENT_TYPES = mapOf(
@@ -131,6 +132,11 @@ class StreamRoutes(
 
                     route("/hls") {
                         get("/playlist.m3u8") { getHlsPlaylist() }
+                        get("/master.m3u8") { getMasterPlaylist() }
+                        route("/subtitles/{trackId}") {
+                            get("/playlist.m3u8") { getSubtitlePlaylist() }
+                            get("/{segmentFile}") { getSubtitleSegment() }
+                        }
                         get("/{segmentFile}") { getHlsSegment() }
                     }
                     get("/subtitles/{trackId}") { getSubtitles() }
@@ -179,16 +185,34 @@ class StreamRoutes(
         call.respond(NoContent)
     }
 
-    suspend fun RoutingContext.getHlsPlaylist() {
+    suspend fun RoutingContext.getHlsPlaylist() = respondStreamText(HLS_CONTENT_TYPE, streamService::getPlaylist)
+
+    suspend fun RoutingContext.getMasterPlaylist() = respondStreamText(HLS_CONTENT_TYPE, streamService::getMasterPlaylist)
+
+    suspend fun RoutingContext.getSubtitlePlaylist() =
+        respondStreamText(HLS_CONTENT_TYPE) { mediaLinkId, token ->
+            streamService.getSubtitlePlaylist(mediaLinkId, token, call.parameters["trackId"]!!)
+        }
+
+    suspend fun RoutingContext.getSubtitleSegment() =
+        respondStreamText(WEB_VTT_CONTENT_TYPE) { mediaLinkId, token ->
+            val index = call.parameters["segmentFile"]!!.removeSuffix(".vtt").toIntOrNull()
+            index?.let { streamService.getSubtitleSegment(mediaLinkId, token, call.parameters["trackId"]!!, it) }
+        }
+
+    private suspend fun RoutingContext.respondStreamText(
+        contentType: ContentType,
+        find: suspend (MediaLinkId, token: String) -> String?,
+    ) {
         val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
         val token = call.parameters["token"]
             ?: return call.respond(Unauthorized)
 
-        val playlist = streamService.getPlaylist(mediaLinkId, token)
-        if (playlist == null) {
+        val text = find(mediaLinkId, token)
+        if (text == null) {
             call.respond(NotFound)
         } else {
-            call.respondText(playlist, HLS_CONTENT_TYPE)
+            call.respondText(text, contentType)
         }
     }
 
@@ -271,6 +295,9 @@ class StreamRoutes(
         val path = original?.run { "direct/video.$container" } ?: "hls/playlist.m3u8"
         return PlaybackSource(
             url = "/api/stream/${state.mediaLinkId}/$path?token=$token",
+            masterUrl = streamService
+                .getMasterPlaylist(state.mediaLinkId, token)
+                ?.let { "/api/stream/${state.mediaLinkId}/hls/master.m3u8?token=$token" },
             mimeType = (original?.contentType ?: HLS_CONTENT_TYPE).toString(),
             method = method,
             hasVideo = hasVideo,

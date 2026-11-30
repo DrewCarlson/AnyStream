@@ -35,10 +35,12 @@ import anystream.service.stream.subtitle.EXTERNAL_PREFIX
 import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.service.stream.subtitle.belongsTo
 import anystream.service.stream.subtitle.describeSubtitleFile
+import anystream.service.stream.subtitle.writeWebVtt
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -69,6 +71,9 @@ private val FREE_STREAM_INTERVAL = 100.milliseconds
 /** Large files are read for minutes before all subtitles are known, and players wait 10 seconds at most. */
 private val SUBTITLE_TIMEOUT = 1.seconds
 
+/** Leaves time to play the original, as apps give up after 60 seconds. */
+private val SUBTITLES_START_TIMEOUT = 30.seconds
+
 // HLS Spec https://datatracker.ietf.org/doc/html/rfc8216
 @SingleIn(ServerScope::class)
 @Inject
@@ -96,6 +101,8 @@ class StreamService(
 
     /** How long a new stream waits for the end of another one when the user can't have more. */
     internal var freeStreamTimeout = 5.seconds
+
+    internal var subtitlesStartTimeout = SUBTITLES_START_TIMEOUT
 
     suspend fun getPlaybackSessions(): PlaybackSessions {
         val activeSessions = activeSessions().sortedBy { it.id.value }.map { session ->
@@ -159,8 +166,18 @@ class StreamService(
         permissions: Set<Permission>,
         request: PlaybackRequest,
         isAtHome: Boolean,
+    ): PlayerSession = startPlayback(mediaLinkId, userId, permissions, request, isAtHome, failed = null)
+
+    /** @param failed the session that couldn't start, which [request] replaces. */
+    private suspend fun startPlayback(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+        permissions: Set<Permission>,
+        request: PlaybackRequest,
+        isAtHome: Boolean,
+        failed: PlayerSession?,
     ): PlayerSession {
-        val startNumber = startCount.incrementAndGet()
+        val startNumber = failed?.startNumber ?: startCount.incrementAndGet()
         val access = queries.fetchAccess(userId, permissions)
         val mediaLink = queries.fetchMediaLink(mediaLinkId, access)
         val file = mediaLink?.filePath?.run(fs::getPath)
@@ -215,6 +232,8 @@ class StreamService(
         val previousSessions: List<PlayerSession>
         val session = stateLock.withLock {
             previousSessions = findPreviousSessions(userId, request)
+            // It can have been stopped or replaced until now, which counts for this one too.
+            if (failed != null && failed !in previousSessions) throw StreamStartException("The stream was stopped")
             // Preparing this one can have taken longer than a later request of the same player.
             if (previousSessions.any { it.startNumber > startNumber }) throw StreamStartException("The player started another stream")
             // Another device can have started in the meantime.
@@ -258,7 +277,8 @@ class StreamService(
                 tracks = tracks,
                 qualities = qualities,
                 limits = limits,
-                replaces = request.replaces,
+                // The player never heard of the failed one.
+                replaces = failed?.replaces ?: request.replaces,
                 startNumber = startNumber,
                 mediaFile = MediaFile(file, info, titleId, detectedMarkers, isExtra),
                 recording = recorder.start(
@@ -277,15 +297,34 @@ class StreamService(
         try {
             previousSessions.forEach { endSession(it) }
             if (plan != null) {
-                transcodeSessionManager.startSession(
-                    id = session.id,
-                    mediaLinkId = mediaLinkId,
-                    mediaFile = file,
-                    outputDir = transcodePath.resolve(session.state.id.value),
-                    plan = plan,
-                    startAt = session.state.position,
-                    maxVideoEncodings = queries.fetchMaxVideoEncodings(),
-                )
+                // It has often played until now, and only the subtitles are in the way.
+                val canPlayOriginal = PlaybackReason.STREAMED_SUBTITLES in plan.reasons &&
+                    choosePlayback(
+                        info = info,
+                        capabilities = request.toCapabilities(),
+                        failedMethod = request.failedMethod,
+                        quality = qualities.chosen,
+                        limit = qualities.limit,
+                        audioMode = request.audioMode,
+                    ).isDirect
+                try {
+                    withTimeoutOrNull(if (canPlayOriginal) subtitlesStartTimeout else Duration.INFINITE) {
+                        transcodeSessionManager.startSession(
+                            id = session.id,
+                            mediaLinkId = mediaLinkId,
+                            mediaFile = file,
+                            outputDir = transcodePath.resolve(session.state.id.value),
+                            plan = plan,
+                            startAt = session.state.position,
+                            maxVideoEncodings = queries.fetchMaxVideoEncodings(),
+                        )
+                    } ?: throw StreamStartException("The stream took too long to start")
+                } catch (e: StreamStartException) {
+                    if (!canPlayOriginal || !isSessionActive(session)) throw e
+                    logger.debug("Playing {} without streamed subtitles: {}", file, e.message)
+                    val withoutSubtitles = request.copy(streamsSubtitles = false, replaces = session.token)
+                    return startPlayback(mediaLinkId, userId, permissions, withoutSubtitles, isAtHome, failed = session)
+                }
             }
             // A change of the access only ends the sessions that it finds.
             if (!canPlay(session.state, permissions)) throw StreamStartException("The media is not available")
@@ -342,6 +381,7 @@ class StreamService(
     ): StreamPlan? {
         val capabilities = request.toCapabilities()
         val burned = subtitle?.takeIf { it.isImage }?.let { mediaFileProbe.findImageSubtitle(file, info, it) }
+        val streamsSubtitle = request.streamsSubtitles && subtitle?.isImage == false && info.video?.canBeDescribed != false
         val choice = choosePlayback(
             info = info,
             capabilities = capabilities,
@@ -350,6 +390,7 @@ class StreamService(
             limit = qualities.limit,
             burnsSubtitle = burned != null,
             audioMode = request.audioMode,
+            streamsSubtitle = streamsSubtitle,
         )
         if (choice.isDirect) return null
         return createStreamPlan(
@@ -362,6 +403,7 @@ class StreamService(
             limit = qualities.limit,
             subtitle = burned,
             audioMode = request.audioMode,
+            streamsSubtitle = streamsSubtitle,
         ) {
             mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
         }
@@ -432,9 +474,17 @@ class StreamService(
         position: Duration,
     ): SubtitleCues? {
         val session = findSession(mediaLinkId, token) ?: return null
-        val track = session.tracks.subtitles.find { it.id == trackId && !it.isImage } ?: return null
+        val track = session.tracks.findText(trackId) ?: return null
+        return readSubtitles(session, track, position)
+    }
+
+    private suspend fun readSubtitles(
+        session: PlayerSession,
+        track: SubtitleTrack,
+        position: Duration,
+    ): SubtitleCues {
         val (file, info) = session.mediaFile.run { path to info }
-        session.tracks.subtitleFiles[trackId]?.let {
+        session.tracks.subtitleFiles[track.id]?.let {
             return SubtitleCues(subtitleExtractor.readExternal(it, track.language, info.video?.frameRate))
         }
         return if (subtitleExtractor.extract(file, info.subtitleTracks, SUBTITLE_TIMEOUT)) {
@@ -644,12 +694,14 @@ class StreamService(
         }
     }
 
+    /** Returns false when it had already ended. */
     private suspend fun endSession(
         session: PlayerSession,
         deleteOutput: Boolean = true,
-    ) {
-        removeSession(session)
+    ): Boolean {
+        val isRemoved = removeSession(session)
         withContext(NonCancellable) { transcodeSessionManager.stopSession(session.id, deleteOutput) }
+        return isRemoved
     }
 
     private fun removeSession(session: PlayerSession): Boolean {
@@ -681,6 +733,51 @@ class StreamService(
         val session = findSession(mediaLinkId, token) ?: return null
         val plan = transcodeSessionManager.getPlan(session.id) ?: return null
         return createHlsPlaylist(mediaLinkId.value, token, plan)
+    }
+
+    /** The stream with its text subtitles, null when there are none or the original is played. */
+    fun getMasterPlaylist(
+        mediaLinkId: MediaLinkId,
+        token: String,
+    ): String? {
+        val session = findSession(mediaLinkId, token) ?: return null
+        val plan = transcodeSessionManager.getPlan(session.id) ?: return null
+        return createMasterPlaylist(token, plan, session.tracks.text)
+    }
+
+    fun getSubtitlePlaylist(
+        mediaLinkId: MediaLinkId,
+        token: String,
+        trackId: String,
+    ): String? {
+        val session = findSession(mediaLinkId, token) ?: return null
+        val plan = transcodeSessionManager.getPlan(session.id) ?: return null
+        return session.tracks.findText(trackId)?.let { createSubtitlePlaylist(token, plan) }
+    }
+
+    /** What a subtitle shows during the segment [index] of the video, in the WebVTT format. */
+    suspend fun getSubtitleSegment(
+        mediaLinkId: MediaLinkId,
+        token: String,
+        trackId: String,
+        index: Int,
+    ): String? {
+        val session = findSession(mediaLinkId, token) ?: return null
+        val plan = transcodeSessionManager.getPlan(session.id) ?: return null
+        val track = session.tracks.findText(trackId) ?: return null
+        val start = plan.segmentStarts.getOrNull(index) ?: return null
+        val cues = try {
+            session.streamedSubtitles.getSegment(trackId, start, start + plan.segmentDuration(index)) {
+                readSubtitles(session, track, start)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Players would stop the video without a segment.
+            logger.warn("Failed to read subtitle {} of {}", trackId, session.mediaPath, e)
+            emptyList()
+        }
+        return writeWebVtt(cues, plan.timestampOffset)
     }
 
     suspend fun getFilePathForSegment(

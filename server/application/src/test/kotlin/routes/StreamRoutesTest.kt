@@ -71,6 +71,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.webSocketSession
@@ -389,7 +390,7 @@ class StreamRoutesTest :
             withSocket { client, socket ->
                 val reply = json.parseToJsonElement((socket.incoming.receive() as Frame.Text).readText()).jsonObject
                 val source = json.decodeFromJsonElement<PlaybackSource>(reply.getValue("source"))
-                source.copy(url = "") shouldBe
+                source.copy(url = "", masterUrl = null) shouldBe
                     PlaybackSource(
                         url = "",
                         mimeType = "application/vnd.apple.mpegURL",
@@ -576,6 +577,46 @@ class StreamRoutesTest :
                 savedTracks.shouldBeEmpty()
                 choose("owner") shouldBe HttpStatusCode.OK
                 savedTracks.single() shouldBe TitleTracks(hidesSubtitles = true)
+            }
+        }
+
+        test("the subtitles of a stream are found from its master playlist") {
+            withSocket { client, socket ->
+                val reply = json.parseToJsonElement((socket.incoming.receive() as Frame.Text).readText()).jsonObject
+                val source = json.decodeFromJsonElement<PlaybackSource>(reply.getValue("source"))
+                val token = reply.getValue("id").jsonPrimitive.content
+                val master = client.get(source.masterUrl.shouldNotBeNull().removePrefix("/api"))
+                master.contentType()?.withoutParameters() shouldBe ContentType("application", "vnd.apple.mpegURL")
+                val hls = "/stream/link/hls"
+                val lines = master.bodyAsText().trim().lines()
+                client.get("$hls/${lines.last()}").bodyAsText() shouldContain "$token-link-0.ts"
+
+                val subtitleUrl = lines.single { it.startsWith("#EXT-X-MEDIA") }.substringAfter("URI=\"").substringBefore('"')
+                val playlist = client
+                    .get("$hls/$subtitleUrl")
+                    .bodyAsText()
+                    .trim()
+                    .lines()
+                val segments = playlist.filterNot { it.startsWith("#") }.map { "$hls/${subtitleUrl.substringBeforeLast('/')}/$it" }
+                client.get(segments[0]).run {
+                    contentType()?.withoutParameters() shouldBe ContentType("text", "vtt")
+                    bodyAsText() shouldContain "00:00:01.000 --> 00:00:02.000\nHi\n"
+                }
+                client.get(segments[1]).bodyAsText() shouldNotContain "Hi"
+
+                val subtitles = "$hls/subtitles/embedded-1"
+                listOf(
+                    "$hls/master.m3u8?token=other",
+                    "/stream/other/hls/master.m3u8?token=$token",
+                    "$subtitles/playlist.m3u8?token=other",
+                    "$subtitles/0.vtt?token=other",
+                    "$subtitles/${segments.size}.vtt?token=$token",
+                    "$subtitles/other.vtt?token=$token",
+                    // Pictures
+                    "$hls/subtitles/embedded-2/playlist.m3u8?token=$token",
+                    "$hls/subtitles/embedded-2/0.vtt?token=$token",
+                ).forEach { client.get(it).status shouldBe HttpStatusCode.NotFound }
+                client.get("$subtitles/0.vtt").status shouldBe HttpStatusCode.Unauthorized
             }
         }
 

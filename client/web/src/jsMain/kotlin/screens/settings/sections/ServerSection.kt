@@ -266,6 +266,7 @@ internal fun reasonsLabel(reasons: Set<PlaybackReason>): String =
                 PlaybackReason.QUALITY -> "quality chosen by the user"
                 PlaybackReason.BANDWIDTH_LIMIT -> "bandwidth limit"
                 PlaybackReason.SUBTITLES -> "image subtitles"
+                PlaybackReason.STREAMED_SUBTITLES -> "subtitles for another device"
                 PlaybackReason.PLAYER_FAILED -> "playback failed before"
             }
         }.replaceFirstChar(Char::uppercase)

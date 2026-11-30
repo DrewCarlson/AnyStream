@@ -113,6 +113,7 @@ class StreamApiClient(
      * @param tracks what the user chose for this file, see [anystream.client.PlayerTracks].
      * @param failedMethod what the player couldn't play, see [anystream.client.PlaybackAttempts].
      * @param quality the most the video may use, see [anystream.client.PlaybackPreferences].
+     * @param streamsSubtitles see [PlaybackRequest.streamsSubtitles].
      */
     fun playbackSession(
         scope: CoroutineScope,
@@ -123,6 +124,7 @@ class StreamApiClient(
         tracks: TrackChoice? = null,
         quality: VideoQuality? = null,
         audioMode: AudioMode? = null,
+        streamsSubtitles: Boolean = false,
     ): PlaybackSessionHandle {
         val initialState = CompletableDeferred<PlaybackState>()
         val source = CompletableDeferred<PlaybackSource>()
@@ -138,7 +140,7 @@ class StreamApiClient(
                 if (!initialState.isCompleted) connection.cancel()
             }
             try {
-                val request = createRequest(capabilities(), replaces, failedMethod, tracks, quality, audioMode)
+                val request = createRequest(capabilities(), replaces, failedMethod, tracks, quality, audioMode, streamsSubtitles)
                 core.http.wss(path = "/api/ws/stream/${mediaLinkId.value}/state") {
                     send(core.sessionManager.fetchToken()!!)
                     sendSerialized(request)
@@ -194,6 +196,7 @@ class StreamApiClient(
         tracks: TrackChoice?,
         quality: VideoQuality?,
         audioMode: AudioMode?,
+        streamsSubtitles: Boolean,
     ) = PlaybackRequest(
         supportedVideoCodecs = capabilities.hls
             .flatMap { it.video }
@@ -209,6 +212,7 @@ class StreamApiClient(
         tracks = tracks,
         quality = quality,
         burnsSubtitles = true,
+        streamsSubtitles = streamsSubtitles,
         audioMode = audioMode,
     )
 
@@ -216,6 +220,7 @@ class StreamApiClient(
         fun resolve(url: String) = URLBuilder(core.serverUrl.orEmpty()).takeFrom(url).buildString()
         return copy(
             url = resolve(url),
+            masterUrl = masterUrl?.let(::resolve),
             subtitleTracks = subtitleTracks.map { track -> track.copy(url = track.url?.let(::resolve)) },
             previewsUrl = previewsUrl?.let(::resolve),
         )

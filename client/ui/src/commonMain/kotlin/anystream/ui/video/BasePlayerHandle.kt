@@ -115,13 +115,23 @@ abstract class BasePlayerHandle(
     private val canAdvanceFlow: Flow<Boolean> =
         combine(playWhenReadyFlow, isInterruptedFlow) { playWhenReady, isInterrupted -> playWhenReady && !isInterrupted }
 
+    /**
+     * Whether the picture is shown by another device, where nothing can be drawn over it. Keeps its last value
+     * between two sources, as the next one is chosen for it.
+     */
+    protected val isOnOtherDevice = MutableStateFlow(false)
+
+    /** Whether the player shows the subtitles itself, so they must not be drawn too. */
+    protected val showsSubtitles = MutableStateFlow(false)
+
     final override val cuesFlow: StateFlow<List<SubtitleCue>> =
         tracks
             .visibleCues(
                 positions = progressFlow,
                 isAdvancing = combine(canAdvanceFlow, stateFlow) { canAdvance, state -> canAdvance && state == PlayerHandle.State.READY },
                 speeds = speedFlow,
-            ).stateIn(scope, SharingStarted.Eagerly, emptyList())
+            ).combine(showsSubtitles) { cues, areShown -> if (areShown) emptyList() else cues }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     override val canSkipBackward: StateFlow<Boolean> =
         _progressFlow
@@ -254,6 +264,7 @@ abstract class BasePlayerHandle(
         emitProgress(resumeAt ?: ZERO)
         emitBufferProgress(ZERO)
 
+        val streamsSubtitles = isOnOtherDevice.value
         // The server can convert a file that couldn't be played.
         val offlineSession = downloads
             ?.takeIf { attempts.failedMethod == null }
@@ -267,6 +278,7 @@ abstract class BasePlayerHandle(
             tracks = tracks.choice,
             quality = client.playbackPreferences.maxQuality,
             audioMode = AudioMode.NIGHT.takeIf { client.playbackPreferences.isNightModeOn },
+            streamsSubtitles = streamsSubtitles,
         )
         session = newSession
         sessionJob = scope.launch {
@@ -297,6 +309,13 @@ abstract class BasePlayerHandle(
                     )
                     endAttempt(isUnplayable = true, isTimeout = true)
                 }
+                launch {
+                    if (source.method != PlaybackMethod.DIRECT) return@launch
+                    // Older servers and some videos can't have it in the stream.
+                    val missing = source.subtitleTrack.takeIf { streamsSubtitles }
+                    awaitStreamedSubtitle(missing)
+                    restartSession(mediaLinkId, attempts.forNewVideo())
+                }
                 openMedia(source, startPosition)
             } catch (e: CancellationException) {
                 throw e
@@ -310,6 +329,13 @@ abstract class BasePlayerHandle(
             }
             progressFlow.collect(newSession::updatePosition)
         }
+    }
+
+    /** Returns when another device has to show a text subtitle, except [missing]. */
+    private suspend fun awaitStreamedSubtitle(missing: String?) {
+        combine(isOnOtherDevice, tracksFlow) { isOnOtherDevice, tracks ->
+            isOnOtherDevice && tracks.subtitles.any { it.id == tracks.subtitleTrack && it.id != missing && it.url != null }
+        }.first { it }
     }
 
     /** They are the same in every session of the current media, which plays without them, too. */

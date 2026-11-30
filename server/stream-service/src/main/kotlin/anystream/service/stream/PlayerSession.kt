@@ -30,6 +30,9 @@ import anystream.models.findCreditsStart
 import anystream.models.isComplete
 import anystream.service.stream.encoding.SessionQualities
 import anystream.service.stream.markers.createMarkers
+import anystream.service.stream.subtitle.StreamedSubtitles
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import java.nio.file.Path
@@ -98,6 +101,8 @@ class PlayerSession internal constructor(
     /** Whether the credits have started, or only a small part is left when it isn't known where they are. */
     internal val isComplete: Boolean
         get() = state.isComplete || creditsStart?.let { state.position >= it } == true
+
+    internal val streamedSubtitles = StreamedSubtitles(CoroutineScope(job + IO))
 
     /** Set until the player has moved on from it, guarded like the stored positions. */
     internal var watchedChange: WatchedChange? = null

@@ -134,8 +134,7 @@ class SegmentTimingTest :
         ): Pair<Double, Double?> {
             val file = File.createTempFile("segment", null, dir.toFile())
             file.writeBytes((header?.readBytes() ?: byteArrayOf()) + segment.readBytes())
-            // MPEG-TS starts at 1.4 seconds.
-            val offset = if (header == null) 1.4 else 0.0
+            val offset = if (header == null) MPEG_TS_OFFSET.toDouble(SECONDS) else 0.0
             val (video, audio) = listOf("v", "a").map { type ->
                 run(
                     "$FFMPEG_DIR/ffprobe",

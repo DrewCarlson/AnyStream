@@ -107,6 +107,8 @@ internal fun PlayerTopBar(
                 modifier = Modifier.weight(1f),
             )
 
+            AirPlayButton()
+
             PlayerButton(
                 icon = rememberVectorPainter(Icons.Rounded.Settings),
                 name = PLAYBACK_OPTIONS,

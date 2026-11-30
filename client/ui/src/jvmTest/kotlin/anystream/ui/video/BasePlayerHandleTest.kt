@@ -210,6 +210,14 @@ private class FakePlayerHandle(
 
     fun start() = emitState(PlayerHandle.State.READY)
 
+    fun moveToOtherDevice(isAway: Boolean = true) {
+        isOnOtherDevice.value = isAway
+    }
+
+    fun showSubtitles(areShown: Boolean) {
+        showsSubtitles.value = areShown
+    }
+
     fun checkAgain() = checkPlaybackAgain()
 
     suspend fun awaitError() = stateFlow.first { it == PlayerHandle.State.ERROR }
@@ -232,6 +240,8 @@ class BasePlayerHandleTest :
             qualities: List<VideoQuality> = QUALITIES,
             maxQuality: VideoQuality? = null,
             limits: PlaybackLimits? = null,
+            /** Older servers can't put them into a stream. */
+            streamsSubtitles: Boolean = true,
             previewRequests: Channel<String> = Channel(Channel.UNLIMITED),
             previews: suspend (id: String) -> ByteArray? = { null },
             isDownloaded: Boolean = false,
@@ -264,7 +274,8 @@ class BasePlayerHandleTest :
                         val quality = request.quality.takeIf { it in qualities } ?: qualities.firstOrNull().takeIf { limits != null }
                         val subtitle = request.tracks?.subtitleTrack.takeIf { id -> SUBTITLES.any { it.id == id } }
                         val burnedSubtitle = subtitle.takeIf { it == "image" && request.burnsSubtitles }
-                        val method = if (request.failedMethod == null &&
+                        val streamedSubtitle = subtitle.takeIf { it == "text" && request.streamsSubtitles && streamsSubtitles }
+                        val method = if (request.failedMethod == null && streamedSubtitle == null &&
                             quality == null && burnedSubtitle == null && request.audioMode == null
                         ) {
                             PlaybackMethod.DIRECT
@@ -749,6 +760,54 @@ class BasePlayerHandleTest :
                 player.selectSubtitleTrack(null)
                 player.cuesFlow.first { it.isEmpty() }
                 requests.tryReceive().isFailure shouldBe true
+            }
+        }
+
+        test("text subtitles on another device need another stream") {
+            withPlayer {
+                player.seekTo(6.minutes)
+                // Nothing has to be shown yet.
+                player.moveToOtherDevice()
+                player.selectSubtitleTrack("text")
+                requests.receive().run {
+                    streamsSubtitles shouldBe true
+                    tracks shouldBe TrackChoice(subtitleTrack = "text")
+                    failedMethod shouldBe null
+                    replaces shouldBe "token-DIRECT"
+                }
+                player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to 6.minutes)
+                player.cuesFlow.first { it.isNotEmpty() }
+                player.showSubtitles(true)
+                player.cuesFlow.first { it.isEmpty() }
+                player.showSubtitles(false)
+                player.cuesFlow.first { it.isNotEmpty() }
+
+                // It goes on like that, but the next stream doesn't need them.
+                player.moveToOtherDevice(false)
+                player.selectSubtitleTrack(null)
+                player.selectAudioTrack(1)
+                requests.receive().streamsSubtitles shouldBe false
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to 6.minutes)
+
+                player.selectSubtitleTrack("text")
+                player.cuesFlow.first { it.isNotEmpty() }
+                requests.tryReceive().isFailure shouldBe true
+                player.moveToOtherDevice()
+                requests.receive().streamsSubtitles shouldBe true
+                player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to 6.minutes)
+                requests.tryReceive().isFailure shouldBe true
+            }
+        }
+
+        test("an older server is only asked once for subtitles on another device") {
+            withPlayer(streamsSubtitles = false) {
+                player.selectSubtitleTrack("text")
+                player.moveToOtherDevice()
+                requests.receive().streamsSubtitles shouldBe true
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
+                delay(300.milliseconds)
+                requests.tryReceive().isFailure shouldBe true
+                player.cuesFlow.first { it.isNotEmpty() }
             }
         }
 

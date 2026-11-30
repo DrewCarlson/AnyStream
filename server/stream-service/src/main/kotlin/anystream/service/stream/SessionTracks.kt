@@ -38,6 +38,10 @@ class SessionTracks internal constructor(
     /** Of the [subtitles] that are not inside of the media file, by [SubtitleTrack.id]. */
     internal val subtitleFiles: Map<String, Path>,
 ) {
+    internal val text: List<SubtitleTrack> get() = subtitles.filterNot(SubtitleTrack::isImage)
+
+    internal fun findText(id: String): SubtitleTrack? = text.find { it.id == id }
+
     /** Add what is known of [choice] for the file [mediaLinkId] to the [remembered] tracks. */
     internal fun remember(
         choice: TrackChoice,
