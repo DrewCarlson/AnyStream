@@ -25,6 +25,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import anystream.ui.util.LocalKeyFocus
 
 /** Not on TVs, every remote control has one. */
@@ -35,7 +37,8 @@ internal fun BackButton(
     tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     if (LocalKeyFocus.current.isTelevision) return
-    IconButton(onClick = onClick, modifier = modifier) {
+    // Screen readers start with it, also where it is on top of the content.
+    IconButton(onClick = onClick, modifier = Modifier.semantics { traversalIndex = -1f }.then(modifier)) {
         Icon(
             Icons.AutoMirrored.Filled.ArrowBack,
             contentDescription = "Return to previous screen",

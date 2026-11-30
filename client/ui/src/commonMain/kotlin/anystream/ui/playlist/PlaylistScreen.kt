@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -180,6 +181,7 @@ private fun PlaylistRow(
             .focusInside()
             .combinedClickable(
                 onClickLabel = if (hasFile) "Play" else "Open details",
+                role = Role.Button,
                 onLongClickLabel = "More options",
                 onLongClick = onMenuClick,
                 onClick = onClick,

@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -77,6 +79,7 @@ internal fun WelcomeScreen(model: WelcomeScreenModel) {
                 Text(
                     text = "Welcome to AnyStream",
                     style = MaterialTheme.typography.displayMedium.copy(textAlign = TextAlign.Center),
+                    modifier = Modifier.semantics { heading() },
                 )
 
                 Text(
@@ -90,7 +93,7 @@ internal fun WelcomeScreen(model: WelcomeScreenModel) {
 
                 PrimaryButton(
                     text = "Get Started",
-                    modifier = Modifier.fillMaxWidth().keepsFocus(isFirst = true),
+                    modifier = Modifier.formWidth().keepsFocus(isFirst = true),
                     onClick = model.onCtaClicked,
                 )
             }

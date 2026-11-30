@@ -155,7 +155,7 @@ AnyStream supports device pairing to simplify signing in on devices where typing
 (such as a TV). To pair a device:
 
 1. Open the AnyStream app on the device you want to pair and enter the address of your server.
-2. A pairing QR code appears beside the form. This needs a TV, a tablet or a large window.
+2. A pairing QR code appears beside the form. On phones and in small windows, choose **Sign in with a QR code** first.
 3. On a phone where you are already signed in, open **Profile**, choose **Pair Device** and scan the code.
 4. The new device will be signed in automatically, with the permissions of the device that approved it.
 
@@ -190,7 +190,12 @@ A button skips the intro, the recap or the credits when the server [knows where 
 On a TV it is selected when it appears, so **OK** is enough. In **Settings > Playback** you can choose to skip intros and
 recaps automatically, or to turn the button off. While a screen reader is on, the controls stay visible.
 
-## iOS / Apple TV
+## iPhone and iPad
+
+The iOS app runs on both. For now it has to be built with Xcode. On an iPad it can be used in all
+orientations and beside other apps. The tabs, the size of the posters and the columns follow the size of its window.
+
+## Apple TV
 
 **Coming soon**
 

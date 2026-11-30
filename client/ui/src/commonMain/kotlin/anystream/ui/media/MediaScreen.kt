@@ -53,16 +53,13 @@ import anystream.ui.components.navigationBarHeight
 import anystream.ui.playlist.PlaylistPicker
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.TV_MARGIN
+import anystream.ui.util.WindowSize
+import anystream.ui.util.hasWideDetails
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.rememberLinkSharing
 import anystream.ui.util.screenEndMargin
+import anystream.ui.util.windowSize
 import kotlinx.coroutines.launch
-
-/** From this width on, the actions and the summary move next to the poster. */
-private val WideLayoutWidth = 720.dp
-
-/** From this width on, less important facts move next to the other sections. */
-private val SideColumnLayoutWidth = 1000.dp
 
 /** Keeps lines readable and the play button close to its episode on large windows. */
 internal fun Modifier.contentWidth(): Modifier = widthIn(max = 1200.dp).fillMaxWidth()
@@ -176,13 +173,14 @@ private fun MediaDetails(
     }
 
     model.playlistPicker?.let { PlaylistPicker(it) }
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .consumeWindowInsets(WindowInsets.statusBars),
     ) {
-        val isWide = maxWidth >= WideLayoutWidth
-        val hasSideColumn = maxWidth >= SideColumnLayoutWidth && (details.information.isNotEmpty() || details.files.isNotEmpty())
+        // The actions and the summary are next to the poster, and less important facts next to the other sections.
+        val isWide = hasWideDetails
+        val hasSideColumn = windowSize == WindowSize.LARGE && (details.information.isNotEmpty() || details.files.isNotEmpty())
         val contentModifier = Modifier.contentWidth()
         val list = remember { FocusRequester() }
         LazyColumn(

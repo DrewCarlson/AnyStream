@@ -66,6 +66,7 @@ import anystream.ui.login.OutlineTextField
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.listWidth
 import anystream.ui.util.takesFocus
 
 @Composable
@@ -76,7 +77,7 @@ fun ProfilesScreen(
 ) {
     Box(modifier.fillMaxSize()) {
         Column {
-            ScreenHeader("Switch profile", onBackClick)
+            ScreenHeader("Switch profile", onBackClick, Modifier.listWidth())
             when (model) {
                 ProfilesScreenModel.Loading -> StatusScreen()
                 is ProfilesScreenModel.LoadingFailed -> StatusScreen(message = model.message, onRetry = model.onRetry)
@@ -92,7 +93,7 @@ fun ProfilesScreen(
 
 @Composable
 private fun ProfileList(model: ProfilesScreenModel.Loaded) {
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).listWidth().padding(bottom = 24.dp)) {
         Column(Modifier.selectableGroup()) {
             model.profiles.forEach { profile ->
                 val isCurrent = profile.user.id == model.currentUserId

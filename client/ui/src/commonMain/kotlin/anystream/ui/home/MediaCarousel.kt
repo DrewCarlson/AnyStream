@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.MetadataId
@@ -53,7 +54,7 @@ internal fun MediaCarousel(
             Modifier
                 .fillMaxSize()
                 .keepsFocus(isFirst && page == pagerState.currentPage)
-                .clickable(onClickLabel = "Open details") { onClick(movie.id) },
+                .clickable(onClickLabel = "Open details", role = Role.Button) { onClick(movie.id) },
         ) {
             AsyncImage(
                 model = LocalImageProvider.current.url("backdrop", movie.id, 1280),

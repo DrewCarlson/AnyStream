@@ -66,11 +66,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
@@ -146,7 +144,6 @@ internal fun SearchScreen(
             }
         }
 
-        val statusModifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         when (val state = model.state) {
             SearchScreenModel.State.Idle -> {
                 StatusScreen(message = "Find movies, shows, episodes and people in your library.")
@@ -176,14 +173,12 @@ internal fun SearchScreen(
 
             is SearchScreenModel.State.NoResults -> {
                 StatusScreen(
-                    modifier = statusModifier,
                     message = "No results for \"${state.query}\".",
                 )
             }
 
             is SearchScreenModel.State.LoadingFailed -> {
                 StatusScreen(
-                    modifier = statusModifier,
                     message = "Couldn't search your library.",
                     onRetry = state.onRetry,
                 )
@@ -350,6 +345,7 @@ private fun ResultRow(
             .clip(RoundedCornerShape(8.dp))
             .combinedClickable(
                 onClickLabel = "Open details",
+                role = Role.Button,
                 onLongClickLabel = "More options",
                 onLongClick = onMenuClick,
                 onClick = onClick,

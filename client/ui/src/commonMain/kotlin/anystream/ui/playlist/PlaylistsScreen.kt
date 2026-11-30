@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -150,7 +151,12 @@ internal fun PlaylistPicker(model: PlaylistPickerModel) {
             }
 
             playlists == null -> {
-                CircularProgressIndicator(Modifier.padding(16.dp).align(Alignment.CenterHorizontally))
+                CircularProgressIndicator(
+                    Modifier
+                        .padding(16.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .semantics { contentDescription = "Loading playlists" },
+                )
             }
 
             else -> {

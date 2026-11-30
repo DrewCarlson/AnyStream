@@ -28,7 +28,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -88,6 +87,7 @@ import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.TV_SIDE_MARGIN
 import anystream.ui.util.asImageInterceptor
 import anystream.ui.util.asImageProvider
+import anystream.ui.util.hasSideTabs
 import anystream.ui.util.isTelevision
 import anystream.ui.video.VideoPlayer
 import coil3.ImageLoader
@@ -109,9 +109,6 @@ import kotlinx.coroutines.withContext
 
 val LocalAppGraph = compositionLocalOf<AppGraph> { error("No AppGraph provided") }
 
-/** From this width on, the tabs move from the bottom to the side. */
-private val WideWindowWidth = 600.dp
-
 @Composable
 fun App(
     appGraph: AppGraph,
@@ -132,8 +129,8 @@ fun App(
     val hazeState = remember { HazeState() }
     val scrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val isTelevision = isTelevision()
-    val isWide = LocalWindowInfo.current.containerDpSize.width >= WideWindowWidth
-    val hasNavigationRail = isWide && appUiModel.showNavigationRail
+    val hasSideTabs = hasSideTabs
+    val hasNavigationRail = hasSideTabs && appUiModel.showNavigationRail
     // The navigation rail already keeps its side free.
     val sideInsets = WindowInsets.safeDrawing.only(
         if (hasNavigationRail) WindowInsetsSides.End else WindowInsetsSides.Horizontal,
@@ -195,7 +192,7 @@ fun App(
                     },
                     bottomBar = {
                         AnimatedVisibility(
-                            visible = appUiModel.showBottomNavigation && !isWide,
+                            visible = appUiModel.showBottomNavigation && !hasSideTabs,
                             enter = slideInVertically { it } + fadeIn(),
                             exit = slideOutVertically { it } + fadeOut(),
                             label = "bottom-navigation-visibility-animation",

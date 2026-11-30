@@ -31,9 +31,13 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -62,6 +66,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /** Nothing is loaded from a server. */
 private val images: ImageProvider = object : ImageProvider {
@@ -173,7 +178,31 @@ internal class ScreenFixture(
         return isUsed
     }
 
-    private val nodes: List<SemanticsNode>
+    /** Moves the pointer to something, a finger touches it. */
+    fun pointTo(
+        name: String,
+        type: PointerType,
+    ) {
+        val eventType = if (type == PointerType.Mouse) PointerEventType.Move else PointerEventType.Press
+        scene.sendPointerEvent(eventType, boundsOf(name).center, type = type)
+        advance(1.seconds)
+    }
+
+    /** Turns the wheel of the mouse down. */
+    fun scrollAt(
+        x: Float,
+        y: Float,
+    ) {
+        scene.sendPointerEvent(PointerEventType.Scroll, Offset(x, y), scrollDelta = Offset(0f, 3f))
+        advance(1.seconds)
+    }
+
+    fun click(name: String) {
+        node(name).config[SemanticsActions.OnClick].action!!()
+        advance(500.milliseconds)
+    }
+
+    val nodes: List<SemanticsNode>
         get() {
             fun SemanticsNode.all(): List<SemanticsNode> = listOf(this) + children.flatMap { it.all() }
             return scene.semanticsOwners.flatMap { it.rootSemanticsNode.all() }

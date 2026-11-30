@@ -30,6 +30,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import anystream.ui.util.keepsFocus
@@ -51,12 +55,13 @@ internal fun StatusScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (message == null) {
-            CircularProgressIndicator()
+            CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading" })
         } else {
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
         if (onRetry != null) {

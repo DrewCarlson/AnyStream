@@ -121,6 +121,7 @@ class LoginScreenPresenter(
                         is PairingMessage.Authorized -> {
                             isPairing = true
                             state = State.AUTHENTICATING
+                            loginError = null
                             val result = client.user
                                 .createPairedSession(
                                     pairingCode = message.pairingCode,
@@ -176,7 +177,10 @@ class LoginScreenPresenter(
             onServerUrlChanged = props.onServerUrlChange,
             onSubmitLogin = loginTrigger::trigger,
             onOidcLogin = props.authSubProps.onStartOidcAuth,
-            onRestartPairing = { pairingRestartNonce += 1 },
+            onRestartPairing = {
+                loginError = null
+                pairingRestartNonce += 1
+            },
         )
     }
 }

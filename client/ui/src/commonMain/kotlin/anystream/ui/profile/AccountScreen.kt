@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -68,6 +67,7 @@ import anystream.ui.settings.SettingsHeading
 import anystream.ui.settings.ToggleRow
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.listWidth
 import anystream.ui.util.scrollsWithKeys
 import kotlin.time.Clock
 
@@ -78,12 +78,12 @@ internal fun AccountScreen(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize().imePadding()) {
-        ScreenHeader(title = "Account", onBackClick = onBackClick)
+        ScreenHeader(title = "Account", onBackClick = onBackClick, modifier = Modifier.listWidth())
         Column(
             modifier = Modifier
-                .widthIn(max = 720.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .listWidth()
                 .padding(bottom = 24.dp),
         ) {
             SettingsHeading("Signed in devices")
@@ -231,13 +231,14 @@ private fun PasswordField(
 @Composable
 internal fun Message(
     text: String,
+    modifier: Modifier = Modifier,
     isError: Boolean = false,
 ) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
         color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },

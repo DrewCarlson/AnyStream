@@ -41,6 +41,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onFillData
 import androidx.compose.ui.semantics.semantics
@@ -98,7 +99,7 @@ internal fun SignupScreen(
             Text(
                 text = "Create Your Account",
                 style = MaterialTheme.typography.displaySmall,
-                modifier = Modifier.padding(vertical = 16.dp),
+                modifier = Modifier.padding(vertical = 16.dp).semantics { heading() },
                 textAlign = TextAlign.Center,
             )
             SignupForm(model, onSigninClick = onBackClick)
@@ -120,9 +121,7 @@ private fun SignupForm(
     val generalError = error?.generalMessage
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .widthIn(max = 480.dp)
-            .fillMaxWidth(),
+        modifier = Modifier.formWidth(),
     ) {
         SignupField(
             value = model.serverUrl,

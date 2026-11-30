@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +37,7 @@ import anystream.models.SubtitleMode
 import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
+import anystream.ui.util.listWidth
 
 private val audioLanguages = listOf(null to "Default of the file") + KNOWN_LANGUAGES.toList()
 private val subtitleLanguages = listOf(null to "Same as audio") + KNOWN_LANGUAGES.toList()
@@ -57,12 +57,12 @@ internal fun PlaybackSettingsScreen(
     deviceSettings: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "Playback", onBackClick = onBackClick)
+        ScreenHeader(title = "Playback", onBackClick = onBackClick, modifier = Modifier.listWidth())
         Column(
             modifier = Modifier
-                .widthIn(max = 720.dp)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .listWidth(),
         ) {
             if (deviceSettings != null) {
                 SettingsHeading("This device")

@@ -35,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import anystream.presentation.profile.ProfileScreenModel
@@ -44,6 +46,7 @@ import anystream.ui.generated.resources.*
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.listWidth
 import anystream.ui.util.takesFocus
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
@@ -57,7 +60,8 @@ fun ProfileScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            .listWidth(),
     ) {
         Row(
             modifier = Modifier
@@ -74,6 +78,7 @@ fun ProfileScreen(
                     text = model.user?.displayName.orEmpty(),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() },
                 )
                 listOfNotNull(model.user?.takeUnless { it.isManaged }?.username, model.serverUrl).forEach { detail ->
                     Text(

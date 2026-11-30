@@ -25,6 +25,9 @@ import androidx.compose.desktop.ui.tooling.preview.Preview
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,9 +66,8 @@ import anystream.ui.theme.AppTheme
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.focusHighlight
-import anystream.ui.util.pointerMover
+import anystream.ui.util.windowSize
 
-internal val PosterCardWidth = 120.dp
 internal const val POSTER_ASPECT_RATIO = .664f
 
 private val cardShape = RoundedCornerShape(6.dp)
@@ -85,13 +87,14 @@ internal fun PosterCard(
     modifier: Modifier = Modifier,
     onClickLabel: String = "Open details",
     aspectRatio: Float = POSTER_ASPECT_RATIO,
-    width: Dp = PosterCardWidth,
+    width: Dp = windowSize.posterWidth,
     subtitle: String? = null,
     state: UserMediaState? = null,
     onMenuClick: (() -> Unit)? = null,
     isFirst: Boolean = false,
 ) {
-    var showPlayButtonOverlay by remember { mutableStateOf(false) }
+    val hovers = remember { MutableInteractionSource() }
+    val isHovered by hovers.collectIsHoveredAsState()
 
     Column(
         modifier = modifier.width(width),
@@ -105,7 +108,7 @@ internal fun PosterCard(
                 .shadow(elevation = 8.dp, cardShape)
                 .clip(cardShape)
                 .cardClickable(title, subtitle, state, onClick, onClickLabel, onMenuClick)
-                .pointerMover { showPlayButtonOverlay = it },
+                .hoverable(hovers),
             contentAlignment = Alignment.Center,
         ) {
             val imageProvider = LocalImageProvider.current
@@ -116,7 +119,7 @@ internal fun PosterCard(
             )
             if (onPlayClick != null) {
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = showPlayButtonOverlay,
+                    visible = isHovered,
                     enter = fadeIn(tween(400)),
                     exit = fadeOut(tween(400)),
                 ) {

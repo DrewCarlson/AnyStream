@@ -1,0 +1,145 @@
+/*
+ * AnyStream
+ * Copyright (C) 2021 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import anystream.models.MetadataId
+import anystream.models.Person
+import anystream.models.ServerValidation
+import anystream.models.TagId
+import anystream.models.UserListId
+import anystream.models.api.HistoryEntry
+import anystream.models.api.Playlist
+import anystream.models.api.SearchResponse
+import anystream.models.api.UserDevice
+import anystream.presentation.account.AccountScreenModel
+import anystream.presentation.auth.login.LoginScreenModel
+import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.history.HistoryScreenModel
+import anystream.presentation.media.TitleModel
+import anystream.presentation.person.PersonScreenModel
+import anystream.presentation.person.PersonTitleModel
+import anystream.presentation.playlist.PlaylistScreenModel
+import anystream.presentation.playlist.PlaylistsScreenModel
+import anystream.presentation.profile.ProfileScreenModel
+import anystream.presentation.search.SearchScreenModel
+import anystream.presentation.welcome.WelcomeScreenModel
+import anystream.ui.home.HomeScreen
+import anystream.ui.login.LoginScreen
+import anystream.ui.login.SignupScreen
+import anystream.ui.login.WelcomeScreen
+import anystream.ui.media.LibraryScreen
+import anystream.ui.media.MediaScreen
+import anystream.ui.person.PersonScreen
+import anystream.ui.playlist.PlaylistScreen
+import anystream.ui.playlist.PlaylistsScreen
+import anystream.ui.profile.AccountScreen
+import anystream.ui.profile.HistoryScreen
+import anystream.ui.profile.ProfileScreen
+import anystream.ui.search.SearchScreen
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
+import kotlinx.coroutines.flow.emptyFlow
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+
+private val epoch = Instant.fromEpochSeconds(0)
+
+private val screens = mapOf<String, @Composable () -> Unit>(
+    "home" to { HomeScreen(homeModel, {}, {}, {}, emptyFlow()) },
+    "movie" to { MediaScreen(movieModel, {}, {}, {}, {}) },
+    "season" to { MediaScreen(seasonModel, {}, {}, {}, {}) },
+    "library" to { LibraryScreen(libraryModel, {}, {}, {}) },
+    "search" to {
+        SearchScreen(
+            SearchScreenModel("movie", SearchScreenModel.State.Loaded(SearchResponse((1..4).map { movie("$it") }))),
+            {},
+            {},
+            {},
+            emptyFlow(),
+        )
+    },
+    "person" to {
+        val titles = (1..4).map { PersonTitleModel(TitleModel(MetadataId("$it"), "Movie $it", "2020"), "Role") }
+        PersonScreen(PersonScreenModel.Loaded(Person(TagId("person"), "Actor", null), titles, emptyList(), emptyMap()), {}, {})
+    },
+    "welcome" to { WelcomeScreen(WelcomeScreenModel({})) },
+    "login" to {
+        LoginScreen(
+            LoginScreenModel(
+                serverUrl = "https://test.local",
+                supportsPairing = true,
+                serverValidation = ServerValidation.VALID,
+                hasInternalAuth = true,
+            ),
+            {},
+        )
+    },
+    "signup" to { SignupScreen(SignupScreenModel(), {}) },
+    "profile" to { ProfileScreen(ProfileScreenModel()) },
+    "account" to {
+        val devices = listOf(UserDevice("1", "Phone", signedInAt = epoch, isCurrent = true), UserDevice("2", "TV", signedInAt = epoch))
+        AccountScreen(AccountScreenModel(devices), {})
+    },
+    "history" to {
+        val entry = HistoryEntry(id = 1, title = "Movie", metadataId = MetadataId("1"), startedAt = epoch, watched = 5.minutes)
+        HistoryScreen(HistoryScreenModel(listOf(entry)), {}, {})
+    },
+    "playlists" to {
+        PlaylistsScreen(PlaylistsScreenModel.Loaded(listOf(Playlist(UserListId("a"), "Weekend", 1)), {}), {}, {})
+    },
+    "playlist" to {
+        PlaylistScreen(PlaylistScreenModel.Loaded(UserListId("a"), "Weekend", listOf(card("Film")), play = null), { _, _ -> }, {}, {})
+    },
+)
+
+class AccessibilityTest :
+    FunSpec({
+        screens.forEach { (name, content) ->
+            listOf(390 to 844, 1194 to 834).forEach { (width, height) ->
+                test("$name has a heading, and names and large enough touch areas for its controls in $width x $height") {
+                    val fixture =
+                        ScreenFixture(width, height, isTelevision = false, hasTabs = width >= 600, screens = mapOf(name to content))
+                    fixture.use { screen ->
+                        screen.nodes.any { SemanticsProperties.Heading in it.config }.shouldBeTrue()
+                        val controls = screen.nodes.filter { SemanticsActions.OnClick in it.config && it.isFullyVisible }
+                        controls.isNotEmpty().shouldBeTrue()
+                        controls.filter { it.label.isBlank() }.map { it.boundsInRoot }.shouldBeEmpty()
+                        controls
+                            .filter { it.touchBoundsInRoot.run { this.width < 48 || this.height < 48 } }
+                            .map { it.label to it.touchBoundsInRoot }
+                            .shouldBeEmpty()
+                    }
+                }
+            }
+        }
+    })
+
+private val SemanticsNode.isFullyVisible: Boolean
+    get() = !boundsInRoot.isEmpty && boundsInRoot.run { width.toInt() >= size.width && height.toInt() >= size.height }
+
+private val SemanticsNode.label: String
+    get() = (
+        config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+            config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+    ).joinToString()

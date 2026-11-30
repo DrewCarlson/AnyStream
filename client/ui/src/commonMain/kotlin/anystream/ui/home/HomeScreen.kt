@@ -43,13 +43,13 @@ import anystream.ui.components.*
 import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.media.CardColor
 import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.WindowSize
 import anystream.ui.util.focusHighlight
+import anystream.ui.util.isScreenReaderOn
 import anystream.ui.util.screenEndMargin
+import anystream.ui.util.windowSize
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-
-/** From this width on, there is room for larger cards. */
-private val WideLayoutWidth = 600.dp
 
 private const val CAROUSEL_SIZE = 7
 
@@ -122,9 +122,8 @@ private fun HomeScreenContent(
         indicatorPadding = statusBarHeight,
     ) {
         BoxWithConstraints {
-            val isWide = maxWidth >= WideLayoutWidth
             // On small screens and in landscape, the rows below have to be in sight.
-            val carouselHeight = (maxHeight * 0.55f).coerceIn(200.dp, 375.dp)
+            val carouselHeight = (maxHeight * 0.55f).coerceIn(200.dp, if (windowSize >= WindowSize.EXPANDED) 520.dp else 375.dp)
             Column(
                 modifier = Modifier
                     .verticalScroll(scrollState)
@@ -155,15 +154,15 @@ private fun HomeScreenContent(
                         )
                         PagerIndicator(count = populars.size, currentPage = pagerState.currentPage)
                     }
-                    // A remote control would open another movie than the one that was chosen.
-                    CarouselAutoPlayHandler(pagerState, populars.size, isEnabled = !isFocused && !isTelevision)
+                    // A remote control or screen reader would open another movie than the one that was chosen.
+                    val changesItself = !isFocused && !isTelevision && !isScreenReaderOn()
+                    CarouselAutoPlayHandler(pagerState, populars.size, isEnabled = changesItself)
                 }
 
                 model.sections.forEachIndexed { index, section ->
                     key(section.title) {
                         CardSection(
                             section = section,
-                            isWide = isWide,
                             isFirst = index == 0,
                             onMetadataClick = onMetadataClick,
                             onPlayClick = onPlayClick,
@@ -194,7 +193,6 @@ private fun HomeScreenContent(
 @Composable
 private fun CardSection(
     section: HomeSection,
-    isWide: Boolean,
     isFirst: Boolean,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
@@ -205,7 +203,7 @@ private fun CardSection(
     val libraryLabel = if (library?.mediaKind == MediaKind.TV) "All Shows" else "All Movies"
     val onLibraryClick = library?.let { { onViewLibraryClick(it.id) } }
     val isTelevision = LocalKeyFocus.current.isTelevision
-    val cardWidth = if (isWide) 150.dp else PosterCardWidth
+    val size = windowSize
     SectionHeader(
         title = section.title,
         ctaText = libraryLabel,
@@ -223,7 +221,7 @@ private fun CardSection(
     LazyRow(
         modifier = Modifier.focusRestorer(),
         state = listState,
-        horizontalArrangement = Arrangement.spacedBy(if (isWide) 16.dp else 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(size.cardSpacing),
         contentPadding = PaddingValues(start = 16.dp, end = screenEndMargin),
     ) {
         itemsIndexed(section.cards, key = { _, card -> card.metadataId.value }) { index, card ->
@@ -232,7 +230,7 @@ private fun CardSection(
                     card = card,
                     onPlayClick = onPlayClick,
                     onMenuClick = { onMenuClick(card) },
-                    width = if (isWide) 280.dp else 220.dp,
+                    width = size.stillWidth,
                     isFirst = isFirst && index == 0,
                     modifier = Modifier.animateItem(),
                 )
@@ -242,7 +240,6 @@ private fun CardSection(
                     mediaId = card.metadataId,
                     onClick = { onMetadataClick(card.metadataId) },
                     onPlayClick = card.mediaLinkId?.let { { onPlayClick(it) } },
-                    width = cardWidth,
                     isFirst = isFirst && index == 0,
                     subtitle = card.subtitle,
                     state = card.state,
@@ -252,7 +249,7 @@ private fun CardSection(
             }
         }
         if (isTelevision && onLibraryClick != null) {
-            item(key = "library") { LibraryCard(libraryLabel, onLibraryClick, Modifier.width(cardWidth)) }
+            item(key = "library") { LibraryCard(libraryLabel, onLibraryClick, Modifier.width(size.posterWidth)) }
         }
     }
 }

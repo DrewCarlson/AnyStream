@@ -110,6 +110,16 @@ class LoginScreenPresenterTest :
             }
         }
 
+        test("a new code doesn't come with the error of an earlier attempt") {
+            val pairing = Pairing()
+            present({ pairing.model() }) { models ->
+                // Without an answer for it, the request fails.
+                models.awaitModel<LoginScreenModel> { true }.onSubmitLogin()
+                models.awaitModel<LoginScreenModel> { it.loginError != null }.onRestartPairing()
+                models.awaitModel<LoginScreenModel> { it.loginError == null }
+            }
+        }
+
         test("signing in with the password is possible after pairing has failed") {
             val pairing = Pairing()
             present({ pairing.model() }) { models ->

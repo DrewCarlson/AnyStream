@@ -23,10 +23,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,6 +69,7 @@ import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.listWidth
 import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.takesFocus
 import kotlin.time.Clock
@@ -85,7 +84,7 @@ internal fun HistoryScreen(
     var isClearing by rememberSaveable { mutableStateOf(false) }
     val entries = model.entries
     Column(modifier.fillMaxSize()) {
-        ScreenHeader(title = "History", onBackClick = onBackClick) {
+        ScreenHeader(title = "History", onBackClick = onBackClick, modifier = Modifier.listWidth()) {
             if (!entries.isNullOrEmpty()) {
                 TextButton(
                     onClick = { isClearing = true },
@@ -93,7 +92,7 @@ internal fun HistoryScreen(
                 ) { Text("Clear") }
             }
         }
-        if (model.hasFailedToDelete) Message("Your history couldn't be changed.", isError = true)
+        if (model.hasFailedToDelete) Message("Your history couldn't be changed.", isError = true, modifier = Modifier.listWidth())
         when {
             entries == null && model.hasFailedToLoad -> StatusScreen(message = "Couldn't load your history.", onRetry = model.onRetry)
             entries == null -> StatusScreen()
@@ -130,11 +129,11 @@ private fun EntryList(
 ) {
     val days = remember(entries) { entries.groupByDay(Clock.System.now()) }
     LazyColumn(
-        modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp + navigationBarHeight()),
     ) {
         days.forEach { (day, dayEntries) ->
-            item(key = day, contentType = "day") { SettingsHeading(day) }
+            item(key = day, contentType = "day") { SettingsHeading(day, Modifier.listWidth()) }
             items(dayEntries, key = { it.id }, contentType = { "entry" }) { entry ->
                 EntryRow(
                     entry = entry,
@@ -146,13 +145,15 @@ private fun EntryList(
         }
         if (model.hasFailedToLoad) {
             item(key = "failed") {
-                Message("Couldn't load your history.", isError = true)
-                TextButton(onClick = model.onRetry, modifier = Modifier.padding(horizontal = 4.dp).keepsFocus()) { Text("Retry") }
+                Column(Modifier.listWidth()) {
+                    Message("Couldn't load your history.", isError = true)
+                    TextButton(onClick = model.onRetry, modifier = Modifier.padding(horizontal = 4.dp).keepsFocus()) { Text("Retry") }
+                }
             }
         } else if (model.hasMore) {
             item(key = "more") {
                 LaunchedEffect(entries.size, model.isLoading) { if (!model.isLoading) model.onLoadMore() }
-                Message("Loading…")
+                Message("Loading…", modifier = Modifier.listWidth())
             }
         }
     }
@@ -169,7 +170,7 @@ private fun EntryRow(
     val focusManager = LocalFocusManager.current
     val keyFocus = LocalKeyFocus.current
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        modifier = Modifier.listWidth().padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(

@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,6 +72,7 @@ import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.listWidth
 import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.takesFocus
 
@@ -85,13 +85,13 @@ internal fun DownloadsScreen(
     val items = model.items
     var removed by remember { mutableStateOf<DownloadItem?>(null) }
     Box(modifier.fillMaxSize()) {
-        Column {
+        Column(Modifier.listWidth()) {
             ScreenHeader(title = "Downloads", onBackClick = onBackClick)
             if (items == null) {
                 StatusScreen()
             } else {
                 LazyColumn(
-                    modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 24.dp + navigationBarHeight()),
                 ) {
                     item(key = "network") {

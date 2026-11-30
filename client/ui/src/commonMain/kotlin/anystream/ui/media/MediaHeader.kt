@@ -65,7 +65,6 @@ import anystream.presentation.media.PlayModel
 import anystream.presentation.media.RatingModel
 import anystream.presentation.media.STANDARD_EDITION
 import anystream.ui.components.PosterCard
-import anystream.ui.components.PosterCardWidth
 import anystream.ui.components.WatchedProgress
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_play
@@ -73,8 +72,10 @@ import anystream.ui.generated.resources.tmdb_small
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.focusHighlight
+import anystream.ui.util.isShortWindow
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.screenEndMargin
+import anystream.ui.util.windowSize
 import coil3.compose.AsyncImage
 import org.jetbrains.compose.resources.painterResource
 
@@ -109,7 +110,7 @@ internal fun MediaHeader(
                 .padding(
                     top = when {
                         // The play button has to be in sight.
-                        LocalKeyFocus.current.isTelevision -> 64.dp
+                        isShortWindow -> 64.dp
 
                         isWide -> 160.dp
 
@@ -131,13 +132,16 @@ internal fun MediaHeader(
                     mediaId = details.showId?.takeIf { details.mediaType == MediaType.TV_EPISODE } ?: details.mediaId,
                     onClick = null,
                     onPlayClick = null,
-                    width = if (isWide) 200.dp else PosterCardWidth,
+                    width = if (isWide) 200.dp else windowSize.posterWidth,
                 )
                 Column(Modifier.weight(1f)) {
                     MediaMetadata(details, onMetadataClick)
                     if (isWide) {
-                        MediaSummary(details)
+                        // A long summary would move the play button out of sight on phones.
+                        val isSummaryLast = isShortWindow && !LocalKeyFocus.current.isTelevision
+                        if (!isSummaryLast) MediaSummary(details)
                         MediaActions(model, isWide, onPlayClick, onTrailerClick, share, Modifier.padding(top = 8.dp))
+                        if (isSummaryLast) MediaSummary(details)
                     }
                 }
             }

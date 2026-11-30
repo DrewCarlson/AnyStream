@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,13 +40,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDataType
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onFillData
 import androidx.compose.ui.semantics.semantics
@@ -59,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import anystream.models.api.CreateSessionResponse
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.message
 import anystream.ui.components.PrimaryButton
@@ -73,7 +77,10 @@ import anystream.ui.generated.resources.logo_login
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.TV_SIDE_MARGIN
+import anystream.ui.util.WindowSize
+import anystream.ui.util.isShortWindow
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.windowSize
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 
@@ -85,9 +92,19 @@ internal fun LoginScreen(
 ) {
     val focusManager = LocalFocusManager.current
     val isTelevision = LocalKeyFocus.current.isTelevision
-    // Not the space of this screen, which the keyboard makes smaller.
-    val window = LocalWindowInfo.current.containerDpSize
-    val isTall = window.height >= 600.dp
+    val isShort = isShortWindow
+    val codeSize = if (isShort) 220.dp else 300.dp
+    val hasRoomForBoth = isTelevision || windowSize >= WindowSize.EXPANDED
+    var isCodeChosen by remember { mutableStateOf(false) }
+    // It belongs to the password.
+    var errorOfForm by remember { mutableStateOf<CreateSessionResponse.Error?>(null) }
+    val showsOnlyCode = isCodeChosen && model.isServerUrlValid && !hasRoomForBoth
+    LaunchedEffect(model.isServerUrlValid) {
+        // The code must not replace the form while another address is typed.
+        if (!model.isServerUrlValid) isCodeChosen = false
+    }
+    @Suppress("DEPRECATION")
+    BackHandler(enabled = showsOnlyCode) { isCodeChosen = false }
     Row(
         modifier = modifier
             .fillMaxSize()
@@ -102,35 +119,56 @@ internal fun LoginScreen(
         horizontalArrangement = Arrangement.spacedBy(48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (model.supportsPairing && window.width >= 840.dp && window.height >= 480.dp) {
-            PairingPanel(model, codeSize = if (isTall) 300.dp else 220.dp, modifier = Modifier.weight(1f))
+        if (showsOnlyCode || (model.supportsPairing && hasRoomForBoth)) {
+            PairingPanel(model, codeSize, modifier = Modifier.weight(1f)) {
+                if (showsOnlyCode) {
+                    ErrorText(model.loginError?.takeIf { it !== errorOfForm }?.message, Alignment.CenterHorizontally)
+                    TextButton(onClick = { isCodeChosen = false }, modifier = Modifier.keepsFocus(isFirst = true)) {
+                        Text("Back to login")
+                    }
+                }
+            }
         }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .verticalScroll(rememberScrollState())
-                .padding(vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            if (isTall) {
-                Image(
-                    painter = painterResource(Res.drawable.logo_login),
-                    contentDescription = null,
-                    modifier = Modifier.size(120.dp),
+        if (!showsOnlyCode) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                if (!isShort) {
+                    Image(
+                        painter = painterResource(Res.drawable.logo_login),
+                        contentDescription = null,
+                        modifier = Modifier.size(120.dp),
+                    )
+                }
+                Text(
+                    text = "Login to Your Account",
+                    style = MaterialTheme.typography.run { if (isShort) headlineMedium else displaySmall },
+                    modifier = Modifier.padding(vertical = 16.dp).semantics { heading() },
+                    textAlign = TextAlign.Center,
+                )
+                FormBody(
+                    model = model,
+                    onSignupClick = onSignupClick,
+                    onCodeClick = {
+                        isCodeChosen = true
+                        errorOfForm = model.loginError
+                        // It was loaded with the form.
+                        if (model.pairingExpired || model.pairingFailed) model.onRestartPairing()
+                    }.takeIf { model.supportsPairing && !hasRoomForBoth && model.isServerUrlValid },
                 )
             }
-            Text(
-                text = "Login to Your Account",
-                style = MaterialTheme.typography.run { if (isTall) displaySmall else headlineMedium },
-                modifier = Modifier.padding(vertical = 16.dp),
-                textAlign = TextAlign.Center,
-            )
-            FormBody(model, onSignupClick)
         }
     }
 }
+
+/** Longer fields aren't easier to fill. */
+internal fun Modifier.formWidth(): Modifier = widthIn(max = 480.dp).fillMaxWidth()
 
 /** A code for another device that is already signed in. */
 @Composable
@@ -138,6 +176,7 @@ private fun PairingPanel(
     model: LoginScreenModel,
     codeSize: Dp,
     modifier: Modifier = Modifier,
+    footer: @Composable ColumnScope.() -> Unit,
 ) {
     val pairingCode = model.pairingCode
     // There is only a code once the server is known.
@@ -147,23 +186,23 @@ private fun PairingPanel(
     val hasExpired = model.pairingExpired && canRestart
     // The button stays while another code is loaded, as it has the focus.
     var isRestarting by remember(pairingCode, canRestart) { mutableStateOf(false) }
+    // Smaller in narrow windows.
+    val codeModifier = Modifier.widthIn(max = codeSize).aspectRatio(1f)
     Column(
-        modifier = modifier.verticalScroll(rememberScrollState()),
+        modifier = modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (pairingCode != null && !model.isInputLocked) {
             QrCodeImage(
                 content = pairingCode,
-                modifier = Modifier
-                    .size(codeSize)
+                modifier = codeModifier
                     .background(Color.White, RoundedCornerShape(16.dp))
                     .padding(12.dp),
             )
         } else {
             Box(
-                modifier = Modifier
-                    .size(codeSize)
+                modifier = codeModifier
                     .border(
                         width = 1.dp,
                         color = MaterialTheme.colorScheme.outlineVariant,
@@ -189,7 +228,7 @@ private fun PairingPanel(
                         isLoading = !hasExpired && !hasFailed,
                     )
 
-                    else -> CircularProgressIndicator()
+                    else -> CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading the code" })
                 }
             }
         }
@@ -206,6 +245,7 @@ private fun PairingPanel(
                 },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.semantics { heading() },
             )
             Text(
                 text = when {
@@ -219,17 +259,20 @@ private fun PairingPanel(
                 textAlign = TextAlign.Center,
             )
         }
+        footer()
     }
 }
 
+/** @param onCodeClick shows a code instead of the form, null when that isn't possible. */
 @Composable
-internal fun FormBody(
+private fun FormBody(
     model: LoginScreenModel,
     onSignupClick: () -> Unit,
+    onCodeClick: (() -> Unit)?,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.formWidth(),
     ) {
         // The model can be behind what is typed, so only a link replaces it.
         var serverUrlValue by remember(model.linkedServer) { mutableStateOf(TextFieldValue(model.serverUrl)) }
@@ -268,6 +311,16 @@ internal fun FormBody(
                 oidcProviderName = oidcProviderName,
                 onOidcLogin = onOidcLogin,
             )
+        }
+
+        if (onCodeClick != null) {
+            TextButton(
+                onClick = onCodeClick,
+                enabled = !model.isInputLocked,
+                modifier = Modifier.padding(top = 16.dp).keepsFocus(),
+            ) {
+                Text("Sign in with a QR code")
+            }
         }
 
         AuthFooter(
@@ -387,10 +440,13 @@ private fun ColumnScope.InternalAuthForm(model: LoginScreenModel) {
 }
 
 @Composable
-private fun ColumnScope.ErrorText(message: String?) {
+private fun ColumnScope.ErrorText(
+    message: String?,
+    alignment: Alignment.Horizontal = Alignment.Start,
+) {
     AnimatedVisibility(
         visible = message != null,
-        modifier = Modifier.align(Alignment.Start),
+        modifier = Modifier.align(alignment),
     ) {
         Text(
             text = message.orEmpty(),

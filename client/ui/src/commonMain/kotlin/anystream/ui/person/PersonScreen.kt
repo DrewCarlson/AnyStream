@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
@@ -46,11 +47,11 @@ import anystream.presentation.person.PersonTitleModel
 import anystream.ui.components.BackButton
 import anystream.ui.components.PersonImage
 import anystream.ui.components.PosterCard
-import anystream.ui.components.PosterCardWidth
 import anystream.ui.components.StatusScreen
 import anystream.ui.components.navigationBarHeight
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.media.contentWidth
+import anystream.ui.util.windowSize
 
 @Composable
 fun PersonScreen(
@@ -75,12 +76,13 @@ private fun PersonTitles(
     model: PersonScreenModel.Loaded,
     onMediaClick: (metadataId: MetadataId) -> Unit,
 ) {
+    val size = windowSize
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(PosterCardWidth),
+            columns = GridCells.Adaptive(size.minGridPosterWidth),
             modifier = Modifier.contentWidth(),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(size.cardSpacing + 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(size.cardSpacing),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp + navigationBarHeight()),
         ) {
             item(key = "person", span = { GridItemSpan(maxLineSpan) }) { PersonHeader(model) }
@@ -139,6 +141,7 @@ private fun LazyGridScope.titles(
                 mediaId = title.id,
                 onClick = { onMediaClick(title.id) },
                 onPlayClick = null,
+                width = Dp.Unspecified,
                 subtitle = title.year,
                 state = userStates[title.id],
                 isFirst = isFirst && index == 0,
@@ -150,7 +153,6 @@ private fun LazyGridScope.titles(
                     color = SecondaryTextColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(PosterCardWidth),
                 )
             }
         }
