@@ -193,6 +193,7 @@ class OriginalFileRouteTest :
             val file = tempdir().resolve("movie.mkv")
             if (size == null) file.writeText(CONTENT) else RandomAccessFile(file, "rw").use { it.setLength(size) }
             val mediaLink = mockk<MediaLink> {
+                every { id } returns MediaLinkId("link")
                 every { filePath } returns file.path
                 every { metadataId } returns MetadataId("movie")
                 every { rootMetadataId } returns null

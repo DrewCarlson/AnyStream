@@ -310,7 +310,10 @@ private fun SettingInput(
         }
 
         else -> {
-            Input(type = InputType.Text) {
+            val isSecret = isSecret(setting.constraints)
+            Input(type = if (isSecret) InputType.Password else InputType.Text) {
+                // It isn't a password of the user, so the browser must not fill it in or offer to save it.
+                if (isSecret) attr("autocomplete", "new-password")
                 classes("form-control", "form-control-sm")
                 value(value)
                 onInput { onValueChange(it.value) }
@@ -320,6 +323,16 @@ private fun SettingInput(
 }
 
 private val constraintsJson = Json { ignoreUnknownKeys = true }
+
+private fun isSecret(constraints: String?): Boolean =
+    runCatching {
+        val element = constraintsJson.parseToJsonElement(constraints.orEmpty()) as? JsonObject
+        element
+            ?.get("secret")
+            ?.jsonPrimitive
+            ?.content
+            .toBoolean()
+    }.getOrDefault(false)
 
 private fun parseEnumChoices(constraints: String?): List<String> {
     if (constraints.isNullOrBlank()) return emptyList()

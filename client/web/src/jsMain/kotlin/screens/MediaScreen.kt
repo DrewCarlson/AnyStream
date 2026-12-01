@@ -22,6 +22,7 @@ import anystream.LocalAnyStreamClient
 import anystream.components.CollectionCard
 import anystream.components.LocalToaster
 import anystream.components.MediaShelf
+import anystream.components.SubtitleFinder
 import anystream.components.media.*
 import anystream.components.show
 import anystream.models.*
@@ -147,6 +148,7 @@ private fun MediaDetailsPage(
     var isEditingArtwork by remember { mutableStateOf(false) }
     if (isEditingDetails) EditDetailsDialog(id, onChanged = { reloads++ }, onClose = { isEditingDetails = false })
     if (isEditingArtwork) ArtworkDialog(id, onClose = { isEditingArtwork = false })
+    model.subtitleFinder?.let { SubtitleFinder(it, model.onSubtitleFinderClosed) }
     Div({ classes("as-media-page") }) {
         Div({
             classes("as-media-backdrop")
@@ -157,7 +159,10 @@ private fun MediaDetailsPage(
         MediaHero(
             details = details,
             play = play,
-            onSelectFile = { selectedFile = it },
+            onSelectFile = {
+                selectedFile = it
+                model.onSelectFile(it)
+            },
             isWatched = states[id]?.isWatched == true,
             onWatchedChange = { onWatchedChange(id, details.title, it) },
             isInWatchlist = model.isInWatchlist,

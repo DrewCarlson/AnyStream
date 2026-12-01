@@ -32,6 +32,7 @@ import anystream.client.api.NotificationsClient
 import anystream.client.api.PlaylistsApiClient
 import anystream.client.api.SettingsApiClient
 import anystream.client.api.StreamApiClient
+import anystream.client.api.SubtitlesApiClient
 import anystream.client.api.TorrentsApiClient
 import anystream.client.api.UserApiClient
 import io.ktor.client.HttpClient
@@ -67,6 +68,7 @@ class AnyStreamClient(
     val household = HouseholdApiClient(core = core)
     val stream = StreamApiClient(core = core)
     val downloads = DownloadsApiClient(core = core)
+    val subtitles = SubtitlesApiClient(core = core)
     val playbackPreferences = PlaybackPreferences(dataStore = dataStore)
     val notifications = NotificationsClient(core = core)
     val admin = AdminApiClient(core = core, notifications = notifications)

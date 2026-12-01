@@ -24,6 +24,7 @@ import anystream.client.PlayerTracks
 import anystream.client.SeekPreviews
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
+import anystream.components.SubtitleFinder
 import anystream.libs.*
 import anystream.models.AudioMode
 import anystream.models.MediaItem
@@ -51,6 +52,7 @@ import anystream.presentation.player.findAdjacentEpisodes
 import anystream.presentation.player.findAdjacentTitles
 import anystream.presentation.player.findContinueWatching
 import anystream.presentation.player.upNextCards
+import anystream.presentation.subtitles.produceSubtitleFinder
 import anystream.util.BrowserMediaSession
 import anystream.util.PlaybackCheck
 import anystream.util.PlayerSeeker
@@ -353,6 +355,7 @@ private fun Player(
             }
     }.collectAsState(false)
     var isChoosingTracks by remember { mutableStateOf(false) }
+    var isFindingSubtitles by remember(mediaLinkId) { mutableStateOf(false) }
     LaunchedEffect(isInMiniMode) {
         // The small player has no menu, but shows other things only while none is open.
         if (isInMiniMode) isChoosingTracks = false
@@ -826,7 +829,18 @@ private fun Player(
                 },
                 onSelectSpeed = onSpeedChange,
                 onSelectSleep = sleepTimer::choose,
+                onFindSubtitles = { isFindingSubtitles = true },
             )
+        }
+        if (isFindingSubtitles) {
+            // The keys are for the dialog, not for the player behind it.
+            Div({ onKeyDown { it.stopPropagation() } }) {
+                val finder = produceSubtitleFinder(client.subtitles, mediaLinkId, tracks::token) { track, token ->
+                    if (tracks.addSubtitles(track, token)) restartWith(attempts.forNewVideo())
+                    isFindingSubtitles = false
+                }
+                SubtitleFinder(finder, onClose = { isFindingSubtitles = false })
+            }
         }
         PlayerTopBar(
             isVisible = areControlsVisible,

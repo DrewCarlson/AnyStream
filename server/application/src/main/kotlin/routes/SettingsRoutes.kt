@@ -47,6 +47,9 @@ import org.drewcarlson.ktor.permissions.withPermission
 import org.jooq.DSLContext
 import org.jooq.Record
 
+/** Tells users that there is a value, which is never sent to them. */
+private const val HIDDEN_SECRET = "********"
+
 private val settingJson = Json { ignoreUnknownKeys = true }
 
 @SingleIn(ServerScope::class)
@@ -106,6 +109,8 @@ class SettingsRoutes(
         val key = call.parameters["key"] ?: return call.respond(UnprocessableEntity)
         val current = readSetting(key) ?: return call.respond(NotFound)
         val request = call.receive<SettingUpdateRequest>()
+        // The user saved what the server shows instead of the secret.
+        if (current.value == HIDDEN_SECRET && request.value == HIDDEN_SECRET) return call.respond(current)
         val rejection = validate(current, request.value)
         if (rejection != null) {
             return call.respond(BadRequest, rejection)
@@ -118,7 +123,7 @@ class SettingsRoutes(
             .where(SETTING.KEY.eq(key))
             .executeAsync()
             .await()
-        call.respond(current.copy(value = request.value, updatedAt = now))
+        call.respond(current.copy(value = request.value, updatedAt = now).hideSecret())
     }
 
     private suspend fun RoutingContext.resetSetting() {
@@ -169,7 +174,12 @@ private fun recordToView(record: Record): SettingView =
         defaultValue = record.get(SETTING.DEFAULT_VALUE) ?: "",
         constraints = record.get(SETTING.CONSTRAINTS),
         updatedAt = record.get(SETTING.UPDATED_AT) ?: 0L,
-    )
+    ).hideSecret()
+
+private fun SettingView.hideSecret(): SettingView {
+    val isSecret = parseConstraints(constraints)?.get("secret")?.jsonPrimitive?.contentOrNull == "true"
+    return if (isSecret && value.isNotEmpty()) copy(value = HIDDEN_SECRET) else this
+}
 
 /**
  * Returns a human-readable rejection reason when [value] is invalid for

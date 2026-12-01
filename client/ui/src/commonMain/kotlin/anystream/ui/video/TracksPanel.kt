@@ -18,6 +18,7 @@
 package anystream.ui.video
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,6 +98,7 @@ internal fun TracksPanel(
     onSelectSpeed: (Float) -> Unit,
     onSelectSleep: (SleepTime?) -> Unit,
     onClose: () -> Unit,
+    onFindSubtitles: () -> Unit = {},
 ) {
     @Suppress("DEPRECATION")
     BackHandler(onBack = onClose)
@@ -150,7 +152,7 @@ internal fun TracksPanel(
                     AudioTracks(tracks, firstFocus, onSelectAudio)
                     nightMode()
                 }
-                SubtitleTracks(tracks, onSelectSubtitles, Modifier.weight(1f).verticalScroll(rememberScrollState()))
+                SubtitleTracks(tracks, onSelectSubtitles, onFindSubtitles, Modifier.weight(1f).verticalScroll(rememberScrollState()))
                 Column(
                     modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -161,7 +163,7 @@ internal fun TracksPanel(
                 if (hasTracks) {
                     AudioTracks(tracks, firstFocus, onSelectAudio)
                     nightMode()
-                    SubtitleTracks(tracks, onSelectSubtitles)
+                    SubtitleTracks(tracks, onSelectSubtitles, onFindSubtitles)
                 }
                 otherOptions()
             }
@@ -217,6 +219,7 @@ private fun NightMode(
 private fun SubtitleTracks(
     tracks: PlayerTracks.State,
     onSelect: (id: String?) -> Unit,
+    onFind: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth().selectableGroup()) {
@@ -237,6 +240,9 @@ private fun SubtitleTracks(
                 isEnabled = tracks.canShow(track),
                 onClick = { onSelect(track.id) },
             )
+        }
+        if (tracks.canFindSubtitles) {
+            OptionRow("Find subtitles…", detail = null, isSelected = false, Modifier.clickable(role = Role.Button, onClick = onFind))
         }
     }
 }

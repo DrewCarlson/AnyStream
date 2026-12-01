@@ -193,6 +193,7 @@ class StreamRoutesTest :
                 .resolve("anystream.db")
                 .writeText("SECRET")
             val mediaLink = mockk<MediaLink> {
+                every { id } returns MediaLinkId("link")
                 every { filePath } returns "/movie.mkv"
                 every { metadataId } returns MetadataId("movie")
                 every { rootMetadataId } returns null

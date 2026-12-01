@@ -20,6 +20,7 @@ package anystream.db
 import anystream.db.tables.records.MediaLinkRecord
 import anystream.db.tables.records.StreamEncodingRecord
 import anystream.db.tables.references.DIRECTORY
+import anystream.db.tables.references.DOWNLOADED_SUBTITLE
 import anystream.db.tables.references.JOB
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
@@ -1058,6 +1059,11 @@ class MediaLinkDao(
                     .awaitFirstOrNull()
             }
             tx.movePositions(old, new, title.metadataId)
+            tx
+                .update(DOWNLOADED_SUBTITLE)
+                .set(DOWNLOADED_SUBTITLE.MEDIA_LINK_ID, new)
+                .where(DOWNLOADED_SUBTITLE.MEDIA_LINK_ID.eq(old))
+                .awaitFirstOrNull()
             tx.deleteFrom(MEDIA_LINK).where(MEDIA_LINK.ID.eq(old)).awaitFirstOrNull() == 1
         }
 

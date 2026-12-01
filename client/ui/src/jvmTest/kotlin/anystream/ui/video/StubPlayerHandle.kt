@@ -22,6 +22,7 @@ import anystream.client.SeekPreviews
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
 import anystream.models.SubtitleCue
+import anystream.models.SubtitleTrack
 import anystream.models.VideoQuality
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.time.Duration
@@ -66,6 +67,15 @@ internal class StubPlayerHandle(
 
     override fun selectSubtitleTrack(id: String?) {
         calls += "subtitles $id"
+    }
+
+    override val sessionToken = "token"
+
+    override fun addSubtitleTrack(
+        track: SubtitleTrack,
+        token: String?,
+    ) {
+        calls += "add ${track.id} for $token"
     }
 
     override fun selectQuality(quality: VideoQuality?) {

@@ -70,6 +70,8 @@ import anystream.presentation.player.findAdjacentEpisodes
 import anystream.presentation.player.findAdjacentTitles
 import anystream.presentation.player.findContinueWatching
 import anystream.presentation.player.upNextCards
+import anystream.presentation.subtitles.SubtitleFinderModel
+import anystream.presentation.subtitles.produceSubtitleFinder
 import anystream.ui.LocalAppGraph
 import anystream.ui.util.EnableFullscreen
 import anystream.ui.util.PLAYER_CONTROLS_VISIBILITY
@@ -143,6 +145,12 @@ private fun VideoPlayerContent(
         sleepTimer = playerViewModel.sleepTimer,
         nextOffer = playerViewModel.nextOffer,
         skipMode = remember(model.mediaLinkId) { appGraph.client.playbackPreferences.skipMode },
+        subtitleFinder = { onDone ->
+            produceSubtitleFinder(appGraph.client.subtitles, model.mediaLinkId, playerHandle::sessionToken) { track, token ->
+                playerHandle.addSubtitleTrack(track, token)
+                onDone()
+            }
+        },
     ) {
         PlatformVideoPlayer(playerHandle = playerHandle, modifier = Modifier.fillMaxSize())
     }
@@ -150,6 +158,7 @@ private fun VideoPlayerContent(
 
 /**
  * @param continueWatching what else can be watched next.
+ * @param subtitleFinder calls `onDone` when it has added subtitles.
  * @param picture draws what [playerHandle] plays.
  */
 @Composable
@@ -166,6 +175,7 @@ internal fun PlayerScreen(
     modifier: Modifier = Modifier,
     continueWatching: List<MediaCardModel> = emptyList(),
     skipMode: SkipMode = SkipMode.BUTTON,
+    subtitleFinder: @Composable (onDone: () -> Unit) -> SubtitleFinderModel = { SubtitleFinderModel() },
     isTelevision: Boolean = isTelevision(),
     isScreenReaderOn: Boolean = isScreenReaderOn(),
     picture: @Composable () -> Unit,
@@ -177,6 +187,7 @@ internal fun PlayerScreen(
     var usesKeys by remember { mutableStateOf(isTelevision) }
     var isFullscreen by remember { mutableStateOf(false) }
     var isChoosingTracks by remember { mutableStateOf(false) }
+    var isFindingSubtitles by remember(mediaLinkId) { mutableStateOf(false) }
     var dragged by remember { mutableStateOf<Float?>(null) }
     val keySeek = remember(mediaLinkId) { KeySeek() }
     val tracks by playerHandle.tracksFlow.collectAsState()
@@ -261,6 +272,7 @@ internal fun PlayerScreen(
 
     fun goBack() {
         when {
+            isChoosingTracks && isFindingSubtitles -> isFindingSubtitles = false
             isChoosingTracks -> closeOptions()
             isFullscreen -> isFullscreen = false
             canHideControls -> requestedControls = Controls.NONE
@@ -527,7 +539,10 @@ internal fun PlayerScreen(
             },
         )
 
-        if (isChoosingTracks && !isInPictureInPicture) {
+        if (isChoosingTracks && isFindingSubtitles && !isInPictureInPicture) {
+            val closeFinder = { isFindingSubtitles = false }
+            SubtitleFinderPanel(subtitleFinder(closeFinder), takesFocus = usesKeys, onClose = closeFinder)
+        } else if (isChoosingTracks && !isInPictureInPicture) {
             TracksPanel(
                 tracks = tracks,
                 qualities = qualities,
@@ -542,6 +557,7 @@ internal fun PlayerScreen(
                 onSelectSpeed = playerHandle::setSpeed,
                 onSelectSleep = sleepTimer::choose,
                 onClose = { closeOptions() },
+                onFindSubtitles = { isFindingSubtitles = true },
             )
         }
     }

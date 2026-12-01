@@ -44,6 +44,7 @@ class TracksMenuTest {
         originalQuality = VideoQuality(2160, 60_000_000),
     )
     private val chosen = mutableListOf<VideoQuality?>()
+    private var finds = 0
     private val nightModes = mutableListOf<Boolean>()
     private val chosenSubtitles = mutableListOf<String?>()
     private val chosenSpeeds = mutableListOf<Float>()
@@ -70,6 +71,7 @@ class TracksMenuTest {
                 onNightModeChange = { nightModes += it },
                 onSelectSpeed = { chosenSpeeds += it },
                 onSelectSleep = { chosenSleepTimes += it },
+                onFindSubtitles = { finds++ },
             )
         }
         return root
@@ -165,5 +167,19 @@ class TracksMenuTest {
     @Test
     fun hidesTheQualityForOlderServers() {
         assertEquals(null, render(source.copy(qualities = emptyList())).querySelector("[aria-label=Quality]"))
+    }
+
+    @Test
+    fun findsSubtitlesOnlyWithThePermission() {
+        val tracks = PlayerTracks.State(subtitles = listOf(SubtitleTrack("one", "subrip", "eng")))
+
+        fun buttons(tracks: PlayerTracks.State) =
+            render(source, tracks).querySelectorAll("[aria-label=Subtitles] button").asList().map { it as HTMLElement }
+        assertEquals(listOf("Off", "English"), buttons(tracks).map { it.textContent })
+        val find = buttons(tracks.copy(canFindSubtitles = true)).last()
+        assertEquals("Find subtitles…", find.textContent)
+        assertEquals(null, find.getAttribute("role"))
+        find.click()
+        assertEquals(1, finds)
     }
 }

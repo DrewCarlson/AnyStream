@@ -55,6 +55,7 @@ class StreamServiceQueriesTest :
                 SettingsDao(db),
                 mockk(),
                 UserLimitsDao(db),
+                mockk(),
             )
         })
 

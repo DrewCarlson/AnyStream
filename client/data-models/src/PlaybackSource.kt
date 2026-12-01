@@ -38,6 +38,8 @@ data class PlaybackSource(
     val subtitleTracks: List<SubtitleTrack> = emptyList(),
     /** The [SubtitleTrack.id] to show, null for none. */
     val subtitleTrack: String? = null,
+    /** Whether the user may look for more subtitles at online providers. False for older servers. */
+    val canFindSubtitles: Boolean = false,
     /** Whether image subtitles can be chosen, which starts a new session. False for older servers. */
     val canBurnSubtitles: Boolean = false,
     /** The subtitle that is part of the picture, players must not load or draw it. */

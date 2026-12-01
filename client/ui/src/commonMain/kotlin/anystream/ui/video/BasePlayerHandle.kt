@@ -31,6 +31,7 @@ import anystream.models.MediaMarker
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.models.SubtitleCue
+import anystream.models.SubtitleTrack
 import anystream.models.VideoQuality
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -206,6 +207,18 @@ abstract class BasePlayerHandle(
         }
     }
 
+    final override val sessionToken: String? get() = tracks.token
+
+    final override fun addSubtitleTrack(
+        track: SubtitleTrack,
+        token: String?,
+    ) {
+        scope.launch {
+            val mediaLinkId = _mediaLinkIdFlow.value ?: return@launch
+            if (tracks.addSubtitles(track, token)) restartSession(mediaLinkId, attempts.forNewVideo())
+        }
+    }
+
     final override fun setSpeed(speed: Float) {
         emitSpeed(speed)
         applySpeed(speed)
@@ -313,10 +326,11 @@ abstract class BasePlayerHandle(
                     endAttempt(isUnplayable = true, isTimeout = true)
                 }
                 launch {
-                    if (source.method != PlaybackMethod.DIRECT) return@launch
                     // Older servers and some videos can't have it in the stream.
                     val missing = source.subtitleTrack.takeIf { streamsSubtitles }
-                    awaitStreamedSubtitle(missing)
+                    // Those that are added later aren't part of the stream.
+                    val streamed = source.subtitleTracks.takeIf { source.method != PlaybackMethod.DIRECT }.orEmpty()
+                    awaitStreamedSubtitle(except = streamed.map { it.id } + listOfNotNull(missing))
                     restartSession(mediaLinkId, attempts.forNewVideo())
                 }
                 openMedia(source, startPosition)
@@ -334,10 +348,10 @@ abstract class BasePlayerHandle(
         }
     }
 
-    /** Returns when another device has to show a text subtitle, except [missing]. */
-    private suspend fun awaitStreamedSubtitle(missing: String?) {
+    /** Returns when another device has to show a text subtitle that isn't one of [except]. */
+    private suspend fun awaitStreamedSubtitle(except: List<String>) {
         combine(isOnOtherDevice, tracksFlow) { isOnOtherDevice, tracks ->
-            isOnOtherDevice && tracks.subtitles.any { it.id == tracks.subtitleTrack && it.id != missing && it.url != null }
+            isOnOtherDevice && tracks.subtitles.any { it.id == tracks.subtitleTrack && it.id !in except && it.url != null }
         }.first { it }
     }
 

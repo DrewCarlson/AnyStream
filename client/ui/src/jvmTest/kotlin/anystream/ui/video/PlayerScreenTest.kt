@@ -50,7 +50,9 @@ import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
 import anystream.models.MetadataId
 import anystream.models.PlaybackLimits
+import anystream.models.SubtitleTrack
 import anystream.models.VideoQuality
+import anystream.models.api.OnlineSubtitle
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.PLAYBACK_SPEEDS
@@ -58,6 +60,7 @@ import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
 import anystream.presentation.player.UpNextOffer
+import anystream.presentation.subtitles.SubtitleFinderModel
 import anystream.ui.theme.AppTheme
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
@@ -97,6 +100,7 @@ internal class PlayerScreenFixture(
     episodes: AdjacentEpisodes = AdjacentEpisodes(episode(1), episode(3)),
     continueWatching: List<MediaCardModel> = emptyList(),
     val player: StubPlayerHandle = StubPlayerHandle(),
+    subtitleFinder: SubtitleFinderModel = SubtitleFinderModel(),
 ) : AutoCloseable {
     var closes = 0
     val playedOthers = mutableListOf<MediaLinkId>()
@@ -129,6 +133,7 @@ internal class PlayerScreenFixture(
                     skipMode = skipMode,
                     isTelevision = isTelevision,
                     isScreenReaderOn = isScreenReaderOn,
+                    subtitleFinder = { onDone -> subtitleFinder.copy(onDownload = { onDone() }) },
                 ) {
                     LaunchedEffect(Unit) { pictures++ }
                     Box(Modifier.fillMaxSize().onGloballyPositioned { picture = it.boundsInRoot() })
@@ -327,6 +332,48 @@ class PlayerScreenTest :
                 screen.closes shouldBe 0
                 screen.press(Key.Back)
                 screen.closes shouldBe 1
+            }
+        }
+
+        test("subtitles are found with a remote control, back and a download return to the options") {
+            val finder = SubtitleFinderModel(
+                language = "eng",
+                languages = listOf("deu" to "German", "eng" to "English"),
+                results = listOf(OnlineSubtitle("provider", "1", "eng", "Release")),
+            )
+            PlayerScreenFixture(isTelevision = true, height = 540, subtitleFinder = finder).use { screen ->
+                screen.player.tracksFlow.value = PlayerTracks.State(
+                    audio = listOf(AudioTrack(0, "aac")),
+                    audioTrack = 0,
+                    subtitles = listOf(SubtitleTrack("one", "subrip", "eng")),
+                    canFindSubtitles = true,
+                )
+                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
+                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+
+                fun openFinder() {
+                    screen.press(Key.DirectionDown, Key.DirectionDown, Key.DirectionDown)
+                    screen.focused shouldBe "Find subtitles…"
+                    screen.press(Key.DirectionCenter)
+                    screen.advance(500.milliseconds)
+                    screen.focused shouldBe "Language"
+                }
+                screen.press(Key.DirectionCenter)
+                screen.advance(1.seconds)
+                openFinder()
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "English"
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "Language"
+                screen.press(Key.Back)
+                screen.advance(500.milliseconds)
+                screen.names shouldContain "Audio"
+
+                openFinder()
+                screen.press(Key.DirectionDown, Key.DirectionCenter)
+                screen.advance(500.milliseconds)
+                screen.names shouldContain "Audio"
+                screen.closes shouldBe 0
             }
         }
 

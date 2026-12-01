@@ -55,6 +55,7 @@ import anystream.presentation.downloads.actionLabel
 import anystream.presentation.downloads.launchDownloadTask
 import anystream.presentation.model.MenuOptionModel
 import anystream.presentation.playlist.producePlaylistPicker
+import anystream.presentation.subtitles.produceSubtitleFinder
 import anystream.routing.Routes
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -148,17 +149,23 @@ class MediaScreenPresenter(
             client.user.hasPermission(Permission.ManageCollection)
         }
         var feedback by remember { mutableStateOf<CommandFeedback?>(null) }
-        val menuOptions = if (hasManagePermission) {
-            produceViewMenuOptions() + produceManageMenuOptions(response, client, scope) { feedback = it }
-        } else {
-            produceViewMenuOptions()
-        }
-
+        var isFindingSubtitles by remember { mutableStateOf(false) }
         val userStates = remember(response, pending) { response.watchedStatesWith(pending) }
         var selectedFile by remember { mutableStateOf<MediaLinkId?>(null) }
         val play = remember(response, pending, selectedFile) {
             response.toPlayModel(selectedFile, pending.changedIds)
         }
+        val menuOptions = if (hasManagePermission) {
+            val isVideo = play != null && (response is MovieResponse || response is EpisodeResponse)
+            val findSubtitles = MenuOptionModel("Find Subtitles") { isFindingSubtitles = true }.takeIf { isVideo }
+            produceViewMenuOptions() + listOfNotNull(findSubtitles) +
+                produceManageMenuOptions(response, client, scope) { feedback = it }
+        } else {
+            produceViewMenuOptions()
+        }
+        val subtitleFinder = play
+            ?.takeIf { isFindingSubtitles }
+            ?.let { produceSubtitleFinder(client.subtitles, it.mediaLinkId) }
         var isStartingOver by remember { mutableStateOf(false) }
         val canMark = userStates.isNotEmpty()
         val onSetWatched = remember(changes) {
@@ -202,7 +209,7 @@ class MediaScreenPresenter(
             mediaId = details.mediaId,
             isOpen = isChoosingCollection,
             onDismiss = { isChoosingCollection = false },
-            onAdded = onReload,
+            onAdd = onReload,
             onFeedback = { feedback = it },
         )
         return MediaScreenModel.Loaded(
@@ -227,6 +234,8 @@ class MediaScreenPresenter(
             collections = collections.orEmpty(),
             onAddToCollection = if (hasManagePermission && collections != null) ({ isChoosingCollection = true }) else null,
             collectionPicker = collectionPicker,
+            subtitleFinder = subtitleFinder,
+            onSubtitleFinderClosed = { isFindingSubtitles = false },
             onStartOver = play?.takeIf { canMark }?.run { resumedId?.let { { startOver(it, mediaLinkId) } } },
             onSelectFile = { selectedFile = it },
             shareUrl = client.core.serverUrl?.let { "$it/${Routes.Details(details.mediaId).path}" },

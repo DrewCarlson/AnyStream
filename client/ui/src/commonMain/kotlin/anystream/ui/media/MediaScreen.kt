@@ -53,6 +53,7 @@ import anystream.ui.components.BackButton
 import anystream.ui.components.StatusScreen
 import anystream.ui.components.navigationBarHeight
 import anystream.ui.playlist.PlaylistPicker
+import anystream.ui.subtitles.SubtitleFinderSheet
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.WindowSize
@@ -179,6 +180,7 @@ private fun MediaDetails(
 
     model.playlistPicker?.let { PlaylistPicker(it) }
     model.collectionPicker?.let { CollectionPicker(it) }
+    model.subtitleFinder?.let { SubtitleFinderSheet(it, model.onSubtitleFinderClosed) }
     Box(
         modifier = modifier
             .fillMaxSize()

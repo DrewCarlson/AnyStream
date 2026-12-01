@@ -123,6 +123,7 @@ fun TracksMenu(
     onNightModeChange: (Boolean) -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onSelectSleep: (SleepTime?) -> Unit,
+    onFindSubtitles: () -> Unit = {},
 ) {
     Div({
         classes("position-absolute", "end-0", "d-flex", "flex-wrap", "rounded", "text-white", "overflow-auto", "m-3", "p-2")
@@ -175,6 +176,9 @@ fun TracksMenu(
                         },
                         isEnabled = tracks.canShow(track),
                     ) { onSelectSubtitles(track.id) }
+                }
+                if (tracks.canFindSubtitles) {
+                    TrackButton("Find subtitles…", isSelected = false, role = null) { onFindSubtitles() }
                 }
             }
         }
@@ -255,13 +259,16 @@ private fun TrackButton(
     isSelected: Boolean,
     detail: String? = null,
     isEnabled: Boolean = true,
-    role: String = "radio",
+    /** Null for a button that only does something. */
+    role: String? = "radio",
     onClick: () -> Unit,
 ) {
     Button({
         classes("btn", "btn-sm", "text-white", "text-start", "d-flex", "border-0")
-        attr("role", role)
-        attr("aria-checked", isSelected.toString())
+        if (role != null) {
+            attr("role", role)
+            attr("aria-checked", isSelected.toString())
+        }
         if (!isEnabled) disabled()
         style { gap(8.px) }
         onClick { onClick() }

@@ -36,7 +36,7 @@ class HomeNetwork(
     internal suspend fun isAtHome(client: ClientAddress): Boolean {
         val address = parseAddress(client.address)
         if (client.isProxy || address == null) return false
-        val networks = splitNetworks(settings.getPlainText("streaming.local_networks", default = ""))
+        val networks = splitNetworks(settings.getText("streaming.local_networks"))
         return networks.any { text -> parseNetwork(text)?.contains(address) == true }
     }
 }

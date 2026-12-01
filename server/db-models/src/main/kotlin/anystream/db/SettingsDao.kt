@@ -47,11 +47,8 @@ class SettingsDao(
         default: String,
     ): String = find(key) ?: default
 
-    /** For text that administrators write without quotes. */
-    suspend fun getPlainText(
-        key: String,
-        default: String,
-    ): String = read(key)?.trim()?.trim('"') ?: default
+    /** What the user entered, with or without quotes. Empty when it is missing. */
+    suspend fun getText(key: String): String = (find<String>(key) ?: read(key)).orEmpty().trim()
 
     /** Reads values like `24h`, and `0`. */
     suspend fun getDuration(

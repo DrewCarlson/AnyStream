@@ -84,6 +84,15 @@ interface PlayerHandle {
     /** Show the subtitles with this [SubtitleTrack.id], or none. Images continue from the same position in a new session. */
     fun selectSubtitleTrack(id: String?)
 
+    /** Of the session at the server, null while there is none. */
+    val sessionToken: String?
+
+    /** Show a [track] that the server has just stored for the current media and the session with this [token]. */
+    fun addSubtitleTrack(
+        track: SubtitleTrack,
+        token: String?,
+    )
+
     /** Empty until the server has told how the current media is played. */
     val qualitiesFlow: StateFlow<Qualities>
 

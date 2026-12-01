@@ -64,6 +64,24 @@ ASS subtitles are shown with simplified styles. Text subtitles are not visible i
 
 Embedded text subtitles are extracted when they are first needed and kept in the `subtitles` folder of the data path.
 
+### Find Subtitles Online
+
+With an API key of [OpenSubtitles.com](https://www.opensubtitles.com/en/consumers), missing subtitles can be found without
+leaving AnyStream. An administrator creates the key there and enters it in the web client under
+**Settings > Advanced > System settings**. The user name and the password of an account are optional, they allow more downloads per day.
+
+Everyone who can manage libraries then finds **Find subtitles…** in the options of the player and **Find Subtitles** in
+the menu of a movie or an episode. The best results come first: those made for exactly this file, then those whose release name
+has the most in common with the file. What you download is shown at once in the running player and is available to everyone who
+can watch the file. It can be removed in the menu of the title.
+
+To find subtitles for new files automatically, enter the languages in **Languages to download automatically**, for example
+`en, de`. Every hour, videos that were added in the last 7 days and have no subtitles in these languages are looked up. It is
+turned off while the field is empty. When the daily limit is reached, the server continues the next day.
+
+OpenSubtitles.com gets the title or its ids, the season and episode, the language and a checksum of the file. Nothing is sent
+without a key. Downloaded subtitles are kept in the `downloaded-subtitles` folder of the data path, your media folders are not changed.
+
 ### Image Subtitles
 
 The subtitles of Blu-rays (PGS), DVDs (VobSub) and TV recordings (DVB) are pictures. They work when they are inside the

@@ -431,7 +431,7 @@ class StreamService(
         return queries.fetchDetectedMarkers(mediaLinkId, version)
     }
 
-    /** The subtitles next to the video. */
+    /** The subtitles next to the video and those from online providers. */
     internal suspend fun findSubtitleFiles(
         mediaLink: MediaLink,
         file: Path,
@@ -441,13 +441,36 @@ class StreamService(
         val otherVideos = links
             .filter { it.descriptor == Descriptor.VIDEO && it.id != mediaLink.id }
             .mapNotNull { it.filePath?.run(fs::getPath) }
-        return withContext(IO) {
+        val files = withContext(IO) {
             links
                 .filter { it.descriptor == Descriptor.SUBTITLE }
                 .mapNotNull { link ->
                     val path = link.filePath?.run(fs::getPath)?.takeIf { belongsTo(it, file, otherVideos) }
                     path?.let { describeSubtitleFile("$EXTERNAL_PREFIX${link.id}", it, file.nameWithoutExtension) }?.to(path)
                 }.toMap()
+        }
+        return files + queries.fetchDownloadedSubtitles(mediaLink.id)
+    }
+
+    /** Whether the file of [mediaLink] or one that belongs to it contains full subtitles in a [language], null when it can't be read. */
+    suspend fun hasSubtitles(
+        mediaLink: MediaLink,
+        language: String,
+    ): Boolean? {
+        val file = mediaLink.filePath?.run(fs::getPath) ?: return null
+        val info = mediaFileProbe.probeFile(file) ?: return null
+        val subtitles = info.subtitleTracks + findSubtitleFiles(mediaLink, file, ContentAccess.All).keys
+        return subtitles.any { !it.isForced && !it.isCommentary && isSameLanguage(it.language, language) }
+    }
+
+    /** Let the players of [mediaLinkId] show a subtitle that was stored after they started. */
+    fun addSubtitle(
+        mediaLinkId: MediaLinkId,
+        track: SubtitleTrack,
+        file: Path,
+    ) {
+        activeSessions().filter { it.state.mediaLinkId == mediaLinkId }.forEach { session ->
+            synchronized(session) { session.tracks = session.tracks.plus(track, file) }
         }
     }
 

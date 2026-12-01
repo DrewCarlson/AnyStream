@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.components.LinkedText
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.models.Permission
@@ -71,6 +72,8 @@ fun AdvancedSection() {
         }
         SettingsSubheading("Regular work")
         TaskList()
+        SettingsSubheading("System settings")
+        P { LinkedText("/admin/settings") { Text("Change how the server works, and the keys of other services") } }
         SettingsSubheading("Log")
         ServerLog()
     }

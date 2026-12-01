@@ -26,6 +26,7 @@ import anystream.metadata.core.RefreshScheduler
 import anystream.models.api.BackupReason
 import anystream.models.api.ServerTask
 import anystream.service.backup.DatabaseBackups
+import anystream.service.subtitles.SubtitleDownloader
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
@@ -61,6 +62,7 @@ class ServerTasks(
     private val refreshScheduler: RefreshScheduler,
     private val previewActivity: PreviewActivityTracker,
     private val markerScheduler: MarkerScheduler,
+    private val subtitleDownloader: SubtitleDownloader,
 ) {
     private val start = TimeSource.Monotonic.markNow()
 
@@ -91,6 +93,16 @@ class ServerTasks(
             description = "Looks for titles whose descriptions, ratings and pictures are old.",
             findWait = { sinceLastStart -> sinceLastStart?.let { 1.minutes - it } ?: ZERO },
         ) { refreshScheduler.tick() },
+        ScheduledTask(
+            id = "subtitles",
+            name = "Download subtitles",
+            description = "Finds missing subtitles for new videos in the languages that are chosen in the system settings.",
+            findWait = { sinceLastStart ->
+                // Files of removed videos are always cleaned up.
+                val interval = if (subtitleDownloader.isEnabled()) 1.hours else 24.hours
+                sinceLastStart?.let { interval - it } ?: (5.minutes - start.elapsedNow())
+            },
+        ) { subtitleDownloader.tick() },
     )
 
     /** Why the last automatic backup failed. */

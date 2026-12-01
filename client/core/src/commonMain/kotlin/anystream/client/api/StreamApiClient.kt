@@ -216,15 +216,13 @@ class StreamApiClient(
         audioMode = audioMode,
     )
 
-    private fun PlaybackSource.withAbsoluteUrls(): PlaybackSource {
-        fun resolve(url: String) = URLBuilder(core.serverUrl.orEmpty()).takeFrom(url).buildString()
-        return copy(
-            url = resolve(url),
-            masterUrl = masterUrl?.let(::resolve),
-            subtitleTracks = subtitleTracks.map { track -> track.copy(url = track.url?.let(::resolve)) },
-            previewsUrl = previewsUrl?.let(::resolve),
+    private fun PlaybackSource.withAbsoluteUrls(): PlaybackSource =
+        copy(
+            url = core.absoluteUrl(url),
+            masterUrl = masterUrl?.let(core::absoluteUrl),
+            subtitleTracks = subtitleTracks.map { track -> track.copy(url = track.url?.let(core::absoluteUrl)) },
+            previewsUrl = previewsUrl?.let(core::absoluteUrl),
         )
-    }
 
     /**
      * The pictures for seeking, null when they can't be loaded, as playback works without them.
@@ -344,6 +342,9 @@ class StreamApiClient(
         return result.status == OK
     }
 }
+
+/** Servers send links to themselves without their address. */
+internal fun AnyStreamApiCore.absoluteUrl(url: String): String = URLBuilder(serverUrl.orEmpty()).takeFrom(url).buildString()
 
 /** A playback session that could not start or ended without the client closing it. */
 class PlaybackSessionException(

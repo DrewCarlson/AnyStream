@@ -114,6 +114,7 @@ class SubtitleTimingTest :
             val userId = UserId("user")
             val queries = mockk<StreamServiceQueries>(relaxed = true) {
                 coEvery { fetchMediaLink(any(), any()) } returns mockk<MediaLink> {
+                    every { id } returns linkId
                     every { filePath } returns "$file"
                     every { metadataId } returns MetadataId("movie")
                     every { rootMetadataId } returns null

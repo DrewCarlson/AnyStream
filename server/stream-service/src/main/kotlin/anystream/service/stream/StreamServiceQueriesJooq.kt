@@ -34,6 +34,7 @@ import anystream.db.util.awaitFirstOrNullInto
 import anystream.di.ServerScope
 import anystream.models.*
 import anystream.models.TrackPreferences
+import anystream.service.stream.subtitle.SubtitleStore
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -43,6 +44,7 @@ import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.exception.DataAccessException
 import org.slf4j.LoggerFactory
+import java.nio.file.Path
 import kotlin.time.Duration
 import kotlin.time.Instant
 
@@ -64,6 +66,7 @@ class StreamServiceQueriesJooq(
     private val settingsDao: SettingsDao,
     private val userAccessDao: UserAccessDao,
     private val userLimitsDao: UserLimitsDao,
+    private val subtitleStore: SubtitleStore,
 ) : StreamServiceQueries {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -138,6 +141,9 @@ class StreamServiceQueriesJooq(
         mediaLinkIds: List<MediaLinkId>,
         access: ContentAccess,
     ): List<MediaLink> = mediaLinkDao.findByIds(mediaLinkIds, access)
+
+    override suspend fun fetchDownloadedSubtitles(mediaLinkId: MediaLinkId): Map<SubtitleTrack, Path> =
+        subtitleStore.findTracks(mediaLinkId)
 
     override suspend fun fetchDetectedMarkers(
         mediaLinkId: MediaLinkId,

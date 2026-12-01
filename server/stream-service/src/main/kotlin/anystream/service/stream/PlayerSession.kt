@@ -57,7 +57,7 @@ class PlayerSession internal constructor(
     val hasAudio: Boolean,
     val audioTrack: Int?,
     val audioMode: AudioMode?,
-    val tracks: SessionTracks,
+    tracks: SessionTracks,
     val qualities: SessionQualities,
     internal val limits: StreamLimits,
     /** The token of the previous session of the same player. */
@@ -82,6 +82,11 @@ class PlayerSession internal constructor(
     var state: PlaybackState = initialState
         internal set
 
+    /** Grows when subtitles are downloaded. */
+    @Volatile
+    var tracks: SessionTracks = tracks
+        internal set
+
     /** Chapters and what can be skipped. */
     val markers: List<MediaMarker> get() = mediaFile.run { createMarkers(info.chapters, info.runtime, detectedMarkers) }
 
@@ -97,6 +102,10 @@ class PlayerSession internal constructor(
 
     /** Whether image subtitles can be chosen, by starting another session. */
     val canBurnSubtitles: Boolean get() = mediaFile.info.canBurnSubtitles && limits.allowsEncoding
+
+    /** Whether the user may look for more subtitles at online providers, which only know movies and episodes. */
+    val canFindSubtitles: Boolean
+        get() = isRemembered && !mediaFile.isExtra && Permission.check(Permission.ManageCollection, permissions)
 
     private val creditsStart: Duration? by lazy { markers.findCreditsStart(mediaFile.info.runtime) }
 

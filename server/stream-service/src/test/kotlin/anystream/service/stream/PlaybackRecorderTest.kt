@@ -65,6 +65,7 @@ class PlaybackRecorderTest :
 
         val service by bindForTest({
             val link = mockk<MediaLink> {
+                every { id } returns file
                 every { filePath } returns "/movie.mkv"
                 every { metadataId } returns movie
                 every { rootMetadataId } returns null

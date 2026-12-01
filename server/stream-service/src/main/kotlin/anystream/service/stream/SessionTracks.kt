@@ -42,6 +42,11 @@ class SessionTracks internal constructor(
 
     internal fun findText(id: String): SubtitleTrack? = text.find { it.id == id }
 
+    internal fun plus(
+        track: SubtitleTrack,
+        file: Path,
+    ) = SessionTracks(audio, subtitles.filterNot { it.id == track.id } + track, subtitle, subtitleFiles + (track.id to file))
+
     /** Add what is known of [choice] for the file [mediaLinkId] to the [remembered] tracks. */
     internal fun remember(
         choice: TrackChoice,

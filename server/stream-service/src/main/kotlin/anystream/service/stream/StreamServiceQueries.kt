@@ -20,6 +20,7 @@ package anystream.service.stream
 import anystream.db.TitleTracks
 import anystream.models.*
 import anystream.models.TrackPreferences
+import java.nio.file.Path
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -58,6 +59,9 @@ interface StreamServiceQueries {
         mediaLinkIds: List<MediaLinkId>,
         access: ContentAccess,
     ): List<MediaLink>
+
+    /** Subtitles from online providers, which are not next to the video. */
+    suspend fun fetchDownloadedSubtitles(mediaLinkId: MediaLinkId): Map<SubtitleTrack, Path>
 
     /** What was found by analyzing this version of a file, see [fileVersion]. */
     suspend fun fetchDetectedMarkers(

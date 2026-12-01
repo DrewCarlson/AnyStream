@@ -110,6 +110,9 @@ internal class OriginalFileContent(
     override fun readFrom(range: LongRange) = file.readChannel(range.first, range.last, context)
 }
 
+internal fun PlayerSession.withUrl(track: SubtitleTrack): SubtitleTrack =
+    if (track.isImage) track else track.copy(url = "/api/stream/${state.mediaLinkId}/subtitles/${track.id}?token=$token")
+
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
     scope = ServerScope::class,
@@ -310,11 +313,9 @@ class StreamRoutes(
             hasAudio = hasAudio,
             audioTrack = audioTrack,
             audioTracks = tracks.audio,
-            subtitleTracks = tracks.subtitles.map { track ->
-                val url = "/api/stream/${state.mediaLinkId}/subtitles/${track.id}?token=$token"
-                if (track.isImage) track else track.copy(url = url)
-            },
+            subtitleTracks = tracks.subtitles.map(::withUrl),
             subtitleTrack = tracks.subtitle?.id,
+            canFindSubtitles = canFindSubtitles,
             canBurnSubtitles = canBurnSubtitles,
             burnedSubtitle = tracks.subtitle?.takeIf { it.isImage }?.id,
             qualities = qualities.available,

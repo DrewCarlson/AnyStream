@@ -46,9 +46,11 @@ import anystream.models.UserId
 import anystream.models.UserStreamLimits
 import anystream.models.VideoFormat
 import anystream.models.VideoQuality
+import anystream.models.api.DownloadedSubtitle
 import anystream.service.stream.encoding.FrameSize
 import anystream.service.stream.encoding.ImageSubtitle
 import anystream.service.stream.subtitle.SubtitleExtractor
+import anystream.service.stream.subtitle.toTrack
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
@@ -77,6 +79,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.nio.file.FileSystems
+import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.writeText
 import kotlin.time.Clock
@@ -120,6 +123,10 @@ private class FakeQueries(
         mediaLink: MediaLink,
         access: ContentAccess,
     ) = subtitleLinks
+
+    val downloadedSubtitles = mutableMapOf<SubtitleTrack, Path>()
+
+    override suspend fun fetchDownloadedSubtitles(mediaLinkId: MediaLinkId) = downloadedSubtitles.toMap()
 
     override suspend fun fetchTrackPreferences(userId: UserId) = TrackPreferences()
 
@@ -216,8 +223,8 @@ class StreamServiceTest :
 
         fun createMediaLink(path: String) =
             mockk<MediaLink> {
-                every { filePath } returns path
                 every { id } returns linkId
+                every { filePath } returns path
                 every { metadataId } answers { currentTitle.takeIf { extra == null } }
                 every { rootMetadataId } answers { currentTitle.takeIf { extra != null } }
                 every { extraType } answers { extra }
@@ -1389,5 +1396,28 @@ class StreamServiceTest :
             sessions.map(service::isSessionActive) shouldBe listOf(false, true)
             service.stopSession(keys[1], userId = null, deleteOutput = true) shouldBe true
             service.getPlaybackSessions().sessions.shouldBeEmpty()
+        }
+
+        test("subtitles that are downloaded while a file is played can be shown and are remembered") {
+            val dir = tempdir().toPath()
+            val storage = FakeQueries(createMediaLink("${dir.resolve("movie.mkv")}"))
+            val service = serviceFor(storage = storage)
+            val session = service.start()
+            val file = dir.resolve("downloaded.srt").apply { writeText("1\n00:00:01,000 --> 00:00:02,000\nHi\n") }
+            val track = DownloadedSubtitle("one", "test", "1", "eng", createdAt = Clock.System.now()).toTrack()
+            service.getSubtitles(linkId, session.token, track.id, 0.seconds) shouldBe null
+            repeat(2) { service.addSubtitle(linkId, track, file) }
+            session.tracks.subtitles shouldBe listOf(track)
+            service
+                .getSubtitles(linkId, session.token, track.id, 0.seconds)
+                .shouldNotBeNull()
+                .cues.size shouldBe 1
+            service.rememberTracks(session, TrackChoice(subtitleTrack = track.id))
+
+            storage.downloadedSubtitles[track] = file
+            service.start().tracks.subtitle shouldBe track
+            service.hasSubtitles(checkNotNull(storage.fetchMediaLink(linkId, ContentAccess.All)), "en") shouldBe true
+            service.hasSubtitles(checkNotNull(storage.fetchMediaLink(linkId, ContentAccess.All)), "de") shouldBe false
+            service.stopAll()
         }
     })

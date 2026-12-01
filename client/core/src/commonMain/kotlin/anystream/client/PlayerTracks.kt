@@ -69,6 +69,8 @@ class PlayerTracks(
         val canBurnSubtitles: Boolean = false,
         /** Whether the account is why image subtitles can't be shown. */
         val isEncodingForbidden: Boolean = false,
+        /** Whether the user may add subtitles from an online provider. */
+        val canFindSubtitles: Boolean = false,
     ) {
         val hasChoice: Boolean get() = audio.size > 1 || subtitles.isNotEmpty()
 
@@ -94,6 +96,9 @@ class PlayerTracks(
     /** Null until the user chooses something, every new session has to request it. */
     var choice: TrackChoice? = null
         private set
+
+    /** Of the current session, null while there is none. */
+    val token: String? get() = session?.token
 
     private val cues = MutableStateFlow(emptyList<SubtitleCue>())
     private var hasAllCues = false
@@ -141,6 +146,7 @@ class PlayerTracks(
                 subtitleTrack = subtitleTrack,
                 canBurnSubtitles = source.canBurnSubtitles,
                 isEncodingForbidden = source.limits?.allowsEncoding == false,
+                canFindSubtitles = source.canFindSubtitles,
             )
         }
         if (subtitleTrack != sourceTrack) remember()
@@ -189,6 +195,23 @@ class PlayerTracks(
         remember()
         loadCues(keepsCues = false)
         return false
+    }
+
+    /**
+     * Show subtitles that the server has just stored for this file.
+     *
+     * @param sessionToken of the session that the url of the [track] belongs to.
+     * @return whether a new session has to be started, because it was replaced meanwhile or an image is drawn.
+     */
+    fun addSubtitles(
+        track: SubtitleTrack,
+        sessionToken: String?,
+    ): Boolean {
+        if (_state.value.subtitles.none { it.id == track.id }) {
+            _state.update { it.copy(subtitles = it.subtitles + track) }
+            if (sessionToken != token) session = null
+        }
+        return chooseSubtitles(track.id)
     }
 
     /**

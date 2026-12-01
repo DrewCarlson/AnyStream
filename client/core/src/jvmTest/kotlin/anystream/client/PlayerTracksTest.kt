@@ -330,4 +330,28 @@ class PlayerTracksTest :
                 withTimeoutOrNull(700.milliseconds) { awaitCue(speed = 1f) } shouldBe null
             }
         }
+
+        test("subtitles that were added are shown at once, unless another session has started since") {
+            withTracks {
+                tracks.addSubtitles(track("early"), null) shouldBe true
+                begin(source.copy(subtitleTracks = source.subtitleTracks + track("early")))
+                loaded.receive().first shouldBe "early"
+
+                tracks.addSubtitles(track("new"), "token") shouldBe false
+                loaded.receive().first shouldBe "new"
+                awaitStatus(SubtitleStatus.READY)
+                currentCues() shouldBe listOf("new true")
+                tracks.addSubtitles(track("new"), "token") shouldBe false
+                tracks.state.value.subtitles
+                    .count { it.id == "new" } shouldBe 1
+
+                tracks.addSubtitles(track("late"), "previous") shouldBe true
+                tracks.choice shouldBe TrackChoice(subtitleTrack = "late")
+                begin(source.copy(subtitleTracks = source.subtitleTracks + track("new") + track("late")))
+                loaded.receive().first shouldBe "late"
+                // The new session brings its own address.
+                tracks.addSubtitles(track("new"), "previous") shouldBe false
+                loaded.receive().first shouldBe "new"
+            }
+        }
     })

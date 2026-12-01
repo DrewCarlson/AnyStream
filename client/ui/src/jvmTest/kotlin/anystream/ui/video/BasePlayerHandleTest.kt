@@ -799,6 +799,20 @@ class BasePlayerHandleTest :
             }
         }
 
+        test("subtitles that are added on another device need another stream") {
+            withPlayer {
+                player.moveToOtherDevice()
+                player.selectSubtitleTrack("text")
+                requests.receive().streamsSubtitles shouldBe true
+                player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to SAVED_POSITION)
+                player.addSubtitleTrack(SubtitleTrack("added", "subrip", url = "http://localhost/subtitles"), player.sessionToken)
+                requests.receive().run {
+                    streamsSubtitles shouldBe true
+                    tracks?.subtitleTrack shouldBe "added"
+                }
+            }
+        }
+
         test("an older server is only asked once for subtitles on another device") {
             withPlayer(streamsSubtitles = false) {
                 player.selectSubtitleTrack("text")
