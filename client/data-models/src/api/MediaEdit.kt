@@ -41,7 +41,11 @@ enum class MediaField(
         fun of(type: MediaType): List<MediaField> =
             when (type) {
                 MediaType.MOVIE, MediaType.TV_SHOW -> entries
+
                 MediaType.TV_SEASON, MediaType.TV_EPISODE -> listOf(TITLE, OVERVIEW, RELEASE_DATE)
+
+                // Their names come from the files.
+                MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> emptyList()
             }
     }
 }

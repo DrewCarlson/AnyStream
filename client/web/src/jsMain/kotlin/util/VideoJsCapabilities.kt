@@ -171,6 +171,15 @@ private val AUDIO_PROBES = listOf(
     AudioProbe(listOf("vorbis"), setOf("webm", "mkv"), "audio/webm; codecs=\"vorbis\""),
 )
 
+/** Files with only sound. */
+private val AUDIO_FILES = listOf(
+    AudioProbe(listOf("mp3"), setOf("mp3"), "audio/mpeg"),
+    AudioProbe(listOf("flac"), setOf("flac"), "audio/flac"),
+    AudioProbe(listOf("vorbis"), setOf("ogg"), "audio/ogg; codecs=\"vorbis\""),
+    AudioProbe(listOf("opus"), setOf("ogg"), "audio/ogg; codecs=\"opus\""),
+    AudioProbe(listOf("pcm"), setOf("wav"), "audio/wav"),
+)
+
 private val HLS_AUDIO_CODECS = setOf("aac", "ac3", "eac3", "eac3_joc")
 
 private val MIME_TYPES = mapOf(
@@ -222,7 +231,10 @@ private suspend fun detectCapabilities(): ClientCapabilities =
             }
         val hls = async { detectHls() }
         ClientCapabilities(
-            direct = direct.awaitAll().filter { it.video.isNotEmpty() },
+            direct = direct.awaitAll().filter { it.video.isNotEmpty() } +
+                AUDIO_FILES
+                    .filter { canPlayContainer(it.contentType) }
+                    .map { PlayableFormat(it.containers, audio = it.codecs.map(::AudioFormat)) },
             hls = hls.await(),
         )
     }

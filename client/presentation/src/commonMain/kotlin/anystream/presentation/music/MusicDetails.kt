@@ -1,0 +1,150 @@
+/*
+ * AnyStream
+ * Copyright (C) 2024 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation.music
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import anystream.client.AnyStreamClient
+import anystream.client.AnyStreamClientException
+import anystream.models.LibraryId
+import anystream.models.MetadataId
+import anystream.models.api.MusicAlbumResponse
+import anystream.models.api.MusicArtistResponse
+import anystream.models.api.MusicTrack
+import anystream.models.api.Notification
+import anystream.presentation.core.LastLoaded
+import anystream.presentation.core.Presenter
+import anystream.presentation.core.ScreenModel
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import io.ktor.client.call.NoTransformationFoundException
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filter
+import kotlin.time.Duration.Companion.milliseconds
+
+internal val REFETCH_DEBOUNCE = 500.milliseconds
+
+sealed interface MusicState<out T> {
+    data object Loading : MusicState<Nothing>
+
+    data class Loaded<T>(
+        val content: T,
+    ) : MusicState<T>
+
+    /** Also when the server is too old for music. */
+    data object NotFound : MusicState<Nothing>
+
+    data class LoadingFailed(
+        val onRetry: () -> Unit,
+    ) : MusicState<Nothing>
+}
+
+data class MusicDetailsProps(
+    val id: MetadataId,
+    val lastLoaded: LastLoaded = LastLoaded(),
+)
+
+data class AlbumScreenModel(
+    val state: MusicState<MusicAlbumResponse>,
+) : ScreenModel
+
+data class ArtistScreenModel(
+    val state: MusicState<MusicArtistResponse>,
+) : ScreenModel
+
+@SingleIn(AppScope::class)
+@Inject
+class AlbumScreenPresenter(
+    private val client: AnyStreamClient,
+) : Presenter<MusicDetailsProps, AlbumScreenModel> {
+    @Composable
+    override fun model(props: MusicDetailsProps) =
+        AlbumScreenModel(loadDetails(client, props, MusicAlbumResponse::libraryId, client.music::getAlbum))
+}
+
+@SingleIn(AppScope::class)
+@Inject
+class ArtistScreenPresenter(
+    private val client: AnyStreamClient,
+) : Presenter<MusicDetailsProps, ArtistScreenModel> {
+    @Composable
+    override fun model(props: MusicDetailsProps) =
+        ArtistScreenModel(loadDetails(client, props, MusicArtistResponse::libraryId, client.music::getArtist))
+}
+
+/** Tracks on several discs are shown under the number of their disc, it is null when there is only one. */
+fun MusicAlbumResponse.discs(): List<Pair<Int?, List<MusicTrack>>> {
+    val discs = tracks.groupBy(MusicTrack::disc).toList()
+    return if (discs.size == 1) listOf(null to tracks) else discs
+}
+
+/** Follows changes in the library without going back to a spinner. */
+@Composable
+private fun <T : Any> loadDetails(
+    client: AnyStreamClient,
+    props: MusicDetailsProps,
+    libraryId: (T) -> LibraryId?,
+    load: suspend (MetadataId) -> T,
+): MusicState<T> {
+    val currentLibraryId by rememberUpdatedState(libraryId)
+    val currentLoad by rememberUpdatedState(load)
+    var retryTick by remember { mutableIntStateOf(0) }
+    return key(props.id, retryTick) {
+        @Suppress("UNCHECKED_CAST")
+        var state by remember { mutableStateOf(props.lastLoaded.content as? MusicState<T> ?: MusicState.Loading) }
+        var refetchTick by remember { mutableIntStateOf(0) }
+        @OptIn(FlowPreview::class)
+        LaunchedEffect(Unit) {
+            client.notifications.notifications
+                .filter { change ->
+                    val shown = (state as? MusicState.Loaded)?.content?.let(currentLibraryId)
+                    change is Notification.SessionReady ||
+                        (change is Notification.MediaChanged && (shown == null || change.libraryId == shown))
+                }.debounce(REFETCH_DEBOUNCE)
+                .collect { refetchTick += 1 }
+        }
+        LaunchedEffect(refetchTick) {
+            val loaded = try {
+                MusicState.Loaded(currentLoad(props.id))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (e.isNotFound) MusicState.NotFound else MusicState.LoadingFailed(onRetry = { retryTick += 1 })
+            }
+            // What was shown before is better than an error.
+            if (loaded is MusicState.LoadingFailed && state is MusicState.Loaded) return@LaunchedEffect
+            state = loaded
+            props.lastLoaded.content = loaded as? MusicState.Loaded
+        }
+        state
+    }
+}
+
+private val Throwable.isNotFound: Boolean
+    get() = this is NoTransformationFoundException || (this as? AnyStreamClientException)?.response?.status == HttpStatusCode.NotFound

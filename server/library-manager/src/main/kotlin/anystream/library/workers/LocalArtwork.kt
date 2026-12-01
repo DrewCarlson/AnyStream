@@ -33,6 +33,7 @@ import anystream.metadata.core.StoredImage
 import anystream.metadata.core.readPicture
 import anystream.models.Descriptor
 import anystream.models.ImageType
+import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaType
 import anystream.models.MetadataId
@@ -83,7 +84,8 @@ class LocalArtwork(
         logFailure {
             val roots = libraryDao.fetchLibraryRootDirectories().map { fs.getPath(it.filePath) }
             links
-                .filter { it.metadataId != null && it.descriptor in MEDIA }
+                // The covers of music have other names, see MusicCovers.
+                .filter { it.metadataId != null && it.descriptor in MEDIA && it.mediaKind != MediaKind.MUSIC }
                 .mapNotNull { it.filePath?.let(fs::getPath)?.parent }
                 .distinct()
                 .flatMap { folder -> foldersBelow(folder, roots.firstOrNull(folder::startsWith) ?: folder) }

@@ -74,6 +74,23 @@ class MediaFileProbeTest :
             probe("container.nut", *h264, "-c:a", "aac").container shouldBe null
         }
 
+        test("files with only sound") {
+            ffmpeg("-f", "lavfi", "-i", "color=red:s=64x64", "-frames:v", "1", "${dir.resolve("cover.png")}")
+            mapOf("mp3" to "mp3", "flac" to "flac", "wav" to "wav", "aac" to "aac", "aiff" to "aiff", "m4a" to "mp4", "wma" to null)
+                .forEach { (type, container) ->
+                    val file = dir.resolve("sound.$type")
+                    ffmpeg("-f", "lavfi", "-i", "sine=d=1", "$file")
+                    val info = probe(file)
+                    info.container shouldBe container
+                    info.video shouldBe null
+                }
+            // The cover is no video.
+            val covered = dir.resolve("covered.mp3")
+            val inputs = arrayOf("-i", "${dir.resolve("sound.mp3")}", "-i", "${dir.resolve("cover.png")}")
+            ffmpeg(*inputs, "-map", "0", "-map", "1", "-c", "copy", "$covered")
+            probe(covered).run { container to video } shouldBe ("mp3" to null)
+        }
+
         test("h264 and aac") {
             val info = probe("plain.mp4", *h264, "-level", "4.1", "-c:a", "aac")
             val video = info.video.shouldNotBeNull()

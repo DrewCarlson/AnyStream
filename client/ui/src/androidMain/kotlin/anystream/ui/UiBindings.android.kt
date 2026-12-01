@@ -22,6 +22,7 @@ import anystream.client.AnyStreamClient
 import anystream.client.downloads.Downloads
 import anystream.ui.downloads.MediaTransfers
 import anystream.ui.downloads.StoredDownloadFiles
+import anystream.ui.music.MusicPlayer
 import anystream.ui.util.ActivityProvider
 import anystream.ui.util.isTelevision
 import anystream.ui.video.Media3PlayerHandle
@@ -71,4 +72,11 @@ object UiBindings {
     ): Downloads? = transfers?.let { Downloads(client, StoredDownloadFiles(downloadDirectory(context).resolve("users")), it) }
 
     private fun downloadDirectory(context: Context) = context.noBackupFilesDir.resolve("downloads")
+
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideMusicPlayer(
+        context: Context,
+        client: AnyStreamClient,
+    ): MusicPlayer = MusicPlayer(client) { Media3PlayerHandle(context, client, isMusic = true) }
 }

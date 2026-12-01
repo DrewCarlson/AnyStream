@@ -1,0 +1,200 @@
+/*
+ * AnyStream
+ * Copyright (C) 2024 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.screens
+
+import androidx.compose.runtime.Composable
+import anystream.components.CardImage
+import anystream.components.CardLink
+import anystream.components.ContextMenuState
+import anystream.components.PosterCard
+import anystream.components.activity.BiIcon
+import anystream.components.media.MediaBackButton
+import anystream.components.media.MediaPageError
+import anystream.components.media.MediaPageLoading
+import anystream.components.rememberContextMenuState
+import anystream.models.Genre
+import anystream.models.api.MusicAlbum
+import anystream.models.api.MusicAlbumResponse
+import anystream.models.api.MusicArtist
+import anystream.models.api.MusicArtistResponse
+import anystream.models.api.MusicTrack
+import anystream.models.asFriendlyString
+import anystream.music.Cover
+import anystream.music.LocalMusicPlayer
+import anystream.presentation.music.AlbumScreenModel
+import anystream.presentation.music.ArtistScreenModel
+import anystream.presentation.music.MusicState
+import anystream.presentation.music.albumCountLabel
+import anystream.presentation.music.discs
+import anystream.util.formatted
+import org.jetbrains.compose.web.dom.*
+import kotlin.time.Duration
+
+@Composable
+internal fun AlbumScreen(model: AlbumScreenModel) = MusicPage(model.state, "album") { AlbumPage(it) }
+
+@Composable
+internal fun ArtistScreen(model: ArtistScreenModel) = MusicPage(model.state, "artist") { ArtistPage(it) }
+
+@Composable
+private fun <T> MusicPage(
+    state: MusicState<T>,
+    name: String,
+    content: @Composable (T) -> Unit,
+) {
+    when (state) {
+        MusicState.Loading -> MediaPageLoading("Loading $name")
+        MusicState.NotFound -> MediaPageError("Not found", "This $name isn't in your library anymore.", onRetry = null)
+        is MusicState.LoadingFailed -> MediaPageError("Couldn't load this $name", "Check your connection and try again.", state.onRetry)
+        is MusicState.Loaded -> Div({ classes("as-media-page", "as-media-page-plain") }) { content(state.content) }
+    }
+}
+
+@Composable
+private fun AlbumPage(content: MusicAlbumResponse) {
+    val player = LocalMusicPlayer.current
+    val album = content.album
+    Section({ classes("as-media-hero") }) {
+        MediaBackButton()
+        Div({ classes("as-music-header") }) {
+            Cover(album.coverId, 600)
+            Div {
+                H1 { Text(album.title) }
+                CardLink("/artist/${album.artistId}", { classes("as-music-artist") }) { Text(album.artist) }
+                P({ classes("as-media-muted") }) { Text(content.summary()) }
+                if (content.tracks.isNotEmpty()) {
+                    Div({ classes("as-music-actions") }) {
+                        Button({
+                            classes("as-btn-primary")
+                            onClick { player.play(content.tracks) }
+                        }) {
+                            BiIcon("bi-play-fill")
+                            Text("Play")
+                        }
+                        Button({
+                            classes("as-btn-secondary")
+                            onClick { player.shuffle(content.tracks) }
+                        }) {
+                            BiIcon("bi-shuffle")
+                            Text("Shuffle")
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Div({ classes("as-person-titles") }) {
+        content.discs().forEach { (disc, tracks) ->
+            if (disc != null) H2({ classes("as-media-section-title") }) { Text("Disc $disc") }
+            Ol({ classes("as-music-tracks") }) {
+                tracks.forEach { track ->
+                    TrackRow(track, track.artist.takeIf { it != album.artist }) {
+                        player.play(content.tracks, content.tracks.indexOf(track))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun MusicAlbumResponse.summary(): String {
+    val length = tracks.fold(Duration.ZERO) { sum, track -> sum + track.duration }
+    return listOfNotNull(
+        album.year?.toString(),
+        if (tracks.size == 1) "1 track" else "${tracks.size} tracks",
+        length.asFriendlyString().ifBlank { null },
+        genres.joinToString(transform = Genre::name).ifEmpty { null },
+    ).joinToString(" · ")
+}
+
+@Composable
+internal fun TrackRow(
+    track: MusicTrack,
+    subtitle: String?,
+    onPlay: () -> Unit,
+) {
+    val isCurrent = LocalMusicPlayer.current.queue
+        ?.current
+        ?.id == track.id
+    Li {
+        Button({
+            classes("as-music-row")
+            attr("type", "button")
+            attr("aria-label", listOfNotNull("Play ${track.title}", subtitle).joinToString(", "))
+            if (isCurrent) attr("aria-current", "true")
+            onClick { onPlay() }
+        }) {
+            Span({ classes("as-music-number") }) { Text(track.number?.toString().orEmpty()) }
+            Span({ classes("as-music-names") }) {
+                Span({ classes("as-music-title") }) { Text(track.title) }
+                if (subtitle != null) Span({ classes("as-music-muted") }) { Text(subtitle) }
+            }
+            if (track.duration > Duration.ZERO) Span({ classes("as-music-muted") }) { Text(track.duration.formatted()) }
+        }
+    }
+}
+
+@Composable
+private fun ArtistPage(content: MusicArtistResponse) {
+    val menu = rememberContextMenuState()
+    Section({ classes("as-media-hero") }) {
+        MediaBackButton()
+        Div({ classes("as-music-header") }) {
+            Div {
+                H1 { Text(content.artist.name) }
+                P({ classes("as-media-muted") }) { Text(albumCountLabel(content.albums.size)) }
+            }
+        }
+    }
+    Div({ classes("as-person-titles") }) {
+        Div({ classes("as-poster-grid") }) {
+            content.albums.forEach { AlbumCard(it, menu, subtitle = it.year?.toString() ?: "\u00A0") }
+        }
+    }
+}
+
+@Composable
+internal fun AlbumCard(
+    album: MusicAlbum,
+    menu: ContextMenuState,
+    subtitle: String = album.artist,
+) {
+    PosterCard(
+        title = album.title,
+        url = "/album/${album.id}",
+        images = listOfNotNull(album.coverId?.let(::CardImage)),
+        menu = menu,
+        subtitle = subtitle,
+        isSquare = true,
+    )
+}
+
+@Composable
+internal fun ArtistCard(
+    artist: MusicArtist,
+    menu: ContextMenuState,
+) {
+    PosterCard(
+        title = artist.name,
+        url = "/artist/${artist.id}",
+        images = listOfNotNull(artist.coverId?.let(::CardImage)),
+        menu = menu,
+        subtitle = albumCountLabel(artist.albumCount),
+        isSquare = true,
+    )
+}

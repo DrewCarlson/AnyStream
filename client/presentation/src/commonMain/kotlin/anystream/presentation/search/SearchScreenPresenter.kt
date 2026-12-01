@@ -140,6 +140,7 @@ class SearchScreenPresenter(
                 userStates = changes.applyTo(results.userStates),
                 people = results.people,
                 collections = results.collections,
+                music = results.music,
             ),
         )
     }

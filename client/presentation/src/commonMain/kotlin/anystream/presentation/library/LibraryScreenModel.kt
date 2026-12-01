@@ -81,7 +81,7 @@ val LibraryQuery.filterCount: Int
 fun LibraryQuery.withoutFilters(): LibraryQuery = LibraryQuery(sort, descending)
 
 val LibraryQuery.isDescending: Boolean
-    get() = descending ?: (sort != LibrarySort.TITLE)
+    get() = descending ?: (sort != LibrarySort.TITLE && sort != LibrarySort.ARTIST)
 
 val LibrarySort.label: String
     get() = when (this) {
@@ -91,11 +91,12 @@ val LibrarySort.label: String
         LibrarySort.RATING -> "Rating"
         LibrarySort.MY_RATING -> "My rating"
         LibrarySort.RUNTIME -> "Length"
+        LibrarySort.ARTIST -> "Artist"
     }
 
 fun LibrarySort.directionLabel(isDescending: Boolean): String =
     when (this) {
-        LibrarySort.TITLE -> if (isDescending) "Z to A" else "A to Z"
+        LibrarySort.TITLE, LibrarySort.ARTIST -> if (isDescending) "Z to A" else "A to Z"
         LibrarySort.ADDED, LibrarySort.RELEASED -> if (isDescending) "Newest first" else "Oldest first"
         LibrarySort.RATING, LibrarySort.MY_RATING -> if (isDescending) "Highest first" else "Lowest first"
         LibrarySort.RUNTIME -> if (isDescending) "Longest first" else "Shortest first"
@@ -106,6 +107,7 @@ fun Library.sorts(filters: LibraryFilters = LibraryFilters()): List<LibrarySort>
         when (sort) {
             LibrarySort.RUNTIME -> mediaKind == MediaKind.MOVIE
             LibrarySort.MY_RATING -> filters.hasCollections
+            LibrarySort.ARTIST -> false
             else -> true
         }
     }

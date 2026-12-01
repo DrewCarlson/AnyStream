@@ -69,6 +69,9 @@ import anystream.models.MetadataId
 import anystream.models.ProblemCode
 import anystream.models.RemoteId
 import anystream.models.Stage
+import anystream.music.MusicFileResult
+import anystream.music.MusicLibrary
+import anystream.music.MusicPlace
 import anystream.util.ObjectId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeFalse
@@ -77,6 +80,8 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.mockk.coEvery
+import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -140,7 +145,10 @@ class IdentifierTest :
             return link to moviePath
         }
 
-        fun makeIdentifier(provider: MetadataProvider): Triple<Identifier, SqliteJobDao, SqliteJobQueue> {
+        fun makeIdentifier(
+            provider: MetadataProvider,
+            music: MusicLibrary = mockk(),
+        ): Triple<Identifier, SqliteJobDao, SqliteJobQueue> {
             val jobDao = SqliteJobDao(db)
             val queue = SqliteJobQueue(jobDao)
             val resolver = PolicyResolver(jobDao, SqliteCommandPolicyDao(db))
@@ -155,6 +163,7 @@ class IdentifierTest :
                 core = core,
                 fs = fs,
                 lifecycle = LifecyclePublisher(),
+                music = music,
                 scanner = MediaFileScanner(mediaLinkDao, libraryDao, metadataDao, fs, testMediaChangeNotifier()),
             )
             return Triple(identifier, jobDao, queue)
@@ -208,6 +217,53 @@ class IdentifierTest :
                     .listByTarget(TargetKind.MEDIA_LINK.name, link.id.value)
                     .filter { it.stage == Stage.ANALYZE }
                     .shouldHaveSize(1)
+            }
+
+        test("music is identified by its tags and not by a provider")
+            .config(timeout = testTimeout) {
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MUSIC }
+                val root = fs.getPath("/music").createDirectory()
+                val directory = libraryDao.insertDirectory(null, library.id, root.absolutePathString())
+                val music = mockk<MusicLibrary>()
+                val provider = SearchOnlyProvider(emptyList(), onSearchInvoked = { error("Searched for music") })
+                val (identifier, jobDao, queue) = makeIdentifier(provider, music)
+
+                suspend fun identify(
+                    name: String,
+                    result: MusicFileResult,
+                ): Pair<MediaLinkId, WorkerOutcome<JobResult>> {
+                    coEvery { music.add(any()) } returns result
+                    val link = root.resolve(name).createFile().toMediaLink(MediaKind.MUSIC, Descriptor.AUDIO, directory.id)
+                    mediaLinkDao.insertLink(link).shouldBeTrue()
+                    mediaLinkDao.setLifecycleState(link.id, LifecycleState.SCANNED)
+                    queue.submit(
+                        testNewJobRow(
+                            stage = Stage.IDENTIFY,
+                            targetKind = TargetKind.MEDIA_LINK,
+                            targetId = link.id.value,
+                            targetPath = "/${link.directoryId.value}/${link.id.value}",
+                            nextAttemptAt = 0,
+                        ),
+                    )
+                    return link.id to identifier.run(queue.claimNext(Stage.IDENTIFY, "test")!!)
+                }
+
+                val place = MusicPlace(MetadataId("track"), MetadataId("album"))
+                val (added, outcome) = identify("a.mp3", MusicFileResult.Added(place))
+                outcome
+                    .shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+                    .value.change
+                    ?.kind shouldBe ItemChangeKind.MATCHED
+                mediaLinkDao.getLifecycleState(added) shouldBe LifecycleState.MATCHED
+                jobDao
+                    .listByTarget(TargetKind.MEDIA_LINK.name, added.value)
+                    .filter { it.stage == Stage.ANALYZE }
+                    .shouldHaveSize(1)
+
+                val (broken, failure) = identify("b.mp3", MusicFileResult.Unreadable)
+                failure.shouldBeInstanceOf<WorkerOutcome.Failure.Problem>().code shouldBe ProblemCode.PROBE_FAILED
+                mediaLinkDao.getLifecycleState(broken) shouldBe LifecycleState.FAILED
             }
 
         test("movie metadata missing: enqueues REFRESH_METADATA and re-enqueues IDENTIFY with parent")

@@ -46,6 +46,9 @@ import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.library.LibraryScreenModel
 import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.music.AlbumScreenModel
+import anystream.presentation.music.ArtistScreenModel
+import anystream.presentation.music.MusicLibraryScreenModel
 import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.person.PersonScreenModel
 import anystream.presentation.player.VideoPlayerModel
@@ -68,6 +71,10 @@ import anystream.ui.login.SignupScreen
 import anystream.ui.login.WelcomeScreen
 import anystream.ui.media.LibraryScreen
 import anystream.ui.media.MediaScreen
+import anystream.ui.music.AlbumScreen
+import anystream.ui.music.ArtistScreen
+import anystream.ui.music.MusicBar
+import anystream.ui.music.MusicLibraryScreen
 import anystream.ui.person.PersonScreen
 import anystream.ui.playlist.PlaylistScreen
 import anystream.ui.playlist.PlaylistsScreen
@@ -139,6 +146,12 @@ fun App(
     val sideInsets = WindowInsets.safeDrawing.only(
         if (hasNavigationRail) WindowInsetsSides.End else WindowInsetsSides.Horizontal,
     )
+    val hasBottomNavigation = appUiModel.showBottomNavigation && !hasSideTabs
+    val music by appGraph.musicPlayer.state.collectAsState()
+    val isWatching = appUiModel.screen is VideoPlayerModel
+    val shownMusic = music.takeUnless { isWatching || appUiModel.screen is PairingScannerScreenModel }
+    val barInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).union(sideInsets.only(WindowInsetsSides.Horizontal))
+    LaunchedEffect(isWatching) { if (isWatching) appGraph.musicPlayer.release() }
     val onTabClick = { route: Routes ->
         if (appUiModel.showBottomNavigation && route == appUiModel.selectedRoute) {
             scrollToTopRequests.tryEmit(Unit)
@@ -195,25 +208,43 @@ fun App(
                         }
                     },
                     bottomBar = {
-                        AnimatedVisibility(
-                            visible = appUiModel.showBottomNavigation && !hasSideTabs,
-                            enter = slideInVertically { it } + fadeIn(),
-                            exit = slideOutVertically { it } + fadeOut(),
-                            label = "bottom-navigation-visibility-animation",
-                        ) {
-                            BottomNavigation(
-                                modifier = Modifier
-                                    .hazeEffect(hazeState) { blurEffect { style = blurStyle } },
-                                selectedRoute = appUiModel.selectedRoute,
-                                onRouteChange = onTabClick,
-                            )
+                        Column {
+                            shownMusic?.let {
+                                MusicBar(
+                                    player = appGraph.musicPlayer,
+                                    state = it,
+                                    onAlbumClick = { id ->
+                                        if (!appUiModel.isOpen(Routes.Album(id))) appUiModel.navigate(Routes.Album(id))
+                                    },
+                                    modifier = when {
+                                        hasBottomNavigation -> Modifier
+                                        isTelevision -> Modifier.padding(end = TV_SIDE_MARGIN, bottom = TV_MARGIN)
+                                        else -> Modifier.windowInsetsPadding(barInsets)
+                                    },
+                                )
+                            }
+                            AnimatedVisibility(
+                                visible = hasBottomNavigation,
+                                enter = slideInVertically { it } + fadeIn(),
+                                exit = slideOutVertically { it } + fadeOut(),
+                                label = "bottom-navigation-visibility-animation",
+                            ) {
+                                BottomNavigation(
+                                    modifier = Modifier
+                                        .hazeEffect(hazeState) { blurEffect { style = blurStyle } },
+                                    selectedRoute = appUiModel.selectedRoute,
+                                    onRouteChange = onTabClick,
+                                )
+                            }
                         }
                     },
                 ) { insets ->
+                    // Nothing can be seen behind the music.
+                    val coveredHeight = if (shownMusic == null) 0.dp else insets.calculateBottomPadding()
                     // Only images may be where a TV cuts off the picture.
                     val padding = PaddingValues(
                         top = insets.calculateTopPadding() + if (isTelevision) TV_MARGIN else 0.dp,
-                        bottom = insets.calculateBottomPadding() + if (isTelevision) TV_MARGIN else 0.dp,
+                        bottom = insets.calculateBottomPadding() - coveredHeight + if (isTelevision) TV_MARGIN else 0.dp,
                     )
                     val hasEndMargin = appUiModel.screen is HomeScreenModel || appUiModel.screen is MediaScreenModel
                     Box(
@@ -227,7 +258,10 @@ fun App(
 
                                     else -> Modifier.hazeSource(hazeState).windowInsetsPadding(sideInsets)
                                 },
-                            ).padding(end = if (isTelevision && hasNavigationRail && !hasEndMargin) TV_SIDE_MARGIN - 16.dp else 0.dp)
+                            ).padding(
+                                end = if (isTelevision && hasNavigationRail && !hasEndMargin) TV_SIDE_MARGIN - 16.dp else 0.dp,
+                                bottom = coveredHeight,
+                            ).consumeWindowInsets(PaddingValues(bottom = coveredHeight))
                             .fillMaxSize(),
                     ) {
                         key(appUiModel.userId) {
@@ -242,6 +276,8 @@ fun App(
         }
     }
 }
+
+private fun AppUiModel.isOpen(route: Routes): Boolean = screenKeys.last().substringAfter('/') == route.path
 
 /** Keeps open screens up to date while the app is visible. The server only accepts connections of users. */
 @Composable
@@ -287,6 +323,7 @@ private fun DisplayScreenModel(
     scrollToTopRequests: Flow<Unit>,
 ) {
     val screen = appUiModel.screen
+    val musicPlayer = LocalAppGraph.current.musicPlayer
     // For lists that scroll behind the navigation bar.
     val topPadding = PaddingValues(top = padding.calculateTopPadding())
     @Suppress("DEPRECATION")
@@ -321,6 +358,7 @@ private fun DisplayScreenModel(
                 onViewLibraryClick = { libraryId ->
                     appUiModel.navigate(Routes.Library(libraryId))
                 },
+                onAlbumClick = { appUiModel.navigate(Routes.Album(it)) },
                 scrollToTopRequests = scrollToTopRequests,
             )
         }
@@ -510,6 +548,44 @@ private fun DisplayScreenModel(
             )
         }
 
+        is MusicLibraryScreenModel -> {
+            MusicLibraryScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onAlbumClick = { appUiModel.navigate(Routes.Album(it)) },
+                onArtistClick = { appUiModel.navigate(Routes.Artist(it)) },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is AlbumScreenModel -> {
+            val music by musicPlayer.state.collectAsState()
+            AlbumScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                playingId = music?.queue?.current?.mediaLinkId,
+                onPlay = musicPlayer::play,
+                onShuffle = musicPlayer::shuffle,
+                onArtistClick = { appUiModel.navigate(Routes.Artist(it)) },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is ArtistScreenModel -> {
+            ArtistScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onAlbumClick = { appUiModel.navigate(Routes.Album(it)) },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
         is SearchScreenModel -> {
             SearchScreen(
                 model = screenModel,
@@ -525,6 +601,9 @@ private fun DisplayScreenModel(
                 },
                 onPersonClick = { personId -> appUiModel.navigate(Routes.Person(personId)) },
                 onCollectionClick = { appUiModel.navigate(Routes.Collection(it)) },
+                onAlbumClick = { appUiModel.navigate(Routes.Album(it)) },
+                onArtistClick = { appUiModel.navigate(Routes.Artist(it)) },
+                onPlayTrackClick = { musicPlayer.play(listOf(it)) },
                 scrollToTopRequests = scrollToTopRequests,
             )
         }

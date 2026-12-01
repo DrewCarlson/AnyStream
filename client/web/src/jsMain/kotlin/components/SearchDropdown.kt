@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import anystream.components.media.PersonImage
 import anystream.models.MetadataId
 import anystream.models.api.SearchResponse
+import anystream.music.Cover
 import anystream.presentation.collection.sizeLabel
 import anystream.routing.Routes
 import js.uri.encodeURIComponent
@@ -158,6 +159,15 @@ private fun ResultsState(
             Div({ classes("as-search-collection") }) { CollectionPosters(collection.posterIds) }
         }
     }
+    response.music.artists.take(3).forEach { artist ->
+        ResultRow("/artist/${artist.id}", artist.name, "Artist", null, query, onPick) { ResultCover(artist.coverId) }
+    }
+    response.music.albums.take(3).forEach { album ->
+        ResultRow("/album/${album.id}", album.title, "Album", album.artist, query, onPick) { ResultCover(album.coverId) }
+    }
+    response.music.tracks.take(3).forEach { track ->
+        ResultRow("/album/${track.albumId}", track.title, "Track", track.artist, query, onPick) { ResultCover(track.coverId) }
+    }
     response.people.take(3).forEach { person ->
         ResultRow("/person/${person.id}", person.name, "Person", null, query, onPick) {
             Div({ classes("as-search-person") }) { PersonImage(person) }
@@ -176,6 +186,11 @@ private fun ResultPoster(id: MetadataId) {
         classes("as-search-poster")
         attr("loading", "lazy")
     }
+}
+
+@Composable
+private fun ResultCover(id: MetadataId?) {
+    Div({ classes("as-search-person") }) { Cover(id, 180) }
 }
 
 @Composable

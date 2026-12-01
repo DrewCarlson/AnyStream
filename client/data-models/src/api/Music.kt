@@ -1,0 +1,98 @@
+/*
+ * AnyStream
+ * Copyright (C) 2024 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.models.api
+
+import anystream.models.Genre
+import anystream.models.LibraryId
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import kotlinx.serialization.Serializable
+import kotlin.time.Duration
+
+@Serializable
+data class MusicArtist(
+    val id: MetadataId,
+    val name: String,
+    val albumCount: Int = 0,
+    /** The album with the picture for this artist, null without any. */
+    val coverId: MetadataId? = null,
+)
+
+@Serializable
+data class MusicAlbum(
+    val id: MetadataId,
+    val title: String,
+    val artistId: MetadataId,
+    val artist: String,
+    val year: Int? = null,
+    /** The id of the image, null when there is none. */
+    val coverId: MetadataId? = null,
+)
+
+@Serializable
+data class MusicTrack(
+    val id: MetadataId,
+    val title: String,
+    /** Can be another one than the artist of the album. */
+    val artist: String,
+    val albumId: MetadataId,
+    val album: String,
+    val disc: Int? = null,
+    val number: Int? = null,
+    val duration: Duration = Duration.ZERO,
+    /** The file to play. */
+    val mediaLinkId: MediaLinkId,
+    val coverId: MetadataId? = null,
+)
+
+@Serializable
+data class MusicArtistsResponse(
+    val artists: List<MusicArtist>,
+    val total: Int,
+)
+
+@Serializable
+data class MusicAlbumsResponse(
+    val albums: List<MusicAlbum>,
+    val total: Int,
+)
+
+@Serializable
+data class MusicArtistResponse(
+    val artist: MusicArtist,
+    val albums: List<MusicAlbum>,
+    val libraryId: LibraryId? = null,
+)
+
+@Serializable
+data class MusicAlbumResponse(
+    val album: MusicAlbum,
+    val tracks: List<MusicTrack>,
+    val genres: List<Genre> = emptyList(),
+    val libraryId: LibraryId? = null,
+)
+
+/** What a search has found. */
+@Serializable
+data class MusicResults(
+    val artists: List<MusicArtist> = emptyList(),
+    val albums: List<MusicAlbum> = emptyList(),
+    val tracks: List<MusicTrack> = emptyList(),
+) {
+    fun isEmpty(): Boolean = artists.isEmpty() && albums.isEmpty() && tracks.isEmpty()
+}

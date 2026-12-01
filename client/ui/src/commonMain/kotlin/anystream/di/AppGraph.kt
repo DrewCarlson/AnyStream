@@ -21,11 +21,13 @@ import anystream.client.AnyStreamClient
 import anystream.presentation.app.AppPresenter
 import anystream.presentation.auth.OidcLauncher
 import anystream.routing.DeepLinks
+import anystream.ui.music.MusicPlayer
 import anystream.ui.video.PlayerHandle
 
 interface AppGraph {
     val client: AnyStreamClient
     val playerHandle: () -> PlayerHandle
+    val musicPlayer: MusicPlayer
     val appPresenter: AppPresenter
     val oidcLauncher: OidcLauncher
     val deepLinks: DeepLinks

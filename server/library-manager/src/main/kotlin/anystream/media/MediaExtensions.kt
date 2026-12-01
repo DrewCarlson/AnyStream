@@ -47,6 +47,13 @@ internal val AUDIO_EXTENSIONS = listOf(
     "m4b",
     "oga",
     "tta",
+    "m4a",
+    "mka",
+    "wma",
+    "aif",
+    "aiff",
+    "ape",
+    "wv",
 )
 
 internal val SUBTITLE_EXTENSIONS = listOf(

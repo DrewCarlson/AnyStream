@@ -100,10 +100,10 @@ private val POINTER_EVENTS = listOf("pointerdown", "pointermove", "pointerup")
 
 private const val KEEP_WATCHING = "Keep watching"
 
-private const val ERROR_DECODE = 3
+internal const val ERROR_DECODE = 3
 
 /** Also reported when the url can't be loaded, so this only counts as unplayable if the server still delivers it. */
-private const val ERROR_NOT_SUPPORTED = 4
+internal const val ERROR_NOT_SUPPORTED = 4
 
 /** True when the browser doesn't tell. */
 private fun HTMLVideoElement.hasSound(): Boolean {

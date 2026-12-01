@@ -108,6 +108,7 @@ class ExtrasTest :
                 fs = fs,
                 lifecycle = LifecyclePublisher(),
                 scanner = scanner,
+                music = mockk(),
             )
         })
         val discoverer by bindForTest({
@@ -120,6 +121,7 @@ class ExtrasTest :
                 fs,
                 mockk<FileSystemWatcher>(relaxed = true),
                 testLocalArtwork(db, fs),
+                mockk(),
             )
         })
 

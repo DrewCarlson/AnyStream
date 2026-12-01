@@ -54,7 +54,11 @@ class ImageEditor(
     fun typesOf(title: Metadata): List<ImageType> =
         when (title.mediaType) {
             MediaType.MOVIE, MediaType.TV_SHOW -> listOf(ImageType.POSTER, ImageType.BACKDROP)
+
             MediaType.TV_SEASON, MediaType.TV_EPISODE -> listOf(ImageType.POSTER)
+
+            // Their covers come from the files.
+            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> emptyList()
         }
 
     suspend fun findOptions(title: Metadata): ImageOptionsResponse {

@@ -42,6 +42,7 @@ import anystream.presentation.media.MediaCardModel
 import anystream.ui.components.*
 import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.media.CardColor
+import anystream.ui.music.AlbumCard
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.WindowSize
 import anystream.ui.util.focusHighlight
@@ -61,6 +62,7 @@ fun HomeScreen(
     onViewLibraryClick: (libraryId: LibraryId) -> Unit,
     scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
+    onAlbumClick: (metadataId: MetadataId) -> Unit = {},
 ) {
     // Updates of the same kind of content must not reset the scroll position.
     AnimatedContent(model, contentKey = { it::class }) { currentModel ->
@@ -75,6 +77,7 @@ fun HomeScreen(
                     onMetadataClick = onMetadataClick,
                     onPlayClick = onPlayClick,
                     onViewLibraryClick = onViewLibraryClick,
+                    onAlbumClick = onAlbumClick,
                     scrollToTopRequests = scrollToTopRequests,
                     modifier = modifier,
                 )
@@ -92,7 +95,7 @@ fun HomeScreen(
             HomeScreenModel.Empty -> {
                 StatusScreen(
                     modifier = modifier,
-                    message = "Your library is empty. Movies and shows will appear here once they are added.",
+                    message = "Your library is empty. Movies, shows and music will appear here once they are added.",
                 )
             }
         }
@@ -105,6 +108,7 @@ private fun HomeScreenContent(
     onMetadataClick: (metadataId: MetadataId) -> Unit,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onViewLibraryClick: (LibraryId) -> Unit,
+    onAlbumClick: (metadataId: MetadataId) -> Unit,
     scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
 ) {
@@ -167,6 +171,7 @@ private fun HomeScreenContent(
                             onMetadataClick = onMetadataClick,
                             onPlayClick = onPlayClick,
                             onViewLibraryClick = onViewLibraryClick,
+                            onAlbumClick = onAlbumClick,
                             onMenuClick = { menuCard = it },
                         )
                     }
@@ -197,10 +202,15 @@ private fun CardSection(
     onMetadataClick: (metadataId: MetadataId) -> Unit,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onViewLibraryClick: (LibraryId) -> Unit,
+    onAlbumClick: (metadataId: MetadataId) -> Unit,
     onMenuClick: (MediaCardModel) -> Unit,
 ) {
     val library = section.library
-    val libraryLabel = if (library?.mediaKind == MediaKind.TV) "All Shows" else "All Movies"
+    val libraryLabel = when (library?.mediaKind) {
+        MediaKind.TV -> "All Shows"
+        MediaKind.MUSIC -> "All Music"
+        else -> "All Movies"
+    }
     val onLibraryClick = library?.let { { onViewLibraryClick(it.id) } }
     val isTelevision = LocalKeyFocus.current.isTelevision
     val size = windowSize
@@ -211,7 +221,7 @@ private fun CardSection(
         onCtaClick = onLibraryClick.takeUnless { isTelevision },
     )
     val listState = rememberLazyListState()
-    val firstId = section.cards.firstOrNull()?.metadataId
+    val firstId = section.cards.firstOrNull()?.metadataId ?: section.albums.firstOrNull()?.id
     var shownFirstId by remember { mutableStateOf(firstId) }
     SideEffect {
         // The row follows the card at its start, which would leave a new first card out of sight.
@@ -248,8 +258,18 @@ private fun CardSection(
                 )
             }
         }
+        itemsIndexed(section.albums, key = { _, album -> album.id.value }) { index, album ->
+            AlbumCard(album, onAlbumClick, Modifier.animateItem(), width = size.posterWidth, isFirst = isFirst && index == 0)
+        }
         if (isTelevision && onLibraryClick != null) {
-            item(key = "library") { LibraryCard(libraryLabel, onLibraryClick, Modifier.width(size.posterWidth)) }
+            item(key = "library") {
+                LibraryCard(
+                    label = libraryLabel,
+                    onClick = onLibraryClick,
+                    aspectRatio = if (section.albums.isEmpty()) POSTER_ASPECT_RATIO else 1f,
+                    modifier = Modifier.width(size.posterWidth),
+                )
+            }
         }
     }
 }
@@ -259,13 +279,14 @@ private fun CardSection(
 private fun LibraryCard(
     label: String,
     onClick: () -> Unit,
+    aspectRatio: Float,
     modifier: Modifier = Modifier,
 ) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(6.dp),
         color = CardColor,
-        modifier = modifier.aspectRatio(POSTER_ASPECT_RATIO).focusHighlight(),
+        modifier = modifier.aspectRatio(aspectRatio).focusHighlight(),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)

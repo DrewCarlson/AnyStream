@@ -251,7 +251,7 @@ private fun LibrarySheet(
 }
 
 @Composable
-private fun <T> OptionalChoiceGroup(
+internal fun <T> OptionalChoiceGroup(
     title: String,
     options: List<Pair<T, String>>,
     selected: T?,
@@ -268,7 +268,7 @@ private fun <T> OptionalChoiceGroup(
 }
 
 @Composable
-private fun <T> ChoiceGroup(
+internal fun <T> ChoiceGroup(
     title: String,
     options: List<Pair<T, String>>,
     selected: T,
@@ -295,7 +295,7 @@ private fun <T> ChoiceGroup(
 }
 
 @Composable
-private fun RemovableChip(
+internal fun RemovableChip(
     label: String,
     onRemove: () -> Unit,
 ) {
@@ -309,7 +309,7 @@ private fun RemovableChip(
 }
 
 @Composable
-private fun ChoiceChip(
+internal fun ChoiceChip(
     label: String,
     isSelected: Boolean,
     onClick: () -> Unit,

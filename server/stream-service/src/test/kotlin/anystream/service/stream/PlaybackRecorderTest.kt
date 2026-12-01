@@ -23,6 +23,7 @@ import anystream.db.TitleTracks
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.models.ContentAccess
+import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -67,6 +68,7 @@ class PlaybackRecorderTest :
                 every { filePath } returns "/movie.mkv"
                 every { metadataId } returns movie
                 every { rootMetadataId } returns null
+                every { mediaKind } returns MediaKind.MOVIE
                 every { extraType } returns null
             }
             val queries = mockk<StreamServiceQueries>(relaxed = true) {

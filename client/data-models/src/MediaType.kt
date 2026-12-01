@@ -22,4 +22,9 @@ enum class MediaType {
     TV_SHOW,
     TV_EPISODE,
     TV_SEASON,
+
+    // Older clients don't know these, they must only be sent in the models for music.
+    MUSIC_ARTIST,
+    MUSIC_ALBUM,
+    MUSIC_TRACK,
 }

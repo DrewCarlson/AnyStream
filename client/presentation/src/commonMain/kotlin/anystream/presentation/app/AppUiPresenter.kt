@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import anystream.client.AnyStreamClient
 import anystream.client.SignOut
 import anystream.client.downloads.Downloads
+import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.presentation.account.AccountScreenPresenter
 import anystream.presentation.account.AccountScreenProps
@@ -49,6 +50,12 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
 import anystream.presentation.media.WatchedChanges
+import anystream.presentation.music.AlbumScreenPresenter
+import anystream.presentation.music.ArtistScreenPresenter
+import anystream.presentation.music.MusicDetailsProps
+import anystream.presentation.music.MusicLibraryScreenPresenter
+import anystream.presentation.music.MusicLibraryScreenProps
+import anystream.presentation.music.MusicLibrarySessions
 import anystream.presentation.pairing.PairingScannerScreenPresenter
 import anystream.presentation.pairing.PairingScannerScreenProps
 import anystream.presentation.person.PersonScreenPresenter
@@ -98,11 +105,14 @@ class AppUiPresenter(
     private val collectionScreenPresenter: CollectionScreenPresenter,
     private val collectionsScreenPresenter: CollectionsScreenPresenter,
     private val downloadsScreenPresenter: DownloadsScreenPresenter,
+    private val albumScreenPresenter: AlbumScreenPresenter,
+    private val artistScreenPresenter: ArtistScreenPresenter,
     private val historyScreenPresenter: HistoryScreenPresenter,
     private val homeScreenPresenter: HomeScreenPresenter,
     private val libraryScreenPresenter: LibraryScreenPresenter,
     private val authScreenPresenter: AuthScreenPresenter,
     private val mediaScreenPresenter: MediaScreenPresenter,
+    private val musicLibraryScreenPresenter: MusicLibraryScreenPresenter,
     private val pairingScannerScreenPresenter: PairingScannerScreenPresenter,
     private val personScreenPresenter: PersonScreenPresenter,
     private val playbackSettingsScreenPresenter: PlaybackSettingsScreenPresenter,
@@ -145,6 +155,7 @@ class AppUiPresenter(
         val userId = (props.authState as? AuthState.Authed)?.user?.id
         val searchSession = remember(userId) { SearchSession() }
         val librarySessions = remember(userId) { LibrarySessions() }
+        val musicSessions = remember(userId) { MusicLibrarySessions() }
         val scope = rememberCoroutineScope()
         val changes = remember(userId) { WatchedChanges(client, scope) }
         // A player tells its last position after the screen below it is back.
@@ -167,6 +178,7 @@ class AppUiPresenter(
                 router = router,
                 searchSession = searchSession,
                 librarySessions = librarySessions,
+                musicSessions = musicSessions,
                 changes = changes,
                 lastLoaded = lastLoaded.getOrPut(screenKeys.last(), ::LastLoaded),
             )
@@ -276,6 +288,7 @@ class AppUiPresenter(
         router: CommonRouter,
         searchSession: SearchSession,
         librarySessions: LibrarySessions,
+        musicSessions: MusicLibrarySessions,
         changes: WatchedChanges,
         lastLoaded: LastLoaded,
     ): ScreenModel {
@@ -313,10 +326,24 @@ class AppUiPresenter(
                 )
             }
 
+            is Routes.Album -> {
+                albumScreenPresenter.model(MusicDetailsProps(route.albumId, lastLoaded))
+            }
+
+            is Routes.Artist -> {
+                artistScreenPresenter.model(MusicDetailsProps(route.artistId, lastLoaded))
+            }
+
             is Routes.Library -> {
-                libraryScreenPresenter.model(
-                    LibraryScreenProps(route.libraryId, changes, librarySessions[route.libraryId], lastLoaded),
-                )
+                val libraries by client.library.libraries.collectAsState()
+                val music = libraries.firstOrNull { it.id == route.libraryId && it.mediaKind == MediaKind.MUSIC }
+                if (music == null) {
+                    libraryScreenPresenter.model(
+                        LibraryScreenProps(route.libraryId, changes, librarySessions[route.libraryId], lastLoaded),
+                    )
+                } else {
+                    musicLibraryScreenPresenter.model(MusicLibraryScreenProps(music, musicSessions[music.id], lastLoaded))
+                }
             }
 
             Routes.PairingScanner -> {

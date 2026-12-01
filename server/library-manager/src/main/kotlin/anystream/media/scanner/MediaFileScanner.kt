@@ -694,8 +694,13 @@ class MediaFileScanner(
         new: MediaLink,
     ): RenamedTitle =
         when {
+            // Folders are a part of what is known about music, and its tags can be changed at the same time.
+            old.mediaKind == MediaKind.MUSIC && old.metadataId != null -> RenamedTitle.CHECK
+
             old.metadataId == null || becomesExtra(old, new) || isOtherEpisode(old, new) -> RenamedTitle.FORGET
+
             old.renamedAt != null || hasOtherName(old, new) -> RenamedTitle.CHECK
+
             else -> RenamedTitle.KEEP
         }
 

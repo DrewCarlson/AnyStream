@@ -27,6 +27,7 @@ import anystream.metadata.core.ImageEditor
 import anystream.metadata.core.MetadataEditor
 import anystream.models.ContentAccess
 import anystream.models.ImageType
+import anystream.models.MediaKind
 import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.Permission
@@ -165,7 +166,10 @@ class MediaEditRoutes(
 
     /** Null when it was answered that there is no such title. */
     private suspend fun RoutingContext.findTitle(): Metadata? {
-        val title = metadataDao.find(MetadataId(call.parameters["metadataId"]!!), contentAccess(userAccessDao))
+        val title = metadataDao
+            .find(MetadataId(call.parameters["metadataId"]!!), contentAccess(userAccessDao))
+            // Music gets everything from its files.
+            ?.takeIf { it.mediaKind != MediaKind.MUSIC }
         if (title == null) call.respond(NotFound)
         return title
     }

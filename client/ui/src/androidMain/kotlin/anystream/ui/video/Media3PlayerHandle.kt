@@ -76,11 +76,12 @@ private val trackSelectionParameters = DefaultTrackSelector.Parameters
     .build()
 
 /** Pauses other apps, and this one when they need the sound. */
-private val audioAttributes = AudioAttributes
-    .Builder()
-    .setUsage(C.USAGE_MEDIA)
-    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-    .build()
+private fun audioAttributes(isMusic: Boolean) =
+    AudioAttributes
+        .Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(if (isMusic) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE)
+        .build()
 
 /** Loads the picture for the notification as the current user. */
 @OptIn(UnstableApi::class)
@@ -106,17 +107,19 @@ private const val SYSTEM_SKIP_MS = 10_000L
 /** For the next video while the screen is off. */
 private const val MAX_LOADING_MS = 60_000L
 
+/** @param isMusic then there is no screen for it, so it always continues without one. */
 @OptIn(UnstableApi::class)
 class Media3PlayerHandle(
     private val context: Context,
     client: AnyStreamClient,
     downloads: Downloads? = null,
     private val transfers: MediaTransfers? = null,
+    isMusic: Boolean = false,
 ) : BasePlayerHandle(client, Dispatchers.Main, downloads) {
     val player = ExoPlayer
         .Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
         .setTrackSelector(DefaultTrackSelector(context, trackSelectionParameters))
-        .setAudioAttributes(audioAttributes, true)
+        .setAudioAttributes(audioAttributes(isMusic), true)
         .setHandleAudioBecomingNoisy(true)
         // Only the sound plays while the screen is off.
         .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -127,7 +130,11 @@ class Media3PlayerHandle(
         .build()
 
     /** The settings can't be opened while the player exists. */
-    internal val leaveAction = client.playbackPreferences.findLeaveAction(context.findSupportedLeaveActions())
+    internal val leaveAction = if (isMusic) {
+        LeaveAction.SOUND
+    } else {
+        client.playbackPreferences.findLeaveAction(context.findSupportedLeaveActions())
+    }
 
     override val isInPictureInPicture = MutableStateFlow(false)
     override val isInBackground = MutableStateFlow(false)
@@ -165,6 +172,7 @@ class Media3PlayerHandle(
             .onEach { if (it) loadingLock.acquire(MAX_LOADING_MS) else loadingLock.release() }
             .launchIn(scope)
         combine(stateFlow, playWhenReadyFlow) { _, _ -> sessionPlayer.update() }.launchIn(scope)
+        if (isMusic) setVisible(false)
     }
 
     private inner class PlayerListener : Player.Listener {

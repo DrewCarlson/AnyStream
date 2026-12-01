@@ -40,10 +40,11 @@ class SearchResponse(
     /** With titles in the library. */
     val people: List<Person> = emptyList(),
     val collections: List<MediaCollection> = emptyList(),
+    val music: MusicResults = MusicResults(),
 ) {
     fun hasResult(): Boolean {
         return movies.isNotEmpty() || tvShows.isNotEmpty() || episodes.isNotEmpty() || people.isNotEmpty() ||
-            collections.isNotEmpty()
+            collections.isNotEmpty() || !music.isEmpty()
     }
 
     @Poko

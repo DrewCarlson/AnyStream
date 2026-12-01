@@ -20,6 +20,7 @@ package anystream.presentation.home
 import anystream.models.Library
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
+import anystream.models.api.MusicAlbum
 import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
 import anystream.models.api.WatchlistItem
@@ -62,4 +63,6 @@ data class HomeSection(
     val isWatching: Boolean = false,
     /** Contains more of the same. */
     val library: Library? = null,
+    /** Shown instead of [cards]. */
+    val albums: List<MusicAlbum> = emptyList(),
 )

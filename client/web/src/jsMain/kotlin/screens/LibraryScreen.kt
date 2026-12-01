@@ -54,7 +54,7 @@ private data class TitlesKey(
 )
 
 /** Returning from a title continues at the same place. */
-private var lastTitles: Pair<TitlesKey, LibraryTitles>? = null
+private var lastTitles: Pair<TitlesKey, LibraryTitles<MediaItem>>? = null
 
 @Composable
 fun LibraryScreen(libraryId: LibraryId) {
@@ -63,6 +63,10 @@ fun LibraryScreen(libraryId: LibraryId) {
     val library = libraries.firstOrNull { it.id == libraryId }
     if (library == null) {
         key(libraryId) { FindLibrary(libraryId) }
+        return
+    }
+    if (library.mediaKind == MediaKind.MUSIC) {
+        key(libraryId) { MusicLibraryScreen(library) }
         return
     }
     val address by Router.current.getPath("/")
@@ -110,7 +114,7 @@ private fun LibraryNotFound() {
 }
 
 @Composable
-private fun LoadFailed(
+internal fun LoadFailed(
     message: String,
     onRetry: () -> Unit,
 ) {
@@ -130,7 +134,7 @@ private fun LoadFailed(
 private fun LibraryContent(
     library: Library,
     query: LibraryQuery,
-    titles: LibraryTitles,
+    titles: LibraryTitles<MediaItem>,
 ) {
     val client = LocalAnyStreamClient.current
     val router = Router.current
@@ -182,7 +186,7 @@ private fun LibraryContent(
 }
 
 @Composable
-private fun NoMatches(onClear: () -> Unit) {
+internal fun NoMatches(onClear: () -> Unit) {
     Div({
         classes("as-media-empty", "text-center")
         attr("role", "status")
@@ -197,8 +201,34 @@ private fun NoMatches(onClear: () -> Unit) {
 
 @Composable
 private fun TitleGrid(
-    titles: LibraryTitles,
+    titles: LibraryTitles<MediaItem>,
     states: WatchStates,
+) {
+    val menu = rememberContextMenuState()
+    CardGrid(titles, menu) { item ->
+        PosterCard(
+            title = item.contentTitle,
+            url = "/media/${item.mediaId}",
+            images = listOf(CardImage(item.mediaId)),
+            menu = menu,
+            subtitle = item.releaseYear ?: "\u00A0",
+            state = states[item.mediaId],
+            onPlay = item.playableMediaLink
+                ?.takeIf { item.mediaType == MediaType.MOVIE }
+                ?.let { { playerMediaLinkId.value = it.id } },
+            menuItems = states.cardMenu(item.mediaId, item.contentTitle),
+        )
+    }
+    menu.Render()
+}
+
+/** Only the cards around the visible part exist. */
+@Composable
+internal fun <T> CardGrid(
+    titles: LibraryTitles<T>,
+    menu: ContextMenuState,
+    isSquare: Boolean = false,
+    card: @Composable (T) -> Unit,
 ) {
     val total = titles.total
     if (total == null) {
@@ -206,11 +236,10 @@ private fun TitleGrid(
             classes("as-library-loading")
             attr("role", "status")
             attr("aria-label", "Loading")
-        }) { repeat(40) { PosterCardSkeleton() } }
+        }) { repeat(40) { PosterCardSkeleton(isSquare = isSquare) } }
         return
     }
     val scope = rememberCoroutineScope()
-    val menu = rememberContextMenuState()
     var rendered by remember { mutableStateOf<IntRange?>(null) }
     LaunchedEffect(rendered) {
         val range = rendered ?: return@LaunchedEffect
@@ -222,7 +251,7 @@ private fun TitleGrid(
         items = remember(total) { List(total) { it } },
         bufferPages = 2,
         attrs = { classes("as-library-grid") },
-        placeholderBody = { PosterCardSkeleton() },
+        placeholderBody = { PosterCardSkeleton(isSquare = isSquare) },
         initialScrollTop = remember { titles.scrollTop },
         onScrolled = {
             titles.scrollTop = it
@@ -231,24 +260,8 @@ private fun TitleGrid(
         onRendered = { rendered = it },
     ) { index ->
         val item = titles[index]
-        if (item == null) {
-            PosterCardSkeleton()
-        } else {
-            PosterCard(
-                title = item.contentTitle,
-                url = "/media/${item.mediaId}",
-                images = listOf(CardImage(item.mediaId)),
-                menu = menu,
-                subtitle = item.releaseYear ?: "\u00A0",
-                state = states[item.mediaId],
-                onPlay = item.playableMediaLink
-                    ?.takeIf { item.mediaType == MediaType.MOVIE }
-                    ?.let { { playerMediaLinkId.value = it.id } },
-                menuItems = states.cardMenu(item.mediaId, item.contentTitle),
-            )
-        }
+        if (item == null) PosterCardSkeleton(isSquare = isSquare) else card(item)
     }
-    menu.Render()
 }
 
 @Composable
@@ -373,16 +386,16 @@ private fun configFor(mediaKind: MediaKind): LibraryEmptyConfig =
 
         MediaKind.MUSIC -> LibraryEmptyConfig(
             kind = EmptyStateKind.MUSIC,
-            headerSubtitle = "0 tracks",
+            headerSubtitle = "0 albums",
             title = "No music in your library yet.",
             body = "Point AnyStream at a folder of audio files and we'll organize it by artist and " +
-                "album, fetch cover art, and stream your collection to any device — on Wi-Fi or over " +
-                "the web.",
+                "album, with the covers and tags of your files, and stream your collection to any " +
+                "device.",
             primaryLabel = "Add music library",
             features = listOf(
                 "FLAC, MP3, Opus, AAC",
                 "Artist & album grouping",
-                "Gapless playback",
+                "Shuffle & repeat",
             ),
         )
 
@@ -398,7 +411,7 @@ private fun configFor(mediaKind: MediaKind): LibraryEmptyConfig =
     }
 
 @Composable
-private fun LibraryEmpty(library: Library) {
+internal fun LibraryEmpty(library: Library) {
     val client = LocalAnyStreamClient.current
     val router = Router.current
     val permissions by remember {

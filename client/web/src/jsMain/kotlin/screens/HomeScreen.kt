@@ -83,6 +83,7 @@ private fun HomeContent(model: HomeScreenModel.Loaded) {
         Watchlist(model.watchlist, states, menu) { model.onChange(MediaCardAction.SetInWatchlist(it, false)) }
         Movies("Recently added movies", model.recentlyAdded.movies, states, menu)
         Shows("Recently added TV", model.recentlyAdded.tvShows, states, menu)
+        MediaShelf("Recently added music", model.sections.flatMap(HomeSection::albums), key = { it.id.value }) { AlbumCard(it, menu) }
         Movies("Popular movies", model.popular.movies, states, menu)
         Shows("Popular TV", model.popular.tvShows, states, menu)
         menu.Render()

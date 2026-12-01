@@ -51,6 +51,9 @@ import anystream.models.AudioTrack as MediaAudioTrack
 
 private val PICTURE_CODECS = setOf("mjpeg", "png", "gif", "bmp", "webp")
 
+/** Those that only contain audio. */
+private val AUDIO_CONTAINERS = listOf("mp3", "flac", "ogg", "wav", "aac", "aiff")
+
 /** Containers with an index that ffprobe can use to jump between keyframes. */
 private val INDEXED_CONTAINERS = setOf("matroska", "webm", "mov", "mp4")
 
@@ -75,7 +78,7 @@ data class MediaInfo(
     val audio: AudioTrack?,
     /** The timestamp of the first frame, all other times are relative to it. */
     val start: Duration = ZERO,
-    /** mp4, mov, mkv, webm, avi, ts, or null for all others. */
+    /** mp4, mov, mkv, webm, avi, ts, mp3, flac, ogg, wav, aac, aiff, or null for all others. */
     val container: String? = null,
     /** All that can be played, [audio] is one of them. */
     val audioTracks: List<MediaAudioTrack> = emptyList(),
@@ -374,7 +377,8 @@ class MediaFileProbe(
 
             "mpegts" in formats -> "ts"
 
-            else -> null
+            // All others that players of music know are named like their files.
+            else -> AUDIO_CONTAINERS.firstOrNull(formats::contains)
         }
 
     private val Stream.audioCodec: String

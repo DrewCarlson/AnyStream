@@ -20,6 +20,7 @@ package anystream.metadata.core
 import anystream.commands.LibraryCommand
 import anystream.db.tables.references.METADATA
 import anystream.di.ServerScope
+import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.MetadataTarget
@@ -70,7 +71,7 @@ class RefreshScheduler(
         val due = db
             .select(METADATA.ID, METADATA.MEDIA_TYPE)
             .from(METADATA)
-            .where(METADATA.NEXT_REFRESH_AT.le(nowEpochMillis), METADATA.ROOT_ID.isNull)
+            .where(METADATA.NEXT_REFRESH_AT.le(nowEpochMillis), METADATA.ROOT_ID.isNull, METADATA.MEDIA_KIND.ne(MediaKind.MUSIC))
             .orderBy(METADATA.NEXT_REFRESH_AT)
             .limit(batchSize)
             .fetchAsync()
@@ -107,6 +108,7 @@ class RefreshScheduler(
             MediaType.TV_SHOW -> MetadataTarget.Show(id)
             MediaType.TV_SEASON -> MetadataTarget.Season(id)
             MediaType.TV_EPISODE -> MetadataTarget.Episode(id)
+            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> error("Music has no metadata provider")
         }
 
     companion object {

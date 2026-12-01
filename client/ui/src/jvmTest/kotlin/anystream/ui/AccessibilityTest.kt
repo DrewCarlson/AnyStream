@@ -25,12 +25,18 @@ import androidx.compose.ui.semantics.getOrNull
 import anystream.models.CollectionId
 import anystream.models.CollectionType
 import anystream.models.MediaCollection
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Person
 import anystream.models.ServerValidation
 import anystream.models.TagId
 import anystream.models.UserListId
 import anystream.models.api.HistoryEntry
+import anystream.models.api.MusicAlbum
+import anystream.models.api.MusicAlbumResponse
+import anystream.models.api.MusicArtist
+import anystream.models.api.MusicArtistResponse
+import anystream.models.api.MusicTrack
 import anystream.models.api.Playlist
 import anystream.models.api.SearchResponse
 import anystream.models.api.UserDevice
@@ -41,6 +47,10 @@ import anystream.presentation.collection.CollectionScreenModel
 import anystream.presentation.collection.CollectionsScreenModel
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.media.TitleModel
+import anystream.presentation.music.AlbumScreenModel
+import anystream.presentation.music.ArtistScreenModel
+import anystream.presentation.music.MusicLibraryScreenModel
+import anystream.presentation.music.MusicState
 import anystream.presentation.person.PersonScreenModel
 import anystream.presentation.person.PersonTitleModel
 import anystream.presentation.playlist.PlaylistScreenModel
@@ -56,6 +66,9 @@ import anystream.ui.login.SignupScreen
 import anystream.ui.login.WelcomeScreen
 import anystream.ui.media.LibraryScreen
 import anystream.ui.media.MediaScreen
+import anystream.ui.music.AlbumScreen
+import anystream.ui.music.ArtistScreen
+import anystream.ui.music.MusicLibraryScreen
 import anystream.ui.person.PersonScreen
 import anystream.ui.playlist.PlaylistScreen
 import anystream.ui.playlist.PlaylistsScreen
@@ -73,6 +86,21 @@ import kotlin.time.Instant
 private val epoch = Instant.fromEpochSeconds(0)
 
 private val collection = MediaCollection(CollectionId("a"), "Best", CollectionType.CUSTOM, "The best films", size = 3)
+
+private val album = MusicAlbum(MetadataId("album"), "Album", MetadataId("artist"), "Artist", 2020)
+
+private val tracks = (1..3).map {
+    MusicTrack(
+        id = MetadataId("$it"),
+        title = "Track $it",
+        artist = "Artist",
+        albumId = album.id,
+        album = album.title,
+        number = it,
+        duration = 3.minutes,
+        mediaLinkId = MediaLinkId("$it"),
+    )
+}
 
 private val screens = mapOf<String, @Composable () -> Unit>(
     "home" to { HomeScreen(homeModel, {}, {}, {}, emptyFlow()) },
@@ -122,6 +150,14 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     },
     "collections" to { CollectionsScreen(CollectionsScreenModel.Loaded(listOf(collection), onCreate = { _, _ -> }), {}, {}) },
     "collection" to { CollectionScreen(CollectionScreenModel.Loaded(collection, libraryModel.cards, canEdit = true), {}, {}, {}) },
+    "music library" to { MusicLibraryScreen(MusicLibraryScreenModel.Loaded(libraryModel.library, albums = listOf(album)), {}, {}, {}) },
+    "album" to {
+        AlbumScreen(AlbumScreenModel(MusicState.Loaded(MusicAlbumResponse(album, tracks))), null, { _, _ -> }, {}, {}, {})
+    },
+    "artist" to {
+        val content = MusicArtistResponse(MusicArtist(album.artistId, album.artist, albumCount = 1), listOf(album))
+        ArtistScreen(ArtistScreenModel(MusicState.Loaded(content)), {}, {})
+    },
 )
 
 class AccessibilityTest :

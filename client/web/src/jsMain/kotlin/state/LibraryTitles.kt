@@ -36,8 +36,8 @@ import kotlinx.coroutines.CancellationException
 private const val PAGE_SIZE = 60
 
 /** Can start earlier and contain more than what was asked for. */
-internal class LibraryPage(
-    val items: List<MediaItem>,
+internal class LibraryPage<out T>(
+    val items: List<T>,
     val offset: Int,
     val total: Int,
     val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
@@ -48,7 +48,7 @@ internal suspend fun LibraryApiClient.getPage(
     query: LibraryQuery,
     offset: Int,
     limit: Int,
-): LibraryPage =
+): LibraryPage<MediaItem> =
     when (library.mediaKind) {
         MediaKind.MOVIE -> getMovies(library.id, offset, limit, query).run { LibraryPage(toMediaItems(), offset, total, userStates) }
         MediaKind.TV -> getTvShows(library.id, offset, limit, query).toPage(offset)
@@ -56,15 +56,15 @@ internal suspend fun LibraryApiClient.getPage(
     }
 
 /** Older servers send all shows and no total. */
-internal fun TvShowsResponse.toPage(offset: Int): LibraryPage =
+internal fun TvShowsResponse.toPage(offset: Int): LibraryPage<MediaItem> =
     LibraryPage(toMediaItems(), if (total == null) 0 else offset, total ?: tvShows.size, userStates)
 
 /** The titles of a library, of which only the pages around the visible part are loaded. */
 @Stable
-internal class LibraryTitles(
-    private val load: suspend (offset: Int, limit: Int) -> LibraryPage,
+internal class LibraryTitles<T>(
+    private val load: suspend (offset: Int, limit: Int) -> LibraryPage<T>,
 ) {
-    private val pages = mutableStateMapOf<Int, List<MediaItem>>()
+    private val pages = mutableStateMapOf<Int, List<T>>()
     private val loading = mutableSetOf<Int>()
     private var visible = 0..0
 
@@ -87,7 +87,7 @@ internal class LibraryTitles(
     var scrollTop = 0
 
     /** Null while it isn't loaded. */
-    operator fun get(index: Int): MediaItem? = pages[index / PAGE_SIZE]?.getOrNull(index % PAGE_SIZE)
+    operator fun get(index: Int): T? = pages[index / PAGE_SIZE]?.getOrNull(index % PAGE_SIZE)
 
     /** Load the visible pages again and forget the others. */
     suspend fun refresh() {
@@ -124,7 +124,7 @@ internal class LibraryTitles(
     private suspend fun request(
         offset: Int,
         limit: Int,
-        onLoaded: (LibraryPage) -> Unit,
+        onLoaded: (LibraryPage<T>) -> Unit,
     ) {
         hasFailed = false
         val requestedIn = generation
@@ -138,7 +138,7 @@ internal class LibraryTitles(
         }
     }
 
-    private fun store(page: LibraryPage) {
+    private fun store(page: LibraryPage<T>) {
         page.items.chunked(PAGE_SIZE).forEachIndexed { index, items -> pages[page.offset / PAGE_SIZE + index] = items }
         userStates += page.userStates
         total = page.total

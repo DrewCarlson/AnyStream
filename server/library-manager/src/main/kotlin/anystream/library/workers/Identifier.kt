@@ -71,6 +71,8 @@ import anystream.models.RefreshDepth
 import anystream.models.RemoteId
 import anystream.models.RemoteIdExtras
 import anystream.models.Stage
+import anystream.music.MusicFileResult
+import anystream.music.MusicLibrary
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -100,6 +102,7 @@ class Identifier(
     private val fs: FileSystem,
     private val lifecycle: LifecyclePublisher,
     private val scanner: MediaFileScanner,
+    private val music: MusicLibrary,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val movieParser = MovieFileNameParser()
@@ -175,6 +178,8 @@ class Identifier(
             reEnqueueWithParent(link, refreshJob, resume, rootJobId, scope, trigger)
             return WorkerOutcome.Success(JobResult.None)
         }
+
+        if (link.mediaKind == MediaKind.MUSIC) return identifyTrack(link, rootJobId, scope, trigger)
 
         val resume = jobRow.payload.decodeJobPayload<JobPayload.Identify>()
 
@@ -256,6 +261,37 @@ class Identifier(
             else -> null
         }
         return WorkerOutcome.Success(JobResult(change = kind?.let { ItemChange(it, matchTitle(listOf(titleId), titleId)) }))
+    }
+
+    /** The tags can be changed without another name. */
+    private suspend fun identifyTrack(
+        link: MediaLink,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ): WorkerOutcome<JobResult> {
+        if (link.metadataId != null && link.renamedAt == null && link.lifecycleState in IDENTIFIED_LIFECYCLE_STATES) {
+            return WorkerOutcome.Success(JobResult.None)
+        }
+        return when (val result = music.add(link)) {
+            is MusicFileResult.Added -> {
+                val (trackId, albumId) = result.place
+                mediaLinkDao.setLifecycleState(link.id, LifecycleState.MATCHED, link.filePath)
+                submit(Stage.ANALYZE, link, rootJobId, scope, trigger)
+                lifecycle.emit(LifecycleEvent.Identified(link.id, trackId))
+                val kind = if (link.metadataId == null) ItemChangeKind.MATCHED else ItemChangeKind.MATCH_CHANGED
+                val change = ItemChange(kind, matchTitle(listOf(trackId), albumId)).takeIf { link.metadataId != trackId }
+                WorkerOutcome.Success(JobResult(change = change))
+            }
+
+            MusicFileResult.Outdated -> {
+                WorkerOutcome.Success(JobResult.None)
+            }
+
+            MusicFileResult.Unreadable -> {
+                matchFailed(link, ProblemCode.PROBE_FAILED, "The file can't be read or contains no sound")
+            }
+        }
     }
 
     private suspend fun identifyByName(

@@ -32,6 +32,7 @@ import anystream.models.AudioTrack
 import anystream.models.ClientCapabilities
 import anystream.models.ContentAccess
 import anystream.models.Descriptor
+import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -193,6 +194,7 @@ class DownloadRoutesTest :
                 every { filePath } returns file.path
                 every { metadataId } returns MetadataId("movie")
                 every { rootMetadataId } returns null
+                every { mediaKind } returns MediaKind.MOVIE
             }
             val subtitleLink = mockk<MediaLink> {
                 every { id } returns MediaLinkId("subtitle")

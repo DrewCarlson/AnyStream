@@ -128,6 +128,10 @@ internal fun createAvPlayerCapabilities(
             PlayableFormat(setOf("mp4"), movVideo + listOfNotNull(av1), audio + listOfNotNull(flac)),
             // The sound of mp3 is missing in mp4 files.
             PlayableFormat(setOf("mov"), movVideo, audio + AudioFormat("mp3", 2) + AudioFormat("pcm", 8)),
+            PlayableFormat(
+                containers = setOf("mp3", "flac", "wav", "aiff"),
+                audio = listOfNotNull(AudioFormat("mp3", 2), AudioFormat("pcm", 8), flac),
+            ),
         ),
         // Segments get the right codec tag, whatever the file has.
         hls = listOf(

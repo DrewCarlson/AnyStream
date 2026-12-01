@@ -438,6 +438,7 @@ internal fun AccessChoice(
         }
         if (access.maxAge != null) {
             LabeledCheckbox("Show titles without a known rating", access.allowsUnrated) { onChange(access.copy(allowsUnrated = it)) }
+            P({ classes("small", "text-secondary") }) { Text("Music has no ratings, so it is hidden without this.") }
         }
         LabeledCheckbox("All libraries, also new ones", access.libraryIds == null) { isAll ->
             onChange(access.copy(libraryIds = if (isAll) null else libraries.map(Library::id).toSet()))

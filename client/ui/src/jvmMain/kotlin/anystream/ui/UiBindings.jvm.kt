@@ -18,12 +18,14 @@
 package anystream.ui
 
 import anystream.client.AnyStreamClient
+import anystream.ui.music.MusicPlayer
 import anystream.ui.video.PlayerHandle
 import anystream.ui.video.VlcjPlayerHandle
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Provides
+import dev.zacsweers.metro.SingleIn
 
 @ContributesTo(AppScope::class)
 @BindingContainer
@@ -34,4 +36,8 @@ object UiBindings {
             client = client,
         )
     }
+
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideMusicPlayer(client: AnyStreamClient): MusicPlayer = MusicPlayer(client) { VlcjPlayerHandle(client) }
 }

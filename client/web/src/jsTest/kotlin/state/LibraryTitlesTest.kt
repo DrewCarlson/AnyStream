@@ -43,7 +43,7 @@ class LibraryTitlesTest {
         offset: Int,
         limit: Int,
         source: List<String> = names,
-    ): LibraryPage {
+    ): LibraryPage<MediaItem> {
         val items = source.drop(offset).take(limit).map {
             MediaItem(MetadataId(it), it, overview = "", releaseDate = null, mediaLinks = emptyList(), mediaType = MediaType.MOVIE)
         }

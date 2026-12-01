@@ -72,7 +72,7 @@ import kotlin.time.Duration.Companion.seconds
 private val HLS_CONTENT_TYPE = ContentType("application", "vnd.apple.mpegURL")
 private val WEB_VTT_CONTENT_TYPE = ContentType("text", "vtt")
 
-/** All of them are video types, which are never compressed. */
+/** All of them are video and audio types, which are never compressed. */
 private val ORIGINAL_CONTENT_TYPES = mapOf(
     "mp4" to ContentType.Video.MP4,
     "mov" to ContentType.Video.QuickTime,
@@ -80,6 +80,12 @@ private val ORIGINAL_CONTENT_TYPES = mapOf(
     "webm" to ContentType("video", "webm"),
     "avi" to ContentType("video", "x-msvideo"),
     "ts" to ContentType("video", "mp2t"),
+    "mp3" to ContentType.Audio.MPEG,
+    "flac" to ContentType("audio", "flac"),
+    "ogg" to ContentType.Audio.OGG,
+    "wav" to ContentType("audio", "wav"),
+    "aac" to ContentType("audio", "aac"),
+    "aiff" to ContentType("audio", "aiff"),
 )
 
 internal val OriginalFile.contentType: ContentType get() = ORIGINAL_CONTENT_TYPES.getValue(container)

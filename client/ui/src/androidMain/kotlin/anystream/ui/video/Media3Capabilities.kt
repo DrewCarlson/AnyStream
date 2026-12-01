@@ -185,11 +185,14 @@ internal fun createMedia3Capabilities(
             .firstOrNull { isAudioSupported(type.mimeType, it) }
             ?.let { AudioFormat(type.codec, it, type.profiles) }
     }
+    // PCM is played without a decoder.
+    val allAudio = audio + AudioFormat("pcm", CHANNEL_COUNTS.first())
     val hlsAudio = audio.filter { it.codec in HLS_AUDIO_CODECS }
     return ClientCapabilities(
         direct = listOf(
-            // PCM is played without a decoder.
-            PlayableFormat(setOf("mp4", "mov", "mkv", "webm"), video, audio + AudioFormat("pcm", CHANNEL_COUNTS.first())),
+            PlayableFormat(setOf("mp4", "mov", "mkv", "webm"), video, allAudio),
+            // Seeking is inaccurate in AAC files.
+            PlayableFormat(setOf("mp3", "flac", "ogg", "wav"), audio = allAudio),
         ),
         hls = listOf(
             PlayableFormat(setOf("ts"), video.filter { it.codec == "h264" }, hlsAudio),

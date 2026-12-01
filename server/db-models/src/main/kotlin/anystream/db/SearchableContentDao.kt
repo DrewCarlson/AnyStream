@@ -62,7 +62,11 @@ class SearchableContentDao(
                 SEARCHABLE_CONTENT.CONTENT.match(query),
                 SEARCHABLE_CONTENT.MEDIA_TYPE.eq(type),
                 SEARCHABLE_CONTENT.ID.coerce(METADATA.ID).`in`(
-                    if (type == MediaType.MOVIE || type == MediaType.TV_SHOW) playableTitleIds(access) else playableIds(access),
+                    when (type) {
+                        MediaType.MOVIE, MediaType.TV_SHOW, MediaType.MUSIC_ALBUM -> playableTitleIds(access)
+                        MediaType.MUSIC_ARTIST -> playableArtistIds(access)
+                        else -> playableIds(access)
+                    },
                 ),
             ).orderBy(RANK)
             .limit(limit)

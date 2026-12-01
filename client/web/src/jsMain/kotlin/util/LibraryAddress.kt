@@ -56,10 +56,15 @@ internal fun parseLibraryQuery(address: String): LibraryQuery {
     )
 }
 
+/** Music can also be listed by artist. */
+internal fun showsArtists(address: String): Boolean = parseQueryString(address.substringAfter('?', ""))["view"] == ARTISTS
+
+internal const val ARTISTS = "artists"
+
 internal val LibraryQuery.isFiltered: Boolean
     get() = this != withoutFilters()
 
 internal fun LibraryQuery.withoutFilters(): LibraryQuery = LibraryQuery(sort, descending)
 
 internal val LibraryQuery.isDescending: Boolean
-    get() = descending ?: (sort != LibrarySort.TITLE)
+    get() = descending ?: (sort != LibrarySort.TITLE && sort != LibrarySort.ARTIST)

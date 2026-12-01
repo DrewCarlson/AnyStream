@@ -28,9 +28,6 @@ import kotlin.time.Instant
 
 private val ACCENTS = Regex("\\p{M}+")
 
-/** SQLite only ignores the case of ASCII letters and puts accented ones after Z. */
-internal fun String.toSortTitle(): String = Normalizer.normalize(trim(), Normalizer.Form.NFD).replace(ACCENTS, "").lowercase()
-
 /** The part of a title that a library is sorted and filtered by, so that only the requested page is read completely. */
 class LibraryTitle(
     val id: MetadataId,
@@ -41,11 +38,17 @@ class LibraryTitle(
     val rating: Int?,
     val contentRating: String?,
     val userRating: Int?,
+    /** Only of albums. */
+    artist: String? = null,
 ) {
-    val sortTitle: String = title.toSortTitle()
+    val sortTitle: String = title.toSortText()
+    val sortArtist: String? = artist?.toSortText()
 
     val decade: Int? = releasedAt?.run { toLocalDateTime(TimeZone.UTC).year / 10 * 10 }
 }
+
+/** SQLite only ignores the case of ASCII letters and puts accented ones after Z. */
+internal fun String.toSortText(): String = Normalizer.normalize(trim(), Normalizer.Form.NFD).replace(ACCENTS, "").lowercase()
 
 /** Titles without the wanted value come last in both directions, equal ones are sorted by title. */
 internal fun LibraryQuery.comparator(): Comparator<LibraryTitle> {
@@ -57,8 +60,12 @@ internal fun LibraryQuery.comparator(): Comparator<LibraryTitle> {
         LibrarySort.RATING -> by { title -> title.rating?.takeIf { it > 0 } }.then(byTitle)
         LibrarySort.RUNTIME -> by { title -> title.runtime?.takeIf(Duration::isPositive) }.then(byTitle)
         LibrarySort.MY_RATING -> by(LibraryTitle::userRating).then(byTitle)
+        LibrarySort.ARTIST -> byArtist().then(compareBy(LibraryTitle::releasedAt)).then(byTitle)
     }
 }
+
+private fun LibraryQuery.byArtist(): Comparator<LibraryTitle> =
+    compareBy(nullsLast(if (descending == true) reverseOrder() else naturalOrder()), LibraryTitle::sortArtist)
 
 private fun <T : Comparable<T>> LibraryQuery.by(value: (LibraryTitle) -> T?): Comparator<LibraryTitle> =
     compareBy(nullsLast(if (descending == false) naturalOrder() else reverseOrder()), value)

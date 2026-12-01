@@ -203,9 +203,15 @@ class PlaylistDao(
                 .singleOrNull()
             val titles = when (type) {
                 null -> return@transactionCoroutine null
+
                 MediaType.TV_SHOW -> METADATA.ROOT_ID.eq(metadataId).and(METADATA.isRegularEpisode())
+
                 MediaType.TV_SEASON -> METADATA.PARENT_ID.eq(metadataId).and(METADATA.MEDIA_TYPE.eq(MediaType.TV_EPISODE))
+
                 MediaType.MOVIE, MediaType.TV_EPISODE -> null
+
+                // Players of videos can't continue with them.
+                MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> return@transactionCoroutine null
             }
             val ids = if (titles == null) {
                 listOf(metadataId)

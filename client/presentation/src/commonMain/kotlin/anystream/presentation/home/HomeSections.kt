@@ -48,9 +48,10 @@ internal fun HomeResponse.toSections(
             cards = recentlyAdded.tvShows.map { cards.show(it) },
             library = library(MediaKind.TV),
         ),
+        HomeSection("Recently Added Music", cards = emptyList(), library = library(MediaKind.MUSIC), albums = recentAlbums),
         HomeSection("Popular Movies", popular.movies.map { (movie, link) -> cards.movie(movie, link?.id) }),
         HomeSection("Popular TV", popular.tvShows.map { cards.show(it) }),
-    ).filter { it.cards.isNotEmpty() }
+    ).filter { it.cards.isNotEmpty() || it.albums.isNotEmpty() }
 }
 
 /** What was started and the next episodes of shows, what was watched last comes first. */
@@ -92,5 +93,6 @@ internal fun HomeResponse.without(
         nextUp = nextUp.filterNot { it.show.id in ids || it.upNext.episode.isPartOf(ids) },
         userStates = userStates,
         watchlist = watchlist.filterNot { it.metadataId in unlistedIds },
+        recentAlbums = recentAlbums,
     )
 }

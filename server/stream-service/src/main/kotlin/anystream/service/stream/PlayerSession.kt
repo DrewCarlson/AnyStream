@@ -68,6 +68,8 @@ class PlayerSession internal constructor(
     internal val recording: PlaybackRecording,
     /** Only for [PlaybackMethod.DIRECT]. */
     val original: OriginalFile? = null,
+    /** Whether positions, what was played to its end and the history are stored. Not for music. */
+    internal val isRemembered: Boolean = true,
 ) {
     /** Ends with the session, parent of everything that only exists for it. */
     val job: Job = SupervisorJob()
@@ -122,7 +124,7 @@ internal data class WatchedChange(
 internal class MediaFile(
     val path: Path,
     val info: MediaInfo,
-    /** The movie or show it belongs to. */
+    /** The movie, show or album it belongs to. */
     val titleId: MetadataId,
     val detectedMarkers: List<MediaMarker>,
     /** A trailer or the like, nothing is stored about watching it. */

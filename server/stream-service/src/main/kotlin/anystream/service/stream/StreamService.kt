@@ -105,7 +105,8 @@ class StreamService(
     internal var subtitlesStartTimeout = SUBTITLES_START_TIMEOUT
 
     suspend fun getPlaybackSessions(): PlaybackSessions {
-        val activeSessions = activeSessions().sortedBy { it.id.value }.map { session ->
+        val players = activeSessions().sortedBy { it.id.value }
+        val activeSessions = players.map { session ->
             PlaybackSession(
                 id = session.id,
                 state = session.state,
@@ -115,7 +116,8 @@ class StreamService(
             )
         }
         val users = queries.fetchUsersByIds(activeSessions.map { it.state.userId }.distinct())
-        val mediaIds = activeSessions.map { it.state.metadataId }.distinct()
+        // There is no model for music that all clients know.
+        val mediaIds = players.filter(PlayerSession::isRemembered).map { it.state.metadataId }.distinct()
         val mediaLookups = mediaIds.associateWith { id ->
             queries.fetchMovieById(id)?.run(::MovieResponse)
                 ?: queries.fetchEpisodeById(id)?.let { (episode, show) ->
@@ -186,6 +188,7 @@ class StreamService(
         if (file == null || metadataId == null) throw StreamStartException("The media is not available")
 
         val titleId = mediaLink.rootMetadataId ?: metadataId
+        val isRemembered = mediaLink.mediaKind != MediaKind.MUSIC
         val wishes = TrackWishes(
             mediaLinkId = mediaLinkId,
             choice = request.tracks ?: TrackChoice(),
@@ -240,10 +243,16 @@ class StreamService(
             if (!hasFreeStream(limits, previousSessions)) throw StreamStartException(limits.streamsMessage)
             // Every session of a user and file has the same state id, so only one row is stored.
             val replaced = previousSessions.firstOrNull { it.state.mediaLinkId == mediaLinkId }
-            val stored = replaced?.state
-                ?: queries.fetchPlaybackState(mediaLinkId, userId)
-                ?: findActiveState(mediaLinkId, userId)
-            val latest = if (replaced == null && !isExtra) queries.fetchLatestPosition(mediaLinkId, userId, info.runtime) else null
+            val stored = when {
+                replaced != null -> replaced.state
+                isRemembered -> queries.fetchPlaybackState(mediaLinkId, userId) ?: findActiveState(mediaLinkId, userId)
+                else -> null
+            }
+            val latest = if (replaced == null && isRemembered && !isExtra) {
+                queries.fetchLatestPosition(mediaLinkId, userId, info.runtime)
+            } else {
+                null
+            }
             // The file can have been matched to another title since.
             val own = stored?.copy(metadataId = metadataId)
                 ?: PlaybackState(
@@ -287,6 +296,7 @@ class StreamService(
                     inUse = (activeSessions() - previousSessions.toSet()).map(PlayerSession::recording),
                 ),
                 original = original,
+                isRemembered = isRemembered,
             ).also {
                 it.watchedChange = replaced?.watchedChange
                 // Together with the start of the new one, so that they never count as two streams.
@@ -530,7 +540,8 @@ class StreamService(
         val access = queries.fetchAccess(userId, permissions)
         entries.filter { it.isValid }.sortedBy(PlaybackProgress::updatedAt).forEach { progress ->
             stateLock.withLock {
-                val metadataId = queries.fetchMediaLink(progress.mediaLinkId, access)?.metadataId ?: return@withLock
+                val mediaLink = queries.fetchMediaLink(progress.mediaLinkId, access)?.takeIf { it.mediaKind != MediaKind.MUSIC }
+                val metadataId = mediaLink?.metadataId ?: return@withLock
                 if (recorder.isKnown(userId, progress)) return@withLock
                 // Nothing can have been played in the future.
                 val updatedAt = minOf(progress.updatedAt + clockOffset, Clock.System.now())
@@ -572,7 +583,7 @@ class StreamService(
             // Players repeat their position when they are closed, that is no new activity.
             if (!isSessionActive(session) || position == session.state.position) return
             session.state = session.state.copy(position = position, updatedAt = Clock.System.now())
-            if (session.mediaFile.isExtra) return
+            if (!session.isRemembered || session.mediaFile.isExtra) return
             if (!isForgotten(session)) storePosition(session.state, position)
             recorder.update(session.recording, session.state)
         }
@@ -688,7 +699,7 @@ class StreamService(
     }
 
     private suspend fun completeIfWatched(session: PlayerSession) {
-        if (!session.isComplete || session.mediaFile.isExtra) return
+        if (!session.isRemembered || !session.isComplete || session.mediaFile.isExtra) return
         stateLock.withLock {
             if (session.watchedChange?.isAtEnd != true) session.state.withCurrentTitle()?.let { queries.completePlayback(it) }
         }

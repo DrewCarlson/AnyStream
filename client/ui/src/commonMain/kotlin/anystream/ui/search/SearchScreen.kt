@@ -83,9 +83,12 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Person
 import anystream.models.TagId
+import anystream.models.api.MusicResults
+import anystream.models.api.MusicTrack
 import anystream.presentation.collection.sizeLabel
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.description
+import anystream.presentation.music.albumCountLabel
 import anystream.presentation.search.SearchScreenModel
 import anystream.ui.collection.CollectionPosters
 import anystream.ui.components.MediaImage
@@ -113,6 +116,9 @@ internal fun SearchScreen(
     scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
     onCollectionClick: (collectionId: CollectionId) -> Unit = {},
+    onAlbumClick: (metadataId: MetadataId) -> Unit = {},
+    onArtistClick: (metadataId: MetadataId) -> Unit = {},
+    onPlayTrackClick: (MusicTrack) -> Unit = {},
 ) {
     var menuCard by remember { mutableStateOf<MediaCardModel?>(null) }
     val focusManager = LocalFocusManager.current
@@ -152,7 +158,7 @@ internal fun SearchScreen(
 
         when (val state = model.state) {
             SearchScreenModel.State.Idle -> {
-                StatusScreen(message = "Find movies, shows, episodes and people in your library.")
+                StatusScreen(message = "Find movies, shows, episodes, music and people in your library.")
             }
 
             SearchScreenModel.State.Loading -> {
@@ -168,6 +174,9 @@ internal fun SearchScreen(
                         onMenuClick = { menuCard = it },
                         onPersonClick = onPersonClick,
                         onCollectionClick = onCollectionClick,
+                        onAlbumClick = onAlbumClick,
+                        onArtistClick = onArtistClick,
+                        onPlayTrackClick = onPlayTrackClick,
                         scrollToTopRequests = scrollToTopRequests,
                     )
                     MessageBar(
@@ -263,13 +272,17 @@ private fun SearchResults(
     onMenuClick: (MediaCardModel) -> Unit,
     onPersonClick: (personId: TagId) -> Unit,
     onCollectionClick: (collectionId: CollectionId) -> Unit,
+    onAlbumClick: (metadataId: MetadataId) -> Unit,
+    onArtistClick: (metadataId: MetadataId) -> Unit,
+    onPlayTrackClick: (MusicTrack) -> Unit,
     scrollToTopRequests: Flow<Unit>,
 ) {
     // Without the key, new results above the visible ones stay out of sight.
     val people = state.results.people
     val titles = state.sections.flatMap { section -> section.cards.map(MediaCardModel::metadataId) }
     val collections = state.results.collections
-    val gridState = key(titles, people, collections) { rememberLazyGridState() }
+    val music = state.results.music
+    val gridState = key(titles, people, collections, music) { rememberLazyGridState() }
     LaunchedEffect(gridState, scrollToTopRequests) {
         scrollToTopRequests.collect { launch { gridState.animateScrollToItem(0) } }
     }
@@ -298,6 +311,7 @@ private fun SearchResults(
                 CollectionResult(collection, onClick = { onCollectionClick(collection.id) })
             }
         }
+        musicResults(music, onAlbumClick, onArtistClick, onPlayTrackClick)
         if (people.isNotEmpty()) {
             sectionTitle("People")
             items(people, key = { it.id.value }) { person ->
@@ -316,6 +330,69 @@ private fun LazyGridScope.sectionTitle(title: String) {
                 .padding(horizontal = 8.dp, vertical = 8.dp)
                 .semantics { heading() },
         )
+    }
+}
+
+private fun LazyGridScope.musicResults(
+    music: MusicResults,
+    onAlbumClick: (metadataId: MetadataId) -> Unit,
+    onArtistClick: (metadataId: MetadataId) -> Unit,
+    onPlayTrackClick: (MusicTrack) -> Unit,
+) {
+    if (music.artists.isNotEmpty()) {
+        sectionTitle("Artists")
+        items(music.artists, key = { it.id.value }) {
+            MusicRow(it.name, albumCountLabel(it.albumCount), it.coverId, "Open artist") { onArtistClick(it.id) }
+        }
+    }
+    if (music.albums.isNotEmpty()) {
+        sectionTitle("Albums")
+        items(music.albums, key = { it.id.value }) {
+            MusicRow(it.title, listOfNotNull(it.artist, it.year).joinToString(" · "), it.coverId, "Open album") { onAlbumClick(it.id) }
+        }
+    }
+    if (music.tracks.isNotEmpty()) {
+        sectionTitle("Tracks")
+        items(music.tracks, key = { it.id.value }) {
+            MusicRow(it.title, "${it.artist} · ${it.album}", it.coverId, "Play") { onPlayTrackClick(it) }
+        }
+    }
+}
+
+@Composable
+private fun MusicRow(
+    title: String,
+    subtitle: String,
+    coverId: MetadataId?,
+    clickLabel: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .keepsFocus()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClickLabel = clickLabel, role = Role.Button, onClick = onClick)
+            .padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val imageProvider = LocalImageProvider.current
+        MediaImage(
+            urls = remember(coverId) { listOfNotNull(coverId?.let { imageProvider.url("poster", it, 300) }) },
+            title = "",
+            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = SecondaryLabelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

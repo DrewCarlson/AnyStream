@@ -66,7 +66,7 @@ import kotlin.time.Instant
 
 internal val PLAYABLE_DESCRIPTORS = Descriptor.entries.filter { it.isMediaFileLink() }
 
-/** Movies and episodes with a file to play that the user can see. */
+/** Movies, episodes and tracks with a file to play that the user can see. */
 internal fun playableIds(access: ContentAccess): Select<Record1<MetadataId?>> =
     select(MEDIA_LINK.METADATA_ID)
         .from(MEDIA_LINK)
@@ -79,7 +79,7 @@ internal fun playableIds(access: ContentAccess): Select<Record1<MetadataId?>> =
                 .where(isPresent(), access.allowsFile()),
         )
 
-/** Movies and shows with a file to play that the user can see, in [libraryId] or in any library. */
+/** Movies, shows and albums with a file to play that the user can see, in [libraryId] or in any library. */
 internal fun playableTitleIds(
     access: ContentAccess,
     libraryId: LibraryId? = null,
@@ -305,14 +305,16 @@ class MetadataDao(
                 METADATA.TMDB_RATING,
                 METADATA.CONTENT_RATING,
                 USER_RATING.RATING,
+                METADATA.ORIGINAL_TITLE,
             ).from(METADATA)
             .leftJoin(USER_RATING)
             .on(USER_RATING.METADATA_ID.eq(METADATA.ID), USER_RATING.USER_ID.eq(userId))
             .where(METADATA.MEDIA_TYPE.eq(type), isVisible, matches(type, libraryId, access, query, userId))
             .fetchAsync()
             .await()
-            .map { (id, title, releasedAt, addedAt, runtime, rating, contentRating, userRating) ->
-                LibraryTitle(id!!, title.orEmpty(), releasedAt, addedAt!!, runtime, rating, contentRating, userRating)
+            .map { (id, title, releasedAt, addedAt, runtime, rating, contentRating, userRating, originalTitle) ->
+                val artist = originalTitle.takeIf { type == MediaType.MUSIC_ALBUM }
+                LibraryTitle(id!!, title.orEmpty(), releasedAt, addedAt!!, runtime, rating, contentRating, userRating, artist)
             }.sortedWith(query.comparator())
     }
 
@@ -390,7 +392,7 @@ class MetadataDao(
             minRatings = MIN_RATINGS.filter { rating -> titles.any { it.rating != null && it.rating >= rating } },
             resolutions = db.findResolutions(libraryId, access),
             addedWithin = ADDED_WITHIN.filter { days -> titles.any { it.addedAt >= now - days.days } },
-            hasCollections = true,
+            hasCollections = type != MediaType.MUSIC_ALBUM,
         )
     }
 

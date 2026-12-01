@@ -31,6 +31,9 @@ enum class LibrarySort {
 
     /** What the user thinks, see [LibraryFilters.hasCollections]. */
     MY_RATING,
+
+    /** Only for albums. */
+    ARTIST,
 }
 
 /**

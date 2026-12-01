@@ -25,6 +25,7 @@ import anystream.models.ClientCapabilities
 import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.DynamicRange
+import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
@@ -211,6 +212,7 @@ class StreamServiceTest :
 
         var currentTitle = savedState.metadataId
         var extra: String? = null
+        var currentKind = MediaKind.MOVIE
 
         fun createMediaLink(path: String) =
             mockk<MediaLink> {
@@ -219,6 +221,7 @@ class StreamServiceTest :
                 every { metadataId } answers { currentTitle.takeIf { extra == null } }
                 every { rootMetadataId } answers { currentTitle.takeIf { extra != null } }
                 every { extraType } answers { extra }
+                every { mediaKind } answers { currentKind }
             }
 
         val queries = FakeQueries(createMediaLink("/movie.mkv"))
@@ -236,6 +239,7 @@ class StreamServiceTest :
             currentTitle = savedState.metadataId
             extra = null
             queries.latestPosition = null
+            currentKind = MediaKind.MOVIE
             queries.additionalEpisodes = emptyList()
             queries.access = ContentAccess.All
             queries.limits = UserStreamLimits()
@@ -676,6 +680,28 @@ class StreamServiceTest :
             service.changeWatched(userId, listOf(MetadataId("other")), isWatched = true) {}
             service.updatePosition(session, 30.minutes)
             rows.single().position shouldBe 30.minutes
+            service.stopAll()
+        }
+
+        test("nothing is stored about music, but another stream for the same player continues") {
+            rows.clear()
+            currentKind = MediaKind.MUSIC
+            val service = serviceFor()
+            val session = service.start()
+            service.updatePosition(session, 30.minutes)
+            session.state.position shouldBe 30.minutes
+            service.getPlaybackSessions().run {
+                sessions.map { it.id } shouldBe listOf(session.id)
+                mediaLookups.keys.shouldBeEmpty()
+            }
+            service.start().state.position shouldBe Duration.ZERO
+            service.start(PlaybackRequest(replaces = session.token)).state.position shouldBe 30.minutes
+
+            val finished = service.start()
+            service.updatePosition(finished, 99.minutes)
+            service.closeSession(finished)
+            rows.shouldBeEmpty()
+            queries.completed.shouldBeEmpty()
             service.stopAll()
         }
 

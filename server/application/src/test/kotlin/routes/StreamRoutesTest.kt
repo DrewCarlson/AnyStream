@@ -24,6 +24,7 @@ import anystream.json
 import anystream.models.AudioFormat
 import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
+import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
@@ -195,6 +196,7 @@ class StreamRoutesTest :
                 every { filePath } returns "/movie.mkv"
                 every { metadataId } returns MetadataId("movie")
                 every { rootMetadataId } returns null
+                every { mediaKind } returns MediaKind.MOVIE
                 every { extraType } returns null
             }
             val queries = mockk<StreamServiceQueries>(relaxed = true) {

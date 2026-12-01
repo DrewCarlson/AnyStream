@@ -18,6 +18,7 @@
 package anystream.ui.video
 
 import anystream.client.AnyStreamClient
+import anystream.client.LeaveAction
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.ui.util.findSupportedLeaveActions
@@ -48,8 +49,10 @@ import kotlin.time.Duration.Companion.seconds
 /** How long the position may advance without picture or sound. */
 private val CONFIRMATION_TIMEOUT = 5.seconds
 
+/** @param isMusic then there is no screen for it, so it always continues without one. */
 class AvPlayerHandle(
     client: AnyStreamClient,
+    internal val isMusic: Boolean = false,
 ) : BasePlayerHandle(client, Dispatchers.Main) {
     val player = AVPlayer().apply {
         // Play the default tracks, not those in the language of the device.
@@ -63,7 +66,11 @@ class AvPlayerHandle(
     override val isInBackground = MutableStateFlow(false)
 
     /** The settings can't be opened while the player exists. */
-    internal val leaveAction = client.playbackPreferences.findLeaveAction(findSupportedLeaveActions())
+    internal val leaveAction = if (isMusic) {
+        LeaveAction.SOUND
+    } else {
+        client.playbackPreferences.findLeaveAction(findSupportedLeaveActions())
+    }
 
     private val system = AvPlayerSystem(this, scope, client.images::headersFor)
 

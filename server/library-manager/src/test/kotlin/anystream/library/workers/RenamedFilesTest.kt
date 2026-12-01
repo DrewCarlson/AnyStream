@@ -42,7 +42,6 @@ import anystream.library.jobs.testNewJobRow
 import anystream.library.observability.testMediaChangeNotifier
 import anystream.library.policy.PolicyResolver
 import anystream.library.policy.SqliteCommandPolicyDao
-import anystream.library.watcher.FileSystemWatcher
 import anystream.media.scanner.MediaFileScanner
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.DatabaseSettingsLookup
@@ -137,6 +136,7 @@ class RenamedFilesTest :
                 fs = fs,
                 lifecycle = LifecyclePublisher(),
                 scanner = scanner,
+                music = mockk(),
             )
         })
 
@@ -148,8 +148,9 @@ class RenamedFilesTest :
                 queue,
                 LifecyclePublisher(),
                 fs,
-                mockk<FileSystemWatcher>(relaxed = true),
+                mockk(relaxed = true),
                 testLocalArtwork(db, fs),
+                mockk(),
             )
         })
 

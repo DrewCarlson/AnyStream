@@ -330,4 +330,4 @@ class CollectionDao(
     ) = if (libraryId == null) inline(true) else field(hasTitleFile(access, libraryId))
 }
 
-internal fun List<MediaCollection>.sortedByName(): List<MediaCollection> = sortedWith(compareBy({ it.name.toSortTitle() }, { it.id.value }))
+internal fun List<MediaCollection>.sortedByName(): List<MediaCollection> = sortedWith(compareBy({ it.name.toSortText() }, { it.id.value }))

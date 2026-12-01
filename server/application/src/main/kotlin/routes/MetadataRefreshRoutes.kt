@@ -92,10 +92,27 @@ class MetadataRefreshRoutes(
             return null
         }
         return when (record.mediaType) {
-            MediaType.MOVIE -> MetadataTarget.Movie(record.id)
-            MediaType.TV_SHOW -> MetadataTarget.Show(record.id)
-            MediaType.TV_SEASON -> MetadataTarget.Season(record.id)
-            MediaType.TV_EPISODE -> MetadataTarget.Episode(record.id)
+            MediaType.MOVIE -> {
+                MetadataTarget.Movie(record.id)
+            }
+
+            MediaType.TV_SHOW -> {
+                MetadataTarget.Show(record.id)
+            }
+
+            MediaType.TV_SEASON -> {
+                MetadataTarget.Season(record.id)
+            }
+
+            MediaType.TV_EPISODE -> {
+                MetadataTarget.Episode(record.id)
+            }
+
+            // It comes from the files.
+            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> {
+                call.respond(UnprocessableEntity)
+                null
+            }
         }
     }
 }

@@ -91,10 +91,15 @@ class MetadataDbQueries(
     ): MediaLookupResponse? {
         return when (metadataDao.findType(metadataId, access)) {
             MediaType.MOVIE -> findMovieById(metadataId, access, includeLinks, includePlaybackStateForUser)
+
             MediaType.TV_SHOW -> findShowById(metadataId, access, includeLinks, includePlaybackStateForUser)
+
             MediaType.TV_EPISODE -> findEpisodeById(metadataId, access, includeLinks, includePlaybackStateForUser, fileId)
+
             MediaType.TV_SEASON -> findSeasonById(metadataId, access, includeLinks, includePlaybackStateForUser)
-            null -> null
+
+            // Only known by the models for music, see MusicDao.
+            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, null -> null
         }
     }
 

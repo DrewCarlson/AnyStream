@@ -18,6 +18,7 @@
 package anystream.service.stream
 
 import anystream.db.TitleTracks
+import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -116,6 +117,7 @@ class SubtitleTimingTest :
                     every { filePath } returns "$file"
                     every { metadataId } returns MetadataId("movie")
                     every { rootMetadataId } returns null
+                    every { mediaKind } returns MediaKind.MOVIE
                     every { extraType } returns null
                 }
                 coEvery { fetchRelatedFiles(any(), any()) } returns emptyList()

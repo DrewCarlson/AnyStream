@@ -60,6 +60,7 @@ internal fun vlcjCapabilities(): ClientCapabilities {
             PlayableFormat(setOf("mkv", "webm", "avi"), video, audio + AudioFormat("truehd")),
             // VLC finds no TrueHD track in mp4 files and would play them without sound.
             PlayableFormat(setOf("mp4", "mov"), video, audio),
+            PlayableFormat(setOf("mp3", "flac", "ogg", "wav", "aiff"), audio = audio),
         ),
         hls = listOf(
             PlayableFormat(

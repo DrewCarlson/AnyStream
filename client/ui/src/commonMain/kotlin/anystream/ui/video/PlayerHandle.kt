@@ -116,7 +116,11 @@ interface PlayerHandle {
 
     fun setNowPlaying(nowPlaying: NowPlaying?)
 
-    fun loadMediaLink(mediaLinkId: MediaLinkId)
+    /** @param startAt where to start instead of the last position. */
+    fun loadMediaLink(
+        mediaLinkId: MediaLinkId,
+        startAt: Duration? = null,
+    )
 
     /** Load the current media again, continuing from the last position. */
     fun retry()

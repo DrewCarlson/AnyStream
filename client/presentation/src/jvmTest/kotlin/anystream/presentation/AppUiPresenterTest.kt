@@ -62,6 +62,9 @@ import anystream.presentation.home.HomeScreenPresenter
 import anystream.presentation.library.LibraryScreenPresenter
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.MediaScreenPresenter
+import anystream.presentation.music.AlbumScreenPresenter
+import anystream.presentation.music.ArtistScreenPresenter
+import anystream.presentation.music.MusicLibraryScreenPresenter
 import anystream.presentation.pairing.PairingScannerScreenPresenter
 import anystream.presentation.person.PersonScreenModel
 import anystream.presentation.person.PersonScreenPresenter
@@ -448,6 +451,8 @@ internal fun appUiPresenter(
         collectionScreenPresenter = CollectionScreenPresenter(client),
         collectionsScreenPresenter = CollectionsScreenPresenter(client),
         downloadsScreenPresenter = DownloadsScreenPresenter(),
+        albumScreenPresenter = AlbumScreenPresenter(client),
+        artistScreenPresenter = ArtistScreenPresenter(client),
         historyScreenPresenter = HistoryScreenPresenter(client),
         homeScreenPresenter = HomeScreenPresenter(client),
         libraryScreenPresenter = LibraryScreenPresenter(client),
@@ -458,6 +463,7 @@ internal fun appUiPresenter(
             oidcLauncher = NoOidcLauncher,
         ),
         mediaScreenPresenter = MediaScreenPresenter(client),
+        musicLibraryScreenPresenter = MusicLibraryScreenPresenter(client),
         pairingScannerScreenPresenter = PairingScannerScreenPresenter(client),
         personScreenPresenter = PersonScreenPresenter(client),
         playbackSettingsScreenPresenter = PlaybackSettingsScreenPresenter(client),

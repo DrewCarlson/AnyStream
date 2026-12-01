@@ -139,7 +139,7 @@ class Media3CapabilitiesTest {
     @Test
     fun `reports the most channels of every audio codec`() {
         val channels = mapOf(MimeTypes.AUDIO_AAC to 8, MimeTypes.AUDIO_E_AC3 to 6, MimeTypes.AUDIO_MPEG to 2)
-        val audio = detect(channels) { true }.direct.single().audio
+        val audio = detect(channels) { true }.direct.single { "mkv" in it.containers }.audio
 
         assertEquals(
             listOf(AudioFormat("aac", 8), AudioFormat("mp3", 2), AudioFormat("eac3", 6), AudioFormat("pcm", 8)),
@@ -148,7 +148,7 @@ class Media3CapabilitiesTest {
     }
 
     private val ClientCapabilities.video: List<VideoFormat>
-        get() = direct.single().video
+        get() = direct.single { "mkv" in it.containers }.video
 
     private val VideoQuery.h264Level: Int
         get() = codecs!!.takeLast(2).toInt(16)

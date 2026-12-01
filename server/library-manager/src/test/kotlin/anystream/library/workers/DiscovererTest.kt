@@ -106,7 +106,8 @@ class DiscovererTest :
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
-                val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs, watcher, testLocalArtwork(db, fs))
+                val discoverer =
+                    Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs, watcher, testLocalArtwork(db, fs), mockk())
 
                 val rootJobId = queue.submit(
                     testNewJobRow(
@@ -157,7 +158,8 @@ class DiscovererTest :
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
-                val discoverer = Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs, watcher, testLocalArtwork(db, fs))
+                val discoverer =
+                    Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs, watcher, testLocalArtwork(db, fs), mockk())
 
                 val jobId = queue.submit(
                     testNewJobRow(
@@ -204,6 +206,7 @@ class DiscovererTest :
                 fs,
                 watcher,
                 testLocalArtwork(db, fs),
+                mockk(),
             ).run(claimed)
         }
 
@@ -378,8 +381,17 @@ class DiscovererTest :
                 val files = listOf("A", "BB", "CCC").map { root.resolve("$it.mkv").apply { writeText(it) } }
                 val scanner = MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, testMediaChangeNotifier())
                 val queue = mockk<JobQueue>(relaxed = true)
-                val discoverer =
-                    Discoverer(scanner, libraryDao, mediaLinkDao, queue, LifecyclePublisher(), fs, watcher, testLocalArtwork(db, fs))
+                val discoverer = Discoverer(
+                    scanner,
+                    libraryDao,
+                    mediaLinkDao,
+                    queue,
+                    LifecyclePublisher(),
+                    fs,
+                    watcher,
+                    testLocalArtwork(db, fs),
+                    mockk(),
+                )
                 val job = ClaimedJob(
                     mockk(relaxed = true) {
                         every { targetKind } returns TargetKind.DIRECTORY

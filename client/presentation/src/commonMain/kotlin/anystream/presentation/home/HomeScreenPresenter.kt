@@ -167,6 +167,7 @@ class HomeScreenPresenter(
             watchlist.isEmpty() &&
             recentlyAdded.movies.isEmpty() &&
             recentlyAdded.tvShows.isEmpty() &&
+            recentAlbums.isEmpty() &&
             popular.movies.isEmpty() &&
             popular.tvShows.isEmpty()
 }

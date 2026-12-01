@@ -21,9 +21,11 @@ import anystream.data.CollectionQueries
 import anystream.data.UserMediaStateQueries
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
+import anystream.db.MusicDao
 import anystream.db.SearchableContentDao
 import anystream.di.ServerScope
 import anystream.models.*
+import anystream.models.api.MusicResults
 import anystream.models.api.SearchResponse
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -37,6 +39,7 @@ class SearchService(
     private val mediaLinkDao: MediaLinkDao,
     private val userMediaStateQueries: UserMediaStateQueries,
     private val collectionQueries: CollectionQueries,
+    private val musicDao: MusicDao,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -100,6 +103,17 @@ class SearchService(
                 collections = userId
                     ?.let { collectionQueries.search(words.filter(String::isNotEmpty), it, access, limit) }
                     .orEmpty(),
+                music = MusicResults(
+                    artists = musicDao.findArtistsById(
+                        searchableContentDao.search(query, MediaType.MUSIC_ARTIST, limit, access),
+                        access,
+                    ),
+                    albums = musicDao.findAlbumsById(searchableContentDao.search(query, MediaType.MUSIC_ALBUM, limit, access)),
+                    tracks = musicDao.findTracksById(
+                        searchableContentDao.search(query, MediaType.MUSIC_TRACK, limit, access),
+                        access,
+                    ),
+                ),
             )
         } catch (e: Throwable) {
             logger.error("Search query failed", e)

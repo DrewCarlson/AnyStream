@@ -40,6 +40,9 @@ import anystream.models.TagId
 import anystream.models.UserListId
 import anystream.models.api.Notification
 import anystream.models.api.OperationStateView
+import anystream.music.LocalMusicPlayer
+import anystream.music.MusicBar
+import anystream.music.MusicPlayer
 import anystream.presentation.app.AppProps
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
@@ -47,6 +50,8 @@ import anystream.presentation.collection.CollectionScreenModel
 import anystream.presentation.collection.CollectionsScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.music.AlbumScreenModel
+import anystream.presentation.music.ArtistScreenModel
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.routing.Routes
@@ -196,12 +201,14 @@ fun webApp(
         val toaster = remember { Toaster() }
         val imageVersions = remember { MediaImageVersions() }
         imageVersions.Bind(appGraph.client)
+        val musicPlayer = remember { MusicPlayer(appGraph.client) }
         ManageNotificationsClient(appGraph.client)
         ShareSessionWithImages(appGraph.client)
         StartOverForOtherUsers(appGraph.client, startOver)
         CompositionLocalProvider(
             LocalAnyStreamClient provides appGraph.client,
             LocalMediaImageVersions provides imageVersions,
+            LocalMusicPlayer provides musicPlayer,
         ) {
             ToasterContainer(toaster) {
                 RunResultToasts(appGraph.client)
@@ -292,6 +299,16 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                 string { id -> currentRoute = Routes.Playlist(UserListId(id)) }
                 noMatch { currentRoute = Routes.Playlists }
             }
+            route("album") {
+                isWebExclusiveRoute = false
+                string { id -> currentRoute = Routes.Album(MetadataId(id)) }
+                noMatch { redirect("/home") }
+            }
+            route("artist") {
+                isWebExclusiveRoute = false
+                string { id -> currentRoute = Routes.Artist(MetadataId(id)) }
+                noMatch { redirect("/home") }
+            }
             route("person") {
                 string { id ->
                     isWebExclusiveRoute = true
@@ -340,6 +357,14 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                         CollectionScreen(screenModel)
                     }
 
+                    is AlbumScreenModel -> {
+                        AlbumScreen(screenModel)
+                    }
+
+                    is ArtistScreenModel -> {
+                        ArtistScreen(screenModel)
+                    }
+
                     is PlaylistsScreenModel -> {
                         PlaylistsScreen(screenModel)
                     }
@@ -354,6 +379,7 @@ private fun ContentContainer(appGraph: JsAppGraph) {
         }
         val metadataId by playerMediaLinkId.collectAsState()
         metadataId?.let { PlayerScreen(it) }
+        MusicBar(LocalMusicPlayer.current)
     }
 }
 

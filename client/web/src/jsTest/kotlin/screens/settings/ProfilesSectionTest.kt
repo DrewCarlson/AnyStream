@@ -187,6 +187,7 @@ class ProfilesSectionTest {
                     .orEmpty(),
                 "16",
             )
+            assertContains(root.querySelector("dialog")?.textContent.orEmpty(), "Music has no ratings")
             root.all("dialog label").first { it.textContent == "Show titles without a known rating" }.click()
             press("Save")
             waitUntil { root.all("dialog").isEmpty() }

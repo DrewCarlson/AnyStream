@@ -87,8 +87,12 @@ internal class StubPlayerHandle(
         this.nowPlaying = nowPlaying
     }
 
-    override fun loadMediaLink(mediaLinkId: MediaLinkId) {
+    override fun loadMediaLink(
+        mediaLinkId: MediaLinkId,
+        startAt: Duration?,
+    ) {
         calls += "load ${mediaLinkId.value}"
+        startAt?.let(::seekTo)
         stateFlow.value = PlayerHandle.State.READY
         playWhenReadyFlow.value = true
         mediaLinkIdFlow.value = mediaLinkId

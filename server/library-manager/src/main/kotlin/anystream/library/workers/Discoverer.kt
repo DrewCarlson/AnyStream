@@ -38,11 +38,13 @@ import anystream.models.Directory
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
+import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaLinkType
 import anystream.models.Stage
 import anystream.models.api.MediaScanResult
+import anystream.music.MusicLibrary
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -74,6 +76,7 @@ class Discoverer(
     private val fs: FileSystem,
     private val watcher: FileSystemWatcher,
     private val localArtwork: LocalArtwork,
+    private val music: MusicLibrary,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -258,6 +261,7 @@ class Discoverer(
         linkSupplementaryFiles(current)
         localArtwork.removeMissing(directory.filePath)
         localArtwork.update(current)
+        if (current.any { it.mediaKind == MediaKind.MUSIC }) music.refreshCovers(directory)
         return WorkerOutcome.Success(JobResult.None)
     }
 

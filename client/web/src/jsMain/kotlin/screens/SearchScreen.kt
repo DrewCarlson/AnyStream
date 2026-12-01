@@ -24,7 +24,9 @@ import anystream.components.media.MediaArtwork
 import anystream.components.media.PersonCard
 import anystream.models.ImageType
 import anystream.models.MetadataId
+import anystream.models.api.MusicResults
 import anystream.models.api.SearchResponse
+import anystream.music.LocalMusicPlayer
 import anystream.playerMediaLinkId
 import anystream.state.PlaybackEndEffect
 import anystream.state.rememberWatchStates
@@ -163,6 +165,7 @@ private fun SearchResults(
             response.collections.forEach { collection -> key(collection.id) { CollectionCard(collection) } }
         }
     }
+    MusicResults(response.music, menu)
     if (response.people.isNotEmpty()) {
         SectionLabel("People (${response.people.size})")
         Div({ classes("as-search-people") }) {
@@ -173,8 +176,32 @@ private fun SearchResults(
 }
 
 @Composable
+private fun MusicResults(
+    music: MusicResults,
+    menu: ContextMenuState,
+) {
+    if (music.artists.isNotEmpty()) {
+        SectionLabel("Artists (${music.artists.size})")
+        Div({ classes("as-poster-grid") }) { music.artists.forEach { key(it.id.value) { ArtistCard(it, menu) } } }
+    }
+    if (music.albums.isNotEmpty()) {
+        SectionLabel("Albums (${music.albums.size})")
+        Div({ classes("as-poster-grid") }) { music.albums.forEach { key(it.id.value) { AlbumCard(it, menu) } } }
+    }
+    if (music.tracks.isNotEmpty()) {
+        val player = LocalMusicPlayer.current
+        SectionLabel("Tracks (${music.tracks.size})")
+        Ol({ classes("as-music-tracks") }) {
+            music.tracks.forEach { track ->
+                key(track.id.value) { TrackRow(track, "${track.artist} · ${track.album}") { player.play(listOf(track)) } }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SearchHint() {
-    P({ classes("as-search-hint") }) { Text("Find movies, shows, episodes and people by their name.") }
+    P({ classes("as-search-hint") }) { Text("Find movies, shows, episodes, music and people by their name.") }
 }
 
 @Composable

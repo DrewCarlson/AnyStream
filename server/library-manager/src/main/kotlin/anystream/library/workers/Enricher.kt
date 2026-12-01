@@ -32,6 +32,7 @@ import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.DirectoryId
 import anystream.models.LifecycleState
+import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Stage
@@ -87,7 +88,8 @@ class Enricher(
         val rootMetadataId = video.rootMetadataId ?: video.metadataId
 
         return try {
-            if (rootMetadataId != null) {
+            // Music has no files that belong to a single one, and folders with many.
+            if (rootMetadataId != null && video.mediaKind != MediaKind.MUSIC) {
                 SupplementaryFileLinker.linkDirectory(libraryDao, mediaLinkDao, video.directoryId)
                 localArtwork.update(listOf(video))
             }

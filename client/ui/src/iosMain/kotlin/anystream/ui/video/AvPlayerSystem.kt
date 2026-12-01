@@ -174,10 +174,13 @@ internal class AvPlayerSystem(
         addCommand(commandCenter.togglePlayPauseCommand) {
             if (isPlaying) handle.pause() else play()
         }
-        commandCenter.skipForwardCommand.preferredIntervals = listOf(SKIP_SECONDS)
-        commandCenter.skipBackwardCommand.preferredIntervals = listOf(SKIP_SECONDS)
-        addCommand(commandCenter.skipForwardCommand) { handle.skipForward() }
-        addCommand(commandCenter.skipBackwardCommand) { handle.skipBackward() }
+        // They would replace the buttons for the next and previous track.
+        if (!handle.isMusic) {
+            commandCenter.skipForwardCommand.preferredIntervals = listOf(SKIP_SECONDS)
+            commandCenter.skipBackwardCommand.preferredIntervals = listOf(SKIP_SECONDS)
+            addCommand(commandCenter.skipForwardCommand) { handle.skipForward() }
+            addCommand(commandCenter.skipBackwardCommand) { handle.skipBackward() }
+        }
         addCommand(commandCenter.changePlaybackPositionCommand) { event ->
             if (event is MPChangePlaybackPositionCommandEvent) handle.seekByUser(event.positionTime.seconds)
         }
@@ -230,8 +233,9 @@ internal class AvPlayerSystem(
         val media = nowPlaying.value
         MPNowPlayingInfoCenter.defaultCenter().nowPlayingInfo = media?.let {
             val isAdvancing = handle.playWhenReadyFlow.value && handle.stateFlow.value == PlayerHandle.State.READY
+            val mediaType = if (handle.isMusic) MPNowPlayingInfoMediaTypeAudio else MPNowPlayingInfoMediaTypeVideo
             buildMap {
-                put(MPNowPlayingInfoPropertyMediaType, MPNowPlayingInfoMediaTypeVideo)
+                put(MPNowPlayingInfoPropertyMediaType, mediaType)
                 put(MPMediaItemPropertyTitle, media.title)
                 put(MPNowPlayingInfoPropertyElapsedPlaybackTime, handle.progressFlow.value.toDouble(SECONDS))
                 put(MPNowPlayingInfoPropertyPlaybackRate, if (isAdvancing) handle.speedFlow.value.toDouble() else 0.0)
@@ -251,7 +255,8 @@ internal class AvPlayerSystem(
     /** Has to be called before the player starts, it pauses other apps. */
     fun activateAudio() {
         val session = AVAudioSession.sharedInstance()
-        val isActive = session.setCategory(AVAudioSessionCategoryPlayback, AVAudioSessionModeMoviePlayback, 0uL, null) &&
+        val mode = if (handle.isMusic) AVAudioSessionModeDefault else AVAudioSessionModeMoviePlayback
+        val isActive = session.setCategory(AVAudioSessionCategoryPlayback, mode, 0uL, null) &&
             session.setActive(true, null)
         // Such as during a call
         if (!isActive) println("[player] the sound can't be used")

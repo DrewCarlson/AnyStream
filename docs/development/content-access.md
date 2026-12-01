@@ -25,6 +25,9 @@ profiles.
 Add them to the query, not to its result, otherwise limits, totals and pages are wrong. Answer with `404` for something
 that is hidden, as if it didn't exist.
 
+An album is allowed when `allowsTitle()` is true and it has a file that `allowsFile()` allows, an artist when one of the
+albums is. See `MusicDao`.
+
 **Rules**
 
 - Tables with own content of users, like positions and playlists, keep it while a title is hidden. Filter it when it is

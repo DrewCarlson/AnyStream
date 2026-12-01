@@ -128,6 +128,7 @@ class LibraryRoutes(
                 call.respond(queries.findShows(access, includeLinks, limit, offset, libraryId, query, userId))
             }
 
+            // Music has its own routes.
             else -> {
                 call.respond(NotFound)
             }
@@ -142,6 +143,7 @@ class LibraryRoutes(
         val filters = when (library.mediaKind) {
             MediaKind.MOVIE -> queries.metadataDao.findLibraryFilters(MediaType.MOVIE, libraryId, access)
             MediaKind.TV -> queries.metadataDao.findLibraryFilters(MediaType.TV_SHOW, libraryId, access)
+            MediaKind.MUSIC -> queries.metadataDao.findLibraryFilters(MediaType.MUSIC_ALBUM, libraryId, access)
             else -> LibraryFilters()
         }
         call.respond(filters)
@@ -219,7 +221,7 @@ class LibraryRoutes(
 }
 
 /** Values that can't be read are ignored. */
-private fun Parameters.toLibraryQuery(): LibraryQuery {
+internal fun Parameters.toLibraryQuery(): LibraryQuery {
     fun text(name: String) = get(name)?.ifBlank { null }
     return LibraryQuery(
         sort = LibrarySort.entries.firstOrNull { it.name.equals(text("sort"), ignoreCase = true) } ?: LibrarySort.TITLE,

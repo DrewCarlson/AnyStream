@@ -20,6 +20,7 @@ package anystream.routes
 import anystream.data.MetadataDbQueries
 import anystream.data.UserMediaStateQueries
 import anystream.data.WatchingQueries
+import anystream.db.MusicDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.models.*
@@ -52,6 +53,7 @@ class HomeRoutes(
     private val watchingQueries: WatchingQueries,
     private val userMediaStateQueries: UserMediaStateQueries,
     private val userAccessDao: UserAccessDao,
+    private val musicDao: MusicDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/home") {
@@ -110,6 +112,7 @@ class HomeRoutes(
                 nextUp = watching.nextUp,
                 userStates = userStates,
                 watchlist = watchlist,
+                recentAlbums = musicDao.findRecentAlbums(20, access),
             ),
         )
     }

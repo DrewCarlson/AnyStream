@@ -94,6 +94,37 @@ class TestLibrary(
         return showId
     }
 
+    /** Tracks get ids like `album-1`. The artist is created with the first album. */
+    suspend fun addAlbum(
+        id: String,
+        artist: String = "$id-artist",
+        tracks: Int = 1,
+        directory: Directory? = null,
+        minAge: Int? = null,
+        year: Int? = null,
+    ): MetadataId {
+        val now = Clock.System.now()
+
+        fun create(
+            id: String,
+            type: MediaType,
+        ) = Metadata(MetadataId(id), title = id, createdAt = now, updatedAt = now, mediaKind = MediaKind.MUSIC, mediaType = type)
+        val album = create(id, MediaType.MUSIC_ALBUM).copy(
+            parentId = MetadataId(artist),
+            originalTitle = artist,
+            minAge = minAge,
+            firstAvailableAt = year?.let { Instant.parse("$it-01-01T00:00:00Z") },
+        )
+        if (metadataDao.find(MetadataId(artist)) == null) metadataDao.insertMetadata(create(artist, MediaType.MUSIC_ARTIST))
+        metadataDao.insertMetadata(album)
+        repeat(tracks) { index ->
+            val track = create("$id-${index + 1}", MediaType.MUSIC_TRACK)
+            metadataDao.insertMetadata(track.copy(rootId = album.id, parentId = album.id, index = index + 1, runtime = 3.minutes))
+            addFile(track.id, album.id, Descriptor.AUDIO, directory ?: directory(MediaKind.MUSIC), MediaKind.MUSIC)
+        }
+        return album.id
+    }
+
     private suspend fun directory(kind: MediaKind): Directory =
         directories.getOrPut(kind) {
             libraryDao.insertDirectory(null, libraryDao.insertLibrary(kind).id, "/${kind.name.lowercase()}")
@@ -108,14 +139,14 @@ class TestLibrary(
         return libraryDao.insertDirectory(null, library.id, "/${library.id}")
     }
 
-    /** Only episodes have a [rootId]. */
+    /** Only episodes and tracks have a [rootId]. */
     suspend fun addFile(
         metadataId: MetadataId,
         rootId: MetadataId? = null,
         descriptor: Descriptor = Descriptor.VIDEO,
         directory: Directory? = null,
+        kind: MediaKind = if (rootId == null) MediaKind.MOVIE else MediaKind.TV,
     ): MediaLinkId {
-        val kind = if (rootId == null) MediaKind.MOVIE else MediaKind.TV
         val now = Clock.System.now()
         val id = MediaLinkId(ObjectId.next())
         mediaLinkDao.insertLink(

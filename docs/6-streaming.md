@@ -43,6 +43,11 @@ your phone can use less than your TV. It can also be set in **Settings > Playbac
 A lower quality is always transcoded, which needs more from the server than the original. HDR video that has to be
 converted for a device is delivered in 1080p, unless you choose 4K.
 
+## Music
+
+Music plays unchanged when the device supports the format of the file, such as MP3, FLAC or AAC. Everything else is
+transcoded to AAC, for example WMA, or ALAC in most browsers.
+
 ## Audio and Subtitles
 
 Choose another audio track or subtitles in the options of the player. Your choice is remembered for the movie or the

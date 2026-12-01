@@ -31,6 +31,7 @@ import anystream.library.LibraryCoordinator
 import anystream.library.watcher.FileSystemWatcher
 import anystream.library.workers.WorkerSupervisor
 import anystream.metadata.core.RefreshCommandSink
+import anystream.music.MusicCoverReader
 import anystream.routes.RoutingControllers
 import anystream.service.backup.DatabaseBackups
 import anystream.service.logs.ServerLogs
@@ -141,6 +142,10 @@ interface ServerGraph {
         config: AnyStreamConfig,
         probe: MediaFileProbe,
     ): MarkerDetector = MarkerDetector(config.paths.ffmpeg.resolve("ffmpeg"), probe)
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideMusicCoverReader(config: AnyStreamConfig): MusicCoverReader = MusicCoverReader(config.paths.ffmpeg.resolve("ffmpeg"))
 
     @Named(DATA_PATH)
     @Provides

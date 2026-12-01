@@ -119,6 +119,14 @@ class PlaybackChoiceTest :
             check(info(video, audio, "webm"), PlaybackMethod.HLS_COPY, CONTAINER)
         }
 
+        test("files with only sound") {
+            val music = client.copy(direct = client.direct + PlayableFormat(setOf("mp3", "flac"), audio = listOf(AudioFormat("mp3"), aac)))
+            val mp3 = audio.copy(codec = "mp3", profile = null)
+            check(info(null, mp3, "mp3"), PlaybackMethod.DIRECT, capabilities = music)
+            check(info(null, mp3, "mp3"), PlaybackMethod.HLS_PARTIAL, AUDIO_CODEC, CONTAINER)
+            check(info(null, audio, "aac"), PlaybackMethod.HLS_COPY, CONTAINER, capabilities = music)
+        }
+
         test("each mismatch of the video alone") {
             mapOf(
                 video.copy(codec = "mpeg4") to VIDEO_CODEC,

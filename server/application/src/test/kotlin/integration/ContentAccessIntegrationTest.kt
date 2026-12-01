@@ -118,14 +118,18 @@ class ContentAccessIntegrationTest :
                         "/api/collections",
                         "/api/collections/{collectionId}",
                         "/api/playlists/{playlistId}",
+                        "/api/music/albums/{albumId}",
+                        "/api/music/artists/{artistId}",
+                        "/api/music/library/{libraryId}/albums",
+                        "/api/music/library/{libraryId}/artists",
                         "/api/admin/backups/{name}",
                         "/api/admin/logs",
                         "/api/admin/playback-stats",
                     ),
                 )
 
-                val restricted =
-                    signupInvited(admin, "restricted", ContentAccess(setOf(content.visibleLibrary, content.showLibrary), maxAge = 12))
+                val libraryIds = setOf(content.visibleLibrary, content.showLibrary, content.musicLibrary)
+                val restricted = signupInvited(admin, "restricted", ContentAccess(libraryIds, maxAge = 12))
                 val unlimited = signupInvited(admin, "unlimited", ContentAccess.All)
                 val (restrictedPlaylist, unlimitedPlaylist) = listOf(restricted, unlimited).map { content.addHistory(currentUserId(it)) }
 
@@ -328,6 +332,7 @@ private class Content(
     private val playlists: PlaylistDao,
     val visibleLibrary: LibraryId,
     val showLibrary: LibraryId,
+    val musicLibrary: LibraryId,
     val visibleFile: MediaLinkId,
     val hiddenFile: MediaLinkId,
     val hiddenPerson: TagId,
@@ -376,18 +381,20 @@ private suspend fun IntegrationTestScope.addContent(): Content {
     val byAge = library.addMovie("hidden-by-age", minAge = 18)
     library.addMovie("hidden-unrated")
     val hiddenShow = library.addShow("hidden-show", mapOf(1 to 3), minAge = 18)
-    val visibleFiles = files("visible", "visible-show-s1e1", "visible-show-s1e2", "visible-show-s1e3")
-
+    library.addAlbum("visible-album", minAge = 6)
+    library.addAlbum("hidden-album", minAge = 18)
+    library.addAlbum("hidden-other-album", artist = "visible-album-artist", minAge = 6, directory = library.addDirectory(MediaKind.MUSIC))
     val otherLibrary = library.addDirectory(MediaKind.MOVIE)
+    val visibleFiles = files("visible", "visible-show-s1e1", "visible-show-s1e2", "visible-show-s1e3", "visible-album-1")
     val byLibrary = library.addMovie("hidden-by-library", hasFile = false, minAge = 0)
     val hiddenCopies = listOf(byLibrary, visible).map { library.addFile(it, directory = otherLibrary) }
     val double = library.addFile(listOf(MetadataId("hidden-show-s1e1"), MetadataId("hidden-show-s1e2")), hiddenShow)
     val visibleExtras = listOf("visible", "visible-show").map { library.addExtra(MetadataId(it)) }
     val hiddenExtras = listOf(byAge, hiddenShow).map { library.addExtra(it) }
     val hiddenFiles = hiddenCopies + double + hiddenExtras +
-        files("hidden-by-age", "hidden-unrated", "hidden-show-s1e2", "hidden-show-s1e3")
+        files("hidden-by-age", "hidden-unrated", "hidden-show-s1e2", "hidden-show-s1e3", "hidden-album-1", "hidden-other-album-1")
 
-    listOf("visible", "hidden-by-age", "hidden-by-library", "visible-show", "hidden-show").forEach { id ->
+    listOf("visible", "hidden-by-age", "hidden-by-library", "visible-show", "hidden-show", "visible-album", "hidden-album").forEach { id ->
         images.save(MetadataId(id), ImageType.POSTER, ProviderImageBytes(byteArrayOf(1), "image/jpeg"), ProviderId("wire"), null)
         db.execute("UPDATE metadata SET remote_id = ?, content_rating = ? WHERE id = ?", "wire:movie:$id", "$id-rating", id)
     }
@@ -451,8 +458,10 @@ private suspend fun IntegrationTestScope.addContent(): Content {
         collections.create("visible filter", null, CollectionFilter(visibleLibrary, LibraryQuery())),
     )
     val showLibrary = library.libraryId(MediaKind.TV)
+    val musicLibrary = library.libraryId(MediaKind.MUSIC)
     val hiddenTitles = listOf("hidden-by-age", "hidden-unrated", "hidden-by-library", "hidden-show", "hidden-show-s1") +
         (1..3).map { "hidden-show-s1e$it" } +
+        listOf("hidden-album", "hidden-album-1", "hidden-album-artist", "hidden-other-album", "hidden-other-album-1") +
         // Only the history knows it.
         "hidden-gone"
     return Content(
@@ -463,6 +472,7 @@ private suspend fun IntegrationTestScope.addContent(): Content {
         playlists = PlaylistDao(db),
         visibleLibrary = visibleLibrary,
         showLibrary = showLibrary,
+        musicLibrary = musicLibrary,
         visibleFile = visibleFiles.first(),
         hiddenFile = hiddenFiles.first(),
         hiddenPerson = hiddenPerson,
@@ -475,8 +485,12 @@ private suspend fun IntegrationTestScope.addContent(): Content {
                 "visible-show",
                 "visible-show-s1",
                 "visible-show-s1e3",
+                "visible-album",
+                "visible-album-1",
+                "visible-album-artist",
                 visibleLibrary.value,
                 showLibrary.value,
+                musicLibrary.value,
                 person.value,
             ) +
                 (visibleFiles + visibleExtras).map { it.value } +

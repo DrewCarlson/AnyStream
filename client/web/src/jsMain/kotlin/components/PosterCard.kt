@@ -56,6 +56,7 @@ internal fun PosterCard(
     state: UserMediaState? = null,
     progress: Float? = state?.progress,
     isWide: Boolean = false,
+    isSquare: Boolean = false,
     isCurrent: Boolean = false,
     onPlay: (() -> Unit)? = null,
     menuItems: List<ContextMenuItem> = emptyList(),
@@ -68,6 +69,7 @@ internal fun PosterCard(
     Article({
         classes("as-poster-card")
         if (isWide) classes("as-poster-wide")
+        if (isSquare) classes("as-poster-square")
     }) {
         Div({ classes("as-poster") }) {
             CardLink(url, {
@@ -75,7 +77,7 @@ internal fun PosterCard(
                 if (isCurrent) attr("aria-current", "page")
                 attr("aria-label", listOfNotNull(title, subtitle, detail, status).joinToString(", "))
             }) {
-                PosterImage(images, title, if (isWide) 480 else 300)
+                PosterImage(images, title, if (isWide) 480 else 300, icon = if (isSquare) "bi-music-note-beamed" else "bi-film")
             }
             WatchedOverlay(state, progress)
             val processing by LocalAnyStreamClient.current.notifications.processing
@@ -209,6 +211,7 @@ internal fun PosterImage(
     images: List<CardImage>,
     title: String,
     width: Int,
+    icon: String = "bi-film",
 ) {
     val client = LocalAnyStreamClient.current
     val versions = LocalMediaImageVersions.current
@@ -223,7 +226,7 @@ internal fun PosterImage(
             classes("as-poster-fallback")
             attr("aria-hidden", "true")
         }) {
-            BiIcon("bi-film")
+            BiIcon(icon)
             Span { Text(title) }
         }
         return
@@ -255,10 +258,14 @@ internal fun PosterImage(
 
 /** An empty card of the same size. */
 @Composable
-internal fun PosterCardSkeleton(isWide: Boolean = false) {
+internal fun PosterCardSkeleton(
+    isWide: Boolean = false,
+    isSquare: Boolean = false,
+) {
     Div({
         classes("as-poster-card")
         if (isWide) classes("as-poster-wide")
+        if (isSquare) classes("as-poster-square")
         attr("aria-hidden", "true")
     }) {
         Div({ classes("as-poster", "as-shimmer") })

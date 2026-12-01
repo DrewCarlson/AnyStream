@@ -161,7 +161,10 @@ abstract class BasePlayerHandle(
     /** Stop playing and drop the current media, the player must stay usable. */
     protected abstract fun stopMedia()
 
-    final override fun loadMediaLink(mediaLinkId: MediaLinkId) {
+    final override fun loadMediaLink(
+        mediaLinkId: MediaLinkId,
+        startAt: Duration?,
+    ) {
         scope.launch {
             if (mediaLinkId == _mediaLinkIdFlow.value) return@launch
             endSession()
@@ -175,7 +178,7 @@ abstract class BasePlayerHandle(
             _previewsFlow.value = null
             emitDuration(ZERO)
             emitPlayWhenReady(true)
-            startSession(mediaLinkId, resumeAt = null)
+            startSession(mediaLinkId, resumeAt = startAt)
             _mediaLinkIdFlow.value = mediaLinkId
         }
     }

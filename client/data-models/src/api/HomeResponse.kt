@@ -34,6 +34,8 @@ class HomeResponse(
     val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
     /** What the user wants to watch, last added first. */
     val watchlist: List<WatchlistItem> = emptyList(),
+    /** The last added albums, newest first. */
+    val recentAlbums: List<MusicAlbum> = emptyList(),
 )
 
 @Serializable

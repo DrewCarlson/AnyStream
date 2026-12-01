@@ -147,12 +147,23 @@ another version, although the player continues there.
 
 ### Music
 
-Music support is under active development. Organize your music library with an artist directory containing
-album subdirectories:
+Artists, albums and tracks come from the tags of your files: title, artist, album, album artist, track, disc, year and
+genre. Nothing is looked up on the internet. MP3, FLAC, M4A, AAC, Ogg, Opus, WAV, AIFF, WMA and other common formats are
+read. Whatever the tags don't tell comes from the names, so files without tags work too when they are organized with an
+artist directory containing album subdirectories:
 
       /../Music/Artist Name
       /../Music/Artist Name/Album Title (2020)
       /../Music/Artist Name/Album Title (2020)/01 - Track Title.flac
+
+- **Several discs** belong to one album when their tags have the same album, or when they are in folders like `CD 1` and
+  `Disc 2` inside of the folder of the album.
+- **Covers** are images like `cover.jpg`, `folder.jpg` or `front.png` in the folder of the album, or the picture inside of
+  its files. The image in the folder is preferred.
+- **Compilations** are listed under "Various Artists". An album is one when its tags say so, or when files without an
+  album artist in one folder have the same album but different artists. Set the album artist when that is wrong.
+- **Changed tags** are noticed by the next scan, and a file then moves to its new album or artist. Albums and artists
+  without files disappear.
 
 ### Subtitle Files
 
@@ -232,6 +243,17 @@ A picture next to the files of a title is used instead of the one of the metadat
 movie, show or season only. AnyStream copies these pictures when it scans the folder, and forgets them when the file is
 deleted or the movie or show is moved to another folder.
 
+### Music
+
+Music libraries list their albums or artists. Albums can be sorted by title, artist, date added and release date, and
+limited to a genre or a decade. The search finds artists, albums and tracks.
+
+An album plays as a queue with next, previous, shuffle and repeat. The music goes on while you browse, and in the apps for
+Android and iOS also in the background and with the buttons of the lock screen, headphones and cars. A bar shows what is
+playing. Starting a video pauses the music, which can be continued afterwards.
+
+Music isn't listed under "Continue watching", has no watched state and can't be added to playlists.
+
 ## Watched State
 
 Every user has their own watched state. A title is marked as watched when you finish it, and movies, episodes, seasons
@@ -287,7 +309,7 @@ their own ratings, nobody else sees them. Sort a library by "My rating" to find 
 
 Administrators choose what a user can see in the web client under **Settings > Account & users**, or before they create
 an invite: some of the libraries, and titles up to an age. The age comes from the rating of a title in its country.
-Titles without a known rating are hidden from users with an age limit, unless you allow them.
+Titles without a known rating are hidden from users with an age limit, unless you allow them. Music never has one.
 
 A change applies at once and ends what is playing if it is no longer allowed. Users who manage libraries or the server
 always see everything. Older versions of the apps load pictures without telling who is signed in, so they only show those

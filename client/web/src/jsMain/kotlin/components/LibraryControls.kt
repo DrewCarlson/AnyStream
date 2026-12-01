@@ -26,6 +26,7 @@ import anystream.models.LibrarySort
 import anystream.models.MediaKind
 import anystream.models.TagId
 import anystream.presentation.library.addedWithinLabel
+import anystream.presentation.music.ALBUM_SORTS
 import anystream.util.isDescending
 import anystream.util.isFiltered
 import anystream.util.withoutFilters
@@ -47,14 +48,7 @@ internal fun LibraryControls(
         ControlSelect(
             label = "Sort by",
             options = LibrarySort.entries
-                .filter {
-                    when (it) {
-                        query.sort -> true
-                        LibrarySort.RUNTIME -> mediaKind == MediaKind.MOVIE
-                        LibrarySort.MY_RATING -> filters.hasCollections
-                        else -> true
-                    }
-                }
+                .filter { it.fits(mediaKind, filters) || it == query.sort }
                 .map { it to it.label },
             selected = query.sort,
             onSelect = { onChange(query.copy(sort = it, descending = null)) },
@@ -71,13 +65,15 @@ internal fun LibraryControls(
                 onChange(if (usual.isDescending == flipped.isDescending) usual else flipped)
             }
         }) { BiIcon(if (query.isDescending) "bi-sort-down" else "bi-sort-up") }
-        ControlSelect(
-            label = "Watched",
-            options = listOf(null to "All", false to "Unwatched", true to "Watched"),
-            selected = query.watched,
-            isFilter = true,
-            onSelect = { onChange(query.copy(watched = it)) },
-        )
+        if (mediaKind != MediaKind.MUSIC) {
+            ControlSelect(
+                label = "Watched",
+                options = listOf(null to "All", false to "Unwatched", true to "Watched"),
+                selected = query.watched,
+                isFilter = true,
+                onSelect = { onChange(query.copy(watched = it)) },
+            )
+        }
         FilterSelect("Genre", filters.genres.map { it.id to it.name }, query.genre, TagId::value) {
             onChange(query.copy(genre = it))
         }
@@ -109,6 +105,17 @@ internal fun LibraryControls(
     }
 }
 
+private fun LibrarySort.fits(
+    mediaKind: MediaKind,
+    filters: LibraryFilters,
+): Boolean =
+    when {
+        mediaKind == MediaKind.MUSIC -> this in ALBUM_SORTS
+        this == LibrarySort.RUNTIME -> mediaKind == MediaKind.MOVIE
+        this == LibrarySort.MY_RATING -> filters.hasCollections
+        else -> this != LibrarySort.ARTIST
+    }
+
 private val LibrarySort.label: String
     get() = when (this) {
         LibrarySort.TITLE -> "Title"
@@ -117,6 +124,7 @@ private val LibrarySort.label: String
         LibrarySort.RATING -> "Score"
         LibrarySort.RUNTIME -> "Length"
         LibrarySort.MY_RATING -> "My rating"
+        LibrarySort.ARTIST -> "Artist"
     }
 
 /** Hidden when there is nothing to choose. */
