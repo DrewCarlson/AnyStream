@@ -18,8 +18,11 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composable
+import anystream.client.AUTOMATIC_QUALITY
+import anystream.client.AutomaticQuality
 import anystream.client.PlayerTracks
 import anystream.client.PlayerTracks.SubtitleStatus
+import anystream.client.automaticQuality
 import anystream.client.isAtTop
 import anystream.client.toSpans
 import anystream.models.PlaybackLimits
@@ -99,10 +102,13 @@ data class QualityState(
     val original: VideoQuality? = null,
     /** Null when nothing is limited. */
     val limits: PlaybackLimits? = null,
+    /** Null when the player can't choose. */
+    val automatic: AutomaticQuality? = null,
 ) {
-    constructor(source: PlaybackSource) : this(source.qualities, source.quality, source.originalQuality, source.limits)
+    constructor(source: PlaybackSource) :
+        this(source.qualities, source.quality, source.originalQuality, source.limits, source.automaticQuality)
 
-    val hasChoice: Boolean get() = options.isNotEmpty()
+    val hasChoice: Boolean get() = options.isNotEmpty() || automatic != null
 }
 
 /**
@@ -120,6 +126,7 @@ fun TracksMenu(
     onSelectAudio: (index: Int) -> Unit,
     onSelectSubtitles: (id: String?) -> Unit,
     onSelectQuality: (VideoQuality?) -> Unit,
+    onSelectAutomaticQuality: () -> Unit,
     onNightModeChange: (Boolean) -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onSelectSleep: (SleepTime?) -> Unit,
@@ -184,13 +191,17 @@ fun TracksMenu(
         }
         if (quality.hasChoice || quality.limits != null) {
             TrackList("Quality", quality.limits?.qualityNote) {
+                val isAutomatic = quality.automatic?.isOn == true
+                quality.automatic?.let { automatic ->
+                    TrackButton(AUTOMATIC_QUALITY, isAutomatic, detail = automatic.detail, onClick = onSelectAutomaticQuality)
+                }
                 if (quality.limits?.maxBitrate == null) {
-                    TrackButton("Original", isSelected = quality.selected == null, detail = quality.original?.label) {
+                    TrackButton("Original", isSelected = quality.selected == null && !isAutomatic, detail = quality.original?.label) {
                         onSelectQuality(null)
                     }
                 }
                 quality.options.forEach { option ->
-                    TrackButton(option.label, isSelected = option == quality.selected) { onSelectQuality(option) }
+                    TrackButton(option.label, isSelected = option == quality.selected && !isAutomatic) { onSelectQuality(option) }
                 }
             }
         }

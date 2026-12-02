@@ -23,6 +23,7 @@ import anystream.client.PlayerTracks
 import anystream.client.SeekPreviews
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
+import anystream.client.automaticQuality
 import anystream.client.downloads.Downloads
 import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
@@ -147,6 +148,9 @@ abstract class BasePlayerHandle(
     /** What this player can play, called on a background thread and it must not throw. */
     protected abstract suspend fun capabilities(): ClientCapabilities
 
+    /** What a stream should need at most when it starts, as far as earlier streams have shown it. In bits per second. */
+    protected open fun findBandwidth(): Int? = null
+
     /**
      * Prepare [source] at [startPosition], returning once the player is positioned.
      * It starts playing only if that is wanted by [playWhenReadyFlow].
@@ -239,9 +243,22 @@ abstract class BasePlayerHandle(
     final override fun selectQuality(quality: VideoQuality?) {
         scope.launch {
             val mediaLinkId = _mediaLinkIdFlow.value ?: return@launch
-            if (quality == _qualitiesFlow.value.selected) return@launch
-            _qualitiesFlow.value.run { client.playbackPreferences.chooseQuality(quality, options, limits) }
-            _qualitiesFlow.update { it.copy(selected = quality) }
+            val qualities = _qualitiesFlow.value
+            if (quality == qualities.selected && qualities.automatic?.isOn != true) return@launch
+            client.playbackPreferences.isQualityAutomatic = false
+            qualities.run { client.playbackPreferences.chooseQuality(quality, options, limits) }
+            _qualitiesFlow.value =
+                qualities.copy(selected = quality, automatic = qualities.automatic?.copy(isOn = false, ceiling = quality))
+            restartSession(mediaLinkId, attempts.forNewVideo())
+        }
+    }
+
+    final override fun selectAutomaticQuality() {
+        scope.launch {
+            val mediaLinkId = _mediaLinkIdFlow.value ?: return@launch
+            val automatic = _qualitiesFlow.value.automatic?.takeUnless { it.isOn } ?: return@launch
+            client.playbackPreferences.isQualityAutomatic = true
+            _qualitiesFlow.update { it.copy(automatic = automatic.copy(isOn = true)) }
             restartSession(mediaLinkId, attempts.forNewVideo())
         }
     }
@@ -295,6 +312,8 @@ abstract class BasePlayerHandle(
             quality = client.playbackPreferences.maxQuality,
             audioMode = AudioMode.NIGHT.takeIf { client.playbackPreferences.isNightModeOn },
             streamsSubtitles = streamsSubtitles,
+            adaptsQuality = client.playbackPreferences.isQualityAutomatic,
+            bandwidth = findBandwidth(),
         )
         session = newSession
         sessionJob = scope.launch {
@@ -312,7 +331,13 @@ abstract class BasePlayerHandle(
                 emitDuration(state.runtime)
                 emitProgress(startPosition)
                 val source = newSession.source.await()
-                _qualitiesFlow.value = PlayerHandle.Qualities(source.qualities, source.quality, source.originalQuality, source.limits)
+                _qualitiesFlow.value = PlayerHandle.Qualities(
+                    options = source.qualities,
+                    selected = source.quality,
+                    original = source.originalQuality,
+                    limits = source.limits,
+                    automatic = source.automaticQuality,
+                )
                 _nightModeFlow.value = source.isNightModeOn
                 _markersFlow.value = source.markers
                 source.previewsUrl?.let(::showPreviews)
@@ -473,6 +498,14 @@ abstract class BasePlayerHandle(
 
     protected fun emitPlayWhenReady(playWhenReady: Boolean) {
         _playWhenReadyFlow.update { playWhenReady }
+    }
+
+    /** The size of the picture, which changes during a stream with automatic quality. */
+    protected fun emitVideoSize(
+        width: Int,
+        height: Int,
+    ) {
+        _qualitiesFlow.update { it.copy(automatic = it.automatic?.showing(width, height)) }
     }
 
     protected fun emitSpeed(speed: Float) {

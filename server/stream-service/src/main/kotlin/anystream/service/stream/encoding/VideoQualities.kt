@@ -162,7 +162,7 @@ class SessionQualities internal constructor(
     }
 }
 
-private fun VideoQuality.atMost(other: VideoQuality?): VideoQuality =
+internal fun VideoQuality.atMost(other: VideoQuality?): VideoQuality =
     if (other == null) this else VideoQuality(min(height, other.height), min(bitrate, other.bitrate))
 
 /** An unknown bitrate counts as too high. */
@@ -187,7 +187,7 @@ private fun MediaInfo.fits(quality: VideoQuality): Boolean {
 }
 
 /** The height of the 16:9 box around the video, 1080 for a film with 1920x800. */
-private val MediaInfo.VideoTrack.boxHeight: Int?
+internal val MediaInfo.VideoTrack.boxHeight: Int?
     get() {
         if (width == null || height == null) return null
         val exact = max(min(width, height), (max(width, height) * 9 / 16.0).roundToInt())

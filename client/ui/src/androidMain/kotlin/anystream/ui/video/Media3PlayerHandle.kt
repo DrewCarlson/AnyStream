@@ -42,7 +42,9 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaSession
 import anystream.client.AnyStreamClient
@@ -234,6 +236,7 @@ class Media3PlayerHandle(
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             Log.i(TAG, "Video size: ${videoSize.width}x${videoSize.height}")
+            emitVideoSize(videoSize.width, videoSize.height)
         }
 
         override fun onRenderedFirstFrame() {
@@ -338,6 +341,10 @@ class Media3PlayerHandle(
             Log.e(TAG, "Failed to detect the playable formats", e)
             ClientCapabilities()
         }
+
+    /** Media3 leaves the same part unused when it chooses the first quality. The estimate is kept between players. */
+    override fun findBandwidth(): Int =
+        (DefaultBandwidthMeter.getSingletonInstance(context).bitrateEstimate * AdaptiveTrackSelection.DEFAULT_BANDWIDTH_FRACTION).toInt()
 
     override suspend fun openMedia(
         source: PlaybackSource,

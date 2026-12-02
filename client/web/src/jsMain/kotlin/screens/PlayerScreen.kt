@@ -58,7 +58,11 @@ import anystream.util.PlaybackCheck
 import anystream.util.PlayerSeeker
 import anystream.util.PlayerShortcut
 import anystream.util.SEEK_STEP
+import anystream.util.adaptiveStreamOptions
+import anystream.util.findStreamBandwidth
+import anystream.util.measureBandwidth
 import anystream.util.playerShortcut
+import anystream.util.rememberBandwidth
 import anystream.util.toKeyTarget
 import anystream.util.videoJsCapabilities
 import js.objects.unsafeJso
@@ -397,6 +401,7 @@ private fun Player(
     var playbackState by remember { mutableStateOf<PlaybackState?>(null) }
     var source by remember { mutableStateOf<PlaybackSource?>(null) }
     var lastPosition by remember { mutableStateOf<Duration?>(null) }
+    var pictureSize by remember { mutableStateOf(0 to 0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val seeker = remember {
         PlayerSeeker(
@@ -470,6 +475,8 @@ private fun Player(
             tracks = tracks.choice,
             quality = client.playbackPreferences.maxQuality,
             audioMode = AudioMode.NIGHT.takeIf { client.playbackPreferences.isNightModeOn },
+            adaptsQuality = client.playbackPreferences.isQualityAutomatic,
+            bandwidth = findStreamBandwidth(),
         )
         sessionHandle = session
         launch {
@@ -599,8 +606,10 @@ private fun Player(
                         errorDisplay = false
                         controlBar = false
                         loadingSpinner = false
+                        html5 = adaptiveStreamOptions()
                     },
                 )
+                player?.measureBandwidth()
                 player?.restoreVolume()
                 player?.on("error") {
                     val code = player?.error()?.code
@@ -627,6 +636,10 @@ private fun Player(
                     val startPosition = resumePosition ?: playbackState?.position ?: ZERO
                     element.currentTime = startPosition.toDouble(SECONDS)
                     lastPosition = startPosition
+                    true
+                }
+                element.onresize = {
+                    pictureSize = element.videoWidth to element.videoHeight
                     true
                 }
                 element.ondurationchange = {
@@ -677,11 +690,13 @@ private fun Player(
                 }
 
                 onDispose {
+                    player?.rememberBandwidth()
                     player?.dispose()
                     player = null
                     element.ontimeupdate = null
                     element.onloadedmetadata = null
                     element.ondurationchange = null
+                    element.onresize = null
                 }
             }
         }) {
@@ -809,16 +824,25 @@ private fun Player(
         if (isChoosingTracks) {
             TracksMenu(
                 tracks = trackState,
-                quality = quality,
+                quality = quality.copy(automatic = pictureSize.let { (width, height) -> quality.automatic?.showing(width, height) }),
                 isNightModeOn = isNightModeOn,
                 speed = speed,
                 sleep = sleep,
                 onSelectAudio = { if (tracks.chooseAudio(it)) restartWith(attempts.forNewAudio()) },
                 onSelectSubtitles = { selectSubtitles(it) },
                 onSelectQuality = { selected ->
-                    if (selected != quality.selected) {
+                    if (selected != quality.selected || quality.automatic?.isOn == true) {
+                        client.playbackPreferences.isQualityAutomatic = false
                         client.playbackPreferences.chooseQuality(selected, quality.options, quality.limits)
-                        onQualityChange(quality.copy(selected = selected))
+                        val automatic = quality.automatic?.copy(isOn = false, ceiling = selected)
+                        onQualityChange(quality.copy(selected = selected, automatic = automatic))
+                        restartWith(attempts.forNewVideo())
+                    }
+                },
+                onSelectAutomaticQuality = {
+                    if (quality.automatic?.isOn == false) {
+                        client.playbackPreferences.isQualityAutomatic = true
+                        onQualityChange(quality.copy(automatic = quality.automatic.copy(isOn = true)))
                         restartWith(attempts.forNewVideo())
                     }
                 },

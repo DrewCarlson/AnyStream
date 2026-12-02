@@ -35,6 +35,10 @@ data class PlaybackRequest(
     val tracks: TrackChoice? = null,
     /** The most the video may use, null for the original quality. */
     val quality: VideoQuality? = null,
+    /** Whether the player chooses the quality by itself, up to [quality]. Older servers ignore it. */
+    val adaptsQuality: Boolean = false,
+    /** What the stream should need at most when it starts with [adaptsQuality], in bits per second. Null when it isn't known. */
+    val bandwidth: Int? = null,
     /** Whether the player understands [PlaybackSource.burnedSubtitle], servers don't draw image subtitles for others. */
     val burnsSubtitles: Boolean = false,
     /**

@@ -45,6 +45,9 @@ internal class SegmentStore(
     var position = 0
         private set
 
+    @get:Synchronized
+    val size: Long get() = sizes.values.sum()
+
     @Synchronized
     fun add(
         segment: Int,
@@ -64,22 +67,40 @@ internal class SegmentStore(
      *
      * @param run the segments of the current conversion, which would have to start again for those after [position].
      * @param isSpaceLow to keep only what is needed.
+     * @param otherSize what other sizes of the same stream use of the space.
      */
     @Synchronized
     fun evict(
         run: IntRange,
         isSpaceLow: Boolean = false,
+        otherSize: Long = 0,
     ): List<Int> {
-        var excess = sizes.values.sum() - if (isSpaceLow) 0 else maxSize
+        val excess = sizes.values.sum() - if (isSpaceLow) 0 else maxSize - otherSize
         if (excess <= 0) return emptyList()
         requests.values.removeAll { it.elapsedNow() > REQUEST_PROTECTION }
         val behind = sizes.keys.filter { it < position - SEGMENTS_BEHIND }
         val ahead = sizes.keys.filter { it > position + SEGMENTS_AHEAD && it !in run }.asReversed()
-        return (behind + ahead)
+        return remove(behind + ahead, excess)
+    }
+
+    /** Forget at least [excess] bytes, while the player uses another size. */
+    @Synchronized
+    fun evictLeft(excess: Long): List<Int> {
+        if (excess <= 0) return emptyList()
+        requests.values.removeAll { it.elapsedNow() > REQUEST_PROTECTION }
+        return remove(sizes.keys.toList(), excess)
+    }
+
+    private fun remove(
+        segments: List<Int>,
+        excess: Long,
+    ): List<Int> {
+        var remaining = excess
+        return segments
             .filter { it !in requests }
             .takeWhile { segment ->
-                val isNeeded = excess > 0
-                excess -= sizes.getValue(segment)
+                val isNeeded = remaining > 0
+                remaining -= sizes.getValue(segment)
                 isNeeded
             }.onEach(sizes::remove)
     }

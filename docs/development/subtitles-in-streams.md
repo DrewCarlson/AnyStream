@@ -5,12 +5,13 @@ the small window of iOS only show what is part of the stream, so HLS streams als
 
 | Address below `/api/stream/{mediaLinkId}/hls` | Content |
 |---|---|
-| `master.m3u8` | The stream and all text subtitles |
+| `master.m3u8?subtitles=true` | The stream and all text subtitles |
 | `playlist.m3u8` | The segments of the video, also used without the master playlist |
 | `subtitles/{trackId}/playlist.m3u8` | One WebVTT segment for each segment of the video |
 | `subtitles/{trackId}/{index}.vtt` | What is shown during this segment |
 
-All of them need the `token` of the session.
+All of them need the `token` of the session. With [automatic quality](automatic-quality.md) the master playlist has all
+sizes, and the subtitles only when they are asked for.
 
 **Rules**
 

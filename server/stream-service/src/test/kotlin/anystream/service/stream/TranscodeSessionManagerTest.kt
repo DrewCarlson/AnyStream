@@ -75,13 +75,17 @@ internal class FakeEncoder(
         @Volatile
         var isKilled = false
             private set
+
+        /** Whether it takes until [finish] to end after it was killed. */
+        @Volatile
+        var endsLater = false
         override val command = "ffmpeg from ${job.startSegment}"
         override val videoEncoder = hardware?.takeIf { job.allowHardware } ?: VideoEncoder.SOFTWARE
 
         /** Write segments up to and including [last], leaving the one after it unfinished. */
         fun writeUntil(last: Int) {
             while (next <= minOf(last + 1, job.plan.lastSegment)) {
-                job.outputDir.resolve("link-$next.ts").writeText("${job.startSegment}:$next")
+                job.outputDir.resolve("${job.name}-$next.ts").writeText("${job.startSegment}:$next")
                 next++
             }
         }
@@ -105,7 +109,7 @@ internal class FakeEncoder(
 
         override fun kill() {
             isKilled = true
-            isDone = true
+            if (!endsLater) isDone = true
         }
     }
 
@@ -633,6 +637,184 @@ class TranscodeSessionManagerTest :
                 start()
                 segment(0) shouldBe "0:0"
                 stale.exists() shouldBe false
+            }()
+        }
+
+        val sizes = listOf(3_000_000, 1_500_000, 700_000).map { videoPlan.copy(maxBitrate = it) }
+
+        suspend fun TranscodeSessionManager.segment(
+            size: Int,
+            index: Int,
+        ) = getFilePathForSegment(sessionId, "link-s$size-$index.ts")?.readText()
+
+        /** Start with the size in the middle and segments up to [last]. */
+        suspend fun TranscodeSessionManager.startSizes(
+            encoder: FakeEncoder,
+            last: Int,
+        ) = coroutineScope {
+            launch { startSession(sessionId, MediaLinkId("link"), output.resolve("movie.mkv"), output, sizes[1], ZERO, 1, sizes) }
+            eventually(5.seconds) { encoder.runs.single().writeUntil(last) }
+            eventually(5.seconds) { state().lastTranscodedSegment shouldBe last }
+        }
+
+        test("only the size that is requested is converted, and those before stay available") {
+            withManager { encoder ->
+                startSizes(encoder, 3)
+                encoder.runs[0].job.plan shouldBe sizes[1]
+                getSizes(sessionId) shouldBe sizes
+                getPlan(sessionId) shouldBe sizes[1]
+                segment(1, 0) shouldBe "0:0"
+                segment(3, 0).shouldBeNull()
+                segment(0).shouldBeNull()
+                coroutineScope {
+                    val waiting = async { segment(0, 2) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[0].isKilled shouldBe true
+                    encoder.runs[1].job.let { it.plan to it.startSegment } shouldBe (sizes[0] to 2)
+                    encoder.runs[1].writeUntil(4)
+                    waiting.await() shouldBe "2:2"
+                }
+                state().run { state to lastTranscodedSegment } shouldBe (State.RUNNING to 4)
+
+                // Going back only needs an encoder after what is there.
+                coroutineScope {
+                    val waiting = async { segment(1, 3) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 3 }
+                    encoder.runs[1].isKilled shouldBe true
+                    encoder.runs[2].job.let { it.plan to it.startSegment } shouldBe (sizes[1] to 4)
+                    waiting.await() shouldBe "0:3"
+                }
+                encoder.runs.count { !it.isKilled } shouldBe 1
+                getFailure(sessionId).shouldBeNull()
+            }()
+        }
+
+        test("a paused encoder is stopped when the player uses what it has of another size") {
+            withManager { encoder ->
+                startSizes(encoder, 20)
+                eventually(5.seconds) { encoder.runs[0].isPaused shouldBe true }
+                coroutineScope {
+                    val waiting = async { segment(2, 0) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[1].writeUntil(15)
+                    waiting.await().shouldNotBeNull()
+                }
+                segment(1, 1).shouldNotBeNull()
+                eventually(5.seconds) { encoder.runs[1].isKilled shouldBe true }
+                encoder.runs.size shouldBe 2
+            }()
+        }
+
+        test("another size only starts once the encoder before has ended") {
+            withManager { encoder ->
+                startSizes(encoder, 20)
+                coroutineScope {
+                    val waiting = async { segment(2, 0) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[1].endsLater = true
+                    encoder.runs[1].writeUntil(0)
+                    waiting.await().shouldNotBeNull()
+                }
+                segment(1, 1).shouldNotBeNull()
+                eventually(5.seconds) { encoder.runs[1].isKilled shouldBe true }
+                coroutineScope {
+                    val waiting = async { segment(0, 1) }
+                    delay(300.milliseconds)
+                    encoder.runs.size shouldBe 2
+                    encoder.runs[1].finish()
+                    eventually(5.seconds) { encoder.runs.size shouldBe 3 }
+                    encoder.runs[2].writeUntil(1)
+                    waiting.await() shouldBe "1:1"
+                }
+            }()
+        }
+
+        test("another size waits for what was requested before, with a single encoder") {
+            withManager { encoder ->
+                startSizes(encoder, 0)
+                coroutineScope {
+                    val first = async { segment(1, 1) }
+                    delay(200.milliseconds)
+                    val second = async { segment(2, 2) }
+                    delay(500.milliseconds)
+                    encoder.runs.size shouldBe 1
+                    encoder.runs[0].writeUntil(1)
+                    first.await() shouldBe "0:1"
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[0].isKilled shouldBe true
+                    encoder.runs[1].writeUntil(2)
+                    second.await() shouldBe "2:2"
+                }
+            }()
+        }
+
+        test("seeking with another size does not wait for the old position") {
+            withManager { encoder ->
+                startSizes(encoder, 0)
+                coroutineScope {
+                    val abandoned = async { segment(1, 1) }
+                    delay(200.milliseconds)
+                    val seek = async { segment(2, 60) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    abandoned.await().shouldBeNull()
+                    encoder.runs[1].writeUntil(60)
+                    seek.await() shouldBe "60:60"
+                }
+                getFailure(sessionId).shouldBeNull()
+            }()
+        }
+
+        test("quick changes between sizes leave one encoder, and none after the end") {
+            repeat(20) {
+                withManager { encoder ->
+                    startSizes(encoder, 0)
+                    val requests = CoroutineScope(Dispatchers.IO)
+                    repeat(6) { i -> requests.launch { segment(i % 3, 10 * i) } }
+                    delay(300.milliseconds)
+                    eventually(5.seconds) { encoder.runs.count { !it.isKilled } shouldBe 1 }
+                    requests.cancel()
+                    stopAll()
+                    encoder.runs.count { !it.isKilled } shouldBe 0
+                    output.exists() shouldBe false
+                }()
+            }
+        }
+
+        test("hardware that failed is not used for other sizes") {
+            withManager { encoder ->
+                encoder.hardware = VideoEncoder.NVENC
+                startSizes(encoder, 0)
+                encoder.runs[0].fail()
+                eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                coroutineScope {
+                    launch { segment(0, 1) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 3 }
+                    encoder.runs[2].job.allowHardware shouldBe false
+                    encoder.runs[2].writeUntil(1)
+                }
+            }()
+        }
+
+        test("all sizes share the space of one stream") {
+            withManager { encoder ->
+                maxSessionSize = 70
+                startSizes(encoder, 20)
+                val dir = sessionDir()
+                coroutineScope {
+                    val waiting = async { segment(2, 0) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[1].writeUntil(19)
+                    waiting.await().shouldNotBeNull()
+                }
+                // The first one may still be read.
+                eventually(5.seconds) { (1..20).count { dir.resolve("link-s1-$it.ts").exists() } shouldBe 0 }
+                (0..19).all { dir.resolve("link-s2-$it.ts").exists() } shouldBe true
+                coroutineScope {
+                    val waiting = async { segment(1, 5) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 3 }
+                    encoder.runs[2].writeUntil(5)
+                    waiting.await() shouldBe "5:5"
+                }
             }()
         }
     })

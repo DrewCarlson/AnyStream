@@ -194,9 +194,15 @@ class StreamRoutes(
         call.respond(NoContent)
     }
 
-    suspend fun RoutingContext.getHlsPlaylist() = respondStreamText(HLS_CONTENT_TYPE, streamService::getPlaylist)
+    suspend fun RoutingContext.getHlsPlaylist() =
+        respondStreamText(HLS_CONTENT_TYPE) { mediaLinkId, token ->
+            streamService.getPlaylist(mediaLinkId, token, size = call.parameters["size"]?.toIntOrNull())
+        }
 
-    suspend fun RoutingContext.getMasterPlaylist() = respondStreamText(HLS_CONTENT_TYPE, streamService::getMasterPlaylist)
+    suspend fun RoutingContext.getMasterPlaylist() =
+        respondStreamText(HLS_CONTENT_TYPE) { mediaLinkId, token ->
+            streamService.getMasterPlaylist(mediaLinkId, token, withSubtitles = call.parameters["subtitles"] == "true")
+        }
 
     suspend fun RoutingContext.getSubtitlePlaylist() =
         respondStreamText(HLS_CONTENT_TYPE) { mediaLinkId, token ->
@@ -301,12 +307,13 @@ class StreamRoutes(
     }
 
     private suspend fun PlayerSession.toSource(): PlaybackSource {
-        val path = original?.run { "direct/video.$container" } ?: "hls/playlist.m3u8"
+        val playlist = if (adaptsQuality) "master" else "playlist"
+        val path = original?.run { "direct/video.$container" } ?: "hls/$playlist.m3u8"
         return PlaybackSource(
             url = "/api/stream/${state.mediaLinkId}/$path?token=$token",
             masterUrl = streamService
-                .getMasterPlaylist(state.mediaLinkId, token)
-                ?.let { "/api/stream/${state.mediaLinkId}/hls/master.m3u8?token=$token" },
+                .getMasterPlaylist(state.mediaLinkId, token, withSubtitles = true)
+                ?.let { "/api/stream/${state.mediaLinkId}/hls/master.m3u8?token=$token&subtitles=true" },
             mimeType = (original?.contentType ?: HLS_CONTENT_TYPE).toString(),
             method = method,
             hasVideo = hasVideo,
@@ -322,6 +329,8 @@ class StreamRoutes(
             quality = qualities.current,
             originalQuality = qualities.original,
             limits = shownLimits,
+            canAdaptQuality = canAdaptQuality,
+            adaptsQuality = adaptsQuality,
             audioModes = if (hasAudio) AudioMode.entries.toSet() else emptySet(),
             audioMode = audioMode,
             previewsUrl = "/api/image/previews/${state.mediaLinkId}".takeIf { hasPreviews() },

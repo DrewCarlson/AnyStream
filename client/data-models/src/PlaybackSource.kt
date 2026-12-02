@@ -57,6 +57,10 @@ data class PlaybackSource(
     val originalQuality: VideoQuality? = null,
     /** Null when nothing of this file is limited for the user, and for older servers. */
     val limits: PlaybackLimits? = null,
+    /** Whether the player can choose between several qualities by itself. False for older servers. */
+    val canAdaptQuality: Boolean = false,
+    /** Whether [url] contains several qualities, [quality] is the most then. */
+    val adaptsQuality: Boolean = false,
     /** What can be chosen instead of the original sound, empty for older servers and without audio. */
     @Serializable(with = AudioModesSerializer::class)
     val audioModes: Set<AudioMode> = emptySet(),

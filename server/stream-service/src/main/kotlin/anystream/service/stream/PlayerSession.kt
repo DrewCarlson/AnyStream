@@ -59,6 +59,9 @@ class PlayerSession internal constructor(
     val audioMode: AudioMode?,
     tracks: SessionTracks,
     val qualities: SessionQualities,
+    /** Whether the player can change between several sizes of the video by itself, and whether it does. */
+    val canAdaptQuality: Boolean,
+    val adaptsQuality: Boolean,
     internal val limits: StreamLimits,
     /** The token of the previous session of the same player. */
     internal val replaces: String?,

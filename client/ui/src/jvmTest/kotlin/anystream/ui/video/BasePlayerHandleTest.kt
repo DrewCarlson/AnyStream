@@ -18,6 +18,7 @@
 package anystream.ui.video
 
 import anystream.client.AnyStreamClient
+import anystream.client.AutomaticQuality
 import anystream.client.PlaybackPreferences
 import anystream.client.PlayerTracks.SubtitleStatus
 import anystream.client.SessionDataStore
@@ -202,6 +203,11 @@ private class FakePlayerHandle(
 
     fun confirm() = confirmPlayback()
 
+    fun showPicture(
+        width: Int,
+        height: Int,
+    ) = emitVideoSize(width, height)
+
     fun failWith(isUnplayable: Boolean) = fail(isUnplayable = isUnplayable)
 
     fun interrupt() = emitInterrupted(true)
@@ -275,7 +281,7 @@ class BasePlayerHandleTest :
                         val subtitle = request.tracks?.subtitleTrack.takeIf { id -> SUBTITLES.any { it.id == id } }
                         val burnedSubtitle = subtitle.takeIf { it == "image" && request.burnsSubtitles }
                         val streamedSubtitle = subtitle.takeIf { it == "text" && request.streamsSubtitles && streamsSubtitles }
-                        val method = if (request.failedMethod == null && streamedSubtitle == null &&
+                        val method = if (request.failedMethod == null && streamedSubtitle == null && !request.adaptsQuality &&
                             quality == null && burnedSubtitle == null && request.audioMode == null
                         ) {
                             PlaybackMethod.DIRECT
@@ -307,6 +313,8 @@ class BasePlayerHandleTest :
                                 quality = quality,
                                 limits = limits,
                                 originalQuality = ORIGINAL_QUALITY.takeIf { qualities.isNotEmpty() },
+                                canAdaptQuality = qualities.isNotEmpty(),
+                                adaptsQuality = request.adaptsQuality,
                                 audioModes = setOf(AudioMode.NIGHT),
                                 audioMode = request.audioMode,
                                 previewsUrl = "/previews/$id",
@@ -610,7 +618,8 @@ class BasePlayerHandleTest :
 
         test("another quality continues at the same position and is remembered") {
             withPlayer {
-                player.qualitiesFlow.value shouldBe PlayerHandle.Qualities(QUALITIES, selected = null, ORIGINAL_QUALITY)
+                player.qualitiesFlow.value shouldBe
+                    PlayerHandle.Qualities(QUALITIES, selected = null, ORIGINAL_QUALITY, automatic = AutomaticQuality(isOn = false))
                 player.selectAudioTrack(1)
                 requests.receive()
                 player.opened.receive()
@@ -625,7 +634,8 @@ class BasePlayerHandleTest :
                     replaces shouldBe "token-DIRECT"
                 }
                 // The menu stays while the session loads.
-                player.qualitiesFlow.value shouldBe PlayerHandle.Qualities(QUALITIES, QUALITIES[1], ORIGINAL_QUALITY)
+                val automatic = AutomaticQuality(isOn = false, ceiling = QUALITIES[1])
+                player.qualitiesFlow.value shouldBe PlayerHandle.Qualities(QUALITIES, QUALITIES[1], ORIGINAL_QUALITY, automatic = automatic)
                 player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to 6.minutes)
                 player.qualitiesFlow.value.selected shouldBe QUALITIES[1]
                 player.playWhenReadyFlow.value shouldBe false
@@ -642,7 +652,9 @@ class BasePlayerHandleTest :
         test("the best allowed quality is chosen again without remembering the limit") {
             val limits = PlaybackLimits(maxBitrate = 8_000_000)
             withPlayer(limits = limits) {
-                player.qualitiesFlow.value shouldBe PlayerHandle.Qualities(QUALITIES, QUALITIES[0], ORIGINAL_QUALITY, limits)
+                val automatic = AutomaticQuality(isOn = false, ceiling = QUALITIES[0])
+                player.qualitiesFlow.value shouldBe
+                    PlayerHandle.Qualities(QUALITIES, QUALITIES[0], ORIGINAL_QUALITY, limits, automatic)
                 player.selectQuality(QUALITIES[1])
                 requests.receive().run {
                     quality shouldBe QUALITIES[1]
@@ -655,6 +667,34 @@ class BasePlayerHandleTest :
                 player.opened.receive()
                 player.qualitiesFlow.value.selected shouldBe QUALITIES[0]
                 preferences.maxQuality shouldBe null
+            }
+        }
+
+        test("automatic quality keeps the maximum, shows what is played and ends with another choice") {
+            withPlayer {
+                player.selectQuality(QUALITIES[1])
+                requests.receive().adaptsQuality shouldBe false
+                player.opened.receive()
+                player.seekTo(6.minutes)
+
+                player.selectAutomaticQuality()
+                requests.receive().run {
+                    adaptsQuality shouldBe true
+                    quality shouldBe QUALITIES[1]
+                    failedMethod shouldBe null
+                }
+                player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to 6.minutes)
+                preferences.run { isQualityAutomatic to maxQuality } shouldBe (true to QUALITIES[1])
+                player.showPicture(1280, 536)
+                player.qualitiesFlow.value.automatic shouldBe AutomaticQuality(isOn = true, ceiling = QUALITIES[1], height = 720)
+
+                // Neither is started again.
+                player.selectAutomaticQuality()
+                player.selectQuality(QUALITIES[1])
+                requests.receive().adaptsQuality shouldBe false
+                player.opened.receive()
+                preferences.run { isQualityAutomatic to maxQuality } shouldBe (false to QUALITIES[1])
+                player.qualitiesFlow.value.automatic shouldBe AutomaticQuality(isOn = false, ceiling = QUALITIES[1])
             }
         }
 

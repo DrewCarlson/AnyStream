@@ -59,6 +59,7 @@ import kotlin.io.path.fileStore
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.moveTo
 import kotlin.io.path.name
+import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -75,36 +76,68 @@ private const val MAX_SEGMENT_WAIT = 5
 private const val MIN_FREE_SPACE = 500_000_000L
 
 private val SEGMENT_TIMEOUT = 90.seconds
+
+/** How long another size waits for what was already requested from the previous one. */
+private val SIZE_CHANGE_TIMEOUT = 10.seconds
 private val SEGMENT_POLL_INTERVAL = 100.milliseconds
 
 class StreamStartException(
     message: String,
 ) : Exception(message)
 
+/** What the names of all segments start with, [size] is null when there is only one. */
+internal fun segmentName(
+    mediaLinkId: MediaLinkId,
+    size: Int?,
+): String = if (size == null) mediaLinkId.value else "${mediaLinkId.value}-s$size"
+
 @SingleIn(ServerScope::class)
 @Inject
 class TranscodeSessionManager(
     private val segmentEncoder: SegmentEncoder,
 ) {
-    private class Session(
-        val name: String,
+    /** What is converted for one player, in one or several sizes of which only [current] is needed. */
+    private class Stream(
         val mediaFile: Path,
-        /** Not shared with other sessions, so they can't delete each other's files. */
+        /** Not shared with other streams, so they can't delete each other's files. */
         val outputDir: Path,
-        val plan: StreamPlan,
-        initialState: TranscodeSession,
-        maxSize: Long,
+        val maxSize: Long,
+        createSizes: (Stream) -> List<Session>,
+        startSize: Int,
     ) {
-        val encodesVideo = plan.encodesVideo
-        val store = SegmentStore(maxSize)
         val fileStore: FileStore by lazy { outputDir.fileStore() }
-        val state = MutableStateFlow(initialState)
+
+        /** Guards all runs, as no player should need more than one encoder. */
         val mutex = Mutex()
-        var job: Job? = null
         var runCount = 0
 
         /** False after a hardware encoder failed. */
         var allowHardware = true
+
+        /** Set when playback can't continue. */
+        @Volatile
+        var failure: String? = null
+
+        val sizes: List<Session> = createSizes(this)
+
+        /** The one that was requested last. */
+        @Volatile
+        var current: Session = sizes[startSize]
+
+        val encodesVideo: Boolean get() = current.plan.encodesVideo
+
+        fun others(session: Session): List<Session> = sizes.filter { it !== session }
+    }
+
+    private class Session(
+        val stream: Stream,
+        val name: String,
+        val plan: StreamPlan,
+        initialState: TranscodeSession,
+    ) {
+        val store = SegmentStore(stream.maxSize)
+        val state = MutableStateFlow(initialState)
+        var job: Job? = null
 
         /** Segments that requests wait for, which can be ahead of the last requested one. */
         val awaited = ConcurrentLinkedQueue<Int>()
@@ -118,10 +151,6 @@ class TranscodeSessionManager(
         /** Why the last conversion stopped early. */
         @Volatile
         var error: String? = null
-
-        /** Set when playback can't continue. */
-        @Volatile
-        var failure: String? = null
     }
 
     private val scope = CoroutineScope(SupervisorJob() + IO)
@@ -134,31 +163,41 @@ class TranscodeSessionManager(
     internal var pauseTimeout = 60.seconds
     internal var maxSessionSize = MAX_SESSION_SIZE
     internal var getFreeSpace: (FileStore) -> Long = FileStore::getUsableSpace
-    private val sessions = ConcurrentHashMap<PlaybackSessionId, Session>()
+    private val streams = ConcurrentHashMap<PlaybackSessionId, Stream>()
 
     /** Output directories that still belong to a session, also guards creating and deleting them. */
     private val usedDirs = mutableSetOf<Path>()
 
     // The collections change while they are copied, which toList() can't handle.
-    fun allSessionIds(): List<PlaybackSessionId> = ArrayList(sessions.keys)
+    fun allSessionIds(): List<PlaybackSessionId> = ArrayList(streams.keys)
 
+    /** Of the size that is played. */
     fun getSession(id: PlaybackSessionId): TranscodeSession? =
-        sessions[id]
+        streams[id]
+            ?.current
             ?.state
             ?.value
 
     /** Also true during the regular pauses of a conversion that is watched. It is stopped when nobody watches. */
     val isEncodingVideo: Boolean
-        get() = sessions.values.any { it.encodesVideo && it.state.value.isActive() }
+        get() = streams.values.any { stream -> stream.encodesVideo && stream.sizes.any { it.state.value.isActive() } }
 
-    fun getPlan(id: PlaybackSessionId): StreamPlan? = sessions[id]?.plan
+    fun getPlan(id: PlaybackSessionId): StreamPlan? = streams[id]?.current?.plan
 
-    fun getFailure(id: PlaybackSessionId): String? = sessions[id]?.failure
+    /** Empty when there is no such session. */
+    fun getSizes(id: PlaybackSessionId): List<StreamPlan> =
+        streams[id]
+            ?.sizes
+            .orEmpty()
+            .map(Session::plan)
+
+    fun getFailure(id: PlaybackSessionId): String? = streams[id]?.failure
 
     /**
      * Start converting at [startAt] and wait for the first segment.
      *
      * @param maxVideoEncodings how many sessions may encode video, 0 for no limit.
+     * @param sizes all that the player can choose from, starting with [plan]. They have the same segments.
      * @throws StreamStartException when it can't be converted.
      */
     suspend fun startSession(
@@ -169,50 +208,59 @@ class TranscodeSessionManager(
         plan: StreamPlan,
         startAt: Duration,
         maxVideoEncodings: Int = 0,
+        sizes: List<StreamPlan> = listOf(plan),
     ) {
         val startSegment = plan.segmentAt(startAt)
         val sessionDir = outputDir.resolve(ObjectId.next())
-        val session = Session(
-            name = mediaLinkId.value,
+        val stream = Stream(
             mediaFile = mediaFile,
             outputDir = sessionDir,
-            plan = plan,
-            initialState = TranscodeSession(
-                sessionId = id,
-                mediaLinkId = mediaLinkId,
-                mediaPath = mediaFile.toString(),
-                outputPath = sessionDir.toString(),
-                ffmpegCommand = "",
-                runtime = plan.runtime.toDouble(SECONDS),
-                segmentCount = plan.segmentStarts.size,
-                segmentLength = plan.segmentStarts.indices.maxOf { plan.segmentDuration(it).inWholeSeconds.toInt() },
-                startSegment = startSegment,
-                endSegment = startSegment,
-                startTime = plan.segmentStarts[startSegment].toDouble(SECONDS),
-                endTime = plan.runtime.toDouble(SECONDS),
-                lastTranscodedSegment = startSegment - 1,
-                state = TranscodeSession.State.IDLE,
-                transcodedSegments = emptyList(),
-                transcodeDecision = plan.decision,
-            ),
             maxSize = maxSessionSize,
+            createSizes = { stream ->
+                sizes.mapIndexed { size, plan ->
+                    Session(
+                        stream = stream,
+                        name = segmentName(mediaLinkId, size.takeIf { sizes.size > 1 }),
+                        plan = plan,
+                        initialState = TranscodeSession(
+                            sessionId = id,
+                            mediaLinkId = mediaLinkId,
+                            mediaPath = mediaFile.toString(),
+                            outputPath = sessionDir.toString(),
+                            ffmpegCommand = "",
+                            runtime = plan.runtime.toDouble(SECONDS),
+                            segmentCount = plan.segmentStarts.size,
+                            segmentLength = plan.segmentStarts.indices.maxOf { plan.segmentDuration(it).inWholeSeconds.toInt() },
+                            startSegment = startSegment,
+                            endSegment = startSegment,
+                            startTime = plan.segmentStarts[startSegment].toDouble(SECONDS),
+                            endTime = plan.runtime.toDouble(SECONDS),
+                            lastTranscodedSegment = startSegment - 1,
+                            state = TranscodeSession.State.IDLE,
+                            transcodedSegments = emptyList(),
+                            transcodeDecision = plan.decision,
+                        ),
+                    )
+                }
+            },
+            startSize = sizes.indexOf(plan),
         )
-        synchronized(sessions) {
-            if (session.encodesVideo && maxVideoEncodings > 0 && sessions.values.count { it.encodesVideo } >= maxVideoEncodings) {
+        synchronized(streams) {
+            if (stream.encodesVideo && maxVideoEncodings > 0 && streams.values.count { it.encodesVideo } >= maxVideoEncodings) {
                 throw StreamStartException("The server is already converting as many videos as it may. Try again later.")
             }
-            sessions[id] = session
+            streams[id] = stream
         }
         try {
             createSessionDir(sessionDir)
-            if (!awaitSegment(id, session, startSegment)) {
-                throw StreamStartException(session.failure ?: "The stream could not be started")
+            if (!awaitSegment(id, stream.current, startSegment)) {
+                throw StreamStartException(stream.failure ?: "The stream could not be started")
             }
         } catch (e: Throwable) {
             val error = if (e is IOException) StreamStartException("The stream could not be started") else e
             if (e !== error) logger.error("Failed to start converting $mediaFile", e)
-            sessions.remove(id)
-            withContext(NonCancellable) { session.close(deleteOutput = true) }
+            streams.remove(id)
+            withContext(NonCancellable) { stream.close(deleteOutput = true) }
             throw error
         }
     }
@@ -234,11 +282,12 @@ class TranscodeSessionManager(
         id: PlaybackSessionId,
         segmentFile: String,
     ): Path? {
-        val session = sessions[id] ?: return null
-        val validName = "${Regex.escape(session.name)}-(\\d+|init)\\.${session.plan.segmentExtension}".toRegex()
-        val segment = validName.matchEntire(segmentFile)?.groupValues?.get(1) ?: return null
+        val stream = streams[id] ?: return null
+        val session = stream.sizes.find { it.name == segmentFile.substringBeforeLast('-') } ?: return null
+        val validName = "(\\d+|init)\\.${session.plan.segmentExtension}".toRegex()
+        val segment = validName.matchEntire(segmentFile.substringAfterLast('-'))?.groupValues?.get(1) ?: return null
         if (segment != "init" && !awaitSegment(id, session, segment.toIntOrNull() ?: return null)) return null
-        return session.outputDir.resolve(segmentFile).takeIf(Path::exists)
+        return stream.outputDir.resolve(segmentFile).takeIf(Path::exists)
     }
 
     /** Returns false when the segment will not become available. */
@@ -248,15 +297,21 @@ class TranscodeSessionManager(
         segment: Int,
     ): Boolean {
         if (segment !in session.plan.segmentStarts.indices) return false
+        val stream = session.stream
         val hadSegments = session.state.value.transcodedSegments
             .isNotEmpty()
         repeat(if (hadSegments) 2 else 1) {
             val available = withTimeoutOrNull(SEGMENT_TIMEOUT) {
                 session.awaited.add(segment)
                 try {
-                    session.mutex.withLock {
-                        if (sessions[id] !== session) return@withTimeoutOrNull false
-                        prepareSegment(session, segment)
+                    val start = TimeSource.Monotonic.markNow()
+                    while (true) {
+                        val isPrepared = stream.mutex.withLock {
+                            if (streams[id] !== stream) return@withTimeoutOrNull false
+                            prepareSegment(session, segment, waitsForOthers = start.elapsedNow() < SIZE_CHANGE_TIMEOUT)
+                        }
+                        if (isPrepared) break
+                        delay(SEGMENT_POLL_INTERVAL)
                     }
                     session.state
                         .first { it.isSegmentComplete(segment) || !it.isActive() || !it.isWithinReach(segment) }
@@ -270,12 +325,12 @@ class TranscodeSessionManager(
                     return true
                 }
 
-                sessions[id] !== session -> {
+                streams[id] !== stream -> {
                     return false
                 }
 
                 available == null -> {
-                    session.failure = "Timed out while converting the file"
+                    stream.failure = "Timed out while converting the file"
                     return false
                 }
 
@@ -285,28 +340,43 @@ class TranscodeSessionManager(
                 }
             }
         }
-        session.failure = "The file could not be converted"
+        stream.failure = "The file could not be converted"
         return false
     }
 
-    /** Make sure a conversion is running that will produce [segment] and enough of the following ones. */
+    /**
+     * Make sure a conversion is running that will produce [segment] and enough of the following ones.
+     *
+     * @return false when another size has to finish something first and [waitsForOthers] is true.
+     */
     private suspend fun prepareSegment(
         session: Session,
         segment: Int,
-    ) {
+        waitsForOthers: Boolean,
+    ): Boolean {
+        session.stream.current = session
         session.lastRequest = TimeSource.Monotonic.markNow()
         session.store.request(segment)
         val state = session.state.value
         val completed = state.transcodedSegments.toSet()
         val needed = generateSequence(segment) { it + 1 }.first { it !in completed }
-        if (needed > session.plan.lastSegment || needed - segment > MIN_SEGMENTS_AHEAD) return
+        if (needed > session.plan.lastSegment || needed - segment > MIN_SEGMENTS_AHEAD) return true
 
         session.pauseAfter = segment + SEGMENTS_AHEAD
         if (state.isActive() && state.isWithinReach(needed)) {
             session.state.update { it.copy(endSegment = session.pauseAfter.coerceAtMost(session.plan.lastSegment)) }
         } else {
+            val others = session.stream.others(session)
+            // Those that are further away were requested before the player moved elsewhere.
+            val isOtherNeeded = others.any { other ->
+                other.state.value.isActive() && other.awaited.any { abs(it - segment) <= MAX_SEGMENT_WAIT }
+            }
+            if (waitsForOthers && isOtherNeeded) return false
+            // Also those that are idle already, as their encoder can take a moment to end.
+            others.forEach { it.job?.cancelAndJoin() }
             startRun(session, needed)
         }
+        return true
     }
 
     /** Earlier segments are finished or were deleted, the running conversion doesn't write them again. */
@@ -334,7 +404,7 @@ class TranscodeSessionManager(
                     if (encoder?.isHardware != true) throw e
                     // Requests keep waiting for their segments, so players don't notice.
                     logger.warn("{} failed, converting {} in software: {}", encoder, session.name, e.message)
-                    session.allowHardware = false
+                    session.stream.allowHardware = false
                     run.stop()
                     val state = session.state.value
                     val completed = state.transcodedSegments.toSet()
@@ -348,7 +418,7 @@ class TranscodeSessionManager(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                logger.error("Failed to convert ${session.mediaFile}", e)
+                logger.error("Failed to convert ${session.stream.mediaFile}", e)
                 session.error = e.message ?: e.toString()
             } finally {
                 run.stop()
@@ -375,8 +445,10 @@ class TranscodeSessionManager(
         startSegment: Int,
     ): Run {
         // Only finished segments are moved out of this directory.
-        val runDir = session.outputDir.resolve("run-${session.runCount++}").createDirectories()
-        val job = SegmentJob(session.mediaFile, session.plan, session.name, runDir, startSegment, session.allowHardware)
+        val runDir = session.stream.outputDir
+            .resolve("run-${session.stream.runCount++}")
+            .createDirectories()
+        val job = SegmentJob(session.stream.mediaFile, session.plan, session.name, runDir, startSegment, session.stream.allowHardware)
         val process = segmentEncoder.start(job)
         logger.debug("Started segment {} of {}: {}", startSegment, session.name, process.command)
         session.state.update {
@@ -421,13 +493,20 @@ class TranscodeSessionManager(
                 }
             }
             // Requests must not count on a conversion that is about to be stopped.
-            val isStopped = session.mutex.withLock {
+            val isStopped = session.stream.mutex.withLock {
                 val isSpaceLow = evictSegments(session, run)
-                pause.update(session, process, isSpaceLow)
+                stopIfLeft(session) || pause.update(session, process, isSpaceLow)
             }
             if (isStopped) return
             delay(SEGMENT_POLL_INTERVAL)
         }
+    }
+
+    /** Whether the player has gone on with another size and nothing waits for this one anymore. */
+    private fun stopIfLeft(session: Session): Boolean {
+        if (session.stream.current === session || session.awaited.isNotEmpty()) return false
+        session.state.update { it.copy(state = TranscodeSession.State.IDLE) }
+        return true
     }
 
     private inner class Pause {
@@ -472,16 +551,31 @@ class TranscodeSessionManager(
         session: Session,
         run: Run,
     ): Boolean {
-        fun isSpaceLow() = runCatching { getFreeSpace(session.fileStore) < MIN_FREE_SPACE }.getOrDefault(false)
+        fun isSpaceLow() = runCatching { getFreeSpace(session.stream.fileStore) < MIN_FREE_SPACE }.getOrDefault(false)
         val state = session.state.value
         val isLow = isSpaceLow()
-        val evicted = session.store.evict(run.startSegment..state.lastTranscodedSegment, isLow).toSet()
-        if (evicted.isEmpty()) return isLow
-        session.state.update { it.copy(transcodedSegments = it.transcodedSegments - evicted) }
-        evicted.forEach { segment ->
-            runCatching { session.outputDir.resolve("${session.name}-$segment.${session.plan.segmentExtension}").deleteIfExists() }
+        val others = session.stream.others(session)
+
+        fun otherSize() = others.sumOf { it.store.size }
+        others.forEach { other ->
+            val excess = if (isLow) Long.MAX_VALUE else session.store.size + otherSize() - session.stream.maxSize
+            deleteSegments(other, other.store.evictLeft(excess))
         }
-        return isLow && isSpaceLow()
+        val evicted = session.store.evict(run.startSegment..state.lastTranscodedSegment, isLow, otherSize())
+        deleteSegments(session, evicted)
+        return isLow && (evicted.isEmpty() || isSpaceLow())
+    }
+
+    private fun deleteSegments(
+        session: Session,
+        segments: List<Int>,
+    ) {
+        if (segments.isEmpty()) return
+        session.state.update { it.copy(transcodedSegments = it.transcodedSegments - segments.toSet()) }
+        segments.forEach { segment ->
+            val file = session.stream.outputDir.resolve("${session.name}-$segment.${session.plan.segmentExtension}")
+            runCatching { file.deleteIfExists() }
+        }
     }
 
     /** Segments are written in order, so all but the newest are finished. */
@@ -507,10 +601,10 @@ class TranscodeSessionManager(
 
         val header = runDir.resolve("${session.name}-init.$extension")
         if (session.plan.isHeaderInSegment) segments.forEach { (_, file) -> file.splitHeader(header) }
-        if (header.exists()) header.publish(session.outputDir)
+        if (header.exists()) header.publish(session.stream.outputDir)
         segments.forEach { (segment, file) ->
             val size = file.fileSize()
-            file.publish(session.outputDir)
+            file.publish(session.stream.outputDir)
             session.store.add(segment, size)
         }
         session.state.update { state ->
@@ -530,14 +624,14 @@ class TranscodeSessionManager(
         id: PlaybackSessionId,
         deleteOutput: Boolean,
     ) {
-        val session = sessions.remove(id) ?: return
+        val stream = streams.remove(id) ?: return
         logger.debug("Stopping session: id={}, deleteOutput={}", id, deleteOutput)
-        session.close(deleteOutput)
+        stream.close(deleteOutput)
     }
 
-    private suspend fun Session.close(deleteOutput: Boolean) {
+    private suspend fun Stream.close(deleteOutput: Boolean) {
         try {
-            mutex.withLock { job?.cancelAndJoin() }
+            mutex.withLock { sizes.forEach { it.job?.cancelAndJoin() } }
         } finally {
             if (deleteOutput) runCatching { outputDir.deleteRecursively() }
             synchronized(usedDirs) {

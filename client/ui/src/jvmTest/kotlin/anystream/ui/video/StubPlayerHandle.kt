@@ -82,6 +82,10 @@ internal class StubPlayerHandle(
         calls += "quality $quality"
     }
 
+    override fun selectAutomaticQuality() {
+        calls += "automatic quality"
+    }
+
     override fun setNightMode(isOn: Boolean) {
         calls += "night mode $isOn"
     }

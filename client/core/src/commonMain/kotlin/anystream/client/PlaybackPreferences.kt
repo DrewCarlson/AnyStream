@@ -21,6 +21,7 @@ import anystream.models.PlaybackLimits
 import anystream.models.VideoQuality
 
 private const val MAX_QUALITY_KEY = "MAX_QUALITY"
+private const val AUTOMATIC_QUALITY_KEY = "AUTOMATIC_QUALITY"
 private const val NIGHT_MODE_KEY = "NIGHT_MODE"
 private const val LEAVE_ACTION_KEY = "LEAVE_ACTION"
 private const val SKIP_MODE_KEY = "SKIP_MODE"
@@ -78,6 +79,11 @@ class PlaybackPreferences(
         // The best that is allowed is no wish for less, other networks and accounts can allow more.
         maxQuality = quality.takeUnless { limits?.maxBitrate != null && it == options.firstOrNull() }
     }
+
+    /** Whether the player changes the quality by itself, up to [maxQuality]. */
+    var isQualityAutomatic: Boolean
+        get() = dataStore.read(AUTOMATIC_QUALITY_KEY).toBoolean()
+        set(value) = dataStore.write(AUTOMATIC_QUALITY_KEY, value.toString())
 
     var isNightModeOn: Boolean
         get() = dataStore.read(NIGHT_MODE_KEY).toBoolean()

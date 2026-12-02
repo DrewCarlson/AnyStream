@@ -24,13 +24,15 @@ import java.nio.file.Path
 /** Encoders write H.264 with 8 bits, which every player supports. */
 enum class VideoEncoder(
     val codec: String,
+    /** How many frames the decoding time is ahead of the picture, because of b-frames. */
+    internal val reorderedFrames: Int = 0,
 ) {
     NVENC("h264_nvenc"),
     QUICK_SYNC("h264_qsv"),
     VAAPI("h264_vaapi"),
     AMF("h264_amf"),
     VIDEO_TOOLBOX("h264_videotoolbox"),
-    SOFTWARE("libx264"),
+    SOFTWARE("libx264", reorderedFrames = 2),
     ;
 
     val isHardware: Boolean get() = this != SOFTWARE

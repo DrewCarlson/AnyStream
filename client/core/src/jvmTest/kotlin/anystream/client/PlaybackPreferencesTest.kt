@@ -56,6 +56,16 @@ class PlaybackPreferencesTest :
             preferences.maxQuality shouldBe null
         }
 
+        test("automatic quality is off by default and keeps the maximum") {
+            val quality = VideoQuality(720, 4_000_000)
+            preferences.maxQuality = quality
+            preferences.isQualityAutomatic shouldBe false
+            preferences.isQualityAutomatic = true
+            PlaybackPreferences(store).run { isQualityAutomatic to maxQuality } shouldBe (true to quality)
+            preferences.isQualityAutomatic = false
+            preferences.isQualityAutomatic shouldBe false
+        }
+
         test("night mode is kept until it is turned off") {
             preferences.isNightModeOn shouldBe false
             preferences.isNightModeOn = true

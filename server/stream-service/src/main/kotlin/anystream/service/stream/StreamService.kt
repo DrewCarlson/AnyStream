@@ -209,9 +209,20 @@ class StreamService(
                 audio = info.audioTracks.find { it.index == info.audio?.position },
                 isVideoEncoded = isVideoEncoded,
             )
-        var subtitle = chooseSubtitle(isVideoEncoded = false)
-        var plan = createPlan(file, info, request, qualities, subtitle)
-        if (plan?.copyVideo == false && subtitle?.isImage != true) {
+        val sizes = if (limits.allowsEncoding) {
+            chooseSizes(info, request.toCapabilities(), request.quality, qualities.limit)
+        } else {
+            emptyList()
+        }
+        val adaptsQuality = request.adaptsQuality && sizes.isNotEmpty()
+        var subtitle = chooseSubtitle(isVideoEncoded = adaptsQuality)
+        val sizePlans = if (adaptsQuality) createSizePlans(file, info, request, sizes, qualities.limit, subtitle) else emptyList()
+        var plan = if (adaptsQuality) {
+            sizePlans.findStart(request.bandwidth)
+        } else {
+            createPlan(file, info, request, qualities, subtitle)
+        }
+        if (!adaptsQuality && plan?.copyVideo == false && subtitle?.isImage != true) {
             subtitle = chooseSubtitle(isVideoEncoded = true)
             if (subtitle?.isImage == true) plan = createPlan(file, info, request, qualities, subtitle)
         }
@@ -285,6 +296,8 @@ class StreamService(
                 audioMode = request.audioMode.takeIf { info.audio != null },
                 tracks = tracks,
                 qualities = qualities,
+                canAdaptQuality = sizes.isNotEmpty(),
+                adaptsQuality = adaptsQuality,
                 limits = limits,
                 // The player never heard of the failed one.
                 replaces = failed?.replaces ?: request.replaces,
@@ -327,6 +340,7 @@ class StreamService(
                             plan = plan,
                             startAt = session.state.position,
                             maxVideoEncodings = queries.fetchMaxVideoEncodings(),
+                            sizes = sizePlans.ifEmpty { listOf(plan) },
                         )
                     } ?: throw StreamStartException("The stream took too long to start")
                 } catch (e: StreamStartException) {
@@ -380,6 +394,25 @@ class StreamService(
             while (!hasFreeStream(limits, findPreviousSessions(userId, request))) delay(FREE_STREAM_INTERVAL)
         }
     }
+
+    private suspend fun createSizePlans(
+        file: Path,
+        info: MediaInfo,
+        request: PlaybackRequest,
+        sizes: List<VideoQuality>,
+        limit: VideoQuality?,
+        subtitle: SubtitleTrack?,
+    ): List<StreamPlan> =
+        createSizePlans(
+            info = info,
+            capabilities = request.toCapabilities(),
+            sizes = sizes,
+            limit = limit,
+            segmentDuration = SEGMENT_DURATION,
+            failedMethod = request.failedMethod,
+            subtitle = subtitle?.takeIf { it.isImage }?.let { mediaFileProbe.findImageSubtitle(file, info, it) },
+            audioMode = request.audioMode,
+        )
 
     /** Null when the original file can be played. */
     private suspend fun createPlan(
@@ -760,23 +793,35 @@ class StreamService(
         userId: UserId,
     ): PlayerSession? = findSession(mediaLinkId, token)?.takeIf { it.state.userId == userId }
 
+    /** @param size the position of one of the sizes in the master playlist, null when there is none. */
     fun getPlaylist(
         mediaLinkId: MediaLinkId,
         token: String,
+        size: Int? = null,
     ): String? {
         val session = findSession(mediaLinkId, token) ?: return null
-        val plan = transcodeSessionManager.getPlan(session.id) ?: return null
-        return createHlsPlaylist(mediaLinkId.value, token, plan)
+        if (session.adaptsQuality != (size != null)) return null
+        val plan = transcodeSessionManager.getSizes(session.id).getOrNull(size ?: 0) ?: return null
+        return createHlsPlaylist(segmentName(mediaLinkId, size), token, plan)
     }
 
-    /** The stream with its text subtitles, null when there are none or the original is played. */
+    /**
+     * All sizes that the player can change between and, if wanted, the text subtitles. Null when there is nothing to
+     * list besides the stream itself, or when the original is played.
+     */
     fun getMasterPlaylist(
         mediaLinkId: MediaLinkId,
         token: String,
+        withSubtitles: Boolean,
     ): String? {
         val session = findSession(mediaLinkId, token) ?: return null
         val plan = transcodeSessionManager.getPlan(session.id) ?: return null
-        return createMasterPlaylist(token, plan, session.tracks.text)
+        val subtitles = if (withSubtitles) session.tracks.text.ifEmpty { return null } else emptyList()
+        return if (session.adaptsQuality) {
+            createMasterPlaylist(token, transcodeSessionManager.getSizes(session.id), plan, subtitles)
+        } else {
+            createMasterPlaylist(token, plan, subtitles)
+        }
     }
 
     fun getSubtitlePlaylist(

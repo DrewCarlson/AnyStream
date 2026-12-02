@@ -42,6 +42,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import anystream.client.AutomaticQuality
 import anystream.client.PlayerTracks
 import anystream.client.SkipMode
 import anystream.models.AudioTrack
@@ -735,6 +736,22 @@ class PlayerScreenTest :
                 screen.advance(500.milliseconds)
                 screen.names shouldContain "Your account can only play the original quality."
                 screen.names shouldContain "Original"
+            }
+        }
+
+        test("automatic quality can be chosen with a remote control") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.player.tracksFlow.value = PlayerTracks.State(audio = listOf(AudioTrack(0, "aac")), audioTrack = 0)
+                screen.player.qualitiesFlow.value =
+                    PlayerHandle.Qualities(listOf(VideoQuality(720, 4_000_000)), automatic = AutomaticQuality(isOn = false))
+                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
+                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.press(Key.DirectionCenter)
+                screen.advance(500.milliseconds)
+                repeat(5) { if (screen.focused?.startsWith("Automatic") != true) screen.press(Key.DirectionDown) }
+                screen.focused shouldBe "Automatic"
+                screen.press(Key.DirectionCenter)
+                screen.player.calls shouldBe listOf("automatic quality")
             }
         }
 

@@ -850,6 +850,110 @@ class StreamServiceTest :
             service.stopAll()
         }
 
+        test("automatic quality offers several sizes, and counts as one stream") {
+            val file = tempfile(suffix = ".mkv").apply { writeText("movie") }
+            val forced = SubtitleTrack("embedded-2", "hdmv_pgs_subtitle", "eng", isForced = true, isImage = true)
+            val videoProbe = mockk<MediaFileProbe> {
+                coEvery { probeFile(any(), any()) } returns MediaInfo(
+                    formats = setOf("matroska"),
+                    runtime = 100.minutes,
+                    video = MediaInfo.VideoTrack(0, "h264", 1920, 1080, hasBFrames = true),
+                    audio = MediaInfo.AudioTrack(1, "aac"),
+                    container = "mkv",
+                    audioTracks = listOf(AudioTrack(0, "aac", language = "eng")),
+                    subtitleTracks = listOf(forced),
+                )
+                coEvery { findImageSubtitle(any(), any(), any()) } returns ImageSubtitle(2, FrameSize(1920, 1080))
+            }
+            val encoder = FakeEncoder()
+            val storage = FakeQueries(createMediaLink(file.path)).apply { maxVideoEncodings = 1 }
+            val service = serviceFor(encoder, storage, videoProbe)
+            val formats = listOf(PlayableFormat(setOf("mkv", "ts"), listOf(VideoFormat("h264")), listOf(AudioFormat("aac"))))
+            val request = PlaybackRequest(
+                capabilities = ClientCapabilities(formats, formats),
+                burnsSubtitles = true,
+                quality = VideoQuality(720, 3_000_000),
+                bandwidth = 2_000_000,
+            )
+            val session = service.start(request.copy(adaptsQuality = true))
+            session.run { canAdaptQuality to adaptsQuality } shouldBe (true to true)
+            session.reasons shouldBe setOf(PlaybackReason.QUALITY, PlaybackReason.SUBTITLES)
+            session.qualities.chosen shouldBe request.quality
+
+            // The one that fits is already prepared. The ceiling of the user stays one.
+            encoder.runs
+                .single()
+                .job.plan
+                .run { maxBitrate to subtitle?.streamIndex } shouldBe (1_500_000 to 2)
+            val urls = service
+                .getMasterPlaylist(linkId, session.token, withSubtitles = false)
+                .shouldNotBeNull()
+                .lines()
+                .filter { it.startsWith("playlist") }
+            urls shouldBe listOf(1, 0, 2).map { "playlist.m3u8?token=${session.token}&size=$it" }
+            val playlist = service.getPlaylist(linkId, session.token, size = 2).shouldNotBeNull()
+            playlist shouldContain "\n${session.token}-link-s2-0.ts\n"
+            listOf(null, -1, 3).forEach { service.getPlaylist(linkId, session.token, it) shouldBe null }
+
+            // Another size is no other stream, another player is.
+            service.getFilePathForSegment(linkId, session.token, "link-s2-50.ts").shouldNotBeNull()
+            encoder.runs
+                .last()
+                .job.plan.maxBitrate shouldBe 700_000
+            listOf("link-50.ts", "link-s3-50.ts", "link-s-50.ts").forEach {
+                service.getFilePathForSegment(linkId, session.token, it) shouldBe null
+            }
+            shouldThrow<StreamStartException> { service.start(request.copy(adaptsQuality = true)) }
+
+            // Players that don't ask for it still get a single playlist.
+            val single = service.start(request.copy(replaces = session.token))
+            single.run { canAdaptQuality to adaptsQuality } shouldBe (true to false)
+            service.getMasterPlaylist(linkId, single.token, withSubtitles = false) shouldBe null
+            service.getPlaylist(linkId, single.token).shouldNotBeNull() shouldContain "\n${single.token}-link-0.ts\n"
+            service.getPlaylist(linkId, single.token, size = 0) shouldBe null
+            service.stopAll()
+        }
+
+        test("automatic quality stays within the allowed bandwidth") {
+            val file = tempfile(suffix = ".mkv").apply { writeText("movie") }
+            val video = MediaInfo.VideoTrack(0, "h264", 1920, 1080, hasBFrames = true, bitrate = 19_000_000)
+            val audio = MediaInfo.AudioTrack(1, "aac")
+            val videoProbe = mockk<MediaFileProbe> {
+                coEvery { probeFile(any(), any()) } returns
+                    MediaInfo(setOf("matroska"), 100.minutes, video, audio, container = "mkv", bitrate = 20_000_000)
+            }
+            val encoder = FakeEncoder()
+            val storage = FakeQueries(createMediaLink(file.path)).apply { limits = UserStreamLimits(maxBitrate = 4_000_000) }
+            val service = serviceFor(encoder, storage, videoProbe)
+            val formats = listOf(PlayableFormat(setOf("mkv", "ts"), listOf(VideoFormat("h264")), listOf(AudioFormat("aac"))))
+            val session = service.start(
+                PlaybackRequest(
+                    capabilities = ClientCapabilities(formats, formats),
+                    quality = VideoQuality(1080, 12_000_000),
+                    adaptsQuality = true,
+                    bandwidth = 100_000_000,
+                ),
+            )
+            session.adaptsQuality shouldBe true
+            session.qualities.current shouldBe VideoQuality(720, 4_000_000)
+            session.shownLimits shouldBe PlaybackLimits(4_000_000)
+            // The best size, so all others need less.
+            val plan = encoder.runs.single().job.plan
+            plan.encodeLimit?.height shouldBe 720
+            (plan.bandwidth <= 4_000_000) shouldBe true
+            service.stopAll()
+        }
+
+        test("automatic quality without several sizes plays like before") {
+            val service = serviceFor()
+            service.start(PlaybackRequest(adaptsQuality = true)).run {
+                canAdaptQuality to adaptsQuality shouldBe (false to false)
+                service.getPlaylist(linkId, token).shouldNotBeNull()
+                service.getMasterPlaylist(linkId, token, withSubtitles = false) shouldBe null
+            }
+            service.stopAll()
+        }
+
         test("night mode is not the original file") {
             val file = tempfile(suffix = ".mkv").apply { writeText("movie") }
             val encoder = FakeEncoder()
@@ -1039,6 +1143,10 @@ class StreamServiceTest :
                 canBurnSubtitles shouldBe false
                 shownLimits shouldBe PlaybackLimits(allowsEncoding = false)
             }
+            service.start(request.copy(adaptsQuality = true)).run {
+                method shouldBe PlaybackMethod.DIRECT
+                canAdaptQuality to adaptsQuality shouldBe (false to false)
+            }
             service.start(request.copy(audioMode = AudioMode.NIGHT)).method shouldBe PlaybackMethod.HLS_PARTIAL
 
             val noVideo = ClientCapabilities(hls = listOf(PlayableFormat(setOf("ts"), audio = listOf(AudioFormat("aac")))))
@@ -1129,7 +1237,7 @@ class StreamServiceTest :
             read(trackId = "file-other").shouldBeNull()
             service.closeSession(session)
             read().shouldBeNull()
-            service.getMasterPlaylist(linkId, session.token).shouldBeNull()
+            service.getMasterPlaylist(linkId, session.token, withSubtitles = true).shouldBeNull()
             service.getSubtitlePlaylist(linkId, session.token, "file-subtitle").shouldBeNull()
         }
 
@@ -1162,7 +1270,7 @@ class StreamServiceTest :
 
             play(text.id, streams = false).run {
                 method shouldBe PlaybackMethod.DIRECT
-                service.getMasterPlaylist(linkId, token).shouldBeNull()
+                service.getMasterPlaylist(linkId, token, withSubtitles = true).shouldBeNull()
                 service.getSubtitlePlaylist(linkId, token, text.id).shouldBeNull()
                 service.getSubtitleSegment(linkId, token, text.id, 0).shouldBeNull()
             }
@@ -1171,7 +1279,7 @@ class StreamServiceTest :
                 method shouldBe PlaybackMethod.HLS_COPY
                 reasons shouldBe setOf(PlaybackReason.STREAMED_SUBTITLES)
                 tracks.subtitle shouldBe text
-                service.getMasterPlaylist(linkId, token).shouldNotBeNull() shouldContain "subtitles/${text.id}/"
+                service.getMasterPlaylist(linkId, token, withSubtitles = true).shouldNotBeNull() shouldContain "subtitles/${text.id}/"
                 service.getSubtitlePlaylist(linkId, token, image.id).shouldBeNull()
             }
             play(image.id).reasons shouldBe setOf(PlaybackReason.SUBTITLES)

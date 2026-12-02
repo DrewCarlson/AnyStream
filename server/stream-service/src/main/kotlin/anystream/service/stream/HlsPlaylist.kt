@@ -30,7 +30,7 @@ import kotlin.time.DurationUnit.SECONDS
 /** What ffmpeg adds to all timestamps in MPEG-TS. */
 internal val MPEG_TS_OFFSET = 1_400.milliseconds
 
-private const val SUBTITLE_GROUP = "subtitles"
+internal const val SUBTITLE_GROUP = "subtitles"
 
 /** Only tells how much bandwidth is needed, there is nothing else to choose from. */
 private const val UNKNOWN_BITRATE = 20_000_000L
@@ -90,23 +90,31 @@ internal fun createMasterPlaylist(
 ): String? {
     val video = plan.info.video?.takeIf { plan.copyVideo }
     if (subtitles.isEmpty() || video?.canBeDescribed == false) return null
-    val names = mutableSetOf<String>()
     return buildString {
         appendLine("#EXTM3U")
-        subtitles.forEach { track ->
-            val label = track.label.toQuotedString()
-            // Players leave out those with the same name.
-            val name = generateSequence(1) { it + 1 }.map { if (it == 1) label else "$label $it" }.first(names::add)
-            val language = languageTag(track.language)?.let { "LANGUAGE=\"$it\"," }.orEmpty()
-            val url = "subtitles/${track.id}/playlist.m3u8?token=$token"
-            // Otherwise the system could show them by itself, on top of those that the app draws.
-            val selection = "DEFAULT=NO,AUTOSELECT=NO,FORCED=NO"
-            appendLine("#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"$SUBTITLE_GROUP\",NAME=\"$name\",$language$selection,URI=\"$url\"")
-        }
+        appendSubtitles(token, subtitles)
         val bandwidth = (plan.maxBitrate?.toLong() ?: plan.info.bitrate ?: UNKNOWN_BITRATE) + plan.audioOutput.bitrate
         val range = video?.hdrRange?.let { ",VIDEO-RANGE=$it,FRAME-RATE=${"%.3f".format(Locale.ROOT, video.frameRate)}" }.orEmpty()
         appendLine("#EXT-X-STREAM-INF:BANDWIDTH=$bandwidth,SUBTITLES=\"$SUBTITLE_GROUP\",CLOSED-CAPTIONS=NONE$range")
         appendLine("playlist.m3u8?token=$token")
+    }
+}
+
+/** The entries that others refer to as [SUBTITLE_GROUP]. */
+internal fun StringBuilder.appendSubtitles(
+    token: String,
+    subtitles: List<SubtitleTrack>,
+) {
+    val names = mutableSetOf<String>()
+    subtitles.forEach { track ->
+        val label = track.label.toQuotedString()
+        // Players leave out those with the same name.
+        val name = generateSequence(1) { it + 1 }.map { if (it == 1) label else "$label $it" }.first(names::add)
+        val language = languageTag(track.language)?.let { "LANGUAGE=\"$it\"," }.orEmpty()
+        val url = "subtitles/${track.id}/playlist.m3u8?token=$token"
+        // Otherwise the system could show them by itself, on top of those that the app draws.
+        val selection = "DEFAULT=NO,AUTOSELECT=NO,FORCED=NO"
+        appendLine("#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"$SUBTITLE_GROUP\",NAME=\"$name\",$language$selection,URI=\"$url\"")
     }
 }
 

@@ -133,7 +133,8 @@ class PlaybackAttempts private constructor(
         } else {
             fallbacks += 1
             failedMethod = source?.method
-            if (source?.run { quality == null && burnedSubtitle == null && audioMode == null } == true) failedOriginal = failedMethod
+            val wasOriginal = source?.run { quality == null && !adaptsQuality && burnedSubtitle == null && audioMode == null }
+            if (wasOriginal == true) failedOriginal = failedMethod
         }
         source = null
         // A player that never worked may still have reported some progress.

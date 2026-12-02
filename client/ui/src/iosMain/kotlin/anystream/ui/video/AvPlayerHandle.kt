@@ -46,6 +46,9 @@ import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
+/** Leaves some room, as the measured bandwidth changes. */
+private const val BANDWIDTH_SHARE = 0.7
+
 /** How long the position may advance without picture or sound. */
 private val CONFIRMATION_TIMEOUT = 5.seconds
 
@@ -82,6 +85,9 @@ class AvPlayerHandle(
     private var pendingSeek: Any? = null
 
     private val end = EndDetector()
+
+    /** What was measured while the last stream was loaded. */
+    private var measuredBandwidth: Double? = null
 
     override fun play() {
         emitPlayWhenReady(true)
@@ -138,10 +144,10 @@ class AvPlayerHandle(
     ) {
         pendingSeek = null
         end.reset()
-        var item = openItem(source.masterUrl ?: source.url)
+        var item = openItem(source.masterUrl ?: source.url, source)
         if (source.masterUrl != null && item.status == AVPlayerItemStatusFailed) {
             println("[player] the stream can't be played with subtitles: ${item.error}")
-            item = openItem(source.url)
+            item = openItem(source.url, source)
         }
         if (item.status == AVPlayerItemStatusReadyToPlay) {
             if (source.method == PlaybackMethod.DIRECT && !source.canPlay(item.playerTracks())) {
@@ -190,9 +196,14 @@ class AvPlayerHandle(
         }
     }
 
-    /** Returns once it is known whether [url] can be played. */
-    private suspend fun openItem(url: String): AVPlayerItem {
+    /** Returns once it is known whether [url] can be played, which is one of the [source]. */
+    private suspend fun openItem(
+        url: String,
+        source: PlaybackSource,
+    ): AVPlayerItem {
         val item = AVPlayerItem.playerItemWithURL(checkNotNull(NSURL.URLWithString(url)))
+        // The server lists the quality first that it has prepared.
+        if (source.adaptsQuality) item.startsOnFirstEligibleVariant = true
         player.replaceCurrentItemWithPlayerItem(item)
         while (item.status == AVPlayerItemStatusUnknown) {
             delay(PLAYER_STATE_UPDATE_INTERVAL)
@@ -303,6 +314,7 @@ class AvPlayerHandle(
                 emitProgress(progress)
             }
             duration?.let(::emitDuration)
+            item.presentationSize.useContents { emitVideoSize(width.toInt(), height.toInt()) }
             emitBufferProgress(item.currentBufferedProgress() ?: ZERO)
             val isStopped = player.timeControlStatus == AVPlayerTimeControlStatusPaused
             // The user can start it again, it doesn't continue by itself.
@@ -328,8 +340,12 @@ class AvPlayerHandle(
         }
     }
 
+    override fun findBandwidth(): Int? = measuredBandwidth?.let { (it * BANDWIDTH_SHARE).toInt() }
+
     override fun stopMedia() {
         updateStateJob?.cancel()
+        val lastEvent = player.currentItem?.accessLog()?.events?.lastOrNull() as? AVPlayerItemAccessLogEvent
+        lastEvent?.observedBitrate?.takeIf { it > 0 }?.let { measuredBandwidth = it }
         canStart = false
         player.pause()
         player.replaceCurrentItemWithPlayerItem(null)

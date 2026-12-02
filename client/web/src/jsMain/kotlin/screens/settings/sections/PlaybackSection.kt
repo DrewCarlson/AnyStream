@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.client.AUTOMATIC_QUALITY_DESCRIPTION
 import anystream.client.SkipMode
 import anystream.client.maxQualityOptions
 import anystream.components.LocalToaster
@@ -81,6 +82,7 @@ fun PlaybackSection() {
         subtitle = "The player remembers the languages you choose for each movie and show, and the quality for this device.",
     ) {
         MaxQualityRow()
+        AutomaticQualityRow()
         SkipModeRow()
         val preferences = saved
         if (preferences == null) {
@@ -140,6 +142,22 @@ private fun MaxQualityRow() {
         preferences.maxQuality = it
         maxQuality = it
     }
+}
+
+@Composable
+private fun AutomaticQualityRow() {
+    val preferences = LocalAnyStreamClient.current.playbackPreferences
+    var isAutomatic by remember { mutableStateOf(preferences.isQualityAutomatic) }
+    SettingsToggleRow(
+        label = "Automatic quality on this device",
+        description = AUTOMATIC_QUALITY_DESCRIPTION,
+        checked = isAutomatic,
+        isEnabled = true,
+        onCheckedChange = {
+            preferences.isQualityAutomatic = it
+            isAutomatic = it
+        },
+    )
 }
 
 @Composable

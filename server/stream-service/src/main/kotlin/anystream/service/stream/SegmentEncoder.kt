@@ -58,6 +58,9 @@ private val INACCURATE_SEEK_MARGIN = 15.seconds
 /** Forced keyframes land up to one frame after the requested time. */
 private val FORCED_KEYFRAME_MARGIN = 100.milliseconds
 
+/** For files that don't tell theirs. */
+private const val DEFAULT_FRAME_RATE = 24.0
+
 private val IS_WINDOWS = System.getProperty("os.name").startsWith("Windows")
 
 data class SegmentJob(
@@ -339,6 +342,12 @@ class FFmpegSegmentEncoder(
 
             // Low frame rates delay the video, audio has to wait for it to end up in the same segment.
             if (!plan.copyVideo) addArguments("-max_interleave_delta", "0")
+            if (encoder != null && encoder.reorderedFrames > 0) {
+                // Segments are cut at the decoding time of a keyframe. Without this, their audio would end that much before
+                // the next segment, which is heard when another encoder begins there.
+                val delay = (encoder.reorderedFrames / (plan.frameRate ?: DEFAULT_FRAME_RATE)).seconds
+                addArguments("-audio_preload", delay.inWholeMicroseconds.toString())
+            }
 
             // The hls muxer picks different cuts after every seek, the segment muxer follows the plan.
             addArguments("-f", "segment")

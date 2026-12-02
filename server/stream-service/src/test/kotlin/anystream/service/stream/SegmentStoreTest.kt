@@ -76,4 +76,16 @@ class SegmentStoreTest :
             repeat(5) { store.add(3, 1) }
             store.evict(0..9).shouldBeEmpty()
         }
+
+        test("the space is shared with the other sizes of a stream") {
+            storeOf(0..99, position = 50, maxSize = 120).evict(0..99, otherSize = 25) shouldBe (0..4).toList()
+        }
+
+        test("a size that was left only keeps what was requested just now") {
+            val store = storeOf(0..9, position = 5, maxSize = 100)
+            store.evictLeft(0).shouldBeEmpty()
+            store.evictLeft(2) shouldBe listOf(0, 1)
+            store.evictLeft(Long.MAX_VALUE) shouldBe listOf(2, 3, 4, 6, 7, 8, 9)
+            store.size shouldBe 1
+        }
     })

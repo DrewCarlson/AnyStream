@@ -28,10 +28,12 @@ data class VideoQuality(
 ) {
     val width: Int get() = (height * 16 + 8) / 9
 
+    /** Like "1080p". */
+    val size: String get() = if (height >= 2160) "4K" else "${height}p"
+
     /** Like "1080p · 8 Mbps". */
     val label: String
         get() {
-            val size = if (height >= 2160) "4K" else "${height}p"
             return "$size · ${bitrateLabel(bitrate)}"
         }
 }

@@ -553,6 +553,7 @@ internal fun PlayerScreen(
                 onSelectAudio = playerHandle::selectAudioTrack,
                 onSelectSubtitles = playerHandle::selectSubtitleTrack,
                 onSelectQuality = playerHandle::selectQuality,
+                onSelectAutomaticQuality = playerHandle::selectAutomaticQuality,
                 onNightModeChange = playerHandle::setNightMode,
                 onSelectSpeed = playerHandle::setSpeed,
                 onSelectSleep = sleepTimer::choose,

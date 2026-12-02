@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import anystream.client.AUTOMATIC_QUALITY
 import anystream.client.PlayerTracks
 import anystream.client.PlayerTracks.SubtitleStatus
 import anystream.models.VideoQuality
@@ -94,6 +95,7 @@ internal fun TracksPanel(
     onSelectAudio: (index: Int) -> Unit,
     onSelectSubtitles: (id: String?) -> Unit,
     onSelectQuality: (VideoQuality?) -> Unit,
+    onSelectAutomaticQuality: () -> Unit,
     onNightModeChange: (Boolean) -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onSelectSleep: (SleepTime?) -> Unit,
@@ -133,7 +135,9 @@ internal fun TracksPanel(
         val nightMode = @Composable { if (isNightModeOn != null) NightMode(isNightModeOn, onNightModeChange) }
         val otherOptions = @Composable {
             if (!hasTracks) nightMode()
-            if (qualities.options.isNotEmpty() || qualities.limits != null) Qualities(qualities, onSelectQuality)
+            if (qualities.options.isNotEmpty() || qualities.limits != null || qualities.automatic != null) {
+                Qualities(qualities, onSelectQuality, onSelectAutomaticQuality)
+            }
             Speeds(speed, if (hasTracks) null else firstFocus, onSelectSpeed)
             SleepTimes(sleep, onSelectSleep)
         }
@@ -251,7 +255,9 @@ private fun SubtitleTracks(
 private fun Qualities(
     qualities: PlayerHandle.Qualities,
     onSelect: (VideoQuality?) -> Unit,
+    onSelectAutomatic: () -> Unit,
 ) {
+    val isAutomatic = qualities.automatic?.isOn == true
     Column(Modifier.fillMaxWidth().selectableGroup()) {
         TracksTitle("Quality")
         qualities.limits?.let { limits ->
@@ -262,11 +268,17 @@ private fun Qualities(
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
             )
         }
+        qualities.automatic?.let { TrackRow(AUTOMATIC_QUALITY, isAutomatic, detail = it.detail, onClick = onSelectAutomatic) }
         if (qualities.limits?.maxBitrate == null) {
-            TrackRow("Original", isSelected = qualities.selected == null, detail = qualities.original?.label, onClick = { onSelect(null) })
+            TrackRow(
+                label = "Original",
+                isSelected = qualities.selected == null && !isAutomatic,
+                detail = qualities.original?.label,
+                onClick = { onSelect(null) },
+            )
         }
         qualities.options.forEach { quality ->
-            TrackRow(quality.label, isSelected = quality == qualities.selected, onClick = { onSelect(quality) })
+            TrackRow(quality.label, isSelected = quality == qualities.selected && !isAutomatic, onClick = { onSelect(quality) })
         }
     }
 }

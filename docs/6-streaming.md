@@ -43,6 +43,21 @@ your phone can use less than your TV. It can also be set in **Settings > Playbac
 A lower quality is always transcoded, which needs more from the server than the original. HDR video that has to be
 converted for a device is delivered in 1080p, unless you choose 4K.
 
+### Automatic Quality
+
+Choose **Automatic** in the options of the player when your connection changes, for example on the way. The player then
+goes down to as little as 360p while the connection is slow, and up again when it is faster. The options show which
+quality is playing right now. It is off until you choose it, and remembered on the device like every other quality.
+
+- The quality that you chose before stays the maximum. Without one it is 1080p at 8 Mbps.
+- The video is always transcoded, even if your connection is fast enough for the original. So **Original** is the better
+  choice at home.
+- The server converts only the quality that is playing. A change takes it a moment, which the player usually bridges
+  with what it has already loaded.
+- It stays within the [bandwidth that you may use](#limit-users).
+- It isn't offered when the file, your maximum or that bandwidth is too small for more than one quality, or when your
+  account can't convert videos.
+
 ## Music
 
 Music plays unchanged when the device supports the format of the file, such as MP3, FLAC or AAC. Everything else is

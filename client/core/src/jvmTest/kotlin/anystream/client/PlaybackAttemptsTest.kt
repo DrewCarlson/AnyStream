@@ -137,6 +137,14 @@ class PlaybackAttemptsTest :
             attempts.forNewVideo().failedMethod shouldBe null
         }
 
+        test("what fails with automatic quality says nothing about the original") {
+            val attempts = PlaybackAttempts()
+            attempts.begin(PlaybackSource("url", "video/mp4", HLS_PARTIAL, adaptsQuality = true), start)
+            attempts.next(ZERO)
+            attempts.failedMethod shouldBe HLS_PARTIAL
+            attempts.forNewVideo().failedMethod shouldBe null
+        }
+
         test("what fails in night mode says nothing about the original") {
             val attempts = PlaybackAttempts()
             attempts.begin(PlaybackSource("url", "video/mp4", HLS_PARTIAL, audioMode = AudioMode.NIGHT), start)

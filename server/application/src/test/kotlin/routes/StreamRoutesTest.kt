@@ -229,7 +229,7 @@ class StreamRoutesTest :
                 coEvery { findImageSubtitle(any(), any(), SUBTITLES[1]) } returns ImageSubtitle(2, FrameSize(1920, 1080))
             }
             val encoder = SegmentEncoder { job ->
-                if (writeSegments) repeat(2) { job.outputDir.resolve("link-$it.ts").writeText("segment $it") }
+                if (writeSegments) repeat(2) { job.outputDir.resolve("${job.name}-$it.ts").writeText("segment $it") }
                 job.outputDir.parent
                     .resolve("notes.txt")
                     .writeText("SECRET")
@@ -523,6 +523,34 @@ class StreamRoutesTest :
             }
         }
 
+        test("a player that adapts the quality gets a playlist of every size") {
+            val video = MediaInfo.VideoTrack(1, "h264", width = 1920, height = 1080, hasBFrames = true)
+            withSocket(startMessage = json.encodeToString(PlaybackRequest(adaptsQuality = true)), video = video) { client, socket ->
+                val reply = json.parseToJsonElement((socket.incoming.receive() as Frame.Text).readText()).jsonObject
+                val source = json.decodeFromJsonElement<PlaybackSource>(reply.getValue("source"))
+                source.run { canAdaptQuality to adaptsQuality } shouldBe (true to true)
+                val token = reply.getValue("id").jsonPrimitive.content
+                source.url shouldBe "/api/stream/link/hls/master.m3u8?token=$token"
+
+                // Players resolve the addresses in a playlist against its own.
+                val master = client.get(source.url.removePrefix("/api")).bodyAsText()
+                val playlists = master.lines().filter { it.startsWith("playlist") }
+                playlists.size shouldBe 5
+                master shouldNotContain "SUBTITLES"
+                val withSubtitles = client.get(source.masterUrl.shouldNotBeNull().removePrefix("/api")).bodyAsText()
+                withSubtitles.lines().filter { it.startsWith("playlist") } shouldBe playlists
+                withSubtitles shouldContain "subtitles/embedded-1/"
+                playlists.forEach { client.get("/stream/link/hls/$it").status shouldBe HttpStatusCode.OK }
+                val first = client.get("/stream/link/hls/${playlists.first()}").bodyAsText()
+                val segment = first.lines().first { "link-s2-" in it }
+                client.get("/stream/link/hls/$segment").bodyAsText() shouldBe "segment 0"
+
+                client.get("/stream/link/hls/master.m3u8").status shouldBe HttpStatusCode.Unauthorized
+                client.get("/stream/other/hls/master.m3u8?token=$token").status shouldBe HttpStatusCode.NotFound
+                client.get("/stream/link/hls/playlist.m3u8?token=$token&size=9").status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
         test("a player knows how the sound is changed") {
             mapOf("NIGHT" to AudioMode.NIGHT, "KARAOKE" to null).forEach { (name, expected) ->
                 withSocket(startMessage = """{"audioMode":"$name"}""") { _, socket ->
@@ -609,8 +637,9 @@ class StreamRoutesTest :
 
                 val subtitles = "$hls/subtitles/embedded-1"
                 listOf(
-                    "$hls/master.m3u8?token=other",
-                    "/stream/other/hls/master.m3u8?token=$token",
+                    "$hls/master.m3u8?token=other&subtitles=true",
+                    "$hls/master.m3u8?token=$token",
+                    "/stream/other/hls/master.m3u8?token=$token&subtitles=true",
                     "$subtitles/playlist.m3u8?token=other",
                     "$subtitles/0.vtt?token=other",
                     "$subtitles/${segments.size}.vtt?token=$token",

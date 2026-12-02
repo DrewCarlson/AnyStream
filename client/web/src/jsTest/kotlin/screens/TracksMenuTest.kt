@@ -45,6 +45,7 @@ class TracksMenuTest {
     )
     private val chosen = mutableListOf<VideoQuality?>()
     private var finds = 0
+    private var automaticChoices = 0
     private val nightModes = mutableListOf<Boolean>()
     private val chosenSubtitles = mutableListOf<String?>()
     private val chosenSpeeds = mutableListOf<Float>()
@@ -68,6 +69,7 @@ class TracksMenuTest {
                 onSelectAudio = {},
                 onSelectSubtitles = { chosenSubtitles += it },
                 onSelectQuality = { chosen += it },
+                onSelectAutomaticQuality = { automaticChoices += 1 },
                 onNightModeChange = { nightModes += it },
                 onSelectSpeed = { chosenSpeeds += it },
                 onSelectSleep = { chosenSleepTimes += it },
@@ -114,6 +116,19 @@ class TracksMenuTest {
         val selector = "[aria-checked=true]"
         assertEquals("720p · 3 Mbps", render(source.copy(quality = hd)).qualities(selector).single().textContent)
         assertEquals("Original", render(source.copy(originalQuality = null)).qualities(selector).single().textContent)
+    }
+
+    @Test
+    fun offersAutomaticQualityUpToTheMaximum() {
+        val adaptive = source.copy(canAdaptQuality = true, quality = hd)
+        val radios = render(adaptive).qualities()
+        assertEquals("AutomaticFollows your connection, up to 720p · 3 Mbps", radios.first().textContent)
+        assertEquals(listOf("false", "false", "false", "true"), radios.map { it.getAttribute("aria-checked") })
+        radios.first().click()
+        assertEquals(1, automaticChoices)
+
+        val checked = render(adaptive.copy(adaptsQuality = true)).qualities("[aria-checked=true]")
+        assertEquals(radios.first().textContent, checked.single().textContent)
     }
 
     @Test

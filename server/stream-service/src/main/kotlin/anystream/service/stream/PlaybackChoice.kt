@@ -279,7 +279,7 @@ internal fun VideoLimit.scaleFor(video: MediaInfo.VideoTrack): Double {
 internal fun VideoQuality.scaleFor(video: MediaInfo.VideoTrack): Double = VideoLimit(width, height, 60).scaleFor(video)
 
 /** The limit that keeps the most of the frame rate, as far as it is visible, then of the size. */
-private fun chooseEncodeLimit(
+internal fun chooseEncodeLimit(
     video: MediaInfo.VideoTrack,
     formats: List<PlayableFormat>,
 ): VideoLimit =
@@ -297,7 +297,7 @@ private fun chooseEncodeLimit(
             ),
         )
 
-private fun VideoLimit.within(quality: VideoQuality?): VideoLimit =
+internal fun VideoLimit.within(quality: VideoQuality?): VideoLimit =
     if (quality == null) {
         this
     } else {

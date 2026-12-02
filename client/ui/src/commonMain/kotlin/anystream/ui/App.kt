@@ -85,6 +85,7 @@ import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.ProfileScreen
 import anystream.ui.profile.ProfilesScreen
 import anystream.ui.search.SearchScreen
+import anystream.ui.settings.AutomaticQualityRow
 import anystream.ui.settings.LeaveActionRow
 import anystream.ui.settings.MaxQualityRow
 import anystream.ui.settings.PlaybackSettingsScreen
@@ -443,6 +444,7 @@ private fun DisplayScreenModel(
                 onBackClick = { appUiModel.goBack() },
                 deviceSettings = {
                     MaxQualityRow()
+                    AutomaticQualityRow()
                     SkipModeRow()
                     LeaveActionRow()
                 },

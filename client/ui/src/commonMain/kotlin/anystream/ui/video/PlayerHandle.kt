@@ -17,6 +17,7 @@
  */
 package anystream.ui.video
 
+import anystream.client.AutomaticQuality
 import anystream.client.PlayerTracks
 import anystream.client.SeekPreviews
 import anystream.models.AudioTrack
@@ -47,6 +48,8 @@ interface PlayerHandle {
         val original: VideoQuality? = null,
         /** Null when nothing is limited. */
         val limits: PlaybackLimits? = null,
+        /** Null when the player can't choose. */
+        val automatic: AutomaticQuality? = null,
     )
 
     /** What the system shows about the current media, for example on the lock screen. */
@@ -98,6 +101,9 @@ interface PlayerHandle {
 
     /** Continue with at most this quality, or the original. It is used for everything played on this device. */
     fun selectQuality(quality: VideoQuality?)
+
+    /** Continue with the quality that the connection allows, up to the one that was chosen before. */
+    fun selectAutomaticQuality()
 
     /** Whether quiet speech is louder and loud effects are quieter. Null when it can't be changed. */
     val nightModeFlow: StateFlow<Boolean?>
