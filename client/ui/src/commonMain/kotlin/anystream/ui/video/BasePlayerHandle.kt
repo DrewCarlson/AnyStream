@@ -35,6 +35,7 @@ import anystream.models.SubtitleCue
 import anystream.models.SubtitleTrack
 import anystream.models.VideoQuality
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.*
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
@@ -54,6 +55,7 @@ abstract class BasePlayerHandle(
 
     protected val scope = CoroutineScope(dispatcher + SupervisorJob() + CoroutineName("PlayerHandle"))
 
+    @Volatile
     private var session: PlaybackSessionHandle? = null
     private var sessionJob: Job? = null
     private var previewsJob: Job? = null
@@ -79,6 +81,10 @@ abstract class BasePlayerHandle(
     private val _nightModeFlow = MutableStateFlow(initialNightMode())
     private val _markersFlow = MutableStateFlow(emptyList<MediaMarker>())
     private val _previewsFlow = MutableStateFlow<SeekPreviews?>(null)
+    private val _userSeeks = MutableSharedFlow<Duration>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    @Volatile
+    private var speedFactor = 1f
 
     final override val mediaLinkIdFlow: StateFlow<MediaLinkId?> = _mediaLinkIdFlow.asStateFlow()
     final override val progressFlow: StateFlow<Duration> = _progressFlow.asStateFlow()
@@ -160,7 +166,7 @@ abstract class BasePlayerHandle(
         startPosition: Duration,
     )
 
-    /** Has to be kept for sources that are opened later. */
+    /** Has to be kept for sources that are opened later, which start with [appliedSpeed]. */
     protected abstract fun applySpeed(speed: Float)
 
     /** Stop playing and drop the current media, the player must stay usable. */
@@ -225,8 +231,19 @@ abstract class BasePlayerHandle(
 
     final override fun setSpeed(speed: Float) {
         emitSpeed(speed)
-        applySpeed(speed)
+        applySpeed(appliedSpeed)
     }
+
+    protected val appliedSpeed: Float get() = speedFlow.value * speedFactor
+
+    final override fun adjustSpeed(factor: Float) {
+        speedFactor = factor
+        applySpeed(appliedSpeed)
+    }
+
+    final override val userSeeks: Flow<Duration> = _userSeeks.asSharedFlow()
+
+    override val isReady: Boolean get() = super.isReady && !isInterruptedFlow.value
 
     override val isInPictureInPicture: StateFlow<Boolean> = MutableStateFlow(false)
 
@@ -460,6 +477,7 @@ abstract class BasePlayerHandle(
     override fun seekByUser(position: Duration) {
         attempts.seekTo(position)
         seekTo(position)
+        _userSeeks.tryEmit(position)
     }
 
     override fun skipBackward() {
@@ -475,8 +493,11 @@ abstract class BasePlayerHandle(
     }
 
     private fun skip(time: Duration) {
-        attempts.seekTo((progressFlow.value + time).coerceAtLeast(ZERO))
+        val target = (progressFlow.value + time).coerceAtLeast(ZERO)
+        attempts.seekTo(target)
         skipTime(time)
+        // The player can still tell the old position.
+        _userSeeks.tryEmit(target)
     }
 
     protected fun emitProgress(progress: Duration) {

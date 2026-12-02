@@ -35,15 +35,9 @@ import anystream.presentation.auth.login.LoginScreenProps
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.websocket.Frame
-import io.ktor.websocket.WebSocketExtension
-import io.ktor.websocket.WebSocketSession
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.coroutines.CoroutineContext
 
 private const val LOGIN = "/api/users/session"
 private const val PAIRED_LOGIN = "/api/users/session/paired"
@@ -177,14 +171,7 @@ private class Pairing {
 }
 
 /** The side of the server. */
-private class PairingSession : WebSocketSession {
-    override val coroutineContext: CoroutineContext = Dispatchers.Unconfined + Job()
-    override val incoming = Channel<Frame>(Channel.UNLIMITED)
-    override val outgoing = Channel<Frame>(Channel.UNLIMITED)
-    override val extensions: List<WebSocketExtension<*>> = emptyList()
-    override var masking = false
-    override var maxFrameSize = Long.MAX_VALUE
-
+private class PairingSession : FakeSocket() {
     suspend fun send(message: PairingMessage) = incoming.send(Frame.Text(json.encodeToString(message)))
 
     fun fail() {
@@ -194,9 +181,4 @@ private class PairingSession : WebSocketSession {
     fun close() {
         incoming.close()
     }
-
-    override suspend fun flush() = Unit
-
-    @Deprecated("Use cancel() instead.", ReplaceWith("cancel()", "kotlinx.coroutines.cancel"))
-    override fun terminate() = Unit
 }

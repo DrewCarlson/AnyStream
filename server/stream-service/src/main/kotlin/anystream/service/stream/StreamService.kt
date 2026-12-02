@@ -137,6 +137,9 @@ class StreamService(
     // The collection changes while it is copied, which toList() can't handle.
     private fun activeSessions(): List<PlayerSession> = ArrayList(sessions.values)
 
+    /** What the user watches. Not music, whose players don't tell other devices about it. */
+    fun findSessions(userId: UserId): List<PlayerSession> = activeSessions().filter { it.state.userId == userId && it.isRemembered }
+
     /** Null when there is none, or when the user can't see the file. */
     suspend fun getPlaybackState(
         mediaLinkId: MediaLinkId,

@@ -56,6 +56,8 @@ internal data class PlayedMedia(
  * It also decides what is played next while the app isn't visible, as nothing is composed then.
  *
  * @param findContinueWatching what the user can choose from after this media.
+ * @param onSleep before the sleep timer pauses the player.
+ * @param connect lets other devices control the player, as long as it exists.
  * @param reloadEpisodes what is around the media now, null when that doesn't change while it is playing.
  */
 internal class PlayerViewModel(
@@ -64,8 +66,13 @@ internal class PlayerViewModel(
     private val findArtworkUrl: (MediaItem) -> String?,
     private val findContinueWatching: suspend (MediaItem?) -> List<MediaCardModel> = { emptyList() },
     private val reloadEpisodes: (suspend (MediaLinkId, PlayedMedia) -> AdjacentEpisodes)? = null,
+    private val onSleep: () -> Unit = {},
+    connect: suspend (PlayerViewModel) -> Unit = {},
 ) : ViewModel() {
-    val sleepTimer = SleepTimer(viewModelScope, onSleep = playerHandle::pause)
+    val sleepTimer = SleepTimer(viewModelScope) {
+        onSleep()
+        playerHandle.pause()
+    }
 
     var media by mutableStateOf(PlayedMedia())
         private set
@@ -79,6 +86,7 @@ internal class PlayerViewModel(
 
     /** Tells the navigation which episode has started. */
     var onPlayEpisode: (MediaLinkId) -> Unit = {}
+    var onClose: () -> Unit = {}
 
     private var mediaLinkId: MediaLinkId? = null
     private var mediaJob: Job? = null
@@ -106,6 +114,7 @@ internal class PlayerViewModel(
         snapshotFlow { nextOffer.isVisible }
             .onEach { if (it) loadContinueWatching() }
             .launchIn(viewModelScope)
+        viewModelScope.launch { connect(this@PlayerViewModel) }
     }
 
     private fun loadContinueWatching() {

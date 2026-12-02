@@ -31,6 +31,7 @@ import uk.co.caprica.vlcj.media.MediaRef
 import uk.co.caprica.vlcj.media.TrackType
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventListener
+import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
@@ -122,6 +123,18 @@ class VlcjPlayerHandle(
         }
     }
 
+    /** Unknown until something is heard. */
+    override val volume: Float?
+        get() = mediaPlayer
+            .audio()
+            .volume()
+            .takeIf { it >= 0 }
+            ?.let { (it / 100f).coerceAtMost(1f) }
+
+    override fun changeVolume(volume: Float) {
+        mediaPlayer.audio().setVolume((volume * 100).roundToInt())
+    }
+
     override fun applySpeed(speed: Float) {
         mediaPlayer.controls().setRate(speed)
     }
@@ -142,7 +155,7 @@ class VlcjPlayerHandle(
             audioTrack?.let { ":audio-track=$it" },
         )
         check(mediaPlayer.media().prepare(source.url, *options.toTypedArray()))
-        applySpeed(speedFlow.value)
+        applySpeed(appliedSpeed)
         tracksJob = scope.launch { awaitTracks(source, audioTrack) }
         if (playWhenReadyFlow.value) {
             mediaPlayer.controls().play()

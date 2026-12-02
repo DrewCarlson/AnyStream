@@ -701,6 +701,7 @@ class StreamServiceTest :
                 sessions.map { it.id } shouldBe listOf(session.id)
                 mediaLookups.keys.shouldBeEmpty()
             }
+            service.findSessions(userId).shouldBeEmpty()
             service.start().state.position shouldBe Duration.ZERO
             service.start(PlaybackRequest(replaces = session.token)).state.position shouldBe 30.minutes
 

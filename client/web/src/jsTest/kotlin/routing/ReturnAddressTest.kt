@@ -19,6 +19,7 @@ package anystream.routing
 
 import anystream.FakeRouter
 import anystream.models.MetadataId
+import anystream.models.api.WatchGroupId
 import anystream.settle
 import anystream.util.findAppLink
 import app.softwork.routingcompose.BrowserRouter
@@ -100,6 +101,8 @@ class ReturnAddressTest {
     fun onlyTitlesOpenInTheApp() {
         val link = findAppLink("/media/movie?a=b")!!
         assertEquals(DeepLink(MetadataId("movie"), window.location.origin), parseDeepLink(link))
+        val invitation = findAppLink("/media/movie?a=b&group=0a1b2c3d4e")!!
+        assertEquals(DeepLink(MetadataId("movie"), window.location.origin, groupId = WatchGroupId("0a1b2c3d4e")), parseDeepLink(invitation))
         listOf(null, "/home", "/media/", "/media/a/b", "/media/a#b", "/library/movies").forEach { assertEquals(null, findAppLink(it), it) }
     }
 }

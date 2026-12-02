@@ -102,6 +102,7 @@ internal class PlayerScreenFixture(
     continueWatching: List<MediaCardModel> = emptyList(),
     val player: StubPlayerHandle = StubPlayerHandle(),
     subtitleFinder: SubtitleFinderModel = SubtitleFinderModel(),
+    onShowDevices: (() -> Unit)? = null,
 ) : AutoCloseable {
     var closes = 0
     val playedOthers = mutableListOf<MediaLinkId>()
@@ -132,6 +133,7 @@ internal class PlayerScreenFixture(
                     sleepTimer = sleepTimer,
                     nextOffer = nextOffer,
                     skipMode = skipMode,
+                    onShowDevices = onShowDevices,
                     isTelevision = isTelevision,
                     isScreenReaderOn = isScreenReaderOn,
                     subtitleFinder = { onDone -> subtitleFinder.copy(onDownload = { onDone() }) },
@@ -259,6 +261,16 @@ class PlayerScreenTest :
                     reached += screen.focused
                 }
                 reached.shouldContainAll("Pause and minimize player", PLAYBACK_OPTIONS, "Stop playback and close player")
+            }
+        }
+
+        test("other devices are only offered when the server knows them") {
+            val name = "Devices and watching together"
+            PlayerScreenFixture().use { it.names shouldNotContain name }
+            var requests = 0
+            PlayerScreenFixture(onShowDevices = { requests++ }).use { screen ->
+                screen.click(screen.boundsOf(name).center)
+                requests shouldBe 1
             }
         }
 

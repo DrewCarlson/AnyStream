@@ -26,8 +26,11 @@ import anystream.models.UserId
 import anystream.models.UserListId
 import anystream.models.UserPublic
 import anystream.models.api.CreateSessionResponse
+import anystream.models.api.DeviceEvent
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
+import anystream.models.api.PlayerCommand
+import anystream.models.api.WatchGroupId
 import anystream.presentation.app.AppUiModel
 import anystream.presentation.app.AppUiProps
 import anystream.presentation.app.AuthState
@@ -42,8 +45,12 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.ktor.websocket.Frame
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val SERVER = "https://test.local"
@@ -89,6 +96,48 @@ class LinksTest :
                 models.awaitModel<AppUiModel> { it.screen is MediaScreenModel.Loaded }
                 delay(200.milliseconds)
                 (models.value as AppUiModel).screenKeys shouldContainExactly listOf("0/home", "1/media/${episode.id}")
+            }
+        }
+
+        test("the link of a group shows the title and asks whether to join") {
+            val server = FakeServer().apply { answerEpisode() }
+            val client = server.client()
+            val links = DeepLinks()
+            val presenter = appUiPresenter(server, client, links)
+            present({ presenter.model(AppUiProps(authState = authed, serverUrl = SERVER)) }) { models ->
+                links.open("anystream://open/media/${episode.id}?group=0a1b2c3d4e")
+                models.awaitModel<AppUiModel> { it.screen is MediaScreenModel.Loaded }.screenKeys shouldContainExactly
+                    listOf("0/home", "1/media/${episode.id}")
+                client.together.invitation.value
+                    ?.groupId shouldBe WatchGroupId("0a1b2c3d4e")
+                client.together.group.value
+                    .shouldBeNull()
+            }
+        }
+
+        test("another device opens a player, and replaces what is playing") {
+            val socket = FakeSocket()
+            val server = FakeServer().apply { sockets["/api/ws/devices"] = { socket } }
+            val client = server.client()
+            val presenter = appUiPresenter(server, client)
+            val connection = CoroutineScope(Dispatchers.Unconfined).launch { client.together.stayConnected() }
+
+            suspend fun open(id: String) {
+                val command = PlayerCommand.Open(MediaLinkId(id))
+                socket.incoming.send(Frame.Text(json.encodeToString<DeviceEvent>(DeviceEvent.Command(command))))
+            }
+            try {
+                present({ presenter.model(AppUiProps(authState = authed, serverUrl = SERVER)) }) { models ->
+                    models.awaitModel<AppUiModel> { it.screenKeys == listOf("0/home") }
+                    open("first")
+                    models.awaitModel<AppUiModel> { it.screenKeys == listOf("0/home", "1/player/first") }
+                    client.together.openRequest.value
+                        .shouldBeNull()
+                    open("second")
+                    models.awaitModel<AppUiModel> { it.screenKeys == listOf("0/home", "1/player/second") }
+                }
+            } finally {
+                connection.cancel()
             }
         }
 

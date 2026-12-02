@@ -64,14 +64,19 @@ import io.ktor.http.HttpProtocolVersion
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.util.date.GMTDate
+import io.ktor.websocket.Frame
+import io.ktor.websocket.WebSocketExtension
 import io.ktor.websocket.WebSocketSession
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.minutes
 
 private val movies = Library(LibraryId("movies"), MediaKind.MOVIE, "Movies")
@@ -281,6 +286,21 @@ internal class FakeServer(
             dispatcher = Dispatchers.Unconfined,
         )
     }
+}
+
+/** The side of the server. */
+internal open class FakeSocket : WebSocketSession {
+    override val coroutineContext: CoroutineContext = Dispatchers.Unconfined + Job()
+    override val incoming = Channel<Frame>(Channel.UNLIMITED)
+    override val outgoing = Channel<Frame>(Channel.UNLIMITED)
+    override val extensions: List<WebSocketExtension<*>> = emptyList()
+    override var masking = false
+    override var maxFrameSize = Long.MAX_VALUE
+
+    override suspend fun flush() = Unit
+
+    @Deprecated("Use cancel() instead.", ReplaceWith("cancel()", "kotlinx.coroutines.cancel"))
+    override fun terminate() = Unit
 }
 
 private class InMemoryDataStore : SessionDataStore {

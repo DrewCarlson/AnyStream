@@ -110,6 +110,9 @@ internal class FakeServer {
 
     /** Answers the playback sessions. */
     var onPlayback: (suspend FakeSocket.() -> Unit)? = null
+
+    /** Answers the connection with other devices, older servers don't know it. */
+    var onDevices: (suspend FakeSocket.() -> Unit)? = null
     private val data = mutableMapOf<String, String>()
     private val dataStore = object : SessionDataStore {
         override fun read(key: String): String? = data[key]
@@ -139,6 +142,8 @@ internal class FakeServer {
                 requests += "${request.method.value} $path"
                 val onPlayback = onPlayback
                 if (onPlayback != null && path.startsWith("/api/ws/stream/")) return@MockEngine connect(onPlayback)
+                val onDevices = onDevices
+                if (onDevices != null && path == "/api/ws/devices") return@MockEngine connect(onDevices)
                 if (request.method != HttpMethod.Get) {
                     changes += request.body.toByteArray().decodeToString()
                     beforeChange()

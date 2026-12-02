@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Replay
@@ -96,6 +97,7 @@ internal fun MediaHeader(
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onTrailerClick: (url: String) -> Unit,
     share: ShareAction?,
+    onShowDevices: (() -> Unit)?,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
 ) {
     val details = model.details
@@ -144,12 +146,12 @@ internal fun MediaHeader(
                         // A long summary would move the play button out of sight on phones.
                         val isSummaryLast = isShortWindow && !LocalKeyFocus.current.isTelevision
                         if (!isSummaryLast) MediaSummary(details)
-                        MediaActions(model, isWide, onPlayClick, onTrailerClick, share, Modifier.padding(top = 8.dp))
+                        MediaActions(model, isWide, onPlayClick, onTrailerClick, share, onShowDevices, Modifier.padding(top = 8.dp))
                         if (isSummaryLast) MediaSummary(details)
                     }
                 }
             }
-            if (!isWide) MediaActions(model, isWide, onPlayClick, onTrailerClick, share)
+            if (!isWide) MediaActions(model, isWide, onPlayClick, onTrailerClick, share, onShowDevices)
         }
     }
 }
@@ -270,6 +272,7 @@ private fun MediaActions(
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onTrailerClick: (url: String) -> Unit,
     share: ShareAction?,
+    onShowDevices: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val details = model.details
@@ -325,6 +328,7 @@ private fun MediaActions(
             details.trailerUrl?.let { url ->
                 ActionButton("Trailer", Icons.Outlined.Movie, onClick = { onTrailerClick(url) })
             }
+            onShowDevices?.let { ActionButton("Play on or with", Icons.Default.Devices, it) }
             share?.let { ActionButton(it.label, Icons.Default.Share, it.onClick) }
         }
     }

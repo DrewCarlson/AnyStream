@@ -29,7 +29,7 @@ $player-bar: rgba(35, 36, 38, .6);
 }
 
 // Nothing behind the large player can be reached with the keyboard or a screen reader.
-#main-panel:has(> .as-player:not(.as-player-mini)) > :not(.as-player, .as-toast-stack) { visibility: hidden; }
+#main-panel:has(> .as-player:not(.as-player-mini)) > :not(.as-player, .as-toast-stack, .as-invitation) { visibility: hidden; }
 
 .as-player-video {
   width: 100%;

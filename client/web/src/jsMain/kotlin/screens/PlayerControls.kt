@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.components.LinkedText
+import anystream.components.together.TOGETHER_LABEL
 import anystream.libs.VjsPlayer
 import anystream.models.MediaItem
 import anystream.models.MediaMarker
@@ -51,6 +52,7 @@ import kotlin.time.Duration
 
 const val PLAYER_MENU = "Playback options"
 const val PLAYER_MENU_BUTTON = "player-menu-button"
+const val TOGETHER_BUTTON = "player-together-button"
 
 private const val VOLUME_KEY = "PLAYER_VOLUME"
 private const val MUTED_KEY = "PLAYER_MUTED"
@@ -86,12 +88,14 @@ fun PlayerTopBar(
     isFullscreen: Boolean,
     onToggleFullscreen: (() -> Unit)?,
     onEnterMiniMode: () -> Unit,
+    onShowDevices: (() -> Unit)?,
 ) {
     Div({
         classes("as-player-top-bar")
         if (!isVisible) classes("is-hidden")
     }) {
         PlayerButton("Small player", "bi-chevron-down", "Esc".takeUnless { isFullscreen }, onClick = onEnterMiniMode)
+        onShowDevices?.let { PlayerButton(TOGETHER_LABEL, "bi-display", id = TOGETHER_BUTTON, onClick = it) }
         onToggleFullscreen?.let {
             PlayerButton(
                 label = if (isFullscreen) "Exit fullscreen" else "Fullscreen",

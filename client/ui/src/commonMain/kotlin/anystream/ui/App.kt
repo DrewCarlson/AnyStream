@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.Color
@@ -34,6 +35,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import anystream.client.AnyStreamClient
 import anystream.di.AppGraph
+import anystream.models.MediaLinkId
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.app.AppModel
 import anystream.presentation.app.AppUiModel
@@ -91,6 +93,11 @@ import anystream.ui.settings.MaxQualityRow
 import anystream.ui.settings.PlaybackSettingsScreen
 import anystream.ui.settings.SkipModeRow
 import anystream.ui.theme.AppTheme
+import anystream.ui.together.InvitationDialog
+import anystream.ui.together.PlayOffer
+import anystream.ui.together.RemotePlayerBar
+import anystream.ui.together.TogetherMessages
+import anystream.ui.together.TogetherSheet
 import anystream.ui.util.KeyNavigation
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.RememberFocus
@@ -113,7 +120,6 @@ import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -130,6 +136,10 @@ fun App(
     val client = appGraph.client
     val appUiModel = appModel.appUiModel
     ReceiveNotifications(client)
+    val devices by client.together.devices.collectAsState()
+    val isConnected by client.together.isConnected.collectAsState()
+    var isTogetherOpen by remember { mutableStateOf(false) }
+    var offer by remember { mutableStateOf<PlayOffer?>(null) }
     setSingletonImageLoaderFactory { context ->
         ImageLoader
             .Builder(context)
@@ -137,6 +147,10 @@ fun App(
                 add(client.asImageInterceptor())
                 add(KtorNetworkFetcherFactory(httpClient = { HttpClient() }, cacheStrategy = { RevalidatingCacheStrategy() }))
             }.build()
+    }
+    val showDevices = { mediaLinkId: MediaLinkId? ->
+        offer = mediaLinkId?.let { PlayOffer(it) }
+        isTogetherOpen = true
     }
     val hazeState = remember { HazeState() }
     val scrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
@@ -210,6 +224,19 @@ fun App(
                     },
                     bottomBar = {
                         Column {
+                            // A TV is what is controlled.
+                            if (!isTelevision && (hasBottomNavigation || hasNavigationRail)) {
+                                RemotePlayerBar(
+                                    together = client.together,
+                                    devices = devices,
+                                    onOpen = { showDevices(null) },
+                                    modifier = when {
+                                        hasBottomNavigation -> Modifier
+                                        shownMusic != null -> Modifier.windowInsetsPadding(barInsets.only(WindowInsetsSides.Horizontal))
+                                        else -> Modifier.windowInsetsPadding(barInsets)
+                                    },
+                                )
+                            }
                             shownMusic?.let {
                                 MusicBar(
                                     player = appGraph.musicPlayer,
@@ -267,13 +294,23 @@ fun App(
                     ) {
                         key(appUiModel.userId) {
                             KeepScreenStates(appUiModel) {
-                                RememberFocus { DisplayScreenModel(appUiModel, padding, scrollToTopRequests) }
+                                RememberFocus {
+                                    DisplayScreenModel(
+                                        appUiModel = appUiModel,
+                                        padding = padding,
+                                        scrollToTopRequests = scrollToTopRequests,
+                                        onShowDevices = showDevices.takeIf { isConnected },
+                                    )
+                                }
                             }
                         }
                     }
                 }
                 appUiModel.linkPrompt?.let { LinkPromptDialog(it) }
+                InvitationDialog(client.together)
+                if (isTogetherOpen) TogetherSheet(client, offer = offer, onDismiss = { isTogetherOpen = false })
             }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { TogetherMessages(client.together) }
         }
     }
 }
@@ -290,7 +327,7 @@ private fun ReceiveNotifications(client: AnyStreamClient) {
                 if (!isAuthenticated) return@collectLatest
                 client.notifications.start()
                 try {
-                    awaitCancellation()
+                    client.together.stayConnected()
                 } finally {
                     withContext(NonCancellable) { client.notifications.stop() }
                 }
@@ -322,6 +359,7 @@ private fun DisplayScreenModel(
     appUiModel: AppUiModel,
     padding: PaddingValues,
     scrollToTopRequests: Flow<Unit>,
+    onShowDevices: ((MediaLinkId) -> Unit)?,
 ) {
     val screen = appUiModel.screen
     val musicPlayer = LocalAppGraph.current.musicPlayer
@@ -463,6 +501,7 @@ private fun DisplayScreenModel(
                 onPersonClick = { personId -> appUiModel.navigate(Routes.Person(personId)) },
                 onCollectionClick = { appUiModel.navigate(Routes.Collection(it)) },
                 onBackClick = { appUiModel.goBack() },
+                onShowDevices = onShowDevices,
             )
         }
 

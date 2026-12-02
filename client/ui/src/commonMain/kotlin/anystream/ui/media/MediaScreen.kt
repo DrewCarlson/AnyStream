@@ -80,6 +80,7 @@ fun MediaScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     onCollectionClick: (collectionId: CollectionId) -> Unit = {},
+    onShowDevices: ((mediaLinkId: MediaLinkId) -> Unit)? = null,
 ) {
     when (model) {
         is MediaScreenModel.Loaded -> {
@@ -92,6 +93,7 @@ fun MediaScreen(
                     onPersonClick = onPersonClick,
                     onCollectionClick = onCollectionClick,
                     onBackClick = onBackClick,
+                    onShowDevices = onShowDevices,
                     modifier = modifier,
                 )
             }
@@ -144,6 +146,7 @@ private fun MediaDetails(
     onPersonClick: (personId: TagId) -> Unit,
     onCollectionClick: (collectionId: CollectionId) -> Unit,
     onBackClick: () -> Unit,
+    onShowDevices: ((mediaLinkId: MediaLinkId) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val details = model.details
@@ -204,6 +207,7 @@ private fun MediaDetails(
                     onPlayClick = onPlayClick,
                     onTrailerClick = onTrailerClick,
                     share = share,
+                    onShowDevices = model.play?.let { play -> onShowDevices?.let { { it(play.mediaLinkId) } } },
                     onMetadataClick = onMetadataClick,
                 )
             }

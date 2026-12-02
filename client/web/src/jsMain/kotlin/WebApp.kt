@@ -31,6 +31,8 @@ import anystream.components.ToastLevel
 import anystream.components.Toaster
 import anystream.components.ToasterContainer
 import anystream.components.activity.label
+import anystream.components.together.ConnectDevices
+import anystream.components.together.OpenGroupLinks
 import anystream.di.JsAppGraph
 import anystream.models.CollectionId
 import anystream.models.LibraryId
@@ -60,8 +62,8 @@ import anystream.screens.*
 import anystream.screens.PlaylistScreen
 import anystream.screens.PlaylistsScreen
 import anystream.screens.admin.SystemSettingsScreen
-import anystream.screens.settings.SETTINGS_SECTIONS
 import anystream.screens.settings.SettingsScreen
+import anystream.screens.settings.firstSettingsPath
 import anystream.state.LocalMediaImageVersions
 import anystream.state.MediaImageVersions
 import app.softwork.routingcompose.BrowserRouter
@@ -212,6 +214,7 @@ fun webApp(
         ) {
             ToasterContainer(toaster) {
                 RunResultToasts(appGraph.client)
+                ConnectDevices(appGraph.client)
                 ContentContainer(appGraph = appGraph)
             }
         }
@@ -276,8 +279,7 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                     SettingsScreen(subScreen)
                 }
                 noMatch {
-                    val permissions = client.user.userPermissions()
-                    redirect("/settings/${SETTINGS_SECTIONS.first { it.isVisibleTo(permissions) }.key}")
+                    redirect(firstSettingsPath(client.user.userPermissions()))
                 }
             }
             route("admin") {
@@ -406,6 +408,7 @@ private fun ScreenContainer(
         }
     }
 
+    OpenGroupLinks(client.together, currentPath)
     LaunchedEffect(isAuthenticated, currentPath) {
         if (!isAuthenticated && !authRoutes.any { currentPath.startsWith(it) }) {
             WebRouter(router).replaceStack(Routes.LOGIN_STACK)

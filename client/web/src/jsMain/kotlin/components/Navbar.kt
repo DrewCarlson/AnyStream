@@ -19,6 +19,7 @@ package anystream.components
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.components.together.DevicesButton
 import anystream.util.ExternalClickMask
 import anystream.util.rememberDomElement
 import anystream.util.tooltip
@@ -71,7 +72,10 @@ fun Navbar() {
                 }) { I({ classes("bi", "bi-list") }) }
             }
             SearchBar(hidden = isSearchPage)
-            IconActionButton("bi-bell", "Notifications", showBadge = false)
+            Div({ classes("d-flex", "gap-2", "ms-auto") }) {
+                DevicesButton()
+                IconActionButton("bi-bell", "Notifications", showBadge = false)
+            }
         }
     }
 }
@@ -84,7 +88,7 @@ private fun IconActionButton(
 ) {
     A(
         attrs = {
-            classes("as-iconbtn", "position-relative", "ms-auto")
+            classes("as-iconbtn", "position-relative")
             tooltip(label, "bottom")
         },
     ) {

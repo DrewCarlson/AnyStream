@@ -71,8 +71,11 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -537,6 +540,46 @@ class BasePlayerHandleTest :
                 requests.receive().replaces shouldBe null
                 player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
                 player.playWhenReadyFlow.value shouldBe true
+            }
+        }
+
+        test("a group changes how fast it plays, but not the chosen speed") {
+            withPlayer {
+                player.setSpeed(1.5f)
+                player.appliedSpeeds.receive() shouldBe 1.5f
+                player.adjustSpeed(2f)
+                player.appliedSpeeds.receive() shouldBe 3f
+                player.speedFlow.value shouldBe 1.5f
+                player.adjustSpeed(1f)
+                player.appliedSpeeds.receive() shouldBe 1.5f
+            }
+        }
+
+        test("a group only hears where the user goes to") {
+            withPlayer {
+                coroutineScope {
+                    val seek = async(start = CoroutineStart.UNDISPATCHED) { player.userSeeks.first() }
+                    player.seekTo(1.minutes)
+                    player.seekExactlyTo(2.minutes)
+                    player.seekByUser(3.minutes)
+                    seek.await() shouldBe 3.minutes
+
+                    // This player doesn't tell where it is after skipping.
+                    val skip = async(start = CoroutineStart.UNDISPATCHED) { player.userSeeks.first() }
+                    player.canSkipBackward.first { it }
+                    player.skipBackward()
+                    skip.await() shouldBe 170.seconds
+                }
+            }
+        }
+
+        test("a group waits for a player that loads or is interrupted") {
+            withPlayer {
+                player.isReady shouldBe false
+                player.start()
+                player.isReady shouldBe true
+                player.interrupt()
+                player.isReady shouldBe false
             }
         }
 

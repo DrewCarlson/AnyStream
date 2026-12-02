@@ -19,6 +19,7 @@ package anystream.ui.video
 
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.ViewModelStore
+import anystream.client.together.PlayerReading
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.presentation.media.MediaCardModel
@@ -209,6 +210,23 @@ class PlayerViewModelTest :
                 model.sleepTimer.state.first { it == null }
                 delay(200.milliseconds)
                 opened shouldBe listOf("2")
+            }
+        }
+
+        test("another device does what the user could do here") {
+            withModel {
+                val remote = model.asConnectedPlayer()
+                var closes = 0
+                model.onClose = { closes++ }
+                remote.pause()
+                remote.seekByUser(20.minutes)
+                player.seeks shouldBe listOf(20.minutes)
+                remote.read() shouldBe PlayerReading(20.minutes, 40.minutes, isPlaying = false, isReady = true)
+                remote.selectAudio(1)
+                remote.selectSubtitles(null)
+                player.calls shouldBe listOf("load 1", "audio 1", "subtitles null")
+                remote.stop()
+                closes shouldBe 1
             }
         }
 

@@ -191,6 +191,39 @@ A button skips the intro, the recap or the credits when the server [knows where 
 On a TV it is selected when it appears, so **OK** is enough. In **Settings > Playback** you can choose to skip intros and
 recaps automatically, or to turn the button off. While a screen reader is on, the controls stay visible.
 
+## Controlling Other Devices
+
+Open the devices button in the web client, on the page of a title in the apps or in a player to see your other apps and
+browser tabs that are open now. It is only shown when the server supports it.
+
+- **Control** plays, pauses, seeks and stops what runs there, and changes the audio track, the subtitles and the volume.
+  iPhones and iPads, and TVs with a fixed volume, don't let an app change the volume.
+- **Play on** continues the title on the other device, for example on your TV. AnyStream has to be open there.
+- Players of older apps are listed as well, but can only be stopped.
+
+You only see and control the devices where you are signed in yourself, with the same profile. Music isn't listed.
+
+## Watching Together
+
+Several users of the same server can watch a title at the same moment, each with their own quality, audio track and
+subtitles:
+
+1. Open the devices button on the page of the title or in the player, and choose **Start a group**.
+2. Open it again to invite somebody who is online, or to share an invitation as a link. Only users who may see the title
+   can join, and joining is always up to them.
+
+Everybody can pause, seek and choose another title, for the whole group. When a player has to load, the others wait up to
+30 seconds for it, then go on without it. Small differences are made up for by playing slightly faster or slower, so the
+speed can't be changed.
+
+- Closing the player leaves the group, and so does the sleep timer. The group goes on until the last one leaves, no matter
+  who started it.
+- After a lost connection you have 30 seconds to return, meanwhile your player goes on.
+- Those who may not see the next title leave the group when it starts.
+- Groups aren't stored, they end when the server restarts.
+
+Both features need a proxy in front of the server to forward WebSockets.
+
 ## iPhone and iPad
 
 The iOS app runs on both. For now it has to be built with Xcode. On an iPad it can be used in all

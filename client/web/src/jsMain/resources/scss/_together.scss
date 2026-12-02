@@ -1,0 +1,72 @@
+.as-together {
+  h6 { margin: 16px 12px 8px; }
+  h6:first-child { margin-top: 4px; }
+  .form-range { padding: 0 12px; }
+}
+// The rows are wider than their text, which has to be in line with the title of the dialog.
+.as-dialog-content > .as-together { margin: 0 -12px; }
+.as-together-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  .bi { font-size: 20px; opacity: .7; }
+}
+button.as-together-row:hover, button.as-together-row:focus-visible { background: rgba(255, 255, 255, .1); }
+.as-together-text { padding: 0; font-size: 13px; opacity: .7; }
+.as-together > .as-together-text { padding: 0 12px; }
+.as-together-buttons { display: flex; justify-content: center; gap: 12px; margin: 8px 0; .as-player-button { font-size: 28px; } }
+.as-together-choice { display: block; padding: 8px 12px; }
+
+.as-player-together {
+  position: absolute;
+  top: 76px;
+  right: 16px;
+  z-index: 3;
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100% - var(--as-player-controls) - 92px);
+  padding: 8px;
+  overflow-y: auto;
+  border-radius: 8px;
+  background: rgba(24, 26, 32, .97);
+}
+
+.as-group-messages {
+  position: absolute;
+  top: 120px;
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  transform: translateX(-50%);
+  pointer-events: none;
+  > div { padding: 6px 14px; border-radius: 8px; background: rgba(20, 21, 24, .85); }
+}
+.as-player-mini .as-group-messages { top: auto; bottom: 100%; margin-bottom: 8px; }
+
+.as-invitation {
+  position: fixed;
+  top: max(20px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 2001;
+  width: min(400px, calc(100vw - 32px));
+  padding: 20px;
+  transform: translateX(-50%);
+  border-radius: 12px;
+  background: #242730;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, .5);
+}
+
+.as-iconbtn-badge { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--bs-primary); }

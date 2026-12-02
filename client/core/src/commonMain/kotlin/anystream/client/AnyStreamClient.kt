@@ -35,6 +35,7 @@ import anystream.client.api.StreamApiClient
 import anystream.client.api.SubtitlesApiClient
 import anystream.client.api.TorrentsApiClient
 import anystream.client.api.UserApiClient
+import anystream.client.together.TogetherClient
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +77,7 @@ class AnyStreamClient(
     val images = ImagesApiClient(core = core)
     val library = LibraryApiClient(core = core, dataStore = dataStore)
     val music = MusicApiClient(core = core)
+    val together = TogetherClient(core = core)
     val playlists = PlaylistsApiClient(core = core)
     val mediaEdit = MediaEditApiClient(core = core)
     val collections = CollectionsApiClient(core = core)

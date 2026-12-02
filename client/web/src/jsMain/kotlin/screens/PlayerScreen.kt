@@ -24,7 +24,11 @@ import anystream.client.PlayerTracks
 import anystream.client.SeekPreviews
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
+import anystream.client.together.connectPlayer
 import anystream.components.SubtitleFinder
+import anystream.components.together.GroupMessages
+import anystream.components.together.PlayOffer
+import anystream.components.together.PlayerTogetherPanel
 import anystream.libs.*
 import anystream.models.AudioMode
 import anystream.models.MediaItem
@@ -167,7 +171,16 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
     // After the sleep timer nothing plays until the user wants it.
     val isAsleep = remember { mutableStateOf(false) }
     val timerScope = rememberCoroutineScope()
-    val sleepTimer = remember { SleepTimer(timerScope, onSleep = { isAsleep.value = true }) }
+    val together = LocalAnyStreamClient.current.together
+    val sleepTimer = remember {
+        SleepTimer(timerScope) {
+            // The others are still awake.
+            together.leaveGroup()
+            isAsleep.value = true
+        }
+    }
+    val connectedPlayer = remember { WebConnectedPlayer(onStop = { playerMediaLinkId.value = null }) }
+    LaunchedEffect(Unit) { together.connectPlayer(connectedPlayer) }
     val startOver = playerStartOver.collectAsState().value?.takeIf { it.mediaLinkId == mediaLinkId }
     DisposableEffect(mediaLinkId) {
         onDispose { playerStartOver.update { it?.takeIf { request -> request.mediaLinkId != mediaLinkId } } }
@@ -224,6 +237,7 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                     upNextOffer = upNextOffer,
                     skipOffer = skipOffer,
                     lastSubtitles = lastSubtitles,
+                    connectedPlayer = connectedPlayer,
                     onPlayEpisode = { episode ->
                         if (isInMiniMode) miniMediaLinkId = episode.mediaLinkId
                         speedMediaLinkId = episode.mediaLinkId
@@ -330,6 +344,7 @@ private fun Player(
     upNextOffer: UpNextOffer,
     skipOffer: SkipOffer,
     lastSubtitles: MutableState<String?>,
+    connectedPlayer: WebConnectedPlayer,
     onPlayEpisode: (PlayNext) -> Unit,
     onRetry: (position: Duration?, token: String?) -> Unit,
     onFallback: (position: Duration, token: String?, isPlaying: Boolean) -> Unit,
@@ -339,6 +354,7 @@ private fun Player(
     val currentIsInMiniMode by rememberUpdatedState(isInMiniMode)
     val client = LocalAnyStreamClient.current
     var player: VjsPlayer? by remember { mutableStateOf(null) }
+    var videoElement by remember { mutableStateOf<HTMLVideoElement?>(null) }
     var playerIsPlaying by remember { mutableStateOf(false) }
     // Zero until it is known.
     var duration by remember { mutableStateOf(ZERO) }
@@ -360,9 +376,13 @@ private fun Player(
     }.collectAsState(false)
     var isChoosingTracks by remember { mutableStateOf(false) }
     var isFindingSubtitles by remember(mediaLinkId) { mutableStateOf(false) }
+    var isTogetherOpen by remember { mutableStateOf(false) }
     LaunchedEffect(isInMiniMode) {
         // The small player has no menu, but shows other things only while none is open.
-        if (isInMiniMode) isChoosingTracks = false
+        if (isInMiniMode) {
+            isChoosingTracks = false
+            isTogetherOpen = false
+        }
     }
     var sessionHandle by remember { mutableStateOf<PlaybackSessionHandle?>(null) }
     var episodes by remember { mutableStateOf(AdjacentEpisodes()) }
@@ -412,6 +432,7 @@ private fun Player(
             player?.currentTime(position.toDouble(SECONDS))
             // The element tells a moment later, until then the old position would be shown.
             lastPosition = position
+            connectedPlayer.userSeeks.tryEmit(position)
         }
     }
     val continueWatching by produceState(emptyList<MediaCardModel>()) {
@@ -420,11 +441,11 @@ private fun Player(
         }
     }
     val upNext = remember(episodes.next, continueWatching) { upNextCards(episodes.next, continueWatching) }
-    val canShowUpNext = upNextOffer.isVisible && errorMessage == null && !isChoosingTracks
+    val canShowUpNext = upNextOffer.isVisible && errorMessage == null && !isChoosingTracks && !isTogetherOpen
     val isUpNext = canShowUpNext && !isInMiniMode && (episodes.next != null || upNext.isNotEmpty())
     val areControlsVisible by remember {
         derivedStateOf {
-            isActive || !playerIsPlaying || isChoosingTracks || seeker.isMoving
+            isActive || !playerIsPlaying || isChoosingTracks || isTogetherOpen || seeker.isMoving
         }
     }
     val trackState by tracks.state.collectAsState()
@@ -551,7 +572,14 @@ private fun Player(
     }
     if (isInMiniMode) seekBar()
 
-    val onPictureClick = { if (isChoosingTracks) isChoosingTracks = false else togglePlayback() }
+    val onPictureClick: () -> Unit = {
+        if (isChoosingTracks || isTogetherOpen) {
+            isChoosingTracks = false
+            isTogetherOpen = false
+        } else {
+            togglePlayback()
+        }
+    }
     // Otherwise the finger only shows the controls.
     var isTap by remember { mutableStateOf(false) }
     Div({
@@ -609,6 +637,7 @@ private fun Player(
                         html5 = adaptiveStreamOptions()
                     },
                 )
+                videoElement = element
                 player?.measureBandwidth()
                 player?.restoreVolume()
                 player?.on("error") {
@@ -667,6 +696,7 @@ private fun Player(
                 element.onplay = {
                     isAsleep.value = false
                     playerIsPlaying = true
+                    connectedPlayer.playingChanges.tryEmit(true)
                     hasEnded = false
                     true
                 }
@@ -686,6 +716,7 @@ private fun Player(
                     playerIsPlaying = false
                     // Not reported when a paused player is moved to the end, nothing should start then.
                     hasEnded = element.ended
+                    if (!hasEnded && errorMessage == null) connectedPlayer.playingChanges.tryEmit(false)
                     true
                 }
 
@@ -693,10 +724,14 @@ private fun Player(
                     player?.rememberBandwidth()
                     player?.dispose()
                     player = null
+                    videoElement = null
                     element.ontimeupdate = null
                     element.onloadedmetadata = null
                     element.ondurationchange = null
                     element.onresize = null
+                    // The next attempt goes on, so the group doesn't have to know.
+                    element.onplay = null
+                    element.onpause = null
                 }
             }
         }) {
@@ -722,6 +757,38 @@ private fun Player(
     val selectSubtitles = { id: String? -> if (tracks.chooseSubtitles(id)) restartWith(attempts.forNewVideo()) }
     LaunchedEffect(trackState.subtitleTrack) {
         trackState.subtitleTrack?.also { lastSubtitles.value = it }
+    }
+    connectedPlayer.Attach(
+        AttachedPlayer(
+            mediaLinkId = mediaLinkId,
+            mediaItem = mediaItem,
+            player = player,
+            element = videoElement,
+            isOpen = lastPosition != null && errorMessage == null,
+            duration = duration,
+            tracks = trackState,
+            sessionToken = sessionHandle?.token,
+            speed = speed,
+            onSeek = {
+                player?.currentTime(it.toDouble(SECONDS))
+                lastPosition = it
+            },
+            onUserSeek = skipTo,
+            onSpeedChange = onSpeedChange,
+            onSelectAudio = { if (tracks.chooseAudio(it)) restartWith(attempts.forNewAudio()) },
+            onSelectSubtitles = { selectSubtitles(it) },
+        ),
+    )
+    val isConnected by client.together.isConnected.collectAsState()
+    GroupMessages()
+    if (isTogetherOpen && !isInMiniMode) {
+        PlayerTogetherPanel(
+            offer = PlayOffer(mediaLinkId, position = { lastPosition }, onMoved = { playerMediaLinkId.value = null }),
+            onClose = {
+                isTogetherOpen = false
+                (document.getElementById(TOGETHER_BUTTON) as? HTMLElement)?.focus()
+            },
+        )
     }
     var hint by remember { mutableStateOf<PlayerHint?>(null) }
     LaunchedEffect(hint) {
@@ -871,6 +938,10 @@ private fun Player(
             isFullscreen = isFullscreen,
             onToggleFullscreen = setFullscreen?.let { { it(!isFullscreen) } },
             onEnterMiniMode = { onMiniModeChange(true) },
+            onShowDevices = {
+                isTogetherOpen = !isTogetherOpen
+                isChoosingTracks = false
+            }.takeIf { isConnected },
         )
 
         if (!playerIsPlaying && errorMessage == null) {
@@ -951,7 +1022,10 @@ private fun Player(
             onPlayEpisode = onPlayEpisode,
             onEnterMiniMode = { onMiniModeChange(true) },
             isChoosingTracks = isChoosingTracks,
-            onToggleTracks = { isChoosingTracks = !isChoosingTracks }.takeUnless { isInMiniMode },
+            onToggleTracks = {
+                isChoosingTracks = !isChoosingTracks
+                isTogetherOpen = false
+            }.takeUnless { isInMiniMode },
             seekBar = seekBar.takeUnless { isInMiniMode },
         )
     }

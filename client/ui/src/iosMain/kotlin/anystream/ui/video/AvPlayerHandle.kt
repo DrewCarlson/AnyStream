@@ -97,7 +97,7 @@ class AvPlayerHandle(
     private fun startPlayer() {
         system.activateAudio()
         // Also starts it.
-        player.rate = speedFlow.value
+        player.rate = appliedSpeed
     }
 
     override fun pause() {
@@ -111,14 +111,38 @@ class AvPlayerHandle(
         player.pause()
     }
 
-    override fun seekTo(position: Duration) {
+    override val position: Duration
+        get() = CMTimeGetSeconds(player.currentTime()).takeIf { canStart && pendingSeek == null && it.isFinite() }?.seconds
+            ?: progressFlow.value
+
+    /** A paused player doesn't tell that it still loads. */
+    override val isReady: Boolean
+        get() = super.isReady &&
+            pendingSeek == null &&
+            (end.hasEnded || player.currentItem?.run { playbackLikelyToKeepUp || playbackBufferFull } == true)
+
+    override fun seekTo(position: Duration) = seekTo(position, isExact = false)
+
+    override fun seekExactlyTo(position: Duration) = seekTo(position, isExact = true)
+
+    private fun seekTo(
+        position: Duration,
+        isExact: Boolean,
+    ) {
         // The player wouldn't report the end a second time.
         if (end.staysAtEnd(position, durationFlow.value)) return
         val seek = Any()
         pendingSeek = seek
         end.reset()
-        player.seekToTime(position.toCMTime()) {
+        val onDone = { _: Boolean ->
             scope.launch { if (pendingSeek === seek) pendingSeek = null }
+            Unit
+        }
+        if (isExact) {
+            val zero = kCMTimeZero.readValue()
+            player.seekToTime(position.toCMTime(), zero, zero, onDone)
+        } else {
+            player.seekToTime(position.toCMTime(), onDone)
         }
         emitProgress(position)
         system.updatePosition()
@@ -344,7 +368,10 @@ class AvPlayerHandle(
 
     override fun stopMedia() {
         updateStateJob?.cancel()
-        val lastEvent = player.currentItem?.accessLog()?.events?.lastOrNull() as? AVPlayerItemAccessLogEvent
+        val lastEvent = player.currentItem
+            ?.accessLog()
+            ?.events
+            ?.lastOrNull() as? AVPlayerItemAccessLogEvent
         lastEvent?.observedBitrate?.takeIf { it > 0 }?.let { measuredBandwidth = it }
         canStart = false
         player.pause()

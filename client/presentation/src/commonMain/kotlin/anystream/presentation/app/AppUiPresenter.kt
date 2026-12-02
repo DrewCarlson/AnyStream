@@ -211,6 +211,21 @@ class AppUiPresenter(
             if (isOpen) linkedDetails?.play?.let { router.pushRoute(Routes.Player(it.mediaLinkId)) }
         }
 
+        // Another device or the group of the user wants to see it here.
+        val openRequest by client.together.openRequest.collectAsState()
+        // The web client has its player outside of the pages.
+        val canOpen = userId != null && props.externalRoute == null && !Routes.isOnboardingRoute(currentRoute)
+        LaunchedEffect(openRequest, canOpen) {
+            val request = openRequest?.takeIf { canOpen } ?: return@LaunchedEffect
+            val route = Routes.Player(request.mediaLinkId)
+            when ((currentRoute as? Routes.Player)?.mediaLinkId) {
+                null -> router.pushRoute(route)
+                request.mediaLinkId -> Unit
+                else -> router.replaceTop(route)
+            }
+            client.together.finishOpening(request)
+        }
+
         return AppUiModel(
             screen = screen,
             userId = screenUserId,
@@ -275,6 +290,7 @@ class AppUiPresenter(
             if (currentRoute is Routes.Player) router.popCurrentRoute()
             router.pushRoute(Routes.Details(link.metadataId))
             if (link.isPlaying) currentOnPlay(link.metadataId)
+            link.groupId?.let(client.together::askToJoin)
             deepLinks.finish(link)
         }
         return null

@@ -18,6 +18,7 @@
 package anystream.routing
 
 import anystream.models.MetadataId
+import anystream.models.api.WatchGroupId
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
@@ -39,8 +40,16 @@ class DeepLinkTest :
             }
         }
 
+        test("links can invite to a group, anything else is no group") {
+            parseDeepLink("anystream://open/media/$id?group=0a1b2c3d4e") shouldBe DeepLink(id, groupId = WatchGroupId("0a1b2c3d4e"))
+            listOf("", "a", "0a1b2c3d4e/..", "a".repeat(65)).forEach {
+                parseDeepLink("anystream://open/media/$id?group=$it") shouldBe DeepLink(id)
+            }
+        }
+
         test("links can be read again") {
-            listOf(DeepLink(id), DeepLink(id, "https://media.example.com:8443", isPlaying = true)).forEach {
+            val invitation = DeepLink(id, "https://media.example.com", groupId = WatchGroupId("0a1b2c3d4e"))
+            listOf(DeepLink(id), invitation, DeepLink(id, "https://media.example.com:8443", isPlaying = true)).forEach {
                 parseDeepLink(it.toUrl()) shouldBe it
             }
         }

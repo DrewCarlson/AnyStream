@@ -17,7 +17,10 @@
  */
 package anystream.routing
 
+import anystream.client.together.TogetherClient.Companion.GROUP_PARAMETER
+import anystream.client.together.parseGroupId
 import anystream.models.MetadataId
+import anystream.models.api.WatchGroupId
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -39,9 +42,13 @@ data class DeepLink(
     val server: String? = null,
     /** Whether to play it instead of showing its details. */
     val isPlaying: Boolean = false,
+    /** Who the user can watch it with. */
+    val groupId: WatchGroupId? = null,
 ) {
     fun toUrl(): String {
-        val query = server?.let { "?server=${it.encodeURLParameter()}" }.orEmpty()
+        val query = listOfNotNull(server?.let { "server=${it.encodeURLParameter()}" }, groupId?.let { "$GROUP_PARAMETER=${it.value}" })
+            .joinToString("&")
+            .let { if (it.isEmpty()) it else "?$it" }
         return "anystream://open/${if (isPlaying) "play" else "media"}/${metadataId.value}$query"
     }
 }
@@ -49,15 +56,16 @@ data class DeepLink(
 /** Returns null unless everything in [url] is as expected. */
 fun parseDeepLink(url: String): DeepLink? {
     val (type, id, query) = LINK.matchEntire(url)?.destructured ?: return null
-    val servers = try {
-        parseQueryString(query).getAll("server").orEmpty()
+    val parameters = try {
+        parseQueryString(query)
     } catch (_: Exception) {
         // It has a broken escape sequence.
         return null
     }
+    val servers = parameters.getAll("server").orEmpty()
     if (servers.size > 1) return null
     val server = servers.firstOrNull()?.let { it.toServerAddress() ?: return null }
-    return DeepLink(MetadataId(id), server, isPlaying = type == "play")
+    return DeepLink(MetadataId(id), server, isPlaying = type == "play", groupId = parseGroupId(parameters[GROUP_PARAMETER]))
 }
 
 /** Always the same for the same address, or null when it contains anything else than a protocol, host and port. */

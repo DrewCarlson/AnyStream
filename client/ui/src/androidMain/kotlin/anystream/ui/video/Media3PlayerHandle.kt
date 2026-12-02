@@ -19,6 +19,7 @@ package anystream.ui.video
 
 import android.app.PendingIntent
 import android.content.Context
+import android.media.AudioManager
 import android.os.PowerManager
 import android.util.Log
 import androidx.annotation.OptIn
@@ -65,6 +66,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import java.util.UUID
+import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -156,6 +158,8 @@ class Media3PlayerHandle(
 
     private val serviceConnection = if (leaveAction == LeaveAction.SOUND) PlaybackService.connect(context, mediaSession) else null
 
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+
     private val loadingLock = context
         .getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "anystream:loading")
@@ -209,7 +213,7 @@ class Media3PlayerHandle(
 
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
             // Undone for sound that a receiver decodes.
-            emitSpeed(playbackParameters.speed)
+            if (playbackParameters.speed != appliedSpeed) emitSpeed(playbackParameters.speed)
         }
 
         override fun onPlaybackSuppressionReasonChanged(reason: Int) {
@@ -314,6 +318,23 @@ class Media3PlayerHandle(
         if (isVisible && source?.hasVideo == true && !hasRenderedFrame) checkPlaybackAgain()
         sessionPlayer.isEnabled = isVisible || playsSound
         if (!isVisible && !playsSound) pause()
+    }
+
+    override val position: Duration
+        get() = if (stateFlow.value == PlayerHandle.State.READY) player.currentPosition.milliseconds else progressFlow.value
+
+    override val volume: Float?
+        get() = audioManager.takeUnless { it.isVolumeFixed }?.run {
+            getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        }
+
+    override fun changeVolume(volume: Float) {
+        val index = (volume * audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).roundToInt()
+        try {
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
+        } catch (_: SecurityException) {
+            // Do not disturb is on.
+        }
     }
 
     override fun applySpeed(speed: Float) = player.setPlaybackSpeed(speed)

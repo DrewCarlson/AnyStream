@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -75,6 +76,7 @@ internal fun PlayerTopBar(
     onShowOptions: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onShowDevices: (() -> Unit)? = null,
 ) {
     AnimatedVisibility(
         visible = isVisible,
@@ -106,6 +108,15 @@ internal fun PlayerTopBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+
+            onShowDevices?.let {
+                PlayerButton(
+                    icon = rememberVectorPainter(Icons.Rounded.Devices),
+                    name = "Devices and watching together",
+                    onClick = it,
+                    iconSize = 30.dp,
+                )
+            }
 
             AirPlayButton()
 

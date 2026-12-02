@@ -27,7 +27,9 @@ import anystream.models.PlaybackLimits
 import anystream.models.SubtitleCue
 import anystream.models.SubtitleTrack
 import anystream.models.VideoQuality
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlin.time.Duration
 
 interface PlayerHandle {
@@ -156,6 +158,26 @@ interface PlayerHandle {
     fun skipForward()
 
     fun skipBackward()
+
+    /** Where the user goes to, also with the buttons of the system. */
+    val userSeeks: Flow<Duration> get() = emptyFlow()
+
+    /** Whether the video would move on now, if [playWhenReadyFlow] wants it. */
+    val isReady: Boolean get() = stateFlow.value == State.READY || stateFlow.value == State.ENDED
+
+    /** Like [progressFlow], but as exact as the player knows it. */
+    val position: Duration get() = progressFlow.value
+
+    /** Like [seekTo], also by players that would show a picture nearby because that is faster. */
+    fun seekExactlyTo(position: Duration) = seekTo(position)
+
+    /** Play a little faster or slower than [speedFlow], which doesn't change. 1 ends it. */
+    fun adjustSpeed(factor: Float) = Unit
+
+    /** From 0 to 1, null when the app can't change it. */
+    val volume: Float? get() = null
+
+    fun changeVolume(volume: Float) = Unit
 
     fun togglePlaying() {
         if (playWhenReadyFlow.value) {

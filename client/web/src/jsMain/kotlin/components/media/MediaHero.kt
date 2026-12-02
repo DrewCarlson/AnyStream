@@ -23,6 +23,8 @@ import anystream.components.ContextMenuItem
 import anystream.components.LinkedText
 import anystream.components.LocalToaster
 import anystream.components.rememberContextMenuState
+import anystream.components.together.PlayOffer
+import anystream.components.together.TogetherButton
 import anystream.models.*
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MovieResponse
@@ -162,8 +164,13 @@ internal fun MediaHero(
                             Span { Text("Trailer") }
                         }
                     }
+                    play?.let {
+                        TogetherButton(PlayOffer(it.mediaLinkId)) { _, onClick ->
+                            MediaAction("Play on or with", "display", onClick = onClick)
+                        }
+                    }
                     shareUrl?.let { url -> MediaAction("Share", "share") { shareLink(details.title, url, toaster) } }
-                    findAppLink("/media/${details.item.mediaId}")?.let { link ->
+                    findAppLink("/media/${details.item.mediaId}${window.location.search}")?.let { link ->
                         A(link, { classes("as-media-action", "as-app-link") }) {
                             MediaIcon("phone")
                             Span { Text("Open in the app") }

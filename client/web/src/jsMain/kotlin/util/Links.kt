@@ -17,6 +17,8 @@
  */
 package anystream.util
 
+import anystream.client.together.TogetherClient.Companion.GROUP_PARAMETER
+import anystream.client.together.parseGroupId
 import anystream.components.ToastLevel
 import anystream.components.Toaster
 import anystream.models.MetadataId
@@ -75,8 +77,11 @@ private fun copyLink(
     }
 }
 
-/** Opens a page of a title in the app, null for other pages. */
+/** Opens a page of a title in the app, with the group that the address invites to. Null for other pages. */
 internal fun findAppLink(address: String?): String? {
     val id = address?.substringBefore('?')?.takeIf { it.startsWith("/media/") }?.removePrefix("/media/") ?: return null
-    return DeepLink(MetadataId(id), window.location.origin).toUrl().takeIf { parseDeepLink(it) != null }
+    val group = address.substringAfter('?', "").split('&').firstNotNullOfOrNull { parameter ->
+        parameter.takeIf { it.startsWith("$GROUP_PARAMETER=") }?.substringAfter('=')
+    }
+    return DeepLink(MetadataId(id), window.location.origin, groupId = parseGroupId(group)).toUrl().takeIf { parseDeepLink(it) != null }
 }

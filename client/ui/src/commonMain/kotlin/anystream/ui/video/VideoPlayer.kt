@@ -56,6 +56,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import anystream.client.AnyStreamClient
 import anystream.client.SkipMode
 import anystream.client.downloads.Downloads
+import anystream.client.together.connectPlayer
 import anystream.models.MediaLinkId
 import anystream.models.UserListId
 import anystream.models.api.toPlayedItem
@@ -73,6 +74,8 @@ import anystream.presentation.player.upNextCards
 import anystream.presentation.subtitles.SubtitleFinderModel
 import anystream.presentation.subtitles.produceSubtitleFinder
 import anystream.ui.LocalAppGraph
+import anystream.ui.together.PlayOffer
+import anystream.ui.together.TogetherSheet
 import anystream.ui.util.EnableFullscreen
 import anystream.ui.util.PLAYER_CONTROLS_VISIBILITY
 import anystream.ui.util.asImageProvider
@@ -82,6 +85,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlin.time.Duration.Companion.ZERO
 
 /** After seeking with a key. */
 private const val POSITION_VISIBILITY = 2 * 1000L
@@ -122,16 +126,25 @@ private fun VideoPlayerContent(
             reloadEpisodes = model.playlistId?.let { playlistId ->
                 { id, media -> client.playlists.findAdjacentTitles(playlistId, id, media.item?.mediaId, media.episodes) }
             },
+            // The others are still awake.
+            onSleep = client.together::leaveGroup,
+            connect = { client.together.connectPlayer(it.asConnectedPlayer()) },
         )
     }
     val playerHandle = playerViewModel.playerHandle
 
-    SideEffect { playerViewModel.onPlayEpisode = model.onPlayEpisode }
+    SideEffect {
+        playerViewModel.onPlayEpisode = model.onPlayEpisode
+        playerViewModel.onClose = model.onClose
+    }
     LaunchedEffect(model.mediaLinkId) {
         playerViewModel.load(model.mediaLinkId)
     }
 
     val media = playerViewModel.media
+    var isTogetherOpen by remember { mutableStateOf(false) }
+    val isConnected by appGraph.client.together.isConnected
+        .collectAsState()
     PlayerScreen(
         playerHandle = playerHandle,
         mediaLinkId = model.mediaLinkId,
@@ -151,14 +164,28 @@ private fun VideoPlayerContent(
                 onDone()
             }
         },
+        onShowDevices = if (isConnected) ({ isTogetherOpen = true }) else null,
     ) {
         PlatformVideoPlayer(playerHandle = playerHandle, modifier = Modifier.fillMaxSize())
+    }
+    if (isTogetherOpen) {
+        TogetherSheet(
+            client = appGraph.client,
+            offer = PlayOffer(
+                mediaLinkId = model.mediaLinkId,
+                // Until the duration is known, the player hasn't been told where to start.
+                position = { playerHandle.position.takeIf { playerHandle.durationFlow.value > ZERO } },
+                onMoved = model.onClose,
+            ),
+            onDismiss = { isTogetherOpen = false },
+        )
     }
 }
 
 /**
  * @param continueWatching what else can be watched next.
  * @param subtitleFinder calls `onDone` when it has added subtitles.
+ * @param onShowDevices for other players and users, null when the server doesn't know them.
  * @param picture draws what [playerHandle] plays.
  */
 @Composable
@@ -176,6 +203,7 @@ internal fun PlayerScreen(
     continueWatching: List<MediaCardModel> = emptyList(),
     skipMode: SkipMode = SkipMode.BUTTON,
     subtitleFinder: @Composable (onDone: () -> Unit) -> SubtitleFinderModel = { SubtitleFinderModel() },
+    onShowDevices: (() -> Unit)? = null,
     isTelevision: Boolean = isTelevision(),
     isScreenReaderOn: Boolean = isScreenReaderOn(),
     picture: @Composable () -> Unit,
@@ -500,6 +528,7 @@ internal fun PlayerScreen(
             isVisible = controls == Controls.ALL,
             isTelevision = isTelevision,
             onShowOptions = { isChoosingTracks = true },
+            onShowDevices = onShowDevices,
             onClose = onClose,
             modifier = Modifier.align(Alignment.TopCenter),
         )
