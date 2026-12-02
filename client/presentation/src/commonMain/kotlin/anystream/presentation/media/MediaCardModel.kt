@@ -163,8 +163,10 @@ internal class CardFactory(
         subtitle: String? = show.releaseYear,
     ): MediaCardModel = card(show.id, show.name, subtitle, mediaLinkId = null, isShow = true)
 
+    fun suggestion(item: WatchlistItem): MediaCardModel? = item.movie?.let { movie(it, item.mediaLinkId) } ?: item.tvShow?.let { show(it) }
+
     fun watchlistItem(item: WatchlistItem): MediaCardModel? {
-        val card = item.movie?.let { movie(it, item.mediaLinkId) } ?: item.tvShow?.let { show(it) } ?: return null
+        val card = suggestion(item) ?: return null
         return card.copy(actions = card.actions + MediaCardAction.SetInWatchlist(card.metadataId, false))
     }
 

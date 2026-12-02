@@ -28,6 +28,9 @@ import dev.zacsweers.metro.SingleIn
 import org.jooq.DSLContext
 import kotlin.time.Duration
 
+/** SQLite limits the variables of a query. */
+private const val RANDOM_CANDIDATES = 200
+
 /** What the API returns about titles, always restricted to what the user can see. */
 @SingleIn(ServerScope::class)
 @Inject
@@ -432,15 +435,56 @@ class MetadataDbQueries(
         userId: UserId,
         access: ContentAccess,
     ): List<WatchlistItem> {
-        val titles = watchlistDao.findTitles(userId, access)
-        val files = findFirstFiles(titles.filter { it.mediaType == MediaType.MOVIE }.map(Metadata::id), access, userId)
-        return titles.map { title ->
+        return watchlistDao.findTitles(userId, access).toItems(userId, access)
+    }
+
+    /** The movies and shows of [ids] that the user can play. */
+    suspend fun findItems(
+        userId: UserId,
+        ids: Collection<MetadataId>,
+        access: ContentAccess,
+    ): List<WatchlistItem> =
+        if (ids.isEmpty()) emptyList() else metadataDao.findPlayableTitles(ids.distinct(), access).toItems(userId, access)
+
+    private suspend fun List<Metadata>.toItems(
+        userId: UserId,
+        access: ContentAccess,
+    ): List<WatchlistItem> {
+        val files = findFirstFiles(filter { it.mediaType == MediaType.MOVIE }.map(Metadata::id), access, userId)
+        return map { title ->
             if (title.mediaType == MediaType.MOVIE) {
                 WatchlistItem(movie = title.toMovieModel(), mediaLinkId = files[title.id]?.id)
             } else {
                 WatchlistItem(tvShow = title.toTvShowModel())
             }
         }
+    }
+
+    /**
+     * A title that matches [query], in the library with the id [libraryId] or in all of them.
+     *
+     * @param types only movies or shows.
+     */
+    suspend fun findRandomTitle(
+        userId: UserId,
+        types: List<MediaType>,
+        libraryId: LibraryId?,
+        access: ContentAccess,
+        query: LibraryQuery,
+    ): RandomTitle {
+        val titles = types.flatMap { metadataDao.findLibraryTitles(it, libraryId, access, query, userId) }.shuffled()
+        // Titles without a library can have no file.
+        titles.asSequence().map(LibraryTitle::id).chunked(RANDOM_CANDIDATES).forEach { ids ->
+            metadataDao.findPlayableTitles(ids, access).shuffled().forEach { title ->
+                val file = if (title.mediaType == MediaType.TV_SHOW) {
+                    findUpNext(userId, access, title.id)?.mediaLinkId
+                } else {
+                    findFirstFiles(listOf(title.id), access, userId)[title.id]?.id
+                }
+                if (file != null) return RandomTitle(title.id, file, title.title)
+            }
+        }
+        return RandomTitle()
     }
 
     /** Null for an unknown playlist and the one of another user. */

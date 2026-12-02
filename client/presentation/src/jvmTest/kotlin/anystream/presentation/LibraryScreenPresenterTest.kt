@@ -35,6 +35,7 @@ import anystream.models.VideoResolution
 import anystream.models.api.CollectionBody
 import anystream.models.api.CollectionFilter
 import anystream.models.api.MoviesResponse
+import anystream.models.api.RandomTitle
 import anystream.models.api.TvShowsResponse
 import anystream.presentation.library.LibraryScreenModel
 import anystream.presentation.library.LibraryScreenPresenter
@@ -150,6 +151,23 @@ class LibraryScreenPresenterTest :
                 val undone = models.awaitModel<LibraryScreenModel.Loaded> { it.message != null && it.query == LibraryQuery() }
                 undone.titles() shouldContainExactly listOf("a", "b")
             }
+        }
+
+        test("something to play is chosen with the filters of the library") {
+            val server = browsableServer()
+            server.bodies["/api/home/random"] = { json.encodeToString(RandomTitle()) }
+            presentLibrary(server) { models ->
+                models.awaitModel<LibraryScreenModel.Loaded>().onQueryChange(LibraryQuery(decade = 1990))
+                val filtered = models.awaitModel<LibraryScreenModel.Loaded> { it.loadedQuery.decade == 1990 }
+                filtered.onPlaySomething()
+                models.awaitModel<LibraryScreenModel.Loaded> { it.message != null }.message shouldBe
+                    "Nothing here that you haven't watched matches."
+            }
+            val request = server.requests
+                .single { it.url.encodedPath == "/api/home/random" }
+                .url.parameters
+            request["libraryId"] shouldBe "movies"
+            request["decade"] shouldBe "1990"
         }
 
         test("more titles are added to the list and loaded together when coming back") {
@@ -292,7 +310,9 @@ class LibraryScreenPresenterTest :
                     LibraryQuery(minRating = 80, resolution = VideoResolution.UHD, addedWithin = 30),
                 ),
             )
-            val request = server.requests.last { it.url.encodedPath == PATH }.url.parameters
+            val request = server.requests
+                .last { it.url.encodedPath == PATH }
+                .url.parameters
             listOf("minRating", "resolution", "addedWithin").map { request[it] } shouldBe listOf("80", "UHD", "30")
         }
     })

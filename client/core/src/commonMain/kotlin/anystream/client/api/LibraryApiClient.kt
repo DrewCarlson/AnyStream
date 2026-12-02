@@ -34,7 +34,9 @@ import anystream.models.RefreshDepth
 import anystream.models.TagId
 import anystream.models.api.AddLibraryFolderRequest
 import anystream.models.api.CurrentlyWatching
+import anystream.models.api.HomeLayout
 import anystream.models.api.HomeResponse
+import anystream.models.api.HomeRow
 import anystream.models.api.LibraryFolderList
 import anystream.models.api.ListFilesResponse
 import anystream.models.api.MediaLinkMatchResult
@@ -45,6 +47,7 @@ import anystream.models.api.MissingFilesResponse
 import anystream.models.api.MoviesResponse
 import anystream.models.api.PersonResponse
 import anystream.models.api.Popular
+import anystream.models.api.RandomTitle
 import anystream.models.api.RefreshMetadataRequest
 import anystream.models.api.RemoveMissingFilesResponse
 import anystream.models.api.SearchResponse
@@ -132,6 +135,25 @@ class LibraryApiClient(
         }
 
     suspend fun getHomeData(): HomeResponse = core.http.get("/api/home").bodyOrThrow()
+
+    suspend fun saveHomeLayout(rows: List<HomeRow>) {
+        core.http
+            .put("/api/home/layout") {
+                contentType(ContentType.Application.Json)
+                setBody(HomeLayout(rows))
+            }.orThrow()
+    }
+
+    /** An unwatched title that matches the filters of [query], in one library or in all of them. */
+    suspend fun findRandomTitle(
+        libraryId: LibraryId? = null,
+        query: LibraryQuery = LibraryQuery(),
+    ): RandomTitle =
+        core.http
+            .get("/api/home/random") {
+                parameter("libraryId", libraryId?.value)
+                query(query)
+            }.bodyOrThrow()
 
     suspend fun getHomeWatching(): CurrentlyWatching = core.http.get("/api/home/watching").bodyOrThrow()
 

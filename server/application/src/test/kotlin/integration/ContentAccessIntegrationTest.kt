@@ -110,6 +110,7 @@ class ContentAccessIntegrationTest :
                 routes.shouldContainAll(
                     listOf(
                         "/api/home",
+                        "/api/home/random",
                         "/api/media/{metadataId}",
                         "/api/image/{imageKey}/{imageType}.jpg",
                         "/api/library/{libraryId}/filters",

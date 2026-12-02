@@ -163,6 +163,11 @@ private fun HomeScreenContent(
                     CarouselAutoPlayHandler(pagerState, populars.size, isEnabled = changesItself)
                 }
 
+                // Older servers can't do any of this.
+                if (model.rows.isNotEmpty()) {
+                    HomeActions(model, isFirst = model.sections.isEmpty() && populars.isEmpty())
+                }
+
                 model.sections.forEachIndexed { index, section ->
                     key(section.title) {
                         CardSection(

@@ -20,6 +20,8 @@ package anystream.presentation.home
 import anystream.models.Library
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
+import anystream.models.api.DiscoveryRow
+import anystream.models.api.HomeRow
 import anystream.models.api.MusicAlbum
 import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
@@ -39,6 +41,12 @@ sealed interface HomeScreenModel : ScreenModel {
         val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
         /** What can be continued and all of the above except [libraries] as rows of cards. */
         val sections: List<HomeSection> = emptyList(),
+        /** All rows in the order of the user, also hidden ones. Empty for older servers. */
+        val rows: List<HomeRow> = emptyList(),
+        val discovery: List<DiscoveryRow> = emptyList(),
+        val onRowsChange: (List<HomeRow>) -> Unit = {},
+        /** Null when the server can't choose. */
+        val onPlaySomething: (() -> Unit)? = null,
         val isRefreshing: Boolean = false,
         val onRefresh: () -> Unit = {},
         val onChange: (MediaCardAction.Change) -> Unit = {},
@@ -65,4 +73,16 @@ data class HomeSection(
     val library: Library? = null,
     /** Shown instead of [cards]. */
     val albums: List<MusicAlbum> = emptyList(),
+    /** The [HomeRow.id], null for those that are always shown at the end. */
+    val rowId: String? = null,
 )
+
+/** The row at [index] changes its place with the next one in the direction of [step]. */
+fun List<HomeRow>.move(
+    index: Int,
+    step: Int,
+): List<HomeRow> {
+    val target = index + step
+    if (index !in indices || target !in indices) return this
+    return toMutableList().apply { add(target, removeAt(index)) }
+}

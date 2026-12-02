@@ -294,7 +294,14 @@ class AppUiPresenter(
     ): ScreenModel {
         return when (route) {
             Routes.Home -> {
-                homeScreenPresenter.model(HomeScreenProps(changes, lastLoaded, onDownloadsClicked = { router.pushRoute(Routes.Downloads) }))
+                homeScreenPresenter.model(
+                    HomeScreenProps(
+                        changes = changes,
+                        lastLoaded = lastLoaded,
+                        onDownloadsClicked = { router.pushRoute(Routes.Downloads) },
+                        onPlay = { router.pushRoute(Routes.Player(it)) },
+                    ),
+                )
             }
 
             Routes.Login,
@@ -339,7 +346,13 @@ class AppUiPresenter(
                 val music = libraries.firstOrNull { it.id == route.libraryId && it.mediaKind == MediaKind.MUSIC }
                 if (music == null) {
                     libraryScreenPresenter.model(
-                        LibraryScreenProps(route.libraryId, changes, librarySessions[route.libraryId], lastLoaded),
+                        LibraryScreenProps(
+                            libraryId = route.libraryId,
+                            changes = changes,
+                            session = librarySessions[route.libraryId],
+                            lastLoaded = lastLoaded,
+                            onPlay = { router.pushRoute(Routes.Player(it)) },
+                        ),
                     )
                 } else {
                     musicLibraryScreenPresenter.model(MusicLibraryScreenProps(music, musicSessions[music.id], lastLoaded))

@@ -264,6 +264,23 @@ The home screen lists what you started and the following episodes of your shows 
 watched last comes first. A title can be removed from it without changing what you have watched, a show returns once you
 watch something of it again. The player shows the same list [when the credits start](6-streaming.md#playback-state).
 
+## Suggestions
+
+The home screen also helps to choose something new. Everything comes from your own library, no other service is asked:
+
+- **Because You Watched ...** has titles with the same people or genres as something that you watched lately.
+- **... You Haven't Seen** has the best rated titles of the genres that you watch most.
+- **Unfinished Shows** has shows with unwatched episodes that you don't continue at the moment, for example because you
+  removed them from "Continue watching" or watched their last episode first.
+
+The first two leave out what you have started or watched. New titles can take 15 minutes to appear in these rows.
+
+"Customize" hides rows or changes their order. This is stored on the server for every user, so all your devices show the
+same. Older versions of the apps keep the usual order.
+
+"Play something" plays a random title that you haven't watched. In a library it only chooses from what matches the
+current filters. Of a show it plays the next episode.
+
 ## Watchlist
 
 "Add to watchlist" on the page of a movie or show remembers it for later. The home screen lists these titles with the
@@ -309,7 +326,8 @@ their own ratings, nobody else sees them. Sort a library by "My rating" to find 
 
 Administrators choose what a user can see in the web client under **Settings > Account & users**, or before they create
 an invite: some of the libraries, and titles up to an age. The age comes from the rating of a title in its country.
-Titles without a known rating are hidden from users with an age limit, unless you allow them. Music never has one.
+Titles without a known rating are hidden from users with an age limit, unless you allow them with **Show titles
+without a known rating**. Music has no ratings, so all of it is hidden without that.
 
 A change applies at once and ends what is playing if it is no longer allowed. Users who manage libraries or the server
 always see everything. Older versions of the apps load pictures without telling who is signed in, so they only show those

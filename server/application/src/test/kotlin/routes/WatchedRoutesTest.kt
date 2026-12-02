@@ -18,11 +18,13 @@
 package anystream.routes
 
 import anystream.data.CollectionQueries
+import anystream.data.DiscoveryQueries
 import anystream.data.MetadataDbQueries
 import anystream.data.UserMediaStateQueries
 import anystream.data.UserSession
 import anystream.data.WatchingQueries
 import anystream.db.CollectionDao
+import anystream.db.HomeLayoutDao
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
@@ -53,6 +55,7 @@ import anystream.models.api.SearchResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
 import anystream.models.api.TvShowsResponse
+import anystream.service.DiscoveryService
 import anystream.service.search.SearchService
 import anystream.service.stream.StreamService
 import anystream.service.stream.WatchedStateService
@@ -99,7 +102,16 @@ class WatchedRoutesTest :
                 val collections = CollectionQueries(CollectionDao(db), metadataDao, PlaylistDao(db), queries, states)
                 val musicDao = MusicDao(db, metadataDao, TagsDao(db), mediaLinkDao)
                 val controllers = listOf(
-                    HomeRoutes(queries, WatchingQueries(db, metadataDao, mediaLinkDao, playbackStatesDao), states, access, musicDao),
+                    HomeRoutes(
+                        queries,
+                        WatchingQueries(db, metadataDao, mediaLinkDao, playbackStatesDao),
+                        states,
+                        access,
+                        musicDao,
+                        HomeLayoutDao(db),
+                        DiscoveryService(DiscoveryQueries(db), queries),
+                        reader,
+                    ),
                     MediaRoutes(mockk(), queries, metadataDao, WatchedStateService(streamService, states, watchedMediaDao), access),
                     LibraryRoutes(reader, mockk(), queries, mockk(), access),
                     SearchRoutes(SearchService(SearchableContentDao(db), metadataDao, mediaLinkDao, states, collections, musicDao), access),

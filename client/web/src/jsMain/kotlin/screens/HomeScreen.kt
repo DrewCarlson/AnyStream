@@ -21,6 +21,8 @@ import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.components.*
 import anystream.models.*
+import anystream.models.api.HomeRow
+import anystream.models.api.HomeRowType
 import anystream.models.api.WatchlistItem
 import anystream.playerMediaLinkId
 import anystream.presentation.home.HomeScreenModel
@@ -76,17 +78,58 @@ private fun HomeContent(model: HomeScreenModel.Loaded) {
     }
     val states = rememberWatchStates(model.userStates, load = loads, onChanged = model.onRefresh)
     val menu = rememberContextMenuState()
+    val randomPlayer = rememberWebRandomPlayer()
     PlaybackEndEffect(model.onRefresh)
     Div({ classes("as-home-content") }) {
         H1({ classes("visually-hidden") }) { Text("Home") }
-        ContinueWatching(model.sections.filter(HomeSection::isWatching).flatMap(HomeSection::cards), states, menu)
-        Watchlist(model.watchlist, states, menu) { model.onChange(MediaCardAction.SetInWatchlist(it, false)) }
-        Movies("Recently added movies", model.recentlyAdded.movies, states, menu)
-        Shows("Recently added TV", model.recentlyAdded.tvShows, states, menu)
-        MediaShelf("Recently added music", model.sections.flatMap(HomeSection::albums), key = { it.id.value }) { AlbumCard(it, menu) }
+        // Older servers can't do any of this.
+        if (model.rows.isNotEmpty()) HomeActions(model.rows, model.onRowsChange, { randomPlayer.play() })
+        val rows = model.rows.ifEmpty { HomeRowType.entries.map { HomeRow(it.id) } }
+        rows.filterNot(HomeRow::isHidden).forEach { row ->
+            key(row.id) { HomeRowShelves(row.id, model, states, menu) }
+        }
         Movies("Popular movies", model.popular.movies, states, menu)
         Shows("Popular TV", model.popular.tvShows, states, menu)
         menu.Render()
+    }
+}
+
+@Composable
+private fun HomeRowShelves(
+    id: String,
+    model: HomeScreenModel.Loaded,
+    states: WatchStates,
+    menu: ContextMenuState,
+) {
+    when (id) {
+        HomeRowType.CONTINUE_WATCHING.id -> {
+            ContinueWatching(model.sections.filter(HomeSection::isWatching).flatMap(HomeSection::cards), states, menu)
+        }
+
+        HomeRowType.WATCHLIST.id -> {
+            Watchlist(model.watchlist, states, menu) { model.onChange(MediaCardAction.SetInWatchlist(it, false)) }
+        }
+
+        HomeRowType.RECENTLY_ADDED_MOVIES.id -> {
+            Movies("Recently added movies", model.recentlyAdded.movies, states, menu)
+        }
+
+        HomeRowType.RECENTLY_ADDED_TV.id -> {
+            Shows("Recently added TV", model.recentlyAdded.tvShows, states, menu)
+        }
+
+        HomeRowType.RECENTLY_ADDED_MUSIC.id -> {
+            MediaShelf("Recently added music", model.sections.flatMap(HomeSection::albums), key = { it.id.value }) { AlbumCard(it, menu) }
+        }
+
+        else -> {
+            model.discovery.filter { it.id == id }.forEach { row ->
+                MediaShelf(row.title, row.items, key = { it.metadataId.toString() }) { item ->
+                    item.movie?.let { MovieCard(it, item.mediaLinkId, states, menu) }
+                    item.tvShow?.let { ShowCard(it, states, menu) }
+                }
+            }
+        }
     }
 }
 

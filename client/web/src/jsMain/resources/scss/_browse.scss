@@ -216,6 +216,27 @@
   padding-bottom: 32px;
 }
 
+.as-home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 24px 0;
+}
+
+.as-home-actions .bi, .as-library-title-row .as-btn-ghost .bi { margin-right: 8px; }
+
+.as-home-rows {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  li { display: flex; align-items: center; gap: 4px; }
+  label { flex: 1; min-width: 0; padding-block: 10px; cursor: pointer; }
+  button { justify-content: center; min-width: 44px; min-height: 44px; padding: 0; }
+  [aria-disabled=true] { opacity: .3; cursor: default; }
+}
+
+.as-home-rows-done { display: flex; justify-content: flex-end; }
+
 .as-shelf { padding-top: 18px; }
 
 .as-shelf-header {
@@ -377,6 +398,7 @@
   .as-shelf { padding-top: 10px; }
   .as-shelf-header { padding: 0 16px; h2 { font-size: 18px; } }
   .as-shelf-items { padding: 0 10px; scroll-padding: 0 10px; }
+  .as-home-actions { padding: 10px 16px 0; }
   .as-library-header { padding: 0 16px 8px; }
   .as-library-title-row h1 { font-size: 24px; }
   .as-library-controls {

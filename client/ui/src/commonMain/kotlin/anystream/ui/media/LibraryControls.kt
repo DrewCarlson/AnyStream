@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -117,6 +118,12 @@ internal fun LibraryControls(
             label = "Unwatched",
             isSelected = query.watched == false,
             onClick = { onQueryChange(query.copy(watched = if (query.watched == false) null else false)) },
+        )
+        ChoiceChip(
+            label = "Play something",
+            isSelected = false,
+            icon = Icons.Default.Shuffle,
+            onClick = model.onPlaySomething,
         )
         if (query.watched == true) {
             RemovableChip("Watched") { onQueryChange(query.copy(watched = null)) }

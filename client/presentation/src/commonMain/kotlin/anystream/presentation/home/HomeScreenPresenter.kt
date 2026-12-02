@@ -26,11 +26,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.downloads.Downloads
 import anystream.models.Library
+import anystream.models.MediaLinkId
 import anystream.models.api.HomeResponse
+import anystream.models.api.HomeRow
 import anystream.models.api.Notification
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
@@ -42,14 +45,20 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class HomeScreenProps(
     val changes: WatchedChanges,
     val lastLoaded: LastLoaded = LastLoaded(),
     val onDownloadsClicked: () -> Unit = {},
+    val onPlay: (MediaLinkId) -> Unit = {},
 )
 
 private const val REFETCH_DEBOUNCE_MS = 500L
@@ -99,6 +108,12 @@ class HomeScreenPresenter(
         var message by remember { mutableStateOf<String?>(null) }
         var isUpToDate by remember { mutableStateOf(false) }
         var isRefreshing by remember { mutableStateOf(false) }
+        // Shown until the home screen that was loaded afterwards has it.
+        var newRows by remember { mutableStateOf<List<HomeRow>?>(null) }
+        var areRowsSaved by remember { mutableStateOf(false) }
+        val saving = remember { Mutex() }
+        val scope = rememberCoroutineScope()
+        val randomPlayer = rememberRandomPlayer(client.library, props.onPlay, onMessage = { message = it })
         val state by produceState<LoadState>(
             props.lastLoaded.content as? LoadState.Loaded ?: LoadState.Loading,
             refetchTick,
@@ -109,10 +124,34 @@ class HomeScreenPresenter(
                 value = loaded
                 isUpToDate = loaded is LoadState.Loaded
                 props.lastLoaded.content = loaded
+                if (loaded is LoadState.Loaded && areRowsSaved) newRows = null
             } else if (isRefreshing) {
                 message = "Couldn't refresh."
             }
             isRefreshing = false
+        }
+
+        fun changeRows(rows: List<HomeRow>) {
+            newRows = rows
+            areRowsSaved = false
+            scope.launch {
+                try {
+                    // One after the other, so that the last change also is the last for the server.
+                    // Leaving the screen must not lose it.
+                    withContext(NonCancellable) {
+                        saving.withLock { if (newRows === rows) client.library.saveHomeLayout(rows) }
+                    }
+                    if (newRows === rows) {
+                        areRowsSaved = true
+                        onRefetch()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    if (newRows === rows) newRows = null
+                    message = "Couldn't save the rows of your home screen."
+                }
+            }
         }
 
         return when (val state = state) {
@@ -131,7 +170,9 @@ class HomeScreenPresenter(
                 val changedIds = pending.changedIds
                 val unlistedIds = changes.watchlistSince(state.revision).filterValues { !it }.keys
                 val userStates = pending.applyTo(state.home.userStates)
-                val home = remember(state, changedIds, unlistedIds) { state.home.without(changedIds, unlistedIds) }
+                val home = remember(state, changedIds, unlistedIds, newRows) {
+                    state.home.without(changedIds, unlistedIds).withLayout(newRows ?: state.home.layout)
+                }
                 HomeScreenModel.Loaded(
                     libraries = state.libraries,
                     recentlyAdded = home.recentlyAdded,
@@ -139,6 +180,10 @@ class HomeScreenPresenter(
                     watchlist = home.watchlist,
                     userStates = userStates,
                     sections = remember(home, userStates) { home.toSections(state.libraries, userStates) },
+                    rows = home.layout,
+                    discovery = home.discovery,
+                    onRowsChange = ::changeRows,
+                    onPlaySomething = { randomPlayer.play() }.takeIf { home.layout.isNotEmpty() },
                     isRefreshing = isRefreshing,
                     onRefresh = {
                         isRefreshing = true
@@ -162,7 +207,9 @@ class HomeScreenPresenter(
         }
 
     private fun HomeResponse.isEmpty(): Boolean =
-        currentlyWatching.playbackStates.isEmpty() &&
+        layout.none(HomeRow::isHidden) &&
+            discovery.isEmpty() &&
+            currentlyWatching.playbackStates.isEmpty() &&
             nextUp.isEmpty() &&
             watchlist.isEmpty() &&
             recentlyAdded.movies.isEmpty() &&

@@ -49,6 +49,8 @@ sealed interface LibraryScreenModel : ScreenModel {
         val onQueryChange: (LibraryQuery) -> Unit = {},
         val paging: Paging = Paging.COMPLETE,
         val onLoadMore: () -> Unit = {},
+        /** Something that matches [query] and isn't watched, unless the query asks for it. */
+        val onPlaySomething: () -> Unit = {},
         val isRefreshing: Boolean = false,
         val onRefresh: () -> Unit = {},
         val onChange: (MediaCardAction.Change) -> Unit = {},

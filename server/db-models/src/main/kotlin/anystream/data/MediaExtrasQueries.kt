@@ -127,7 +127,7 @@ internal class MediaExtrasQueries(
             .eq(metadata.mediaType)
             .and(METADATA.ID.notIn(collectionIds + metadata.id))
             .and(METADATA.ID.`in`(playableTitleIds(access)))
-        val related = findRecommended(metadata.id, isCandidate).ifEmpty { findSimilar(metadata.id, isCandidate) }
+        val related = findRecommended(metadata.id, isCandidate).ifEmpty { findSimilar(metadata.id, isCandidate, MAX_RELATED) }
         return when (metadata.mediaType) {
             MediaType.MOVIE -> RelatedTitles(movies = related.map(Metadata::toMovieModel))
             else -> RelatedTitles(tvShows = related.map(Metadata::toTvShowModel))
@@ -150,9 +150,10 @@ internal class MediaExtrasQueries(
             .awaitInto()
 
     /** By shared genres and by the people that define a title. */
-    private suspend fun findSimilar(
+    suspend fun findSimilar(
         id: MetadataId,
         isCandidate: Condition,
+        limit: Int,
     ): List<Metadata> {
         val isDefining = METADATA_CREDIT.ORDER
             .lt(LEAD_CAST)
@@ -196,7 +197,7 @@ internal class MediaExtrasQueries(
             .groupBy(METADATA.ID)
             .having(DSL.sum(score).ge(BigDecimal(MIN_SIMILARITY)))
             .orderBy(DSL.sum(score).desc(), METADATA.TMDB_RATING.desc().nullsLast(), METADATA.ID)
-            .limit(MAX_RELATED)
+            .limit(limit)
             .awaitInto()
     }
 }

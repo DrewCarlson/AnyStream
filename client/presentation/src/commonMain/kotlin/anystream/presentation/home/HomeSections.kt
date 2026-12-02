@@ -21,13 +21,16 @@ import anystream.models.Library
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
+import anystream.models.api.DiscoveryRow
 import anystream.models.api.HomeResponse
+import anystream.models.api.HomeRow
+import anystream.models.api.HomeRowType
 import anystream.presentation.media.CardFactory
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.isPartOf
 import kotlin.time.Instant
 
-/** Only sections with content, in the order they are shown. */
+/** Only sections with content that the user wants to see, in the order they are shown. */
 internal fun HomeResponse.toSections(
     libraries: List<Library>,
     userStates: Map<MetadataId, UserMediaState>,
@@ -35,23 +38,37 @@ internal fun HomeResponse.toSections(
     val cards = CardFactory(userStates)
 
     fun library(kind: MediaKind) = libraries.firstOrNull { it.mediaKind == kind }
-    return listOf(
-        HomeSection("Continue Watching", toContinueWatching(cards), isWatching = true),
-        HomeSection("Watchlist", watchlist.mapNotNull(cards::watchlistItem)),
+    val sections = listOf(
+        HomeSection("Continue Watching", toContinueWatching(cards), isWatching = true, rowId = HomeRowType.CONTINUE_WATCHING.id),
+        HomeSection("Watchlist", watchlist.mapNotNull(cards::watchlistItem), rowId = HomeRowType.WATCHLIST.id),
         HomeSection(
             title = "Recently Added Movies",
             cards = recentlyAdded.movies.map { (movie, link) -> cards.movie(movie, link?.id) },
             library = library(MediaKind.MOVIE),
+            rowId = HomeRowType.RECENTLY_ADDED_MOVIES.id,
         ),
         HomeSection(
             title = "Recently Added TV",
             cards = recentlyAdded.tvShows.map { cards.show(it) },
             library = library(MediaKind.TV),
+            rowId = HomeRowType.RECENTLY_ADDED_TV.id,
         ),
-        HomeSection("Recently Added Music", cards = emptyList(), library = library(MediaKind.MUSIC), albums = recentAlbums),
+        HomeSection(
+            title = "Recently Added Music",
+            cards = emptyList(),
+            library = library(MediaKind.MUSIC),
+            albums = recentAlbums,
+            rowId = HomeRowType.RECENTLY_ADDED_MUSIC.id,
+        ),
+    ) + discovery.map { row -> HomeSection(row.title, row.items.mapNotNull(cards::suggestion), rowId = row.id) }
+    val places = layout.withIndex().associate { (index, row) -> row.id to index }
+    val hiddenIds = layout.filter(HomeRow::isHidden).map(HomeRow::id)
+    val popularSections = listOf(
         HomeSection("Popular Movies", popular.movies.map { (movie, link) -> cards.movie(movie, link?.id) }),
         HomeSection("Popular TV", popular.tvShows.map { cards.show(it) }),
-    ).filter { it.cards.isNotEmpty() || it.albums.isNotEmpty() }
+    )
+    return (sections.filterNot { it.rowId in hiddenIds }.sortedBy { places[it.rowId] ?: layout.size } + popularSections)
+        .filter { it.cards.isNotEmpty() || it.albums.isNotEmpty() }
 }
 
 /** What was started and the next episodes of shows, what was watched last comes first. */
@@ -94,5 +111,10 @@ internal fun HomeResponse.without(
         userStates = userStates,
         watchlist = watchlist.filterNot { it.metadataId in unlistedIds },
         recentAlbums = recentAlbums,
+        layout = layout,
+        discovery = discovery.map { row -> DiscoveryRow(row.id, row.title, row.items.filterNot { it.metadataId in ids }) },
     )
 }
+
+internal fun HomeResponse.withLayout(rows: List<HomeRow>): HomeResponse =
+    HomeResponse(currentlyWatching, recentlyAdded, popular, nextUp, userStates, watchlist, recentAlbums, rows, discovery)

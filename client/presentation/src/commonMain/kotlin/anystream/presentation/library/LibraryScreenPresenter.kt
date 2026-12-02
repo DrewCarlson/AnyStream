@@ -36,6 +36,7 @@ import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.MediaItem
 import anystream.models.MediaKind
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
 import anystream.models.api.CollectionBody
@@ -45,6 +46,7 @@ import anystream.models.toMediaItems
 import anystream.presentation.collection.canEditCollections
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
+import anystream.presentation.home.rememberRandomPlayer
 import anystream.presentation.media.CardFactory
 import anystream.presentation.media.WatchedChanges
 import anystream.presentation.media.applyTo
@@ -67,6 +69,7 @@ data class LibraryScreenProps(
     val changes: WatchedChanges,
     val session: LibrarySession? = null,
     val lastLoaded: LastLoaded = LastLoaded(),
+    val onPlay: (MediaLinkId) -> Unit = {},
 )
 
 private const val REFETCH_DEBOUNCE_MS = 500L
@@ -91,7 +94,7 @@ class LibraryScreenPresenter(
             if (library == null) {
                 findLibrary(props.libraryId, onRetry)
             } else {
-                loadItems(library, session, props.changes, props.lastLoaded, onRetry)
+                loadItems(library, session, props.changes, props.lastLoaded, onRetry, props.onPlay)
             }
         }
     }
@@ -139,6 +142,7 @@ class LibraryScreenPresenter(
         changes: WatchedChanges,
         lastLoaded: LastLoaded,
         onRetry: () -> Unit,
+        onPlay: (MediaLinkId) -> Unit,
     ): LibraryScreenModel {
         val scope = rememberCoroutineScope()
         var refetchTick by remember { mutableIntStateOf(0) }
@@ -155,6 +159,7 @@ class LibraryScreenPresenter(
         var content by remember { mutableStateOf(lastLoaded.content as? Content) }
         var isUpToDate by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf<String?>(null) }
+        val randomPlayer = rememberRandomPlayer(client.library, onPlay, onMessage = { message = it })
         var hasFailed by remember { mutableStateOf(false) }
         var isRefreshing by remember { mutableStateOf(false) }
         var isLoadingMore by remember { mutableStateOf(false) }
@@ -262,6 +267,7 @@ class LibraryScreenPresenter(
                 else -> Paging.READY
             },
             onLoadMore = ::loadMore,
+            onPlaySomething = { randomPlayer.play(library.id, query) },
             isRefreshing = isRefreshing,
             onRefresh = {
                 isRefreshing = true

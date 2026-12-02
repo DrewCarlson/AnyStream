@@ -36,6 +36,10 @@ class HomeResponse(
     val watchlist: List<WatchlistItem> = emptyList(),
     /** The last added albums, newest first. */
     val recentAlbums: List<MusicAlbum> = emptyList(),
+    /** Empty for older servers. */
+    val layout: List<HomeRow> = emptyList(),
+    /** What the user could watch, without the rows that they have hidden. */
+    val discovery: List<DiscoveryRow> = emptyList(),
 )
 
 @Serializable

@@ -44,6 +44,7 @@ import anystream.models.UserMediaState
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.DownloadInfo
 import anystream.models.api.HistoryEntry
+import anystream.models.api.HomeRow
 import anystream.models.api.Playlist
 import anystream.models.api.SearchResponse
 import anystream.models.api.UserDevice
@@ -124,6 +125,40 @@ class TelevisionTest :
         test("home starts at the first row that exists") {
             home(homeModel.copy(sections = homeModel.sections.drop(1))).use { it.focused shouldStartWith "Film 1" }
             home(homeModel.copy(sections = emptyList())).use { it.focused shouldStartWith "Movie 1" }
+        }
+
+        test("the rows of home are hidden and moved with the remote") {
+            var plays = 0
+            var model by mutableStateOf(homeModel)
+            model = homeModel.copy(
+                rows = listOf("A", "B", "C").map { HomeRow(it, "Row $it") },
+                onRowsChange = { model = model.copy(rows = it) },
+                onPlaySomething = { plays++ },
+            )
+            ScreenFixture { HomeScreen(model, {}, {}, {}, emptyFlow()) }.use { screen ->
+                screen.focused shouldStartWith "Watching 1"
+                screen.press(Key.DirectionUp)
+                screen.focused shouldBe "Play something"
+                screen.press(Key.DirectionCenter)
+                plays shouldBe 1
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Customize"
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "Row A"
+                screen.press(Key.DirectionCenter)
+                model.rows.map { it.isHidden } shouldBe listOf(true, false, false)
+
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Row B"
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Move Row B up"
+                // The second time it is the first one already.
+                repeat(2) {
+                    screen.press(Key.DirectionCenter)
+                    model.rows.map { it.id } shouldBe listOf("B", "A", "C")
+                    screen.focused shouldBe "Move Row B up"
+                }
+            }
         }
 
         test("the pictures on home only change by themselves for a mouse") {

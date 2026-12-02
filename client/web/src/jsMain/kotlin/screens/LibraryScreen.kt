@@ -272,6 +272,7 @@ private fun LibraryHeader(
     filters: LibraryFilters?,
     onQueryChange: (LibraryQuery) -> Unit,
 ) {
+    val randomPlayer = rememberWebRandomPlayer()
     Div({ classes("as-library-header") }) {
         Div({ classes("as-library-title-row") }) {
             H1 { Text(library.name) }
@@ -286,6 +287,8 @@ private fun LibraryHeader(
                 }
                 if (query.isFiltered) SaveAsCollection(library.id, query)
             }
+            // Older servers have neither filters nor this.
+            if (filters != null) PlaySomethingButton { randomPlayer.play(library.id, query) }
         }
         if (filters != null || query != LibraryQuery()) {
             LibraryControls(library.mediaKind, query, filters ?: LibraryFilters(), onQueryChange)
