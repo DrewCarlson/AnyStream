@@ -71,10 +71,12 @@ import anystream.client.AUTOMATIC_QUALITY
 import anystream.client.PlayerTracks
 import anystream.client.PlayerTracks.SubtitleStatus
 import anystream.models.VideoQuality
+import anystream.presentation.player.BURNED_SUBTITLES
 import anystream.presentation.player.PLAYBACK_SPEEDS
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
 import anystream.presentation.player.detail
+import kotlin.time.Duration
 
 private val COLUMNS_WIDTH = 800.dp
 
@@ -82,6 +84,7 @@ private val COLUMNS_WIDTH = 800.dp
  * Lets the user choose the audio, the subtitles, the sound, the quality, the speed and when to pause.
  *
  * @param isNightModeOn null when it can't be changed.
+ * @param audioDelay null when the sound can't be moved.
  * @param takesFocus for a keyboard or remote control, which continue in the panel then.
  */
 @Composable
@@ -89,6 +92,7 @@ internal fun TracksPanel(
     tracks: PlayerTracks.State,
     qualities: PlayerHandle.Qualities,
     isNightModeOn: Boolean?,
+    audioDelay: Duration?,
     speed: Float,
     sleep: SleepTimer.State?,
     takesFocus: Boolean,
@@ -97,6 +101,8 @@ internal fun TracksPanel(
     onSelectQuality: (VideoQuality?) -> Unit,
     onSelectAutomaticQuality: () -> Unit,
     onNightModeChange: (Boolean) -> Unit,
+    onSubtitleDelayChange: (Duration) -> Unit,
+    onAudioDelayChange: (Duration) -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onSelectSleep: (SleepTime?) -> Unit,
     onClose: () -> Unit,
@@ -133,6 +139,8 @@ internal fun TracksPanel(
         // Unknown while it loads and for older servers.
         val hasTracks = tracks.audio.isNotEmpty() || tracks.subtitles.isNotEmpty()
         val nightMode = @Composable { if (isNightModeOn != null) NightMode(isNightModeOn, onNightModeChange) }
+        val audioTiming = @Composable { if (audioDelay != null) DelayControls("Sound timing", audioDelay, onAudioDelayChange) }
+        val subtitleTiming = @Composable { SubtitleTiming(tracks, onSubtitleDelayChange) }
         val otherOptions = @Composable {
             if (!hasTracks) nightMode()
             if (qualities.options.isNotEmpty() || qualities.limits != null || qualities.automatic != null) {
@@ -155,8 +163,15 @@ internal fun TracksPanel(
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     AudioTracks(tracks, firstFocus, onSelectAudio)
                     nightMode()
+                    audioTiming()
                 }
-                SubtitleTracks(tracks, onSelectSubtitles, onFindSubtitles, Modifier.weight(1f).verticalScroll(rememberScrollState()))
+                Column(
+                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SubtitleTracks(tracks, onSelectSubtitles, onFindSubtitles)
+                    subtitleTiming()
+                }
                 Column(
                     modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -167,7 +182,9 @@ internal fun TracksPanel(
                 if (hasTracks) {
                     AudioTracks(tracks, firstFocus, onSelectAudio)
                     nightMode()
+                    audioTiming()
                     SubtitleTracks(tracks, onSelectSubtitles, onFindSubtitles)
+                    subtitleTiming()
                 }
                 otherOptions()
             }
@@ -224,9 +241,8 @@ private fun SubtitleTracks(
     tracks: PlayerTracks.State,
     onSelect: (id: String?) -> Unit,
     onFind: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxWidth().selectableGroup()) {
+    Column(Modifier.fillMaxWidth().selectableGroup()) {
         TracksTitle("Subtitles")
         TrackRow("Off", isSelected = tracks.subtitleTrack == null, onClick = { onSelect(null) })
         tracks.subtitles.forEach { track ->
@@ -248,6 +264,24 @@ private fun SubtitleTracks(
         if (tracks.canFindSubtitles) {
             OptionRow("Find subtitles…", detail = null, isSelected = false, Modifier.clickable(role = Role.Button, onClick = onFind))
         }
+    }
+}
+
+@Composable
+private fun SubtitleTiming(
+    tracks: PlayerTracks.State,
+    onChange: (Duration) -> Unit,
+) {
+    val shown = tracks.shownSubtitles ?: return
+    if (shown.isImage) {
+        Text(
+            text = BURNED_SUBTITLES,
+            color = Color.White.copy(alpha = 0.7f),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+    } else {
+        DelayControls("Subtitle timing", tracks.subtitleDelay, onChange)
     }
 }
 

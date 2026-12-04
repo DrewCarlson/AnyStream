@@ -56,6 +56,7 @@ import anystream.models.VideoQuality
 import anystream.models.api.OnlineSubtitle
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
+import anystream.presentation.player.BURNED_SUBTITLES
 import anystream.presentation.player.PLAYBACK_SPEEDS
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SleepTime
@@ -419,6 +420,56 @@ class PlayerScreenTest :
                 repeat(PLAYBACK_SPEEDS.indexOfFirst { it.first == 1f } + 1) { screen.press(Key.DirectionUp) }
                 screen.press(Key.DirectionCenter)
                 screen.player.calls shouldBe listOf("night mode false")
+            }
+        }
+
+        test("text subtitles can be shown later or earlier with a remote control") {
+            PlayerScreenFixture(isTelevision = true, width = 960, height = 540).use { screen ->
+                screen.player.tracksFlow.value =
+                    PlayerTracks.State(subtitles = listOf(SubtitleTrack("text", "subrip", url = "/subtitles")), subtitleTrack = "text")
+                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
+                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.press(Key.DirectionCenter)
+                screen.advance(500.milliseconds)
+                screen.names shouldContain "As in the file"
+                screen.names shouldNotContain "Sound timing"
+
+                // From the audio over the subtitles to the buttons below them.
+                val later = "Subtitle timing: 0.1 s later"
+                screen.press(Key.DirectionRight)
+                repeat(4) { if (screen.focused?.startsWith("Subtitle timing") != true) screen.press(Key.DirectionDown) }
+                repeat(4) { if (screen.focused == "Subtitle timing: Reset") screen.press(Key.DirectionDown) }
+                repeat(4) {
+                    val isBefore = screen.focused?.endsWith("earlier") == true
+                    if (screen.focused != later) screen.press(if (isBefore) Key.DirectionRight else Key.DirectionLeft)
+                }
+                screen.press(Key.DirectionCenter, Key.DirectionCenter)
+                screen.focused shouldBe later
+                screen.names shouldContain "0.2 s later"
+                screen.player.tracksFlow.value.subtitleDelay shouldBe 200.milliseconds
+            }
+        }
+
+        test("the timing of images can't be changed, the one of the sound only when the player can do it") {
+            PlayerScreenFixture(width = 960, height = 540).use { screen ->
+                screen.player.tracksFlow.value = PlayerTracks.State(
+                    subtitles = listOf(SubtitleTrack("image", "hdmv_pgs_subtitle", isImage = true)),
+                    subtitleTrack = "image",
+                    canBurnSubtitles = true,
+                )
+                screen.player.audioDelayFlow.value = ZERO
+                screen.advance(100.milliseconds)
+                screen.click(screen.boundsOf(PLAYBACK_OPTIONS).center)
+                screen.advance(1.seconds)
+                screen.names shouldContain BURNED_SUBTITLES
+                screen.names shouldNotContain "Subtitle timing"
+                val button = screen.boundsOf("Sound timing: 1 s earlier")
+                (button.width >= 48f && button.height >= 48f) shouldBe true
+                screen.click(button.center)
+                screen.player.audioDelayFlow.value shouldBe (-1).seconds
+                screen.advance(100.milliseconds)
+                screen.click(screen.boundsOf("Sound timing: Reset").center)
+                screen.player.audioDelayFlow.value shouldBe ZERO
             }
         }
 

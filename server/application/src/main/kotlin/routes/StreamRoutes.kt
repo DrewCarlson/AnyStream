@@ -317,6 +317,7 @@ class StreamRoutes(
             mimeType = (original?.contentType ?: HLS_CONTENT_TYPE).toString(),
             method = method,
             hasVideo = hasVideo,
+            frameRate = frameRate,
             hasAudio = hasAudio,
             audioTrack = audioTrack,
             audioTracks = tracks.audio,

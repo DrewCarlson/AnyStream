@@ -58,6 +58,9 @@ data class StreamPlan(
 ) {
     val runtime: Duration get() = info.runtime
     val encodesVideo: Boolean get() = info.video != null && !copyVideo
+
+    /** Of the video that is delivered, null when it isn't known. */
+    val frameRate: Double? = info.video?.frameRate?.let { minOf(it, encodeLimit?.frameRate?.toDouble() ?: it) }
     val isFmp4: Boolean = copyVideo && info.video?.codec == "hevc"
 
     /** AC-3 can't be described before it was read, so the first segment of every run starts with the header. */

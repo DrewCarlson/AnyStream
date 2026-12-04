@@ -18,6 +18,7 @@
 package anystream.ui.video
 
 import anystream.client.AnyStreamClient
+import anystream.client.MAX_DELAY
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import kotlinx.coroutines.CoroutineDispatcher
@@ -25,6 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.media.MediaRef
@@ -56,7 +58,7 @@ private val MAX_TIME_STEP = 5.seconds
 private val MAX_MISSING_END = 30.seconds
 
 class VlcjPlayerHandle(
-    client: AnyStreamClient,
+    private val client: AnyStreamClient,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
 ) : BasePlayerHandle(client, dispatcher) {
     private val mediaPlayerFactory = MediaPlayerFactory(PLAYER_ARGS)
@@ -139,6 +141,22 @@ class VlcjPlayerHandle(
         mediaPlayer.controls().setRate(speed)
     }
 
+    override val audioDelayFlow = MutableStateFlow<Duration?>(ZERO)
+
+    override fun delayAudio(delay: Duration) {
+        // Until it is open, the delay of the previous file is shown.
+        val mediaLinkId = mediaLinkIdFlow.value?.takeIf { openSource != null } ?: return
+        val newDelay = delay.coerceIn(-MAX_DELAY, MAX_DELAY)
+        client.playbackPreferences.audioDelays[mediaLinkId] = newDelay
+        audioDelayFlow.value = newDelay
+        applyAudioDelay()
+    }
+
+    /** VLC forgets it with every media, and only knows it while something plays. */
+    private fun applyAudioDelay() {
+        scope.launch { mediaPlayer.audio().setDelay((audioDelayFlow.value ?: ZERO).inWholeMicroseconds) }
+    }
+
     override suspend fun capabilities() = vlcjCapabilities()
 
     override suspend fun openMedia(
@@ -146,6 +164,7 @@ class VlcjPlayerHandle(
         startPosition: Duration,
     ) {
         openSource = source
+        audioDelayFlow.value = mediaLinkIdFlow.value?.let(client.playbackPreferences.audioDelays::get) ?: ZERO
         replayPosition = ZERO
         hasEnded = false
         isAudioSelected = false
@@ -215,6 +234,7 @@ class VlcjPlayerHandle(
         override fun playing(mediaPlayer: MediaPlayer?) {
             emitState(PlayerHandle.State.READY)
             emitPlayWhenReady(true)
+            if (audioDelayFlow.value != ZERO) applyAudioDelay()
         }
 
         override fun paused(mediaPlayer: MediaPlayer?) {

@@ -24,6 +24,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class PlayerShortcutsTest {
@@ -44,6 +45,8 @@ class PlayerShortcutsTest {
             "m" to ToggleSound,
             "f" to ToggleFullscreen,
             "c" to ToggleSubtitles,
+            "g" to DelaySubtitles((-100).milliseconds),
+            "h" to DelaySubtitles(100.milliseconds),
             "p" to PreviousEpisode,
             "n" to NextEpisode,
             "0" to SeekTo(0.0),
@@ -83,8 +86,8 @@ class PlayerShortcutsTest {
     }
 
     @Test
-    fun onlySeekingAndVolumeRepeat() {
-        assertTrue(SeekBy(10.seconds).isRepeatable && ChangeVolume(1).isRepeatable)
+    fun onlySmallStepsRepeat() {
+        assertTrue(listOf(SeekBy(10.seconds), ChangeVolume(1), DelaySubtitles(100.milliseconds)).all { it.isRepeatable })
         assertFalse(listOf(TogglePlayback, SeekTo(0.5), ToggleSound, NextEpisode, Back).any { it.isRepeatable })
     }
 

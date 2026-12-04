@@ -17,6 +17,7 @@
  */
 package anystream.util
 
+import anystream.presentation.player.DELAY_STEP
 import org.w3c.dom.Element
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -54,6 +55,12 @@ sealed interface PlayerShortcut {
     data object ToggleFullscreen : PlayerShortcut
 
     data object ToggleSubtitles : PlayerShortcut
+
+    data class DelaySubtitles(
+        val step: Duration,
+    ) : PlayerShortcut {
+        override val isRepeatable get() = true
+    }
 
     data object PreviousEpisode : PlayerShortcut
 
@@ -98,6 +105,8 @@ fun playerShortcut(
         "m" -> PlayerShortcut.ToggleSound
         "f" -> PlayerShortcut.ToggleFullscreen
         "c" -> PlayerShortcut.ToggleSubtitles
+        "g" -> PlayerShortcut.DelaySubtitles(-DELAY_STEP)
+        "h" -> PlayerShortcut.DelaySubtitles(DELAY_STEP)
         "p" -> PlayerShortcut.PreviousEpisode
         "n" -> PlayerShortcut.NextEpisode
         "escape" -> PlayerShortcut.Back

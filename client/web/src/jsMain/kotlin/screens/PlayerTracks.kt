@@ -22,6 +22,9 @@ import anystream.client.AUTOMATIC_QUALITY
 import anystream.client.AutomaticQuality
 import anystream.client.PlayerTracks
 import anystream.client.PlayerTracks.SubtitleStatus
+import anystream.client.SubtitleBackground
+import anystream.client.SubtitleColor
+import anystream.client.SubtitleStyle
 import anystream.client.automaticQuality
 import anystream.client.isAtTop
 import anystream.client.toSpans
@@ -29,9 +32,13 @@ import anystream.models.PlaybackLimits
 import anystream.models.PlaybackSource
 import anystream.models.SubtitleCue
 import anystream.models.VideoQuality
+import anystream.presentation.player.BURNED_SUBTITLES
+import anystream.presentation.player.DELAY_STEPS
 import anystream.presentation.player.PLAYBACK_SPEEDS
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
+import anystream.presentation.player.delayLabel
+import anystream.presentation.player.delayStepLabel
 import anystream.presentation.player.detail
 import kotlinx.browser.document
 import org.jetbrains.compose.web.attributes.disabled
@@ -40,49 +47,67 @@ import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.asList
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.ZERO
 
 private const val OUTLINE = "0 0 4px #000, 1px 1px 2px #000, -1px -1px 2px #000, 1px -1px 2px #000, -1px 1px 2px #000"
 
-/** Below this the bars around a wide video start, on upright screens. */
-private const val BAR_HEIGHT = "max(0px, (100vh - 56.25vw) / 2)"
+/** Set by the element around the subtitles. Below the picture are bars on upright screens. */
+private const val PICTURE_HEIGHT = "var(--as-picture-height)"
+private const val BAR_HEIGHT = "var(--as-picture-bar)"
+
+private val SubtitleColor.css: String get() = "#" + rgb.toString(16).padStart(6, '0')
 
 private val LIST_WIDTH = 240.px
 
-/** Draws [cues] over the picture, [isRaised] keeps them above the controls. */
+/** Draws [cues] over the picture like [look], [isRaised] keeps them above the controls. */
 @Composable
 fun SubtitleOverlay(
     cues: List<SubtitleCue>,
+    look: SubtitleStyle,
     isRaised: Boolean,
 ) {
     val (topCues, bottomCues) = cues.partition(SubtitleCue::isAtTop)
-    val margin = "calc($BAR_HEIGHT + 4vh)"
-    CueList(topCues, "top", margin)
-    CueList(bottomCues, "bottom", if (isRaised) "max($margin, calc(var(--as-player-controls) + 12px))" else margin)
+    CueList(topCues, look, "top", "calc($BAR_HEIGHT + $PICTURE_HEIGHT * 0.05)")
+    val margin = "calc($BAR_HEIGHT + $PICTURE_HEIGHT * ${look.position.margin})"
+    CueList(bottomCues, look, "bottom", if (isRaised) "max($margin, calc(var(--as-player-controls) + 12px))" else margin)
 }
 
 @Composable
 private fun CueList(
     cues: List<SubtitleCue>,
+    look: SubtitleStyle,
     edge: String,
     margin: String,
 ) {
     if (cues.isEmpty()) return
     Div({
-        classes("position-absolute", "start-50", "translate-middle-x", "text-center", "text-white", "user-select-none")
+        classes("position-absolute", "start-50", "translate-middle-x", "text-center", "user-select-none")
         style {
             property(edge, margin)
             property("transition", "bottom .2s")
             property("pointer-events", "none")
             width(90.percent)
-            property("font-size", "max(16px, min(5.2vh, 2.9vw))")
+            property("color", look.color.css)
+            property("font-size", "calc(max(16px, $PICTURE_HEIGHT * 0.052) * ${look.size.scale})")
             property("line-height", "1.25")
             fontWeight(500)
-            property("text-shadow", OUTLINE)
+            if (look.background == SubtitleBackground.OUTLINE) property("text-shadow", OUTLINE)
             property("white-space", "pre-line")
         }
     }) {
         cues.forEach { cue ->
-            Div {
+            Div({
+                style {
+                    property("width", "fit-content")
+                    property("max-width", "100%")
+                    property("margin", "0 auto")
+                    if (look.background != SubtitleBackground.OUTLINE) {
+                        property("background-color", "rgba(0, 0, 0, ${look.background.opacity})")
+                        property("padding", ".1em .4em")
+                    }
+                }
+            }) {
                 cue.toSpans().forEach { span ->
                     Span({
                         if (span.isBold) classes("fw-bold")
@@ -128,6 +153,7 @@ fun TracksMenu(
     onSelectQuality: (VideoQuality?) -> Unit,
     onSelectAutomaticQuality: () -> Unit,
     onNightModeChange: (Boolean) -> Unit,
+    onSubtitleDelayChange: (Duration) -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onSelectSleep: (SleepTime?) -> Unit,
     onFindSubtitles: () -> Unit = {},
@@ -151,10 +177,7 @@ fun TracksMenu(
         // Unknown while it loads and for older servers.
         val hasTracks = tracks.audio.isNotEmpty() || tracks.subtitles.isNotEmpty()
         if (hasTracks || isNightModeOn != null) {
-            Div({
-                classes("d-flex", "flex-column", "flex-grow-1")
-                style { flexBasis(LIST_WIDTH) }
-            }) {
+            Column {
                 if (hasTracks) {
                     TrackList("Audio") {
                         if (tracks.audio.isEmpty()) TrackButton("No audio", isSelected = true) {}
@@ -167,57 +190,75 @@ fun TracksMenu(
             }
         }
         if (hasTracks) {
-            TrackList("Subtitles") {
-                TrackButton("Off", isSelected = tracks.subtitleTrack == null) { onSelectSubtitles(null) }
-                tracks.subtitles.forEach { track ->
-                    val isSelected = track.id == tracks.subtitleTrack
-                    TrackButton(
-                        label = track.label,
-                        isSelected = isSelected,
-                        detail = when {
-                            !tracks.canShow(track) -> tracks.missingSubtitlesNote
-                            !isSelected -> null
-                            tracks.subtitleStatus == SubtitleStatus.LOADING -> "Loading…"
-                            tracks.subtitleStatus == SubtitleStatus.FAILED -> "Could not be loaded, select it to try again"
-                            else -> null
-                        },
-                        isEnabled = tracks.canShow(track),
-                    ) { onSelectSubtitles(track.id) }
+            Column {
+                TrackList("Subtitles") {
+                    TrackButton("Off", isSelected = tracks.subtitleTrack == null) { onSelectSubtitles(null) }
+                    tracks.subtitles.forEach { track ->
+                        val isSelected = track.id == tracks.subtitleTrack
+                        TrackButton(
+                            label = track.label,
+                            isSelected = isSelected,
+                            detail = when {
+                                !tracks.canShow(track) -> tracks.missingSubtitlesNote
+                                !isSelected -> null
+                                tracks.subtitleStatus == SubtitleStatus.LOADING -> "Loading…"
+                                tracks.subtitleStatus == SubtitleStatus.FAILED -> "Could not be loaded, select it to try again"
+                                else -> null
+                            },
+                            isEnabled = tracks.canShow(track),
+                        ) { onSelectSubtitles(track.id) }
+                    }
+                    if (tracks.canFindSubtitles) {
+                        TrackButton("Find subtitles…", isSelected = false, role = null) { onFindSubtitles() }
+                    }
                 }
-                if (tracks.canFindSubtitles) {
-                    TrackButton("Find subtitles…", isSelected = false, role = null) { onFindSubtitles() }
-                }
+                SubtitleTiming(tracks, onSubtitleDelayChange)
             }
         }
         if (quality.hasChoice || quality.limits != null) {
-            TrackList("Quality", quality.limits?.qualityNote) {
-                val isAutomatic = quality.automatic?.isOn == true
-                quality.automatic?.let { automatic ->
-                    TrackButton(AUTOMATIC_QUALITY, isAutomatic, detail = automatic.detail, onClick = onSelectAutomaticQuality)
-                }
-                if (quality.limits?.maxBitrate == null) {
-                    TrackButton("Original", isSelected = quality.selected == null && !isAutomatic, detail = quality.original?.label) {
-                        onSelectQuality(null)
+            Column {
+                TrackList("Quality", quality.limits?.qualityNote) {
+                    val isAutomatic = quality.automatic?.isOn == true
+                    quality.automatic?.let { automatic ->
+                        TrackButton(AUTOMATIC_QUALITY, isAutomatic, detail = automatic.detail, onClick = onSelectAutomaticQuality)
+                    }
+                    if (quality.limits?.maxBitrate == null) {
+                        TrackButton("Original", isSelected = quality.selected == null && !isAutomatic, detail = quality.original?.label) {
+                            onSelectQuality(null)
+                        }
+                    }
+                    quality.options.forEach { option ->
+                        TrackButton(option.label, isSelected = option == quality.selected && !isAutomatic) { onSelectQuality(option) }
                     }
                 }
-                quality.options.forEach { option ->
-                    TrackButton(option.label, isSelected = option == quality.selected && !isAutomatic) { onSelectQuality(option) }
+            }
+        }
+        Column {
+            TrackList("Speed") {
+                PLAYBACK_SPEEDS.forEach { (value, label) ->
+                    TrackButton(label, isSelected = value == speed) { onSelectSpeed(value) }
                 }
             }
         }
-        TrackList("Speed") {
-            PLAYBACK_SPEEDS.forEach { (value, label) ->
-                TrackButton(label, isSelected = value == speed) { onSelectSpeed(value) }
-            }
-        }
-        TrackList("Sleep timer") {
-            TrackButton("Off", isSelected = sleep == null) { onSelectSleep(null) }
-            SleepTime.entries.forEach { time ->
-                val isSelected = time == sleep?.time
-                TrackButton(time.label, isSelected, detail = sleep?.detail.takeIf { isSelected }) { onSelectSleep(time) }
+        Column {
+            TrackList("Sleep timer") {
+                TrackButton("Off", isSelected = sleep == null) { onSelectSleep(null) }
+                SleepTime.entries.forEach { time ->
+                    val isSelected = time == sleep?.time
+                    TrackButton(time.label, isSelected, detail = sleep?.detail.takeIf { isSelected }) { onSelectSleep(time) }
+                }
             }
         }
     }
+}
+
+/** They are next to each other, or below each other when there is no space. */
+@Composable
+private fun Column(content: @Composable () -> Unit) {
+    Div({
+        classes("d-flex", "flex-column", "flex-grow-1")
+        style { flexBasis(LIST_WIDTH) }
+    }) { content() }
 }
 
 @Composable
@@ -230,13 +271,67 @@ private fun NightMode(
 }
 
 @Composable
+private fun SubtitleTiming(
+    tracks: PlayerTracks.State,
+    onChange: (Duration) -> Unit,
+) {
+    val shown = tracks.shownSubtitles ?: return
+    if (shown.isImage) {
+        Div({ classes("small", "opacity-75", "p-2") }) { Text(BURNED_SUBTITLES) }
+        return
+    }
+    val title = "Subtitle timing"
+    val delay = tracks.subtitleDelay
+    Div({
+        classes("p-2")
+        attr("role", "group")
+        attr("aria-label", title)
+    }) {
+        Div({
+            classes("d-flex", "align-items-center", "mb-2")
+            style { gap(8.px) }
+        }) {
+            Div({ classes("flex-grow-1") }) {
+                Div({ classes("fw-bold") }) { Text(title) }
+                Div({
+                    classes("small", "opacity-75")
+                    attr("aria-live", "polite")
+                }) { Text(delay.delayLabel) }
+            }
+            DelayButton("Reset", "$title: Reset") { onChange(ZERO) }
+        }
+        Div({
+            classes("d-flex")
+            style { gap(4.px) }
+        }) {
+            DELAY_STEPS.forEach { step ->
+                DelayButton(step.delayStepLabel, "$title: ${step.delayLabel}") { onChange(delay + step) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DelayButton(
+    label: String,
+    description: String,
+    onClick: () -> Unit,
+) {
+    Button({
+        classes("btn", "btn-sm", "btn-outline-light", "flex-fill", "text-nowrap")
+        attr("aria-label", description)
+        onClick { onClick() }
+    }) { Text(label) }
+}
+
+@Composable
 private fun TrackList(
     title: String,
     note: String? = null,
     content: @Composable () -> Unit,
 ) {
     Div({
-        classes("d-flex", "flex-column", "flex-grow-1")
+        classes("d-flex", "flex-column")
         attr("role", "radiogroup")
         attr("aria-label", title)
         note?.let { attr("aria-describedby", "as-player-note") }
@@ -251,7 +346,6 @@ private fun TrackList(
             val index = buttons.indexOfFirst { it == document.activeElement }
             (buttons.getOrNull(index + step) as? HTMLElement)?.focus()
         }
-        style { flexBasis(LIST_WIDTH) }
     }) {
         Div({ classes("fw-bold", "p-2") }) { Text(title) }
         note?.let {

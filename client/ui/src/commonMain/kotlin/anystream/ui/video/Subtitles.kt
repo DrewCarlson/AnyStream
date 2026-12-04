@@ -18,6 +18,7 @@
 package anystream.ui.video
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,7 +32,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
@@ -55,38 +57,42 @@ import anystream.models.SubtitleCue
 
 /** Compared to the height of the picture. */
 private const val TEXT_HEIGHT = 0.052f
-private const val MARGIN = 0.05f
+private const val TOP_MARGIN = 0.05f
 private val MIN_TEXT_SIZE = 15.dp
 
-/** Draw [cues] over the picture, at least [bottomInset] above the lower end. */
+/** Draw [cues] over the picture like [look], at least [bottomInset] above the lower end. */
 @Composable
 internal fun Subtitles(
     cues: List<SubtitleCue>,
     bottomInset: Dp,
     modifier: Modifier = Modifier,
+    look: SubtitleLook = SubtitleLook(),
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         // Most videos fill this, the bars around it are far away from the picture on upright phones.
         val pictureHeight = (maxWidth * 9 / 16).coerceAtMost(maxHeight)
-        val margin = (maxHeight - pictureHeight) / 2 + pictureHeight * MARGIN
-        val bottomMargin by animateDpAsState(margin.coerceAtLeast(bottomInset))
-        val textSize = with(LocalDensity.current) { (pictureHeight * TEXT_HEIGHT).coerceAtLeast(MIN_TEXT_SIZE).toSp() }
+        val barHeight = (maxHeight - pictureHeight) / 2
+        val bottomMargin by animateDpAsState((barHeight + pictureHeight * look.margin).coerceAtLeast(bottomInset))
+        val textHeight = (pictureHeight * TEXT_HEIGHT).coerceAtLeast(MIN_TEXT_SIZE) * look.scale
+        val textSize = with(LocalDensity.current) { textHeight.toSp() }
         val style = TextStyle(
-            color = Color.White,
+            color = look.color,
+            fontFamily = look.fontFamily,
             fontSize = textSize,
             lineHeight = textSize * 1.25f,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
         )
         val (topCues, bottomCues) = cues.partition(SubtitleCue::isAtTop)
-        CueColumn(topCues, style, Modifier.align(Alignment.TopCenter).padding(top = margin))
-        CueColumn(bottomCues, style, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomMargin))
+        CueColumn(topCues, look, style, Modifier.align(Alignment.TopCenter).padding(top = barHeight + pictureHeight * TOP_MARGIN))
+        CueColumn(bottomCues, look, style, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomMargin))
     }
 }
 
 @Composable
 private fun CueColumn(
     cues: List<SubtitleCue>,
+    look: SubtitleLook,
     style: TextStyle,
     modifier: Modifier = Modifier,
 ) {
@@ -97,10 +103,21 @@ private fun CueColumn(
     ) {
         cues.forEach { cue ->
             val text = remember(cue) { cue.toAnnotatedString() }
-            val outline = with(LocalDensity.current) { Stroke(width = style.fontSize.toPx() * 0.16f, join = StrokeJoin.Round) }
-            Box {
-                Text(text, style = style.copy(color = Color.Black, drawStyle = outline), modifier = Modifier.clearAndSetSemantics {})
-                Text(text, style = style)
+            val textSize = with(LocalDensity.current) { style.fontSize.toPx() }
+            val lineSize = with(LocalDensity.current) { style.fontSize.toDp() }
+            val window = if (look.window.alpha > 0f) Modifier.background(look.window).padding(lineSize * 0.3f) else Modifier
+            val box = if (look.background.alpha > 0f) {
+                Modifier.background(look.background).padding(horizontal = lineSize * 0.4f, vertical = lineSize * 0.1f)
+            } else {
+                Modifier
+            }
+            Box(window.then(box)) {
+                if (look.edge == SubtitleEdge.OUTLINE) {
+                    val outline = Stroke(width = textSize * 0.16f, join = StrokeJoin.Round)
+                    Text(text, style = style.copy(color = look.edgeColor, drawStyle = outline), modifier = Modifier.clearAndSetSemantics {})
+                }
+                val shadow = Shadow(look.edgeColor, Offset(textSize * 0.06f, textSize * 0.06f), blurRadius = textSize * 0.1f)
+                Text(text, style = if (look.edge == SubtitleEdge.SHADOW) style.copy(shadow = shadow) else style)
             }
         }
     }

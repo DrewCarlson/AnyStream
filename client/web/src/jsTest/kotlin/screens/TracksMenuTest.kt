@@ -22,6 +22,7 @@ import anystream.models.PlaybackLimits
 import anystream.models.PlaybackSource
 import anystream.models.SubtitleTrack
 import anystream.models.VideoQuality
+import anystream.presentation.player.BURNED_SUBTITLES
 import anystream.presentation.player.PLAYBACK_SPEEDS
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
@@ -32,7 +33,12 @@ import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.asList
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class TracksMenuTest {
     private val fullHd = VideoQuality(1080, 8_000_000)
@@ -48,6 +54,7 @@ class TracksMenuTest {
     private var automaticChoices = 0
     private val nightModes = mutableListOf<Boolean>()
     private val chosenSubtitles = mutableListOf<String?>()
+    private val chosenDelays = mutableListOf<Duration>()
     private val chosenSpeeds = mutableListOf<Float>()
     private val chosenSleepTimes = mutableListOf<SleepTime?>()
 
@@ -71,6 +78,7 @@ class TracksMenuTest {
                 onSelectQuality = { chosen += it },
                 onSelectAutomaticQuality = { automaticChoices += 1 },
                 onNightModeChange = { nightModes += it },
+                onSubtitleDelayChange = { chosenDelays += it },
                 onSelectSpeed = { chosenSpeeds += it },
                 onSelectSleep = { chosenSleepTimes += it },
                 onFindSubtitles = { finds++ },
@@ -147,6 +155,29 @@ class TracksMenuTest {
         supported.click()
         assertEquals("English", supported.textContent)
         assertEquals(listOf<String?>("image"), chosenSubtitles)
+    }
+
+    @Test
+    fun movesTextSubtitles() {
+        val tracks = PlayerTracks.State(
+            subtitles = listOf(
+                SubtitleTrack("text", "subrip", "eng", url = "url"),
+                SubtitleTrack("image", "hdmv_pgs_subtitle", "eng", isImage = true),
+            ),
+            canBurnSubtitles = true,
+            subtitleDelay = 300.milliseconds,
+        )
+
+        fun timing(track: String?) = render(source, tracks.copy(subtitleTrack = track)).querySelector("[aria-label='Subtitle timing']")
+
+        val menu = timing("text")!!
+        assertContains(menu.textContent.orEmpty(), "0.3 s later")
+        menu.querySelectorAll("button").asList().forEach { (it as HTMLElement).click() }
+        assertEquals(listOf(ZERO, (-700).milliseconds, 200.milliseconds, 400.milliseconds, 1.3.seconds), chosenDelays)
+
+        assertEquals(null, timing(null))
+        assertEquals(null, timing("image"))
+        assertContains(render(source, tracks.copy(subtitleTrack = "image")).textContent.orEmpty(), BURNED_SUBTITLES)
     }
 
     @Test

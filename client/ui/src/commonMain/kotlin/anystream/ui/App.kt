@@ -91,7 +91,9 @@ import anystream.ui.settings.AutomaticQualityRow
 import anystream.ui.settings.LeaveActionRow
 import anystream.ui.settings.MaxQualityRow
 import anystream.ui.settings.PlaybackSettingsScreen
+import anystream.ui.settings.RefreshRateRow
 import anystream.ui.settings.SkipModeRow
+import anystream.ui.settings.SubtitleStyleSettings
 import anystream.ui.theme.AppTheme
 import anystream.ui.together.InvitationDialog
 import anystream.ui.together.PlayOffer
@@ -485,6 +487,8 @@ private fun DisplayScreenModel(
                     AutomaticQualityRow()
                     SkipModeRow()
                     LeaveActionRow()
+                    RefreshRateRow()
+                    SubtitleStyleSettings(LocalAppGraph.current.client.playbackPreferences.subtitles)
                 },
             )
         }

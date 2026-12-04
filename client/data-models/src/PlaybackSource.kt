@@ -72,6 +72,8 @@ data class PlaybackSource(
     /** In the order of their start, empty for older servers. */
     @Serializable(with = MediaMarkersSerializer::class)
     val markers: List<MediaMarker> = emptyList(),
+    /** Of the video at [url], in frames per second. Null when it isn't known, as for older servers. */
+    val frameRate: Double? = null,
 ) {
     /** Null when it can't be changed. */
     val isNightModeOn: Boolean? get() = if (AudioMode.NIGHT in audioModes) audioMode == AudioMode.NIGHT else null

@@ -238,6 +238,15 @@ class StreamPlanTest :
             }
         }
 
+        test("the frame rate is the one of the original unless it is encoded with less") {
+            val fast = info("vp9").run { copy(video = video?.copy(frameRate = 119.88)) }
+            plan(fast).frameRate shouldBe 60.0
+            plan(fast.copy(video = fast.video?.copy(codec = "h264"))).frameRate shouldBe 119.88
+            plan(fast.copy(video = fast.video?.copy(frameRate = 24000 / 1001.0))).frameRate shouldBe 24000 / 1001.0
+            plan(info()).frameRate shouldBe null
+            plan(info(video = null)).frameRate shouldBe null
+        }
+
         test("only encoded video has a maximum bitrate") {
             val quality = VideoQuality(720, 3_000_000)
             plan(info()).maxBitrate shouldBe null

@@ -98,6 +98,15 @@ interface PlayerHandle {
         token: String?,
     )
 
+    /** Show text subtitles later or earlier by [PlayerTracks.State.subtitleDelay], which is kept for this file. */
+    fun delaySubtitles(delay: Duration)
+
+    /** How much later than the picture the sound is, null for players that can't move it. */
+    val audioDelayFlow: StateFlow<Duration?>
+
+    /** Play the sound later or earlier, which is kept for this file. */
+    fun delayAudio(delay: Duration)
+
     /** Empty until the server has told how the current media is played. */
     val qualitiesFlow: StateFlow<Qualities>
 

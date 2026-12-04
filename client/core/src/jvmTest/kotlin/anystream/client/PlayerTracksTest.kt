@@ -18,6 +18,7 @@
 package anystream.client
 
 import anystream.client.PlayerTracks.SubtitleStatus
+import anystream.client.api.InMemoryDataStore
 import anystream.client.api.StreamApiClient
 import anystream.client.api.fakeCore
 import anystream.client.api.respondJson
@@ -48,6 +49,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -114,7 +116,8 @@ class PlayerTracksTest :
             }
             val dispatcher = Dispatchers.Default.limitedParallelism(1)
             val scope = CoroutineScope(dispatcher + Job())
-            fixture = Fixture(PlayerTracks(StreamApiClient(core), scope), loaded, remembered)
+            val delays = MediaDelays(InMemoryDataStore(), "DELAYS")
+            fixture = Fixture(PlayerTracks(StreamApiClient(core), scope, delays), loaded, remembered)
             try {
                 withContext(dispatcher) { withTimeout(20.seconds) { fixture.block() } }
             } finally {
@@ -311,6 +314,54 @@ class PlayerTracksTest :
                     .map { it.size } shouldBe listOf(0, 1)
                 val paused = tracks.visibleCues(MutableStateFlow(900.milliseconds), MutableStateFlow(false), MutableStateFlow(1f))
                 withTimeoutOrNull(500.milliseconds) { paused.first { it.isNotEmpty() } } shouldBe null
+            }
+        }
+
+        test("subtitles can be shown later or earlier, which is remembered for the file") {
+            withTracks {
+                // From 1 s to 2 s in the file, while the player is at 1 s.
+                begin(source)
+                awaitStatus(SubtitleStatus.READY)
+                tracks.delaySubtitles(100.milliseconds)
+                currentCues() shouldBe emptyList()
+                tracks.delaySubtitles((-900).milliseconds)
+                currentCues() shouldBe listOf("one true")
+                tracks.delaySubtitles((-1).seconds)
+                currentCues() shouldBe emptyList()
+
+                tracks.reset()
+                tracks.state.value.subtitleDelay shouldBe ZERO
+                tracks.begin(MediaLinkId("other"), "token", source) { position }
+                tracks.state.value.subtitleDelay shouldBe ZERO
+                tracks.reset()
+                begin(source)
+                tracks.state.value.subtitleDelay shouldBe (-1).seconds
+
+                tracks.delaySubtitles(1.hours)
+                tracks.state.value.subtitleDelay shouldBe MAX_DELAY
+            }
+        }
+
+        test("cues change at the delayed time between the positions of the player") {
+            withTracks {
+                begin(source)
+                awaitStatus(SubtitleStatus.READY)
+                tracks.delaySubtitles(10.seconds)
+                tracks
+                    .visibleCues(MutableStateFlow(10_900.milliseconds), MutableStateFlow(true), MutableStateFlow(1f))
+                    .take(2)
+                    .toList()
+                    .map { it.size } shouldBe listOf(0, 1)
+            }
+        }
+
+        test("a part of delayed subtitles is loaded for the time in the file") {
+            withTracks {
+                begin(source)
+                loaded.receive()
+                tracks.delaySubtitles(20.seconds)
+                tracks.chooseSubtitles("two")
+                loaded.receive() shouldBe ("two" to 280_000)
             }
         }
 

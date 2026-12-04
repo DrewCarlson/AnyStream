@@ -101,4 +101,10 @@ class PlaybackPreferencesTest :
             store.write("SKIP_MODE", "SOMETHING_NEW")
             preferences.skipMode shouldBe SkipMode.BUTTON
         }
+
+        test("the display only switches without interruption until something else is chosen") {
+            preferences.refreshRateMode shouldBe RefreshRateMode.SEAMLESS
+            preferences.refreshRateMode = RefreshRateMode.ALWAYS
+            PlaybackPreferences(store).refreshRateMode shouldBe RefreshRateMode.ALWAYS
+        }
     })

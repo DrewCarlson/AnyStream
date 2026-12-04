@@ -75,6 +75,14 @@ These subtitles can be shown:
 - **Files** next to the video or in a `Subs` or `Subtitles` folder there, such as `Movie.en.srt`, `Movie.en.forced.srt` or
   `Subs/English.srt`. SRT, ASS, SSA and WebVTT files are supported.
 
+Choose the **size**, **color**, **background** and **position** of text subtitles in **Settings > Playback** of the web app
+or **Profile > Playback** of the other apps, for each device. On Android they can also follow the captioning settings of
+the system, except for the position. Image subtitles always look the way they were made.
+
+When text subtitles are too early or too late, move them with **Subtitle timing** in the options of the player, by up to a
+minute. The device remembers it for the file. The desktop app can also move the sound, the players of Android, iOS and
+browsers have no way to do that.
+
 ASS subtitles are shown with simplified styles. Text subtitles are not visible in the picture-in-picture of browsers.
 
 Embedded text subtitles are extracted when they are first needed and kept in the `subtitles` folder of the data path.
@@ -348,6 +356,20 @@ that decodes the sound itself only plays at the normal speed.
 The **sleep timer** pauses the player after 15 to 60 minutes or at the end of the video, and no other episode starts then.
 It keeps running when one episode follows the other, and is gone when you close the player.
 
+## Matching the Refresh Rate
+
+Movies usually have 24 pictures per second, which most displays can't show evenly at 60 Hz. On Android and Android TV,
+choose under **Profile > Playback > Match the refresh rate** when the display switches to the frame rate of the video:
+
+- **Only without interruption** is the default. It needs Android 11, and a display that can switch without turning black.
+- **Always** also switches when the screen turns black for a moment, as most TVs do. The video starts once the picture is
+  back, and the previous refresh rate returns when the player is closed. The resolution stays the same.
+- **Off** never switches.
+
+The setting only appears when the display has several refresh rates. Since Android 12 the system has its own setting for
+matching the frame rate of content, and the app doesn't do more than it allows. The server has to know the frame rate for
+**Always**, so it does nothing with an older server.
+
 ## Playing on Phones and Tablets
 
 The Android and iOS apps share the sound with your other apps:
@@ -375,7 +397,8 @@ TVs always pause when you leave the app.
 Choose a TV with the AirPlay button at the top of the player in the iOS app. The TV loads the video from the server
 itself, so it has to reach the address that the app is connected to.
 
-The TV also shows text subtitles, in the style that is set on it. The app doesn't draw them meanwhile. They have to be
+The TV also shows text subtitles, in the style that is set on it and with the timing of the file. The app doesn't draw
+them meanwhile. They have to be
 part of the stream, so a file that was played directly continues as Direct Stream at the same position when you turn on
 subtitles. Without subtitles the original file is played. Text subtitles are not visible with profile 5 of Dolby Vision,
 and when the video would have to be converted for them but the server can't do that, for example because of its limit.

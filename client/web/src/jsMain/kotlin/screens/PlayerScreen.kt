@@ -52,6 +52,7 @@ import anystream.presentation.player.SkipOffer
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
 import anystream.presentation.player.UpNextOffer
+import anystream.presentation.player.delayLabel
 import anystream.presentation.player.findAdjacentEpisodes
 import anystream.presentation.player.findAdjacentTitles
 import anystream.presentation.player.findContinueWatching
@@ -196,7 +197,7 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
             var playWhenReady by remember { mutableStateOf(true) }
             val client = LocalAnyStreamClient.current
             val scope = rememberCoroutineScope()
-            val tracks = remember { PlayerTracks(client.stream, scope) }
+            val tracks = remember { PlayerTracks(client.stream, scope, client.playbackPreferences.subtitles.delays) }
             var quality by remember { mutableStateOf(QualityState()) }
             // It can be turned off before the server has told what is possible, as starting can fail because of it.
             var isNightModeOn by remember { mutableStateOf(true.takeIf { client.playbackPreferences.isNightModeOn }) }
@@ -842,6 +843,27 @@ private fun Player(
                 }
             }
 
+            is PlayerShortcut.DelaySubtitles -> {
+                // Newer than what was composed last while the key is held down.
+                val state = tracks.state.value
+                val shown = state.shownSubtitles
+                val text = when {
+                    shown == null -> {
+                        "No subtitles"
+                    }
+
+                    shown.isImage -> {
+                        "These subtitles can't be moved"
+                    }
+
+                    else -> {
+                        tracks.delaySubtitles(state.subtitleDelay + shortcut.step)
+                        "Subtitles: ${tracks.state.value.subtitleDelay.delayLabel}"
+                    }
+                }
+                hint = PlayerHint(text)
+            }
+
             PlayerShortcut.PreviousEpisode -> {
                 episodes.previous?.let(onPlayEpisode)
             }
@@ -887,7 +909,9 @@ private fun Player(
     )
 
     if (!isInMiniMode && !isUpNext) {
-        SubtitleOverlay(cues, isRaised = areControlsVisible)
+        // Read again when the player gets large, as it can be changed while it is small.
+        val subtitleStyle = remember { client.playbackPreferences.subtitles.style }
+        SubtitleOverlay(cues, subtitleStyle, isRaised = areControlsVisible)
         if (isChoosingTracks) {
             TracksMenu(
                 tracks = trackState,
@@ -918,6 +942,7 @@ private fun Player(
                     onNightModeChange(isOn)
                     restartWith(attempts.forNewVideo())
                 },
+                onSubtitleDelayChange = tracks::delaySubtitles,
                 onSelectSpeed = onSpeedChange,
                 onSelectSleep = sleepTimer::choose,
                 onFindSubtitles = { isFindingSubtitles = true },

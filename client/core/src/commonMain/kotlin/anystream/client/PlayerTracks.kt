@@ -34,10 +34,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -56,6 +58,7 @@ private val POSITION_INTERVAL = 500.milliseconds
 class PlayerTracks(
     private val server: PlaybackOrigin,
     private val scope: CoroutineScope,
+    private val delays: MediaDelays,
 ) {
     data class State(
         /** Empty for older servers. */
@@ -71,8 +74,12 @@ class PlayerTracks(
         val isEncodingForbidden: Boolean = false,
         /** Whether the user may add subtitles from an online provider. */
         val canFindSubtitles: Boolean = false,
+        /** How much later than in the file they are shown, negative when it is earlier. Images are never moved. */
+        val subtitleDelay: Duration = ZERO,
     ) {
         val hasChoice: Boolean get() = audio.size > 1 || subtitles.isNotEmpty()
+
+        val shownSubtitles: SubtitleTrack? get() = subtitles.find { it.id == subtitleTrack }
 
         fun canShow(track: SubtitleTrack): Boolean = !track.isImage || canBurnSubtitles
 
@@ -103,11 +110,13 @@ class PlayerTracks(
     private val cues = MutableStateFlow(emptyList<SubtitleCue>())
     private var hasAllCues = false
     private var session: Session? = null
+    private var mediaLinkId: MediaLinkId? = null
     private var loadJob: Job? = null
 
     /** Another file will be played. */
     fun reset() {
         end()
+        mediaLinkId = null
         choice = null
         cues.value = emptyList()
         hasAllCues = false
@@ -123,6 +132,7 @@ class PlayerTracks(
         position: () -> Duration,
     ) {
         session = token?.let { Session(mediaLinkId, it, origin, position) }
+        this.mediaLinkId = mediaLinkId
         val previousTrack = _state.value.subtitleTrack
         val images = source.subtitleTracks.filter(SubtitleTrack::isImage).map(SubtitleTrack::id)
         // Without the picture there is nothing to show, so an image that wasn't drawn isn't active.
@@ -147,6 +157,7 @@ class PlayerTracks(
                 canBurnSubtitles = source.canBurnSubtitles,
                 isEncodingForbidden = source.limits?.allowsEncoding == false,
                 canFindSubtitles = source.canFindSubtitles,
+                subtitleDelay = delays[mediaLinkId],
             )
         }
         if (subtitleTrack != sourceTrack) remember()
@@ -197,6 +208,14 @@ class PlayerTracks(
         return false
     }
 
+    /** Show text subtitles later or earlier, which is kept for this file. */
+    fun delaySubtitles(delay: Duration) {
+        val mediaLinkId = mediaLinkId ?: return
+        val newDelay = delay.coerceIn(-MAX_DELAY, MAX_DELAY)
+        delays[mediaLinkId] = newDelay
+        _state.update { it.copy(subtitleDelay = newDelay) }
+    }
+
     /**
      * Show subtitles that the server has just stored for this file.
      *
@@ -227,7 +246,10 @@ class PlayerTracks(
     ): Flow<List<SubtitleCue>> {
         // Zero while nothing advances.
         val currentSpeed = combine(isAdvancing, speeds) { advances, speed -> if (advances) speed.toDouble() else 0.0 }
-        return combine(cues, positions, currentSpeed.distinctUntilChanged(), ::Triple)
+        val subtitleDelay = state.map { it.subtitleDelay }.distinctUntilChanged()
+        // Like the times in the file.
+        val filePositions = combine(positions, subtitleDelay, Duration::minus)
+        return combine(cues, filePositions, currentSpeed.distinctUntilChanged(), ::Triple)
             .transformLatest { (cues, position, speed) ->
                 emit(cues.filter { position in it.start..<it.end })
                 if (speed <= 0) return@transformLatest
@@ -275,7 +297,7 @@ class PlayerTracks(
         loadJob = scope.launch {
             var failures = 0
             while (!hasAllCues && failures < MAX_LOAD_FAILURES) {
-                val position = session.position()
+                val position = session.filePosition()
                 try {
                     val subtitles = session.origin.getSubtitles(track, position)
                     cues.value = if (subtitles.isComplete) {
@@ -308,9 +330,11 @@ class PlayerTracks(
     ) {
         repeat((RELOAD_INTERVAL / CHECK_INTERVAL).toInt()) {
             delay(CHECK_INTERVAL)
-            if (session.position() - loadedPosition !in -CHECK_INTERVAL..RELOAD_INTERVAL * 2) return
+            if (session.filePosition() - loadedPosition !in -CHECK_INTERVAL..RELOAD_INTERVAL * 2) return
         }
     }
+
+    private fun Session.filePosition(): Duration = (position() - _state.value.subtitleDelay).coerceAtLeast(ZERO)
 
     private fun State.isImage(id: String?): Boolean = subtitles.any { it.id == id && it.isImage }
 

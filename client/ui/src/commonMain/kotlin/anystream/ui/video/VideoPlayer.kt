@@ -165,6 +165,7 @@ private fun VideoPlayerContent(
             }
         },
         onShowDevices = if (isConnected) ({ isTogetherOpen = true }) else null,
+        subtitleLook = rememberSubtitleLook(appGraph.client.playbackPreferences.subtitles),
     ) {
         PlatformVideoPlayer(playerHandle = playerHandle, modifier = Modifier.fillMaxSize())
     }
@@ -204,6 +205,7 @@ internal fun PlayerScreen(
     skipMode: SkipMode = SkipMode.BUTTON,
     subtitleFinder: @Composable (onDone: () -> Unit) -> SubtitleFinderModel = { SubtitleFinderModel() },
     onShowDevices: (() -> Unit)? = null,
+    subtitleLook: SubtitleLook = SubtitleLook(),
     isTelevision: Boolean = isTelevision(),
     isScreenReaderOn: Boolean = isScreenReaderOn(),
     picture: @Composable () -> Unit,
@@ -221,6 +223,7 @@ internal fun PlayerScreen(
     val tracks by playerHandle.tracksFlow.collectAsState()
     val qualities by playerHandle.qualitiesFlow.collectAsState()
     val isNightModeOn by playerHandle.nightModeFlow.collectAsState()
+    val audioDelay by playerHandle.audioDelayFlow.collectAsState()
     val speed by playerHandle.speedFlow.collectAsState()
     val sleep by sleepTimer.state.collectAsState()
     val cues by playerHandle.cuesFlow.collectAsState()
@@ -449,7 +452,9 @@ internal fun PlayerScreen(
         Box(Modifier.shrinksTo(smallPicture, isSmall = isUpNext)) { picture() }
 
         var controlsHeight by remember { mutableStateOf(0.dp) }
-        if (!isUpNext) Subtitles(cues = cues, bottomInset = if (controls == Controls.NONE) 0.dp else controlsHeight)
+        if (!isUpNext) {
+            Subtitles(cues = cues, bottomInset = if (controls == Controls.NONE) 0.dp else controlsHeight, look = subtitleLook)
+        }
 
         if (playerState == PlayerHandle.State.BUFFERING && !isInPictureInPicture && !isUpNext) {
             CircularProgressIndicator(color = Color.White)
@@ -576,6 +581,7 @@ internal fun PlayerScreen(
                 tracks = tracks,
                 qualities = qualities,
                 isNightModeOn = isNightModeOn,
+                audioDelay = audioDelay,
                 speed = speed,
                 sleep = sleep,
                 takesFocus = usesKeys,
@@ -584,6 +590,8 @@ internal fun PlayerScreen(
                 onSelectQuality = playerHandle::selectQuality,
                 onSelectAutomaticQuality = playerHandle::selectAutomaticQuality,
                 onNightModeChange = playerHandle::setNightMode,
+                onSubtitleDelayChange = playerHandle::delaySubtitles,
+                onAudioDelayChange = playerHandle::delayAudio,
                 onSelectSpeed = playerHandle::setSpeed,
                 onSelectSleep = sleepTimer::choose,
                 onClose = { closeOptions() },

@@ -131,6 +131,7 @@ class DownloadRoutes(
                 mimeType = file.contentType.toString(),
                 method = PlaybackMethod.DIRECT,
                 hasVideo = info.video != null,
+                frameRate = info.video?.frameRate,
                 hasAudio = info.audio != null,
                 audioTrack = info.audio?.position,
                 audioTracks = info.audioTracks,

@@ -84,6 +84,7 @@ fun PlaybackSection() {
         MaxQualityRow()
         AutomaticQualityRow()
         SkipModeRow()
+        SubtitleStyleRows()
         val preferences = saved
         if (preferences == null) {
             Div({ classes("mt-3") }) { Text(if (hasFailed) "Your settings could not be loaded." else "Loading…") }

@@ -55,6 +55,7 @@ internal class StubPlayerHandle(
     override val cuesFlow = MutableStateFlow(emptyList<SubtitleCue>())
     override val qualitiesFlow = MutableStateFlow(PlayerHandle.Qualities())
     override val nightModeFlow = MutableStateFlow<Boolean?>(null)
+    override val audioDelayFlow = MutableStateFlow<Duration?>(null)
     override val markersFlow = MutableStateFlow(emptyList<MediaMarker>())
     override val previewsFlow = MutableStateFlow<SeekPreviews?>(null)
     override val speedFlow = MutableStateFlow(1f)
@@ -88,6 +89,14 @@ internal class StubPlayerHandle(
 
     override fun setNightMode(isOn: Boolean) {
         calls += "night mode $isOn"
+    }
+
+    override fun delaySubtitles(delay: Duration) {
+        tracksFlow.value = tracksFlow.value.copy(subtitleDelay = delay)
+    }
+
+    override fun delayAudio(delay: Duration) {
+        audioDelayFlow.value = delay
     }
 
     override fun setSpeed(speed: Float) {

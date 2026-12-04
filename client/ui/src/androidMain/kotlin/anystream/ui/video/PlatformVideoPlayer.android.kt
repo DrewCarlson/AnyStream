@@ -22,6 +22,8 @@ import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +54,13 @@ internal actual fun PlatformVideoPlayer(
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         // The next activity continues at once.
         if (activity?.isChangingConfigurations != true) media3Handle.setVisible(false)
+    }
+
+    val isInPictureInPicture by media3Handle.isInPictureInPicture.collectAsState()
+    DisposableEffect(media3Handle, activity, isInPictureInPicture) {
+        // Everything around a small window would use the refresh rate, too.
+        if (!isInPictureInPicture) activity?.window?.let(media3Handle.refreshRate::attach)
+        onDispose { media3Handle.refreshRate.detach() }
     }
 
     val presentationState = rememberPresentationState(media3Handle.player)

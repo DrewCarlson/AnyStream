@@ -294,6 +294,7 @@ class StreamService(
                 method = method,
                 reasons = reasons,
                 hasVideo = info.video != null,
+                frameRate = if (plan == null) info.video?.frameRate else plan.frameRate,
                 hasAudio = info.audio != null,
                 audioTrack = info.audio?.position,
                 audioMode = request.audioMode.takeIf { info.audio != null },

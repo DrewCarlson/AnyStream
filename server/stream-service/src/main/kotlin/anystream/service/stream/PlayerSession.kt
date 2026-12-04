@@ -54,6 +54,8 @@ class PlayerSession internal constructor(
     val method: PlaybackMethod,
     val reasons: Set<PlaybackReason>,
     val hasVideo: Boolean,
+    /** Of the video that is delivered, null when it isn't known. */
+    val frameRate: Double?,
     val hasAudio: Boolean,
     val audioTrack: Int?,
     val audioMode: AudioMode?,

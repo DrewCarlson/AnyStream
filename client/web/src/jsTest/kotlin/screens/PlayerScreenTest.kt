@@ -31,6 +31,7 @@ import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
+import anystream.models.SubtitleTrack
 import anystream.models.UserId
 import anystream.models.UserListId
 import anystream.models.VideoQuality
@@ -56,6 +57,8 @@ import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLMediaElement
 import org.w3c.dom.events.Event
+import org.w3c.dom.events.KeyboardEvent
+import org.w3c.dom.events.KeyboardEventInit
 import kotlin.js.Promise
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -63,6 +66,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 
 class PlayerScreenTest {
@@ -83,7 +87,7 @@ class PlayerScreenTest {
         createdAt = Instant.fromEpochSeconds(0),
         updatedAt = Instant.fromEpochSeconds(0),
     )
-    private val source = PlaybackSource(
+    private var source = PlaybackSource(
         url = "/video.mp4",
         mimeType = "video/mp4",
         method = PlaybackMethod.DIRECT,
@@ -166,6 +170,25 @@ class PlayerScreenTest {
             playerMediaLinkId.value = MediaLinkId("file-Y")
             waitUntil { playerPlaylist.value == null }
             assertEquals(null, playerPlaylist.value)
+        }
+
+    @Test
+    fun keysMoveTheSubtitlesOfThisFile() =
+        runTest {
+            source = source.copy(subtitleTracks = listOf(SubtitleTrack("text", "subrip")), subtitleTrack = "text")
+            connectPlayer()
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) { PlayerScreen(MediaLinkId("link")) }
+            }
+            waitUntil { plays > 0 }
+            listOf("h", "h", "h", "g").forEach {
+                document.body!!.dispatchEvent(KeyboardEvent("keydown", KeyboardEventInit(key = it, bubbles = true)))
+            }
+            waitUntil { root.all(".as-player-hint").single().textContent != "" }
+            assertEquals("Subtitles: 0.2 s later", root.all(".as-player-hint").single().textContent)
+            val delays = server.client.playbackPreferences.subtitles.delays
+            assertEquals(200.milliseconds, delays[MediaLinkId("link")])
+            assertEquals(ZERO, delays[MediaLinkId("other")])
         }
 
     /** The sleep timer pauses the video, then the server can't be reached for a moment. */

@@ -32,6 +32,7 @@ the names of its chapters, if the server has them. Media keys, headphones and th
 | `↑` `↓` | Volume |
 | `M` | Sound on or off |
 | `C` | Subtitles on or off |
+| `G` `H` | Text subtitles 0.1 seconds earlier or later |
 | `F` | Fullscreen |
 | `P` `N` | Previous or next episode |
 | `Esc` | Close the options, then switch to the small player |

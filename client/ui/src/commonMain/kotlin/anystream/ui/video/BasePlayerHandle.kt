@@ -66,7 +66,7 @@ abstract class BasePlayerHandle(
     @Volatile
     private var attempts = PlaybackAttempts()
 
-    private val tracks = PlayerTracks(client.stream, scope)
+    private val tracks = PlayerTracks(client.stream, scope, client.playbackPreferences.subtitles.delays)
 
     private val _mediaLinkIdFlow = MutableStateFlow<MediaLinkId?>(null)
     private val _progressFlow = MutableStateFlow(0.seconds)
@@ -228,6 +228,14 @@ abstract class BasePlayerHandle(
             if (tracks.addSubtitles(track, token)) restartSession(mediaLinkId, attempts.forNewVideo())
         }
     }
+
+    final override fun delaySubtitles(delay: Duration) {
+        scope.launch { tracks.delaySubtitles(delay) }
+    }
+
+    override val audioDelayFlow: StateFlow<Duration?> = MutableStateFlow(null)
+
+    override fun delayAudio(delay: Duration) = Unit
 
     final override fun setSpeed(speed: Float) {
         emitSpeed(speed)

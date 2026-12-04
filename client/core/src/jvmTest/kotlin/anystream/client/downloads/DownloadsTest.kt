@@ -60,6 +60,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -331,7 +332,7 @@ class DownloadsTest :
             isOnline = false
             play(next) shouldBe 0
             // How the player starts again after a choice, without telling the origin.
-            val tracks = PlayerTracks(client.stream, scope)
+            val tracks = PlayerTracks(client.stream, scope, client.playbackPreferences.subtitles.delays)
             val handle = downloads.playbackSession(scope, next, null).shouldNotBeNull()
             tracks.begin(next, "", handle.source.await(), handle.origin) { 0.minutes }
             tracks.chooseAudio(1) shouldBe true
@@ -461,7 +462,8 @@ class DownloadsTest :
             download()
             hangs = true
             val sync = scope.launch { downloads.sync() }
-            val download = scope.launch { downloads.start(MediaLinkId("other"), title) }
+            // Fails once nobody is signed in anymore.
+            val download = scope.async { downloads.start(MediaLinkId("other"), title) }
             delay(100.milliseconds)
             withTimeout(2.seconds) { downloads.removeAll() }
             files.content.keys.shouldBeEmpty()

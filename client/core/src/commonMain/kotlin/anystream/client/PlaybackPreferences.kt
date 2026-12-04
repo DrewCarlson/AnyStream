@@ -25,6 +25,7 @@ private const val AUTOMATIC_QUALITY_KEY = "AUTOMATIC_QUALITY"
 private const val NIGHT_MODE_KEY = "NIGHT_MODE"
 private const val LEAVE_ACTION_KEY = "LEAVE_ACTION"
 private const val SKIP_MODE_KEY = "SKIP_MODE"
+private const val REFRESH_RATE_MODE_KEY = "REFRESH_RATE_MODE"
 
 private val MAX_QUALITIES = listOf(
     VideoQuality(2160, 20_000_000),
@@ -49,19 +50,23 @@ enum class SkipMode(
     OFF("Off"),
 }
 
+/** When the display switches to the frame rate of the video. */
+enum class RefreshRateMode(
+    val label: String,
+) {
+    /** The picture never disappears. */
+    SEAMLESS("Only without interruption"),
+    ALWAYS("Always, even if the screen turns black for a moment"),
+    OFF("Off"),
+}
+
 /** What the user prefers on this device, as networks, screens and rooms differ. */
 class PlaybackPreferences(
     private val dataStore: SessionDataStore,
 ) {
     /** The most the video may use, null for the original quality. */
     var maxQuality: VideoQuality?
-        get() = dataStore.read(MAX_QUALITY_KEY)?.let { value ->
-            try {
-                json.decodeFromString<VideoQuality>(value)
-            } catch (_: IllegalArgumentException) {
-                null
-            }
-        }
+        get() = dataStore.readJson<VideoQuality>(MAX_QUALITY_KEY)
         set(value) {
             if (value == null) {
                 dataStore.remove(MAX_QUALITY_KEY)
@@ -101,6 +106,17 @@ class PlaybackPreferences(
     var skipMode: SkipMode
         get() = dataStore.read(SKIP_MODE_KEY).let { value -> SkipMode.entries.find { it.name == value } } ?: SkipMode.BUTTON
         set(value) = dataStore.write(SKIP_MODE_KEY, value.name)
+
+    var refreshRateMode: RefreshRateMode
+        get() = dataStore.read(REFRESH_RATE_MODE_KEY).let { value ->
+            RefreshRateMode.entries.find { it.name == value } ?: RefreshRateMode.SEAMLESS
+        }
+        set(value) = dataStore.write(REFRESH_RATE_MODE_KEY, value.name)
+
+    val subtitles = SubtitlePreferences(dataStore)
+
+    /** How much later than the picture the sound is played, by players that can do that. */
+    val audioDelays = MediaDelays(dataStore, "AUDIO_DELAYS")
 }
 
 /** Best first. [stored] can be another one, as the player offers what fits the file. */

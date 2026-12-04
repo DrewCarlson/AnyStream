@@ -908,6 +908,24 @@ class BasePlayerHandleTest :
             }
         }
 
+        test("the timing of subtitles is remembered for the file") {
+            withPlayer {
+                player.delaySubtitles(300.milliseconds)
+                player.tracksFlow.first { it.subtitleDelay == 300.milliseconds }
+                preferences.subtitles.delays[MediaLinkId("link")] shouldBe 300.milliseconds
+                player.audioDelayFlow.value shouldBe null
+
+                player.loadMediaLink(MediaLinkId("other"))
+                requests.receive()
+                player.opened.receive()
+                player.tracksFlow.value.subtitleDelay shouldBe ZERO
+                player.loadMediaLink(MediaLinkId("link"))
+                requests.receive()
+                player.opened.receive()
+                player.tracksFlow.value.subtitleDelay shouldBe 300.milliseconds
+            }
+        }
+
         test("image subtitles can be removed after an error") {
             withPlayer {
                 player.selectSubtitleTrack("image")

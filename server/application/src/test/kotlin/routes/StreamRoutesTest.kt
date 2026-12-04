@@ -442,7 +442,7 @@ class StreamRoutesTest :
         }
 
         test("a player gets the qualities of a video") {
-            val video = MediaInfo.VideoTrack(1, "h264", width = 1920, height = 800, hasBFrames = true)
+            val video = MediaInfo.VideoTrack(1, "h264", width = 1920, height = 800, hasBFrames = true, frameRate = 23.976)
             val offered = listOf(1080, 1080, 720, 480, 360)
             listOf(
                 Triple(VideoQuality(720, 3_000_000), VideoQuality(720, 3_000_000), offered),
@@ -457,6 +457,7 @@ class StreamRoutesTest :
                     source.qualities.map { it.height } shouldBe heights
                     source.quality shouldBe chosen
                     source.originalQuality shouldBe VideoQuality(1080, 9_000_000)
+                    source.frameRate shouldBe 23.976
                 }
             }
         }

@@ -50,6 +50,7 @@ import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaSession
 import anystream.client.AnyStreamClient
 import anystream.client.LeaveAction
+import anystream.client.RefreshRateMode
 import anystream.client.downloads.Downloads
 import anystream.models.ClientCapabilities
 import anystream.models.PlaybackMethod
@@ -68,6 +69,7 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val TAG = "PlayerHandle"
@@ -105,6 +107,13 @@ internal fun findAppIntent(context: Context): PendingIntent? =
         .getLaunchIntentForPackage(context.packageName)
         ?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE) }
 
+private val RefreshRateMode.strategy: Int
+    get() = if (this == RefreshRateMode.OFF) {
+        C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
+    } else {
+        C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
+    }
+
 /** Like the buttons of the player. */
 private const val SYSTEM_SKIP_MS = 10_000L
 
@@ -120,6 +129,10 @@ class Media3PlayerHandle(
     private val transfers: MediaTransfers? = null,
     isMusic: Boolean = false,
 ) : BasePlayerHandle(client, Dispatchers.Main, downloads) {
+    /** The settings can't be opened while the player exists. */
+    private val refreshRateMode = client.playbackPreferences.refreshRateMode
+    internal val refreshRate = RefreshRateMatcher(context, refreshRateMode)
+
     val player = ExoPlayer
         .Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
         .setTrackSelector(DefaultTrackSelector(context, trackSelectionParameters))
@@ -129,6 +142,7 @@ class Media3PlayerHandle(
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .setSeekBackIncrementMs(SYSTEM_SKIP_MS)
         .setSeekForwardIncrementMs(SYSTEM_SKIP_MS)
+        .setVideoChangeFrameRateStrategy(refreshRateMode.strategy)
         // A long call is no error.
         .setStuckSuppressedDetectionTimeoutMs(Int.MAX_VALUE)
         .build()
@@ -294,6 +308,10 @@ class Media3PlayerHandle(
     }
 
     override fun skipTime(time: Duration) {
+        // The player has no position before the media is opened, which can wait for the display.
+        if (player.playbackState == Player.STATE_IDLE) {
+            return seekTo((progressFlow.value + time).coerceIn(ZERO, durationFlow.value))
+        }
         val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
         val target = (player.currentPosition + time.inWholeMilliseconds).coerceIn(0L, duration)
         seekTo(target.milliseconds)
@@ -374,6 +392,7 @@ class Media3PlayerHandle(
         this.source = source
         playsExpectedTracks = false
         hasRenderedFrame = false
+        refreshRate.match(source.frameRate.takeIf { source.hasVideo })
         // Media3 only knows one of the names for HLS.
         val mimeType = if (source.method == PlaybackMethod.DIRECT) source.mimeType else MimeTypes.APPLICATION_M3U8
         val mediaItem = MediaItem
@@ -384,10 +403,12 @@ class Media3PlayerHandle(
             .build()
         val offlineSource = transfers?.createMediaSource(source.url, mediaItem)
         isOffline = offlineSource != null
+        // The user can have moved on while the display was switching.
+        val position = progressFlow.value.inWholeMilliseconds
         if (offlineSource == null) {
-            player.setMediaItem(mediaItem, startPosition.inWholeMilliseconds)
+            player.setMediaItem(mediaItem, position)
         } else {
-            player.setMediaSource(offlineSource, startPosition.inWholeMilliseconds)
+            player.setMediaSource(offlineSource, position)
         }
         player.playWhenReady = playWhenReadyFlow.value
         player.prepare()
