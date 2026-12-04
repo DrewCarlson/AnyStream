@@ -25,6 +25,7 @@ import anystream.models.Permission
 import anystream.models.SessionId
 import anystream.modules.installStatusPages
 import anystream.routes.installWebClientRoutes
+import anystream.service.discovery.ServerAnnouncer
 import anystream.service.stats.TrafficMeter
 import anystream.util.SqlSessionStorage
 import anystream.util.WebsocketAuthorization
@@ -108,7 +109,18 @@ suspend fun main() {
             .create(config, this)
         installStatusPages()
         module(serverGraph)
+        announce(serverGraph.serverAnnouncer)
     }.startSuspend(wait = true)
+}
+
+/** Not part of [module], so tests announce nothing in the real network. */
+private fun Application.announce(announcer: ServerAnnouncer) {
+    val announcing = launch { announcer.run() }
+    // Raised before requests have ended.
+    monitor.subscribe(ApplicationStopPreparing) { announcing.cancel() }
+    monitor.subscribe(ApplicationStopping) {
+        runBlocking { withTimeoutOrNull(5.seconds) { announcing.cancelAndJoin() } }
+    }
 }
 
 internal fun NettyApplicationEngine.Configuration.configureEngine(

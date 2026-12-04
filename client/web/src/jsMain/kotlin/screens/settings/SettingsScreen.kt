@@ -18,6 +18,7 @@
 package anystream.screens.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -35,6 +36,7 @@ import anystream.screens.settings.sections.PlaybackSection
 import anystream.screens.settings.sections.ProfilesSection
 import anystream.screens.settings.sections.ServerSection
 import app.softwork.routingcompose.RouteBuilder
+import app.softwork.routingcompose.Router
 import org.jetbrains.compose.web.dom.Div
 
 @Composable
@@ -76,7 +78,9 @@ fun RouteBuilder.SettingsScreen(subscreen: String) {
             }
 
             else -> {
-                SettingsPlaceholder(subscreen)
+                val router = Router.current
+                val user = LocalAnyStreamClient.current.user
+                LaunchedEffect(subscreen) { router.navigate(firstSettingsPath(user.userPermissions()), replace = true) }
             }
         }
     }

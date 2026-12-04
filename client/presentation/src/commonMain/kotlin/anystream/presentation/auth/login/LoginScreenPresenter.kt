@@ -30,6 +30,7 @@ import anystream.models.ServerValidation
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.PairingMessage
 import anystream.presentation.auth.AuthSubProps
+import anystream.presentation.auth.NearbyServers
 import anystream.presentation.auth.login.LoginScreenModel.State
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.rememberEventTrigger
@@ -44,6 +45,7 @@ data class LoginScreenProps(
     val supportsPairing: Boolean,
     val serverUrl: String,
     val linkedServer: String? = null,
+    val nearbyServers: NearbyServers = NearbyServers(),
     val onServerUrlChange: (String) -> Unit,
     val onLoginComplete: () -> Unit,
     val serverValidation: ServerValidation,
@@ -161,6 +163,7 @@ class LoginScreenPresenter(
         return LoginScreenModel(
             serverUrl = props.serverUrl,
             linkedServer = props.linkedServer,
+            nearbyServers = props.nearbyServers,
             username = username,
             password = password,
             pairingCode = pairingCode,

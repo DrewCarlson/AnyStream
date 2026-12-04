@@ -274,8 +274,10 @@ private fun FormBody(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.formWidth(),
     ) {
-        // The model can be behind what is typed, so only a link replaces it.
-        var serverUrlValue by remember(model.linkedServer) { mutableStateOf(TextFieldValue(model.serverUrl)) }
+        // The model can be behind what is typed, so only a link or a chosen server replaces it.
+        var serverUrlValue by remember(model.linkedServer, model.nearbyServers.replacements) {
+            mutableStateOf(TextFieldValue(model.serverUrl))
+        }
 
         OutlineTextField(
             textFieldValue = serverUrlValue,
@@ -293,6 +295,11 @@ private fun FormBody(
             isError = model.isServerUrlInvalid,
             readOnly = model.isInputLocked,
             isFirst = true,
+        )
+        NearbyServerList(
+            nearbyServers = model.nearbyServers,
+            isEnabled = !model.isInputLocked,
+            modifier = Modifier.padding(top = 16.dp),
         )
 
         Spacer(Modifier.height(24.dp))

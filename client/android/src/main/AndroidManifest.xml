@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To find servers in the local network. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
@@ -24,6 +26,11 @@
 
     <uses-feature
         android:name="android.hardware.camera.autofocus"
+        android:required="false" />
+
+    <!-- Implied by the permission above, but some TVs only have a cable. -->
+    <uses-feature
+        android:name="android.hardware.wifi"
         android:required="false" />
 
     <application

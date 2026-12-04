@@ -28,6 +28,8 @@
     <logger name="info.movito.themoviedbapi" level="INFO"/>
     <logger name="com.github.kokorin.jaffree" level="ERROR"/>
     <logger name="kjob" level="ERROR"/>
+    <!-- Also complains about what other devices send. -->
+    <logger name="javax.jmdns" level="ERROR"/>
     <logger name="io.ktor.routing.Routing" level="DEBUG"/>
     <logger name="io.ktor.websocket.WebSocket" level="DEBUG"/>
     <logger name="io.ktor.client.plugins" level="DEBUG"/>

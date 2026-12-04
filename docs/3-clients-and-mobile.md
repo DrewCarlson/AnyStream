@@ -88,6 +88,19 @@ out all other devices, the profiles there are signed out as well.
 
 Administrators see profiles below the user who manages them. They can limit, disable and delete them.
 
+## Finding Your Server
+
+The Android, Android TV, iOS and desktop apps list the servers in your network below the field for the address, when you
+sign in or create an account. Choose one and the app connects to it. If it has several addresses, the app uses the first
+one that answers and shows it in the field.
+
+- Any device in the network can call itself an AnyStream server. Check the address below the name before you enter your
+  password, especially in networks that others use too.
+- iOS asks for access to the local network the first time. Without it nothing is listed, and local addresses don't work.
+  Change it in the iOS settings under **Privacy & Security > Local Network**.
+- [Configure Server](installation/configure-server.md#finding-the-server-in-the-local-network) tells what to check when
+  your server is missing.
+
 ## Links to Titles
 
 **Share** on the page of a movie, show, season or episode gives you a link like `https://media.example.com/media/…`. In

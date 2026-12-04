@@ -35,4 +35,8 @@ actual object PlatformCoreBindings {
     @SingleIn(AppScope::class)
     @Provides
     fun provideDataStore(): SessionDataStore = IosSessionDataStore(NSUserDefaults())
+
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideServerDiscovery(): ServerDiscovery = IosServerDiscovery
 }

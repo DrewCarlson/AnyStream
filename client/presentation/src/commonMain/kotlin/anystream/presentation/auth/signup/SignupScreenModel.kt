@@ -20,9 +20,11 @@ package anystream.presentation.auth.signup
 import anystream.models.ServerValidation
 import anystream.models.api.CreateUserResponse
 import anystream.presentation.auth.AuthScreenModel
+import anystream.presentation.auth.NearbyServers
 
 data class SignupScreenModel(
     val serverUrl: String = "",
+    val nearbyServers: NearbyServers = NearbyServers(),
     val username: String = "",
     val password: String = "",
     val inviteCode: String = "",

@@ -150,6 +150,21 @@ The server keeps backups of its database in `/app/storage/backups`. Mount anothe
 The folder must be writable for the user of the container (UID 1000). Docker creates missing folders for root, so create
 it yourself. The server doesn't start with a new version when it can't save the database there before.
 
+### Finding the Server
+
+Apps [find the server](configure-server.md#finding-the-server-in-the-local-network) by an announcement that doesn't leave
+the bridge networks of Docker. On Linux, use the network of the host instead of `ports`:
+
+```yaml
+services:
+  anystream:
+    network_mode: host
+```
+
+Set `PORT` when 8888 is already in use. Other containers then reach the server at the address of the host, and it reaches
+them at the ports they publish, for example `QBT_URL: http://127.0.0.1:9090`. Remove `links` too. With Docker Desktop on
+macOS and Windows the server can't be found, type its address in the apps.
+
 ### Hardware Encoding
 
 The container needs access to the graphics hardware to [encode video with it](../6-streaming.md#hardware-encoding).

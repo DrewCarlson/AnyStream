@@ -19,6 +19,7 @@ package anystream
 
 import anystream.config.AnyStreamConfig
 import anystream.db.MetadataDao
+import anystream.db.SettingsDao
 import anystream.db.converter.JooqConverterProvider
 import anystream.db.createDataSource
 import anystream.di.DATA_PATH
@@ -34,6 +35,7 @@ import anystream.metadata.core.RefreshCommandSink
 import anystream.music.MusicCoverReader
 import anystream.routes.RoutingControllers
 import anystream.service.backup.DatabaseBackups
+import anystream.service.discovery.ServerAnnouncer
 import anystream.service.logs.ServerLogs
 import anystream.service.stats.ServerTrafficMeter
 import anystream.service.stream.KillableFFmpeg
@@ -91,6 +93,7 @@ interface ServerGraph {
     val encoderDetector: EncoderDetector
     val processRegistry: ProcessRegistry
     val metadataDao: MetadataDao
+    val serverAnnouncer: ServerAnnouncer
 
     @SingleIn(ServerScope::class)
     @Provides
@@ -146,6 +149,13 @@ interface ServerGraph {
     @SingleIn(ServerScope::class)
     @Provides
     fun provideMusicCoverReader(config: AnyStreamConfig): MusicCoverReader = MusicCoverReader(config.paths.ffmpeg.resolve("ffmpeg"))
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideServerAnnouncer(
+        config: AnyStreamConfig,
+        settings: SettingsDao,
+    ): ServerAnnouncer = ServerAnnouncer(config, settings)
 
     @Named(DATA_PATH)
     @Provides

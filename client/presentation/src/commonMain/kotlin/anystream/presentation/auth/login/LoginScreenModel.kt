@@ -20,11 +20,13 @@ package anystream.presentation.auth.login
 import anystream.models.ServerValidation
 import anystream.models.api.CreateSessionResponse
 import anystream.presentation.auth.AuthScreenModel
+import anystream.presentation.auth.NearbyServers
 
 data class LoginScreenModel(
     val serverUrl: String = "",
     /** The server of a link that the user follows, which replaced what was entered before. */
     val linkedServer: String? = null,
+    val nearbyServers: NearbyServers = NearbyServers(),
     val username: String = "",
     val password: String = "",
     val supportsPairing: Boolean = false,

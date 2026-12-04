@@ -38,4 +38,8 @@ actual object PlatformCoreBindings {
         AndroidSessionDataStore(
             prefs = context.getSharedPreferences("session", Context.MODE_PRIVATE),
         )
+
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideServerDiscovery(context: Context): ServerDiscovery = AndroidServerDiscovery(context)
 }

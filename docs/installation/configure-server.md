@@ -185,6 +185,29 @@ This can't prevent everything:
 So set `TRUSTED_PROXIES` when the server can be reached from the internet, and use long passwords that you don't use
 anywhere else.
 
+## Finding the Server in the Local Network
+
+The server announces itself with mDNS (DNS-SD, the service type is `_anystream._tcp`), so the Android, Android TV, iOS and
+desktop apps [list it](../3-clients-and-mobile.md#finding-your-server) and nobody has to type its address.
+
+In the system settings (`/admin/settings` in the web client) under **network** you can change **Name in the local
+network**, or turn **Announce in the local network** off. Both take effect after a few seconds.
+
+Everyone in the network can read the announcement. It contains the name, the port, the version of the server, a random
+number that changes with every start, and `BASE_URL` if you have set it. The apps try the `BASE_URL` first and then the
+local addresses.
+
+When the apps don't find the server:
+
+- The app and the server have to be in the same network. Guest networks, VLANs and some mesh routers separate devices, and
+  a VPN on the phone can hide the local network.
+- A firewall on the computer of the server has to allow UDP port 5353 beside the port of the server.
+- In Docker the server needs the [network of the host](docker.md#finding-the-server).
+- A server with `HOST` set to one address is only announced there, and not at all with `127.0.0.1`.
+- The log of the server says at which addresses it is announced.
+
+Typing the address always works.
+
 ## Reverse Proxy
 
 When running AnyStream behind a reverse proxy (e.g. Nginx, Caddy, Traefik), set the `BASE_URL` environment variable

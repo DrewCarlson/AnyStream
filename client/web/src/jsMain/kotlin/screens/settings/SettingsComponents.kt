@@ -50,9 +50,11 @@ val SETTINGS_SECTIONS = listOf(
     SettingsSectionDef("history", "History", "bi-clock-history"),
     SettingsSectionDef("downloads", "Downloads", "bi-cloud-arrow-down", setOf(Permission.ManageTorrents)),
     SettingsSectionDef("playback", "Playback", "bi-play-circle"),
-    SettingsSectionDef("network", "Network", "bi-wifi", setOf(Permission.ConfigureSystem)),
     SettingsSectionDef("advanced", "Advanced", "bi-shield-check", setOf(Permission.ConfigureSystem)),
 )
+
+/** The first one that the user can use. */
+fun firstSettingsPath(permissions: Set<Permission>): String = "/settings/${SETTINGS_SECTIONS.first { it.isVisibleTo(permissions) }.key}"
 
 @Composable
 fun SettingsPage(
@@ -172,20 +174,6 @@ fun SettingsSubheading(text: String) {
             fontWeight(600)
         }
     }) { Text(text) }
-}
-
-@Composable
-fun SettingsPlaceholder(sectionKey: String) {
-    Div({
-        classes("border", "rounded-3", "text-center")
-        style {
-            padding(40.px)
-            opacity(0.55)
-            fontSize(13.px)
-        }
-    }) {
-        Text("Settings for \"$sectionKey\" — placeholder.")
-    }
 }
 
 data class StatCardData(

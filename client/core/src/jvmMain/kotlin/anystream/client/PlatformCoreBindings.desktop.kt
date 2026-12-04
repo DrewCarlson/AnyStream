@@ -33,4 +33,8 @@ actual object PlatformCoreBindings {
     @SingleIn(AppScope::class)
     @Provides
     fun provideDataStore(): SessionDataStore = DesktopSessionDataStore()
+
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideServerDiscovery(): ServerDiscovery = JmDnsServerDiscovery()
 }

@@ -27,6 +27,7 @@ import dev.zacsweers.metro.SingleIn
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.js.*
 import kotlinx.browser.window
+import kotlinx.coroutines.flow.emptyFlow
 
 @BindingContainer
 actual object PlatformCoreBindings {
@@ -45,4 +46,9 @@ actual object PlatformCoreBindings {
     @SingleIn(AppScope::class)
     @Provides
     fun provideDataStore(): SessionDataStore = JsSessionDataStore()
+
+    /** Browsers can't search the network, and the web client already knows its server. */
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideServerDiscovery(): ServerDiscovery = ServerDiscovery { emptyFlow() }
 }

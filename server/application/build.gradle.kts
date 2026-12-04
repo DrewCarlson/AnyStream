@@ -28,7 +28,7 @@ tasks.withType<ShadowJar> {
     archiveBaseName.set("anystream")
     archiveClassifier.set("anystream")
     manifest {
-        attributes(mapOf("Main-Class" to application.mainClass.get()))
+        attributes(mapOf("Main-Class" to application.mainClass.get(), "Implementation-Version" to project.version))
     }
 }
 
@@ -114,6 +114,8 @@ dependencies {
     implementation(libsServer.imageio.webp)
 
     implementation(libsServer.oshi.core)
+
+    implementation(libsCommon.jmdns)
 
     implementation(libsServer.qbittorrent.client)
     implementation(libsServer.torrentSearch)

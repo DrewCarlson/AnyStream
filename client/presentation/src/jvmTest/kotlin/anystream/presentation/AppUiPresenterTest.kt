@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.ServerDiscovery
 import anystream.client.SignOut
 import anystream.client.downloads.Downloads
 import anystream.client.json
@@ -442,6 +443,7 @@ internal fun appUiPresenter(
     client: AnyStreamClient = server.client(),
     deepLinks: DeepLinks = DeepLinks(),
     downloads: Downloads? = null,
+    serverDiscovery: ServerDiscovery = ServerDiscovery { emptyFlow() },
 ): AppUiPresenter {
     val signOut = SignOut(client, downloads)
     return AppUiPresenter(
@@ -461,6 +463,7 @@ internal fun appUiPresenter(
             signupPresenter = SignupScreenPresenter(client),
             loginPresenter = LoginScreenPresenter(client),
             oidcLauncher = NoOidcLauncher,
+            serverDiscovery = serverDiscovery,
         ),
         mediaScreenPresenter = MediaScreenPresenter(client),
         musicLibraryScreenPresenter = MusicLibraryScreenPresenter(client),

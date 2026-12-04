@@ -27,6 +27,7 @@ import anystream.client.AnyStreamClient
 import anystream.models.ServerValidation
 import anystream.models.api.CreateUserResponse
 import anystream.presentation.auth.AuthSubProps
+import anystream.presentation.auth.NearbyServers
 import anystream.presentation.auth.signup.SignupScreenModel.State
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.rememberEventTrigger
@@ -38,6 +39,7 @@ import kotlinx.coroutines.CancellationException
 data class SignupScreenProps(
     val inviteCode: String?,
     val serverUrl: String,
+    val nearbyServers: NearbyServers = NearbyServers(),
     val onServerUrlChange: (String) -> Unit,
     val onSignupComplete: () -> Unit,
     val serverValidation: ServerValidation,
@@ -94,6 +96,7 @@ class SignupScreenPresenter(
 
         return SignupScreenModel(
             serverUrl = props.serverUrl,
+            nearbyServers = props.nearbyServers,
             username = username,
             password = password,
             inviteCode = inviteCode.orEmpty(),

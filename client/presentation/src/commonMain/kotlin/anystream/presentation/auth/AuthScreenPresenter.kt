@@ -21,11 +21,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.DiscoveredServer
+import anystream.client.ServerDiscovery
 import anystream.models.ServerValidation
 import anystream.models.api.AuthProviderType
 import anystream.presentation.auth.login.LoginScreenPresenter
@@ -42,11 +45,15 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.collections.filterIsInstance
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private val SERVER_URL_DEBOUNCE = 500.milliseconds
+
+/** For an address of a chosen server, when there is another one to try. */
+private val SERVER_URL_TIMEOUT = 4.seconds
 
 data class AuthScreenProps(
     val serverUrl: String,
@@ -69,6 +76,7 @@ class AuthScreenPresenter(
     private val signupPresenter: SignupScreenPresenter,
     private val loginPresenter: LoginScreenPresenter,
     private val oidcLauncher: OidcLauncher,
+    private val serverDiscovery: ServerDiscovery,
 ) : Presenter<AuthScreenProps, AuthScreenModel> {
     @Composable
     override fun model(props: AuthScreenProps): AuthScreenModel {
@@ -80,13 +88,46 @@ class AuthScreenPresenter(
         }
 
         var serverUrl by remember(props.serverUrl) { mutableStateOf(props.serverUrl) }
-        val serverValidation by produceState(ServerValidation.VALIDATING, serverUrl) {
+        var chosenServer by remember { mutableStateOf<DiscoveredServer?>(null) }
+        var replacements by remember { mutableIntStateOf(0) }
+        val lastValidation by produceState(ServerValidation.VALIDATING, serverUrl, replacements) {
+            val urls = chosenServer?.urls.orEmpty()
+            val isChosen = serverUrl in urls
             if (serverUrl != client.core.serverUrl) {
                 value = ServerValidation.VALIDATING
-                delay(SERVER_URL_DEBOUNCE)
+                if (!isChosen) delay(SERVER_URL_DEBOUNCE)
             }
-            value = client.core.verifyAndSetServerUrl(serverUrl)
+            val nextUrl = if (isChosen) urls.getOrNull(urls.indexOf(serverUrl) + 1) else null
+            if (nextUrl == null) {
+                value = client.core.verifyAndSetServerUrl(serverUrl)
+                return@produceState
+            }
+            val validation = withTimeoutOrNull(SERVER_URL_TIMEOUT) { client.core.verifyAndSetServerUrl(serverUrl) }
+            if (validation == ServerValidation.VALID) {
+                value = ServerValidation.VALID
+            } else {
+                // Not every address of a server can be reached from everywhere.
+                serverUrl = nextUrl
+                replacements++
+            }
         }
+        // It can still be the one of the address before, where nothing must be sent any more.
+        val isOutdated = lastValidation == ServerValidation.VALID &&
+            !serverUrl.trim().trimEnd('/').equals(client.core.serverUrl, ignoreCase = true)
+        val serverValidation = if (isOutdated) ServerValidation.VALIDATING else lastValidation
+        val onServerUrlChange = { url: String ->
+            chosenServer = null
+            serverUrl = url
+        }
+        val nearbyServers = NearbyServers(
+            servers = remember { serverDiscovery.servers() },
+            replacements = replacements,
+            onSelect = { server ->
+                chosenServer = server
+                serverUrl = server.urls.first()
+                replacements++
+            },
+        )
         val authProviders by produceState<List<AuthProviderType>?>(null, serverValidation) {
             if (serverValidation != ServerValidation.VALID) {
                 value = null
@@ -146,7 +187,8 @@ class AuthScreenPresenter(
                         supportsPairing = true, // TODO:
                         serverUrl = serverUrl,
                         linkedServer = props.linkedServer,
-                        onServerUrlChange = { serverUrl = it },
+                        nearbyServers = nearbyServers,
+                        onServerUrlChange = onServerUrlChange,
                         onLoginComplete = { props.onAuthComplete(false) },
                         serverValidation = serverValidation,
                         authSubProps = AuthSubProps(
@@ -163,7 +205,8 @@ class AuthScreenPresenter(
                     SignupScreenProps(
                         inviteCode = props.inviteCode,
                         serverUrl = serverUrl,
-                        onServerUrlChange = { serverUrl = it },
+                        nearbyServers = nearbyServers,
+                        onServerUrlChange = onServerUrlChange,
                         onSignupComplete = { props.onAuthComplete(true) },
                         serverValidation = serverValidation,
                         authSubProps = AuthSubProps(

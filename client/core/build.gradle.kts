@@ -57,6 +57,7 @@ kotlin {
         val jvmMain by getting {
             dependencies {
                 implementation(libsClient.objectstore.fs)
+                implementation(libsCommon.jmdns)
                 implementation(libsCommon.ktor.client.cio)
             }
         }

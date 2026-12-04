@@ -134,6 +134,12 @@ private fun SignupForm(
             showSuccess = model.isServerUrlValid,
             keyboardType = KeyboardType.Uri,
             isFirst = true,
+            replacements = model.nearbyServers.replacements,
+        )
+        NearbyServerList(
+            nearbyServers = model.nearbyServers,
+            isEnabled = !model.isInputLocked,
+            modifier = Modifier.padding(bottom = 16.dp),
         )
         SignupField(
             value = model.username,
@@ -203,8 +209,10 @@ private fun ColumnScope.SignupField(
     onDone: () -> Unit = {},
     visualTransformation: VisualTransformation = VisualTransformation.None,
     isFirst: Boolean = false,
+    replacements: Int = 0,
 ) {
-    var fieldValue by remember { mutableStateOf(TextFieldValue(value)) }
+    // The model can be behind what is typed.
+    var fieldValue by remember(replacements) { mutableStateOf(TextFieldValue(value)) }
     val focusManager = LocalFocusManager.current
     OutlineTextField(
         textFieldValue = fieldValue,
