@@ -51,13 +51,18 @@ fun AccountSection() {
     val model = presenter.model(AccountScreenProps)
     SettingsSection(
         title = "Your account",
-        subtitle = "Where you are signed in, and your password.",
+        subtitle = "Where you are signed in, your password, and keys for other programs.",
     ) {
         SettingsSubheading("Signed in devices")
         DeviceList(model)
         if (model.hasPassword) {
             SettingsSubheading("Change password")
             PasswordForm(model)
+        }
+        // Older servers have none.
+        if (model.apiKeys != null) {
+            SettingsSubheading("API keys")
+            ApiKeyList(model)
         }
     }
 }

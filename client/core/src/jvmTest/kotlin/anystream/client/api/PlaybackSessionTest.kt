@@ -161,6 +161,24 @@ class PlaybackSessionTest :
             }
         }
 
+        test("the server is told at once when the player is paused") {
+            val messages = Channel<String>(Channel.UNLIMITED)
+            withSession(
+                server = {
+                    sendState()
+                    for (frame in incoming) messages.send((frame as Frame.Text).readText())
+                },
+            ) { handle, _ ->
+                handle.initialPlaybackState.await()
+                handle.updatePosition(7.seconds)
+                handle.updatePaused(true)
+                // The position is only sent from time to time.
+                var message = messages.receive()
+                while ("\"isPaused\":true" !in message) message = messages.receive()
+                json.decodeFromString<PlaybackState>(message).position shouldBe 7.seconds
+            }
+        }
+
         test("closing before the stream starts disconnects without a failure") {
             val connected = CompletableDeferred<Unit>()
             val disconnected = CompletableDeferred<Unit>()

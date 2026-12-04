@@ -32,6 +32,9 @@ import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.UserStreamLimits
+import anystream.models.api.ApiKeyInfo
+import anystream.models.api.CreateApiKeyBody
+import anystream.models.api.CreateApiKeyResponse
 import anystream.models.api.ManagedUser
 import anystream.models.api.UserDevice
 import anystream.screens.settings.sections.AccountSection
@@ -53,6 +56,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+
+private const val KEYS = "/api/api-keys"
 
 class AccountScreensTest {
     private val root = document.createElement("div").also { document.body!!.appendChild(it) }
@@ -290,6 +295,39 @@ class AccountScreensTest {
             waitUntil { root.all("li").size == 1 }
             assertContains(server.requests, "DELETE /api/users/session/list/phone")
             assertEquals(1, root.all("li").size)
+        }
+
+    @Test
+    fun aNewKeyIsShownOnce() =
+        runTest {
+            val old = ApiKeyInfo("old", "Script", isReadOnly = true, createdAt = now)
+            val new = ApiKeyInfo("new", "Kodi", createdAt = now)
+            server.bodies["/api/users/session/list"] = "[]"
+            server.bodies[KEYS] = json.encodeToString(listOf(old))
+            server.answers["POST $KEYS"] = json.encodeToString(CreateApiKeyResponse("ask_secret", new))
+            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { AccountSection() } }
+            waitUntil { root.all("ul[aria-label='API keys'] li").size == 1 }
+            assertContains(root.textContent.orEmpty(), "Read only · Never used")
+
+            root.all("button").single { it.textContent == "Create a key" }.click()
+            waitUntil { root.all("input[maxlength='64']").isNotEmpty() }
+            val name = root.all("input[maxlength='64']").single() as HTMLInputElement
+            name.value = "Kodi"
+            name.dispatchEvent(Event("input", js("({ bubbles: true })")))
+            val access = root.all("select").first() as HTMLSelectElement
+            access.value = "1"
+            access.dispatchEvent(Event("change", js("({ bubbles: true })")))
+            val submit = root.all("button[type=submit]").single { it.textContent == "Create key" } as HTMLButtonElement
+            waitUntil { !submit.disabled }
+            server.bodies[KEYS] = json.encodeToString(listOf(new, old))
+            submit.click()
+            waitUntil { root.all("ul[aria-label='API keys'] li").size == 2 }
+            assertEquals(CreateApiKeyBody("Kodi"), json.decodeFromString(server.changes.single()))
+            assertEquals("ask_secret", (root.all("input[readonly]").single() as HTMLInputElement).value)
+
+            root.all("button").single { it.textContent == "Create a key" }.click()
+            waitUntil { root.all("input[readonly]").isEmpty() }
+            assertTrue(root.all("input[readonly]").isEmpty())
         }
 
     @Test

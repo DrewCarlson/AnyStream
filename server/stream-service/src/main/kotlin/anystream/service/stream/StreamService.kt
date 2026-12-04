@@ -137,6 +137,9 @@ class StreamService(
     // The collection changes while it is copied, which toList() can't handle.
     private fun activeSessions(): List<PlayerSession> = ArrayList(sessions.values)
 
+    /** The movies and episodes that all users watch, without extras and music. */
+    fun findTitleSessions(): List<PlayerSession> = activeSessions().filter { it.isRemembered && !it.mediaFile.isExtra }
+
     /** What the user watches. Not music, whose players don't tell other devices about it. */
     fun findSessions(userId: UserId): List<PlayerSession> = activeSessions().filter { it.state.userId == userId && it.isRemembered }
 
@@ -761,7 +764,9 @@ class StreamService(
     private suspend fun completeIfWatched(session: PlayerSession) {
         if (!session.isRemembered || !session.isComplete || session.mediaFile.isExtra) return
         stateLock.withLock {
-            if (session.watchedChange?.isAtEnd != true) session.state.withCurrentTitle()?.let { queries.completePlayback(it) }
+            if (session.watchedChange?.isAtEnd != true) {
+                session.isWatched = session.state.withCurrentTitle()?.let { queries.completePlayback(it) } == true
+            }
         }
     }
 

@@ -31,6 +31,7 @@ import anystream.models.api.isValidPin
 import anystream.service.stream.StreamService
 import anystream.service.user.HouseholdService
 import anystream.service.user.SwitchProfileResult
+import anystream.util.DEVICE_ONLY
 import anystream.util.clientDevice
 import anystream.util.isValid
 import dev.zacsweers.metro.ContributesIntoSet
@@ -74,7 +75,7 @@ class HouseholdRoutes(
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.apply {
-            authenticate {
+            authenticate(DEVICE_ONLY) {
                 withAnyPermission(Permission.ViewCollection) {
                     route("/household") {
                         route("/profiles") {

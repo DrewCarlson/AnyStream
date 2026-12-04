@@ -36,6 +36,7 @@ import anystream.service.user.OidcProviderService
 import anystream.service.user.UpdateUserResult
 import anystream.service.user.UserService
 import anystream.service.user.isTrustedRedirect
+import anystream.util.DEVICE_ONLY
 import anystream.util.SqlSessionStorage
 import anystream.util.TrustedProxies
 import anystream.util.clientDevice
@@ -93,7 +94,7 @@ class UserRoutes(
                 post { createUser() }
                 get("/auth-types") { getAuthProviderTypes() }
 
-                authenticate {
+                authenticate(DEVICE_ONLY) {
                     withAnyPermission(Permission.Global) {
                         route("/invite") {
                             get { getInviteCodes() }
@@ -128,7 +129,7 @@ class UserRoutes(
 
                     post("/oidc") { createOidcSession() }
 
-                    authenticate {
+                    authenticate(DEVICE_ONLY) {
                         delete { deleteSession() }
                         get("/list") { listDevices() }
                         delete("/list/{id}") { endDevice() }
@@ -136,7 +137,7 @@ class UserRoutes(
                     }
                 }
 
-                authenticate {
+                authenticate(DEVICE_ONLY) {
                     withAnyPermission(Permission.Global) {
                         get { listUsers() }
                         get("/admin") { listManagedUsers() }
@@ -294,7 +295,7 @@ class UserRoutes(
     private fun UserLogin.toResponse(): CreateSessionResponse = CreateSessionResponse.Success(user.toPublic(), permissions)
 
     suspend fun RoutingContext.getSession() {
-        val userSession = call.sessions.get<UserSession>()!!
+        val userSession = checkNotNull(call.principal<UserSession>())
         val user = userService.getUser(userSession.userId) ?: return call.respond(Unauthorized)
         call.respond(
             CreateSessionResponse.Success(

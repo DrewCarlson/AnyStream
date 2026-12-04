@@ -1,6 +1,7 @@
 # Backups and Maintenance
 
-Settings > Advanced shows the state of the server, its backups, its regular work and its log. It needs the permission
+Settings > Advanced shows the state of the server, its backups, its regular work, its
+[webhooks](8-api-and-webhooks.md#webhooks) and its log. It needs the permission
 "Configure the server", backups are only for administrators.
 
 ## Backups
@@ -30,9 +31,10 @@ history, watchlists, playlists, collections and ratings. It doesn't contain:
 
 !!! warning
 
-    Backups contain the hashes of all passwords and PINs, the invites that are still valid, and the key and password of
-    OpenSubtitles.com when you use it. Keep them as private as the database itself. PINs are short enough to be found from
-    their hash. Backups also keep what users have removed from their history since.
+    Backups contain the hashes of all passwords and PINs, the invites that are still valid, the
+    [webhooks](8-api-and-webhooks.md#webhooks) with their secrets, and the key and password of OpenSubtitles.com when you
+    use it. Keep them as private as the database itself. PINs are short enough to be found from their hash. Backups also
+    keep what users have removed from their history since.
 
 Backups are in the folder `backups` next to the database, and their names start with its name. They don't help when that disk breaks, so download some of
 them, or copy the folder to another computer regularly. Every file is complete and can be copied at any time.
@@ -45,7 +47,8 @@ them, or copy the folder to another computer regularly. Every file is complete a
 3. Restart the server.
 
 Everything that changed since the backup is lost, also what changes between the second and the third step. That
-includes new limits of users, so check them afterwards. You can cancel the restore until you restart the server.
+includes new limits of users, so check them afterwards. [API keys](8-api-and-webhooks.md#api-keys) that were revoked
+since the backup work again, until you revoke them once more. You can cancel the restore until you restart the server.
 
 The database from before is saved when the server starts. If the backup can't be used after all, the server continues
 with the database it had and tells you why in Settings > Advanced.

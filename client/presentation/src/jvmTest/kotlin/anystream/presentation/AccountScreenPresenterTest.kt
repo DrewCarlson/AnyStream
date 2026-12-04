@@ -21,6 +21,7 @@ import anystream.client.json
 import anystream.models.ServerValidation
 import anystream.models.UpdateUserBody
 import anystream.models.UpdateUserError
+import anystream.models.api.ApiKeyInfo
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
@@ -45,6 +46,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
 private const val DEVICES = "/api/users/session/list"
+private const val KEYS = "/api/api-keys"
 private const val USER = "/api/users/user"
 
 class AccountScreenPresenterTest :
@@ -90,6 +92,43 @@ class AccountScreenPresenterTest :
             }
             val body = server.requests.single { it.method == HttpMethod.Put }.body as TextContent
             json.decodeFromString<UpdateUserBody>(body.text) shouldBe UpdateUserBody("User", "new-password", "current")
+        }
+
+        test("a key is revoked, also after a failure") {
+            val key = ApiKeyInfo("key", "Script", createdAt = now)
+            val server = FakeServer()
+            server.bodies[DEVICES] = { json.encodeToString(listOf(current)) }
+            server.bodies[KEYS] = { json.encodeToString(listOf(key)) }
+            val presenter = AccountScreenPresenter(server.client())
+            present({ presenter.model(AccountScreenProps) }) { models ->
+                val loaded = models.awaitModel<AccountScreenModel> { it.apiKeys == listOf(key) }
+                loaded.onRevokeApiKey(key)
+                val refused = models.awaitModel<AccountScreenModel> { it.hasFailedToRevoke }
+                refused.hasFailedToSignOut shouldBe false
+
+                server.bodies["$KEYS/key"] = { "" }
+                server.bodies[KEYS] = { "[]" }
+                refused.onRevokeApiKey(key)
+                models.awaitModel<AccountScreenModel> { it.apiKeys?.isEmpty() == true }.hasFailedToRevoke shouldBe false
+            }
+        }
+
+        test("a server without keys only shows the devices") {
+            val server = FakeServer()
+            server.bodies[DEVICES] = { json.encodeToString(listOf(current)) }
+            val presenter = AccountScreenPresenter(server.client())
+            present({ presenter.model(AccountScreenProps) }) { models ->
+                val loaded = models.awaitModel<AccountScreenModel> { it.devices != null }
+                loaded.apiKeys shouldBe null
+                loaded.hasFailedToLoad shouldBe false
+            }
+        }
+
+        test("a key tells what it can do and until when") {
+            ApiKeyInfo("id", "Script", createdAt = now).details(now) shouldBe "Never used"
+            ApiKeyInfo("id", "Script", isReadOnly = true, now - 9.days, now + 30.days, lastUsedAt = now - 1.hours).details(now) shouldBe
+                "Read only · Used 1 hour ago · Expires in 30 days"
+            ApiKeyInfo("id", "Script", createdAt = now, expiresAt = now - 1.hours).details(now) shouldBe "Never used · Expired"
         }
 
         test("the reason of a refused password is shown") {

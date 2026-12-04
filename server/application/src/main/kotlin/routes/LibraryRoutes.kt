@@ -35,6 +35,7 @@ import anystream.models.TagId
 import anystream.models.VideoResolution
 import anystream.models.api.AddLibraryFolderRequest
 import anystream.models.api.AddLibraryFolderResponse
+import anystream.util.authenticateChange
 import anystream.util.contentAccess
 import anystream.util.logger
 import dev.zacsweers.metro.ContributesIntoSet
@@ -83,14 +84,14 @@ class LibraryRoutes(
                 }
                 withAnyPermission(Permission.ManageCollection) {
                     route("/directory/{directoryId}") {
-                        get("/scan") { getScanLibraryDirectory() }
+                        authenticateChange { get("/scan") { getScanLibraryDirectory() } }
                         delete { deleteLibraryDirectory() }
                     }
 
                     route("/{libraryId}") {
                         put { addLibraryFolder() }
 
-                        get("/scan") { getScanLibrary() }
+                        authenticateChange { get("/scan") { getScanLibrary() } }
 
                         route("/missing") {
                             get { getMissingFiles() }

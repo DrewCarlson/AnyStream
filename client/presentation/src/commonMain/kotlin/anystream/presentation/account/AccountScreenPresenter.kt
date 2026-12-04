@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.AnyStreamClientException
+import anystream.models.api.ApiKeyInfo
 import anystream.models.api.UserDevice
 import anystream.presentation.core.Presenter
 import dev.zacsweers.metro.AppScope
@@ -54,13 +55,24 @@ class AccountScreenPresenter(
         var loads by remember { mutableIntStateOf(0) }
         var devices by remember { mutableStateOf<List<UserDevice>?>(null) }
         var hasFailedToLoad by remember { mutableStateOf(false) }
-        var isSigningOut by remember { mutableStateOf(false) }
+        var isRemoving by remember { mutableStateOf(false) }
         var hasFailedToSignOut by remember { mutableStateOf(false) }
+        var apiKeys by remember { mutableStateOf<List<ApiKeyInfo>?>(null) }
+        var hasFailedToRevoke by remember { mutableStateOf(false) }
         var isChangingPassword by remember { mutableStateOf(false) }
         var passwordResult by remember { mutableStateOf<PasswordResult?>(null) }
 
         LaunchedEffect(loads) {
             hasFailedToLoad = false
+            launch {
+                try {
+                    apiKeys = client.user.getApiKeys()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Older servers have none.
+                }
+            }
             try {
                 devices = client.user.getDevices()
             } catch (e: CancellationException) {
@@ -70,35 +82,44 @@ class AccountScreenPresenter(
             }
         }
 
-        fun signOut(request: suspend () -> Unit) {
-            if (isSigningOut) return
-            isSigningOut = true
+        fun remove(
+            onFailure: () -> Unit,
+            request: suspend () -> Unit,
+        ) {
+            if (isRemoving) return
+            isRemoving = true
             hasFailedToSignOut = false
+            hasFailedToRevoke = false
             scope.launch {
                 try {
-                    // Leaving the screen must not keep a lost device signed in.
+                    // Leaving the screen must not keep a lost device or key working.
                     withContext(NonCancellable) { request() }
                     loads += 1
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
-                    hasFailedToSignOut = true
+                    onFailure()
                 } finally {
-                    isSigningOut = false
+                    isRemoving = false
                 }
             }
         }
+
+        fun signOut(request: suspend () -> Unit) = remove(onFailure = { hasFailedToSignOut = true }, request)
 
         return AccountScreenModel(
             devices = devices,
             hasFailedToLoad = hasFailedToLoad,
             hasFailedToSignOut = hasFailedToSignOut,
             hasPassword = hasPassword,
+            apiKeys = apiKeys,
+            hasFailedToRevoke = hasFailedToRevoke,
             isChangingPassword = isChangingPassword,
             passwordResult = passwordResult,
             onRetry = { loads += 1 },
             onSignOutDevice = { device -> signOut { client.user.signOutDevice(device.id) } },
             onSignOutOthers = { signOut { client.user.signOutOtherDevices() } },
+            onRevokeApiKey = { key -> remove(onFailure = { hasFailedToRevoke = true }) { client.user.deleteApiKey(key.id) } },
             onChangePassword = { currentPassword, newPassword ->
                 if (!isChangingPassword) {
                     isChangingPassword = true

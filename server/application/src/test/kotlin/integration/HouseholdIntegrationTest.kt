@@ -356,7 +356,7 @@ private suspend fun IntegrationTestScope.send(
 
 private suspend fun IntegrationTestScope.getProfiles(session: String): List<Profile> = send(session, HttpMethod.Get, "/profiles").body()
 
-private suspend fun IntegrationTestScope.createProfile(
+internal suspend fun IntegrationTestScope.createProfile(
     session: String,
     body: ProfileBody = ProfileBody("Profile"),
 ): UserId =
@@ -370,7 +370,7 @@ private suspend fun IntegrationTestScope.setPin(
     pin: String?,
 ): HttpStatusCode = send(session, HttpMethod.Put, "/profiles/$userId/pin", PinBody(pin)).status
 
-private suspend fun IntegrationTestScope.switchProfile(
+internal suspend fun IntegrationTestScope.switchProfile(
     session: String,
     userId: UserId,
     pin: String? = null,

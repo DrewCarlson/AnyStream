@@ -22,6 +22,7 @@ import anystream.client.SeekPreviews
 import anystream.client.json
 import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
+import anystream.models.IS_PAUSED
 import anystream.models.MediaLinkId
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackRequest
@@ -74,6 +75,7 @@ import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.job
@@ -82,7 +84,9 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -134,6 +138,7 @@ class StreamApiClient(
         val source = CompletableDeferred<PlaybackSource>()
         val failure = MutableStateFlow<PlaybackSessionException?>(null)
         val latestPosition = MutableStateFlow<Duration?>(null)
+        val isPaused = MutableStateFlow<Boolean?>(null)
         val closeRequested = CompletableDeferred<Unit>()
 
         // Outlives the caller's scope so the last position can still be sent.
@@ -159,7 +164,7 @@ class StreamApiClient(
                             ?.withAbsoluteUrls()
                             ?: createHlsSource(state, request),
                     )
-                    syncPosition(state, latestPosition, closeRequested)
+                    syncPosition(state, latestPosition, isPaused, closeRequested)
                 }
             } catch (e: Throwable) {
                 if (!closeRequested.isCompleted) {
@@ -189,6 +194,7 @@ class StreamApiClient(
             source = source,
             failure = failure.asStateFlow(),
             latestPosition = latestPosition,
+            isPaused = isPaused,
             closeRequested = closeRequested,
             origin = this,
         )
@@ -290,12 +296,15 @@ class StreamApiClient(
     private suspend fun DefaultClientWebSocketSession.syncPosition(
         state: PlaybackState,
         latestPosition: StateFlow<Duration?>,
+        isPaused: StateFlow<Boolean?>,
         closeRequested: Deferred<Unit>,
     ) = coroutineScope {
-        val updates = latestPosition
-            .filterNotNull()
-            .sample(POSITION_UPDATE_INTERVAL)
-            .onEach { sendSerialized(state.copy(position = it)) }
+        suspend fun sendPosition() {
+            val message = json.encodeToJsonElement(state.copy(position = latestPosition.value ?: state.position)).jsonObject
+            sendSerialized(JsonObject(message + (IS_PAUSED to JsonPrimitive(isPaused.value))))
+        }
+        val updates = merge(latestPosition.filterNotNull().sample(POSITION_UPDATE_INTERVAL), isPaused.filterNotNull())
+            .onEach { sendPosition() }
             // A failed send means the socket closed, which is handled below.
             .catch { }
             .launchIn(this)
@@ -312,7 +321,7 @@ class StreamApiClient(
             throw closedByServer("The server ended playback")
         }
         withTimeoutOrNull(CLOSE_TIMEOUT) {
-            latestPosition.value?.let { sendSerialized(state.copy(position = it)) }
+            if (latestPosition.value != null) sendPosition()
             close()
             serverClosed.join()
         }
@@ -367,6 +376,7 @@ class PlaybackSessionHandle internal constructor(
     val source: Deferred<PlaybackSource>,
     val failure: StateFlow<PlaybackSessionException?>,
     private val latestPosition: MutableStateFlow<Duration?>,
+    private val isPaused: MutableStateFlow<Boolean?>,
     private val closeRequested: CompletableDeferred<Unit>,
     val origin: PlaybackOrigin,
 ) {
@@ -385,6 +395,11 @@ class PlaybackSessionHandle internal constructor(
     /** Report the current position, this can be called as often as needed. */
     fun updatePosition(position: Duration) {
         latestPosition.value = position
+    }
+
+    /** Report whether the user paused the player, buffering is no pause. */
+    fun updatePaused(isPaused: Boolean) {
+        this.isPaused.value = isPaused
     }
 
     /** End the session after sending the latest position. */

@@ -294,6 +294,8 @@ class Downloads(
             source = source,
             failure = failure,
             latestPosition = latestPosition,
+            // Nobody is told about it.
+            isPaused = MutableStateFlow(null),
             closeRequested = closeRequested,
             origin = origin,
         )

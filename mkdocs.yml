@@ -58,6 +58,7 @@ nav:
   - Clients and Mobile Apps: 3-clients-and-mobile.md
   - Connecting qBittorrent: 4-connecting-qbittorrent.md
   - OIDC Authentication: 5-oidc-authentication.md
+  - API Keys and Webhooks: 8-api-and-webhooks.md
   - Development:
     - Documentation: development/documentation.md
     - Database: development/database.md

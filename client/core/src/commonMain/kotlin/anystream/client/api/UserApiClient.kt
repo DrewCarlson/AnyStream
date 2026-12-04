@@ -27,8 +27,11 @@ import anystream.models.UpdateUserError
 import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.UserStreamLimits
+import anystream.models.api.ApiKeyInfo
 import anystream.models.api.AuthProviderType
 import anystream.models.api.ChangeUserError
+import anystream.models.api.CreateApiKeyBody
+import anystream.models.api.CreateApiKeyResponse
 import anystream.models.api.CreateInviteBody
 import anystream.models.api.CreateOidcSessionBody
 import anystream.models.api.CreateSessionBody
@@ -370,6 +373,26 @@ class UserApiClient(
             true
         } catch (e: AnyStreamClientException) {
             if (e.response?.status == NotFound) false else throw e
+        }
+    }
+
+    /** Those of the current user, the newest first. */
+    suspend fun getApiKeys(): List<ApiKeyInfo> = core.http.get("/api/api-keys").bodyOrThrow()
+
+    suspend fun createApiKey(key: CreateApiKeyBody): CreateApiKeyResponse {
+        return core.http
+            .post("/api/api-keys") {
+                contentType(ContentType.Application.Json)
+                setBody(key)
+            }.bodyOrThrow()
+    }
+
+    /** Also fine when it was revoked before. */
+    suspend fun deleteApiKey(id: String) {
+        try {
+            core.http.delete("/api/api-keys/$id").orThrow()
+        } catch (e: AnyStreamClientException) {
+            if (e.response?.status != NotFound) throw e
         }
     }
 

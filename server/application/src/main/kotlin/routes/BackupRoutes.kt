@@ -22,6 +22,7 @@ import anystream.di.ServerScope
 import anystream.models.Permission
 import anystream.models.api.BackupReason
 import anystream.service.backup.DatabaseBackups
+import anystream.util.DEVICE_ONLY
 import anystream.util.logger
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -60,7 +61,7 @@ class BackupRoutes(
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.apply {
-            authenticate {
+            authenticate(DEVICE_ONLY) {
                 withPermission(Permission.Global) {
                     route("/admin/backups") {
                         get { call.respond(backups.get()) }

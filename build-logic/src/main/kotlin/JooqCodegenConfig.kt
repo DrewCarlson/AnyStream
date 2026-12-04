@@ -87,7 +87,7 @@ fun forcedTypes(): List<ForcedType> =
         ),
         forcedType(
             userType = "kotlin.Set<anystream.models.Permission>",
-            includeExpression = "invite_code.permissions",
+            includeExpression = "invite_code.permissions|api_key.permissions",
             converter = "anystream.db.converter.PermissionSetConverter",
         ),
         forcedType(
@@ -128,6 +128,7 @@ fun forcedTypes(): List<ForcedType> =
                 "playback_history.user_id",
                 "user_list.user_id",
                 "user_rating.user_id",
+                "api_key.user_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.UserIdConverter",
         ),

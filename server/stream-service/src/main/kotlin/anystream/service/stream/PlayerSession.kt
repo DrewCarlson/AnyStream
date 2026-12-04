@@ -47,7 +47,7 @@ private val random = SecureRandom()
 
 /** One connected player, it doesn't share anything with other players. */
 class PlayerSession internal constructor(
-    val id: PlaybackSessionId,
+    override val id: PlaybackSessionId,
     initialState: PlaybackState,
     /** Of the user when they signed in. */
     internal val permissions: Set<Permission>,
@@ -75,7 +75,7 @@ class PlayerSession internal constructor(
     val original: OriginalFile? = null,
     /** Whether positions, what was played to its end and the history are stored. Not for music. */
     internal val isRemembered: Boolean = true,
-) {
+) : ObservedPlayer {
     /** Ends with the session, parent of everything that only exists for it. */
     val job: Job = SupervisorJob()
 
@@ -84,7 +84,14 @@ class PlayerSession internal constructor(
 
     /** With the current position, also when it isn't stored. */
     @Volatile
-    var state: PlaybackState = initialState
+    override var state: PlaybackState = initialState
+        internal set
+
+    @Volatile
+    override var isPaused: Boolean? = null
+
+    @Volatile
+    override var isWatched = false
         internal set
 
     /** Grows when subtitles are downloaded. */

@@ -699,6 +699,7 @@ private fun Player(
                     playerIsPlaying = true
                     connectedPlayer.playingChanges.tryEmit(true)
                     hasEnded = false
+                    sessionHandle?.updatePaused(false)
                     true
                 }
                 element.onseeking = {
@@ -718,6 +719,7 @@ private fun Player(
                     // Not reported when a paused player is moved to the end, nothing should start then.
                     hasEnded = element.ended
                     if (!hasEnded && errorMessage == null) connectedPlayer.playingChanges.tryEmit(false)
+                    if (!hasEnded) sessionHandle?.updatePaused(true)
                     true
                 }
 

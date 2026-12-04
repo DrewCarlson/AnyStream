@@ -31,6 +31,7 @@ import anystream.models.api.DownloadTracksRequest
 import anystream.models.api.MAX_DOWNLOAD_ITEMS
 import anystream.service.stream.DownloadProvider
 import anystream.service.stream.DownloadableFile
+import anystream.util.DEVICE_ONLY
 import anystream.util.SqlSessionStorage
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -84,7 +85,8 @@ class DownloadRoutes(
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/downloads") {
-            authenticate {
+            // A file is only sent as long as the session of the device exists, which keys don't have.
+            authenticate(DEVICE_ONLY) {
                 withAnyPermission(Permission.ViewCollection) {
                     post("/check") { checkDownloads() }
                     route("/{mediaLinkId}") {

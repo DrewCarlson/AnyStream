@@ -32,7 +32,9 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.SessionId
 import anystream.models.TagId
+import anystream.service.user.ApiKeys
 import anystream.util.SqlSessionStorage
+import anystream.util.apiKey
 import anystream.util.findAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -66,6 +68,7 @@ class ImageRoutes(
     private val tagsDao: TagsDao,
     private val userAccessDao: UserAccessDao,
     private val sessionStorage: SqlSessionStorage,
+    private val apiKeys: ApiKeys,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/image") {
@@ -84,6 +87,8 @@ class ImageRoutes(
      * Apps from before access could be limited load pictures without a session.
      */
     private suspend fun RoutingContext.findAccesses(): List<ContentAccess> {
+        val key = call.apiKey()
+        if (key != null) return listOfNotNull(apiKeys.authenticate(key)).map { userAccessDao.findAccess(it.session) }
         val sessions = call.sessions.get<UserSession>()?.let(::listOf) ?: findCookieSessions()
         return sessions.map { userAccessDao.findAccess(it) }.ifEmpty { listOf(userAccessDao.findCommonAccess()) }
     }

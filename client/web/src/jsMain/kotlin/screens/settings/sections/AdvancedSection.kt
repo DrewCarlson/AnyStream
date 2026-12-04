@@ -58,7 +58,7 @@ fun AdvancedSection() {
     val isAdministrator = Permission.Global in permissions.orEmpty()
     SettingsSection(
         title = "Advanced",
-        subtitle = "The state of the server, its backups, its regular work and its log.",
+        subtitle = "The state of the server, its backups, its regular work, who is told about it, and its log.",
     ) {
         if (!isAdministrator && Permission.ConfigureSystem !in permissions.orEmpty()) {
             P { Text("You need the permission to configure the server.") }
@@ -74,6 +74,8 @@ fun AdvancedSection() {
         TaskList()
         SettingsSubheading("System settings")
         P { LinkedText("/admin/settings") { Text("Change how the server works, and the keys of other services") } }
+        SettingsSubheading("Webhooks")
+        WebhookList()
         SettingsSubheading("Log")
         ServerLog()
     }

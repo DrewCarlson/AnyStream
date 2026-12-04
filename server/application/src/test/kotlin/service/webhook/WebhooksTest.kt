@@ -1,0 +1,384 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.service.webhook
+
+import anystream.commands.JobId
+import anystream.db.MediaLinkDao
+import anystream.db.NamedTitlesDao
+import anystream.db.SessionsDao
+import anystream.db.TestLibrary
+import anystream.db.UserDao
+import anystream.db.WebhookDao
+import anystream.db.bindForTest
+import anystream.db.bindTestDatabase
+import anystream.json
+import anystream.library.jobs.JobDao
+import anystream.library.jobs.JobTrigger
+import anystream.library.jobs.OperationKind
+import anystream.library.jobs.OperationSummaryRow
+import anystream.library.jobs.ScanState
+import anystream.library.jobs.SqliteJobDao
+import anystream.models.DirectoryId
+import anystream.models.LibraryId
+import anystream.models.LifecycleState
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.PlaybackSessionId
+import anystream.models.PlaybackState
+import anystream.models.PlaybackStateId
+import anystream.models.api.ServerTask
+import anystream.models.api.WebhookBody
+import anystream.models.api.WebhookEvent
+import anystream.models.api.WebhookInfo
+import anystream.service.stream.PlaybackActivity
+import anystream.service.stream.PlaybackChange
+import anystream.service.tasks.ServerTasks
+import anystream.util.SqlSessionStorage
+import io.kotest.assertions.nondeterministic.eventually
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import io.mockk.coEvery
+import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+private const val SECRET_URL = "http://home.test/hook?token=private"
+
+private class Received(
+    val url: String,
+    val time: String?,
+    val signature: String?,
+    val body: ByteArray,
+) {
+    val message: JsonObject get() = json.parseToJsonElement(body.decodeToString()).jsonObject
+}
+
+private fun JsonObject.text(name: String): String? = get(name)?.jsonPrimitive?.content
+
+class WebhooksTest :
+    FunSpec({
+        val db by bindTestDatabase()
+        val library by bindForTest({ TestLibrary(db) })
+        val dao by bindForTest({ WebhookDao(db) })
+        val scope by bindForTest({ CoroutineScope(SupervisorJob() + Dispatchers.Default) }, { it.cancel() })
+        val received = CopyOnWriteArrayList<Received>()
+        var status = HttpStatusCode.NoContent
+        var active = emptyList<OperationSummaryRow>()
+        var failed = emptyList<OperationSummaryRow>()
+        var tasks = emptyList<ServerTask>()
+
+        val webhooks by bindForTest({
+            val engine = MockEngine { request ->
+                received += Received(
+                    url = "${request.url}",
+                    time = request.headers[TIMESTAMP_HEADER],
+                    signature = request.headers[SIGNATURE_HEADER],
+                    body = request.body.toByteArray(),
+                )
+                respond("the answer", status, headersOf(HttpHeaders.Location, "http://elsewhere.test/"))
+            }
+            Webhooks(dao, HttpClient(engine), scope, waits = List(3) { Duration.ZERO })
+        })
+
+        beforeTest {
+            received.clear()
+            status = HttpStatusCode.NoContent
+            active = emptyList()
+            failed = emptyList()
+            tasks = emptyList()
+        }
+
+        suspend fun addWebhook(
+            vararg events: WebhookEvent,
+            url: String = SECRET_URL,
+        ) = webhooks.create(WebhookBody("Home", url, events.toSet()))
+
+        suspend fun find(id: String): WebhookInfo = webhooks.findAll().single { it.id == id }
+
+        suspend fun send(
+            event: WebhookEvent,
+            id: String = "message",
+        ) = webhooks.send(event) { WebhookMessage(event.id, id = id) }
+
+        test("only those who want an event get it, signed with their secret") {
+            val (secret, webhook) = addWebhook(WebhookEvent.TITLES_ADDED).let { it.secret to it.webhook }
+            addWebhook(WebhookEvent.JOB_FAILED, url = "http://other.test/")
+
+            send(WebhookEvent.TITLES_ADDED)
+
+            eventually(5.seconds) { find(webhook.id).lastResult.shouldNotBeNull().event shouldBe WebhookEvent.TITLES_ADDED }
+            find(webhook.id).lastResult?.problem.shouldBeNull()
+            val request = received.single()
+            request.url shouldBe SECRET_URL
+            request.signature shouldBe "sha256=${sign(secret, request.time.shouldNotBeNull(), request.body)}"
+            request.message.text("event") shouldBe "titles.added"
+            request.message.text("version") shouldBe "1"
+        }
+
+        test("receivers can check the signature with any library") {
+            sign("secret", "1767225600", "{}".encodeToByteArray()) shouldBe
+                "fa7eaa06bf97d7815f3f456e97cde70c9e50cb005f01660c8d10b10c21964887"
+        }
+
+        test("nothing is created when nobody wants the event") {
+            addWebhook(WebhookEvent.JOB_FAILED)
+            var isCreated = false
+            webhooks.send(WebhookEvent.TITLES_ADDED) {
+                isCreated = true
+                WebhookMessage(WebhookEvent.TITLES_ADDED.id)
+            }
+            isCreated.shouldBeFalse()
+        }
+
+        test("redirects are not followed, and an event is only tried a few times") {
+            status = HttpStatusCode.Found
+            val id = addWebhook(WebhookEvent.JOB_FAILED).webhook.id
+
+            send(WebhookEvent.JOB_FAILED)
+
+            eventually(5.seconds) { dao.find(id)?.failures shouldBe 1 }
+            received.map { it.url } shouldBe List(3) { SECRET_URL }
+            // The receiver can tell that it is the same one.
+            received.map { it.message.text("id") }.distinct() shouldHaveSize 1
+            val problem = find(id).lastResult?.problem.shouldNotBeNull()
+            listOf("private", "the answer", "elsewhere").forEach { problem shouldNotContain it }
+        }
+
+        test("events arrive in their order") {
+            addWebhook(WebhookEvent.PLAYBACK_PAUSED, WebhookEvent.PLAYBACK_RESUMED)
+            val ids = List(20) { "$it" }
+            ids.forEach { send(if (it.toInt() % 2 == 0) WebhookEvent.PLAYBACK_PAUSED else WebhookEvent.PLAYBACK_RESUMED, it) }
+            eventually(10.seconds) { received shouldHaveSize ids.size }
+            received.map { it.message.text("id") } shouldBe ids
+        }
+
+        test("a webhook is turned off after too many failures, until somebody turns it on") {
+            val id = addWebhook(WebhookEvent.JOB_FAILED).webhook.id
+            status = HttpStatusCode.InternalServerError
+            repeat(WEBHOOK_FAILURE_LIMIT + 2) { send(WebhookEvent.JOB_FAILED) }
+
+            eventually(10.seconds) { find(id).hasGivenUp.shouldBeTrue() }
+            find(id).isEnabled.shouldBeFalse()
+            webhooks.isWanted(WebhookEvent.JOB_FAILED).shouldBeFalse()
+
+            // A test shows whether it works again, but doesn't change that.
+            webhooks.test(id)?.problem shouldBe "The answer was 500."
+            status = HttpStatusCode.OK
+            webhooks
+                .test(id)
+                .shouldNotBeNull()
+                .problem
+                .shouldBeNull()
+            find(id).isEnabled.shouldBeFalse()
+            find(id).lastResult?.event.shouldBeNull()
+
+            webhooks.update(id, WebhookBody("Home", SECRET_URL, setOf(WebhookEvent.JOB_FAILED))).shouldBeTrue()
+            find(id).hasGivenUp.shouldBeFalse()
+            dao.find(id)?.failures shouldBe 0
+        }
+
+        test("a success forgets the failures before") {
+            val id = addWebhook(WebhookEvent.JOB_FAILED).webhook.id
+            status = HttpStatusCode.InternalServerError
+            send(WebhookEvent.JOB_FAILED)
+            eventually(5.seconds) { dao.find(id)?.failures shouldBe 1 }
+            status = HttpStatusCode.OK
+            send(WebhookEvent.JOB_FAILED)
+            eventually(5.seconds) { dao.find(id)?.failures shouldBe 0 }
+        }
+
+        test("unknown webhooks are not changed or tested") {
+            webhooks.test("unknown").shouldBeNull()
+            webhooks.delete("unknown").shouldBeFalse()
+            webhooks.update("unknown", WebhookBody("Home", SECRET_URL, setOf(WebhookEvent.JOB_FAILED))).shouldBeFalse()
+        }
+
+        fun createEvents(): WebhookEvents {
+            val jobDao = object : JobDao by SqliteJobDao(db) {
+                override suspend fun activeOperations() = active
+
+                override suspend fun listOperations(
+                    libraryId: LibraryId?,
+                    directoryId: DirectoryId?,
+                    kind: OperationKind?,
+                    status: ScanState?,
+                    limit: Int,
+                    beforeJobId: JobId?,
+                ) = failed
+            }
+            val serverTasks = mockk<ServerTasks>()
+            coEvery { serverTasks.get() } answers { tasks }
+            return WebhookEvents(
+                webhooks = webhooks,
+                streamService = mockk(),
+                sessionStorage = SqlSessionStorage(SessionsDao(db), scope),
+                userDao = UserDao(db),
+                titlesDao = NamedTitlesDao(db),
+                jobDao = jobDao,
+                serverTasks = serverTasks,
+            )
+        }
+
+        fun operation(
+            id: Long,
+            kind: OperationKind = OperationKind.SCAN,
+        ) = OperationSummaryRow(
+            rootJobId = JobId(id),
+            kind = kind,
+            trigger = JobTrigger.AUTO,
+            libraryId = LibraryId("library"),
+            libraryName = "Movies",
+            directoryId = null,
+            targetPath = "/movies/$id",
+            state = ScanState.Failed,
+            startedAt = 0,
+            completedAt = 1,
+            totalDescendants = 0,
+            pendingCount = 0,
+            runningCount = 0,
+            doneCount = 0,
+            failedCount = 1,
+            cancelledCount = 0,
+            perStageProgress = emptyMap(),
+            dominantStage = null,
+            itemsAdded = 0,
+            itemsFailed = 0,
+            itemsSkipped = 0,
+            lastError = "Disk is gone",
+        )
+
+        suspend fun addReadyFile(addFile: suspend () -> MediaLinkId) =
+            MediaLinkDao(db).setLifecycleState(addFile(), LifecycleState.READY).shouldBeTrue()
+
+        test("playback names the user and the title") {
+            addWebhook(WebhookEvent.PLAYBACK_STARTED)
+            val user = library.addUser("viewer")
+            library.addShow("show", mapOf(1 to 2))
+            val now = Clock.System.now()
+            val state = PlaybackState(
+                id = PlaybackStateId("state"),
+                mediaLinkId = MediaLinkId("file"),
+                metadataId = MetadataId("show-s1e2"),
+                userId = user,
+                position = 90.seconds,
+                runtime = 40.minutes,
+                createdAt = now,
+                updatedAt = now,
+            )
+
+            createEvents().sendPlayback(PlaybackActivity(PlaybackChange.STARTED, PlaybackSessionId("session"), state))
+            createEvents().sendPlayback(PlaybackActivity(PlaybackChange.STOPPED, PlaybackSessionId("session"), state))
+
+            eventually(5.seconds) { received shouldHaveSize 1 }
+            val message = received.single().message
+            message.text("event") shouldBe "playback.started"
+            message["user"]?.jsonObject?.text("id") shouldBe "viewer"
+            message["playback"]?.jsonObject?.text("positionSeconds") shouldBe "90"
+            val title = message["title"]?.jsonObject.shouldNotBeNull()
+            listOf("type", "name", "show", "season", "episode").map(title::text) shouldBe
+                listOf("TV_EPISODE", "show-s1e2", "show", "1", "2")
+        }
+
+        test("titles of a scan are sent together when it has ended") {
+            addWebhook(WebhookEvent.TITLES_ADDED)
+            val events = createEvents()
+            val start = Clock.System.now() - 1.minutes
+            val now = Clock.System.now() + 30.seconds
+            listOf("first", "second").forEach { id ->
+                val movie = library.addMovie(id, hasFile = false)
+                addReadyFile { library.addFile(movie) }
+            }
+
+            active = listOf(operation(1))
+            events.sendAddedTitles(start, now) shouldBe start
+            active = emptyList()
+            val sentUntil = events.sendAddedTitles(start, now)
+            sentUntil shouldBe now - 10.seconds
+
+            eventually(5.seconds) { received shouldHaveSize 1 }
+            val message = received.single().message
+            message.text("count") shouldBe "2"
+            message["titles"]?.jsonArray?.map { it.jsonObject.text("name") } shouldBe listOf("first", "second")
+
+            events.sendAddedTitles(sentUntil, now + 1.minutes) shouldBe now + 50.seconds
+            received shouldHaveSize 1
+        }
+
+        test("a long scan doesn't hold titles back forever") {
+            addWebhook(WebhookEvent.TITLES_ADDED)
+            active = listOf(operation(1))
+            val now = Clock.System.now()
+            createEvents().sendAddedTitles(now - 20.minutes, now) shouldBe now - 10.seconds
+        }
+
+        test("failures from before and repeated ones are not sent") {
+            addWebhook(WebhookEvent.JOB_FAILED)
+            val events = createEvents()
+            val task = ServerTask("backup", "Back up the database", "", isRunning = false, canStart = true, problem = "Disk is full")
+            failed = listOf(operation(1))
+            events.sendFailedJobs()
+            events.sendFailedJobs()
+
+            failed = listOf(operation(2), operation(1))
+            tasks = listOf(task)
+            events.sendFailedJobs()
+            events.sendFailedJobs()
+
+            eventually(5.seconds) { received shouldHaveSize 1 }
+            val jobs = received
+                .single()
+                .message["jobs"]
+                ?.jsonArray
+                .shouldNotBeNull()
+                .map { it.jsonObject }
+            jobs.map { it.text("kind") } shouldContainExactly listOf("TASK", "SCAN")
+            jobs.map { it.text("problem") } shouldContainExactly listOf("Disk is full", "Disk is gone")
+
+            // It worked in between.
+            tasks = emptyList()
+            events.sendFailedJobs()
+            tasks = listOf(task)
+            events.sendFailedJobs()
+            eventually(5.seconds) { received shouldHaveSize 2 }
+        }
+    })

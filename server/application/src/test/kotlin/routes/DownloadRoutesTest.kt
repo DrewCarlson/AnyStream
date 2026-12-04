@@ -58,6 +58,7 @@ import anystream.service.stream.StreamService
 import anystream.service.stream.StreamServiceQueries
 import anystream.service.stream.TranscodeSessionManager
 import anystream.service.stream.subtitle.SubtitleExtractor
+import anystream.util.DEVICE_ONLY
 import anystream.util.SqlSessionStorage
 import anystream.util.headerOrQuery
 import io.kotest.core.spec.style.FunSpec
@@ -240,7 +241,7 @@ class DownloadRoutesTest :
                 install(ConditionalHeaders)
                 install(PartialContent)
                 install(Authentication) {
-                    session<UserSession> {
+                    session<UserSession>(DEVICE_ONLY) {
                         challenge { call.respond(HttpStatusCode.Unauthorized) }
                         validate { it }
                     }

@@ -20,6 +20,7 @@ package anystream.presentation.account
 import anystream.models.PASSWORD_LENGTH_MAX
 import anystream.models.PASSWORD_LENGTH_MIN
 import anystream.models.UpdateUserError
+import anystream.models.api.ApiKeyInfo
 import anystream.models.api.UserDevice
 import anystream.presentation.core.ScreenModel
 import kotlin.time.Duration
@@ -36,12 +37,16 @@ data class AccountScreenModel(
     val hasFailedToSignOut: Boolean = false,
     /** Managed profiles never have one. */
     val hasPassword: Boolean = true,
+    /** Null until they are loaded, and with older servers. */
+    val apiKeys: List<ApiKeyInfo>? = null,
+    val hasFailedToRevoke: Boolean = false,
     val isChangingPassword: Boolean = false,
     /** Another object for each attempt. */
     val passwordResult: PasswordResult? = null,
     val onRetry: () -> Unit = {},
     val onSignOutDevice: (UserDevice) -> Unit = {},
     val onSignOutOthers: () -> Unit = {},
+    val onRevokeApiKey: (ApiKeyInfo) -> Unit = {},
     val onChangePassword: (currentPassword: String, newPassword: String) -> Unit = { _, _ -> },
 ) : ScreenModel
 
@@ -71,24 +76,38 @@ val UserDevice.title: String
 /** Who uses it and with which app, and when it was used, like "Lea · Android · 3 hours ago". */
 fun UserDevice.details(now: Instant): String {
     val lastSeenAt = lastSeenAt
-    val age = now - (lastSeenAt ?: signedInAt)
-    val time = when {
-        isCurrent -> "This device"
+    val time = if (isCurrent) "This device" else timeAgo(now - (lastSeenAt ?: signedInAt))
+    val used = if (isCurrent || lastSeenAt != null) time else "Signed in ${time.replaceFirstChar(Char::lowercase)}"
+    return listOfNotNull(profileName, client.takeIf { name != null }, used).joinToString(" · ")
+}
 
+/** What it may do and when it was used, like "Read only · Used 3 hours ago · Expires in 2 days". */
+fun ApiKeyInfo.details(now: Instant): String {
+    val used = lastUsedAt?.let { "Used ${timeAgo(now - it).replaceFirstChar(Char::lowercase)}" } ?: "Never used"
+    val expiry = expiresAt?.let {
+        val left = it - now
+        when {
+            left <= Duration.ZERO -> "Expired"
+            left < 1.days -> "Expires within a day"
+            else -> "Expires in ${count(left.inWholeDays, "day")}"
+        }
+    }
+    return listOfNotNull("Read only".takeIf { isReadOnly }, used, expiry).joinToString(" · ")
+}
+
+private fun timeAgo(age: Duration): String =
+    when {
         // The server only remembers the time every few minutes.
         age < 10.minutes -> "Just now"
 
         age < 1.hours -> "${age.inWholeMinutes} minutes ago"
 
-        age < 1.days -> ago(age.inWholeHours, "hour")
+        age < 1.days -> "${count(age.inWholeHours, "hour")} ago"
 
-        else -> ago(age.inWholeDays, "day")
+        else -> "${count(age.inWholeDays, "day")} ago"
     }
-    val used = if (isCurrent || lastSeenAt != null) time else "Signed in ${time.replaceFirstChar(Char::lowercase)}"
-    return listOfNotNull(profileName, client.takeIf { name != null }, used).joinToString(" · ")
-}
 
-private fun ago(
+private fun count(
     count: Long,
     unit: String,
-) = "$count $unit${if (count == 1L) "" else "s"} ago"
+) = "$count $unit${if (count == 1L) "" else "s"}"

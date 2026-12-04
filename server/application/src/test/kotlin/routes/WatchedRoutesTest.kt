@@ -59,6 +59,7 @@ import anystream.service.DiscoveryService
 import anystream.service.search.SearchService
 import anystream.service.stream.StreamService
 import anystream.service.stream.WatchedStateService
+import anystream.util.CHANGES
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -119,10 +120,12 @@ class WatchedRoutesTest :
                 application {
                     install(ContentNegotiation) { json(json) }
                     install(Authentication) {
-                        bearer {
-                            authenticate {
-                                val permissions = if (it.token == "guest") emptySet() else setOf(Permission.ViewCollection)
-                                UserSession(UserId(it.token), permissions)
+                        listOf(null, CHANGES).forEach { name ->
+                            bearer(name) {
+                                authenticate {
+                                    val permissions = if (it.token == "guest") emptySet() else setOf(Permission.ViewCollection)
+                                    UserSession(UserId(it.token), permissions)
+                                }
                             }
                         }
                     }

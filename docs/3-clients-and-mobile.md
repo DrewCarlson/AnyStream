@@ -51,6 +51,7 @@ Open **Settings > Account & users** in the web client, or **Profile > Account** 
 - See the devices you are signed in with, and when they were used. An open app or browser tab counts as used.
   Sign out a lost device, or all others at once. It stops playing and has to sign in again.
 - Change your password, which signs out all other devices.
+- Create [API keys](8-api-and-webhooks.md#api-keys) for other programs in the web client, and revoke them everywhere.
 
 Devices that signed in before the server remembered them get their name the next time they are used.
 
@@ -72,6 +73,7 @@ The user who signs in with a password manages the profiles, up to ten, in the we
 users**:
 
 - Give each a name and a color, and choose what it can see. A profile never sees more than you do yourself.
+  With an age limit, music is hidden unless you turn on **Show titles without a known rating**, because it has no ratings.
 - Set a PIN of 4 to 8 digits for a profile or for yourself. Others need it to switch to that person. After ten wrong
   PINs they have to wait. You can always change or remove a PIN, so nobody is locked out.
 - Delete a profile with everything it has watched.

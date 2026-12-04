@@ -479,6 +479,7 @@ class StreamServiceTest :
             val session = service.start(PlaybackRequest(tracks = TrackChoice(audioTrack = 0)))
             session.state.position shouldBe Duration.ZERO
             session.state.metadataId shouldBe currentTitle
+            service.findTitleSessions().shouldBeEmpty()
             queries.titleTracks shouldBe TitleTracks()
             service.updatePosition(session, 40.minutes)
             session.state.position shouldBe 40.minutes
@@ -494,6 +495,7 @@ class StreamServiceTest :
             extra = null
             queries.latestPosition = null
             val movie = service.start()
+            service.findTitleSessions() shouldBe listOf(movie)
             extra = "OTHER"
             service.updatePosition(movie, 95.minutes)
             service.closeSession(movie)
@@ -702,6 +704,7 @@ class StreamServiceTest :
                 mediaLookups.keys.shouldBeEmpty()
             }
             service.findSessions(userId).shouldBeEmpty()
+            service.findTitleSessions().shouldBeEmpty()
             service.start().state.position shouldBe Duration.ZERO
             service.start(PlaybackRequest(replaces = session.token)).state.position shouldBe 30.minutes
 
@@ -939,7 +942,9 @@ class StreamServiceTest :
             session.qualities.current shouldBe VideoQuality(720, 4_000_000)
             session.shownLimits shouldBe PlaybackLimits(4_000_000)
             // The best size, so all others need less.
-            val plan = encoder.runs.single().job.plan
+            val plan = encoder.runs
+                .single()
+                .job.plan
             plan.encodeLimit?.height shouldBe 720
             (plan.bandwidth <= 4_000_000) shouldBe true
             service.stopAll()

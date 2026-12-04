@@ -30,7 +30,11 @@ import dev.zacsweers.metro.SingleIn
 import io.ktor.server.sessions.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -50,6 +54,13 @@ private class SeenUpdate(
     val hasDevice: Boolean,
 )
 
+/** What [userId] signed in with, null for what it didn't tell. */
+data class SignIn(
+    val userId: UserId,
+    val deviceName: String?,
+    val client: String?,
+)
+
 /** Sessions are created by [create] and never change, so the writes of Ktor are ignored. */
 @SingleIn(ServerScope::class)
 @Inject
@@ -63,6 +74,12 @@ class SqlSessionStorage(
     private val endings = MutableStateFlow(0)
 
     private val updates = ConcurrentHashMap<SessionId, SeenUpdate>()
+
+    // Nobody has to wait when it isn't read.
+    private val _newDevices = MutableSharedFlow<SignIn>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Logins of users with a device that had no other session of them. */
+    val newDevices: SharedFlow<SignIn> = _newDevices.asSharedFlow()
 
     object Serializer : SessionSerializer<UserSession> {
         override fun serialize(session: UserSession): String {
@@ -80,7 +97,12 @@ class SqlSessionStorage(
         device: ClientDevice?,
     ): SessionId? {
         val session = createSession(login, device)
-        return session.id.takeIf { sessionsDao.insert(session, login.user.loginVersion ?: 0) }
+        // Read before, as the session that the device had is deleted after the login.
+        val isKnown =
+            sessionsDao.fetchSessions(session.userId).any { it.deviceName == session.deviceName && it.client == session.client }
+        if (!sessionsDao.insert(session, login.user.loginVersion ?: 0)) return null
+        if (!isKnown) _newDevices.tryEmit(SignIn(session.userId, session.deviceName, session.client))
+        return session.id
     }
 
     /** Like [create], and ends the session [previous] in the same moment. Also returns null when that has ended before. */

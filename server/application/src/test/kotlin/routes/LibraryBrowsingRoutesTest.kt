@@ -59,6 +59,7 @@ import anystream.models.api.MoviesResponse
 import anystream.models.api.PersonResponse
 import anystream.models.api.RemoveMissingFilesResponse
 import anystream.models.api.TvShowsResponse
+import anystream.util.CHANGES
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
@@ -138,14 +139,16 @@ class LibraryBrowsingRoutesTest :
                 application {
                     install(ContentNegotiation) { json(json) }
                     install(Authentication) {
-                        bearer {
-                            authenticate {
-                                val permissions = when (it.token) {
-                                    "stranger" -> emptySet()
-                                    "manager" -> setOf(Permission.ViewCollection, Permission.ManageCollection)
-                                    else -> setOf(Permission.ViewCollection)
+                        listOf(null, CHANGES).forEach { name ->
+                            bearer(name) {
+                                authenticate {
+                                    val permissions = when (it.token) {
+                                        "stranger" -> emptySet()
+                                        "manager" -> setOf(Permission.ViewCollection, Permission.ManageCollection)
+                                        else -> setOf(Permission.ViewCollection)
+                                    }
+                                    UserSession(UserId(it.token), permissions)
                                 }
-                                UserSession(UserId(it.token), permissions)
                             }
                         }
                     }

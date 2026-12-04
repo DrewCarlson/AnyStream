@@ -20,6 +20,9 @@ package anystream.models
 val PlaybackState.completedPercent: Float
     get() = (position / runtime).coerceIn(0.0, 1.0).toFloat()
 
+/** Next to the position in what players send about themselves. */
+const val IS_PAUSED = "isPaused"
+
 /** Of the runtime, when it isn't known where the credits start. */
 const val COMPLETE_PERCENT = 0.9f
 

@@ -29,11 +29,10 @@ import anystream.service.discovery.ServerAnnouncer
 import anystream.service.stats.TrafficMeter
 import anystream.util.SqlSessionStorage
 import anystream.util.WebsocketAuthorization
-import anystream.util.clientDevice
 import anystream.util.headerOrQuery
+import anystream.util.users
 import dev.zacsweers.metro.createGraphFactory
 import io.ktor.http.*
-import io.ktor.http.HttpStatusCode.Companion.Unauthorized
 import io.ktor.serialization.kotlinx.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*
@@ -48,7 +47,6 @@ import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.plugins.cors.routing.*
 import io.ktor.server.plugins.defaultheaders.*
 import io.ktor.server.plugins.partialcontent.*
-import io.ktor.server.response.*
 import io.ktor.server.sessions.*
 import io.ktor.server.websocket.*
 import kotlinx.coroutines.CoroutineScope
@@ -165,6 +163,7 @@ fun Application.module(serverGraph: ServerGraph) {
         serverGraph.workerSupervisor.start()
         serverGraph.fileSystemWatcher.start()
         launch(Dispatchers.IO) { serverGraph.serverTasks.run() }
+        launch(Dispatchers.IO) { serverGraph.webhookEvents.run() }
     }
     // The first player would have to wait for the result otherwise.
     applicationScope.launch { serverGraph.encoderDetector.findEncoders() }
@@ -233,13 +232,7 @@ fun Application.module(serverGraph: ServerGraph) {
 
     val sessionStorage = serverGraph.sessionStorage
     install(Authentication) {
-        session<UserSession> {
-            challenge { call.respond(Unauthorized) }
-            validate { session ->
-                sessionId<UserSession>()?.let { sessionStorage.markSeen(SessionId(it), clientDevice()) }
-                session
-            }
-        }
+        users(serverGraph.apiKeys, sessionStorage)
         if (config.oidc.enable && config.oidc.provider != null) {
             oauth(config.oidc.provider.name) {
                 client = serverGraph.http

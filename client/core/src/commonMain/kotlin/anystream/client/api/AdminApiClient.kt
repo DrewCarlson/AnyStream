@@ -18,6 +18,7 @@
 package anystream.client.api
 
 import anystream.models.api.BackupsResponse
+import anystream.models.api.CreateWebhookResponse
 import anystream.models.api.DatabaseBackup
 import anystream.models.api.HealthCheck
 import anystream.models.api.Notification
@@ -26,11 +27,18 @@ import anystream.models.api.PlaybackStats
 import anystream.models.api.ServerLogEntry
 import anystream.models.api.ServerStats
 import anystream.models.api.ServerTask
+import anystream.models.api.WebhookBody
+import anystream.models.api.WebhookInfo
+import anystream.models.api.WebhookResult
 import io.ktor.client.call.body
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -40,6 +48,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 private const val BACKUPS = "/api/admin/backups"
+private const val WEBHOOKS = "/api/admin/webhooks"
 
 class AdminApiClient(
     private val core: AnyStreamApiCore,
@@ -99,6 +108,29 @@ class AdminApiClient(
 
     /** Downloads need the session as a header. */
     fun backupPath(name: String): String = "$BACKUPS/${name.encodeURLPathPart()}"
+
+    suspend fun getWebhooks(): List<WebhookInfo> = core.http.get(WEBHOOKS).bodyOrThrow()
+
+    suspend fun createWebhook(webhook: WebhookBody): CreateWebhookResponse =
+        core.http
+            .post(WEBHOOKS) {
+                contentType(ContentType.Application.Json)
+                setBody(webhook)
+            }.bodyOrThrow()
+
+    suspend fun updateWebhook(
+        id: String,
+        webhook: WebhookBody,
+    ) = core.http
+        .put("$WEBHOOKS/$id") {
+            contentType(ContentType.Application.Json)
+            setBody(webhook)
+        }.orThrow()
+
+    suspend fun deleteWebhook(id: String) = core.http.delete("$WEBHOOKS/$id").orThrow()
+
+    /** Sends a message at once, which can take some seconds. */
+    suspend fun testWebhook(id: String): WebhookResult = core.http.post("$WEBHOOKS/$id/test").bodyOrThrow()
 
     /** Server log lines as a stream of [Notification.ServerLog] payloads. */
     val logs: Flow<Notification.ServerLog>

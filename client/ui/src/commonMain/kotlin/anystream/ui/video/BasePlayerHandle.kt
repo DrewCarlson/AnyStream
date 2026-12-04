@@ -394,6 +394,7 @@ abstract class BasePlayerHandle(
                 fail(PLAYBACK_FAILED)
                 return@launch
             }
+            launch { canAdvanceFlow.collect { newSession.updatePaused(!it) } }
             progressFlow.collect(newSession::updatePosition)
         }
     }

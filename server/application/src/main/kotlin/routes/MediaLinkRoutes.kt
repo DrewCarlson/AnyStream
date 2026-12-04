@@ -33,6 +33,7 @@ import anystream.models.Permission
 import anystream.models.RemoteId
 import anystream.models.api.*
 import anystream.models.filename
+import anystream.util.authenticateChange
 import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -42,10 +43,10 @@ import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.server.auth.authenticate
+import io.ktor.server.auth.principal
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import io.ktor.server.sessions.*
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -88,7 +89,7 @@ class MediaLinkRoutes(
                     route("/{mediaLinkId}") {
                         post("/generate-preview") { generatePreview() }
                         // For older clients.
-                        get("/generate-preview") { generatePreview() }
+                        authenticateChange { get("/generate-preview") { generatePreview() } }
 
                         route("/matches") {
                             put { putMediaLinkMatch() }
@@ -155,7 +156,7 @@ class MediaLinkRoutes(
     suspend fun RoutingContext.getMediaLink() {
         val includeMetadata = call.parameters["includeMetadata"]?.toBoolean() == true
         val mediaLink = mediaLink() ?: return call.respond(NotFound)
-        val session = call.sessions.get<UserSession>()!!
+        val session = checkNotNull(call.principal<UserSession>())
         val metadataId = mediaLink.metadataId
         val metadata = if (includeMetadata && metadataId != null) {
             queries.findMediaById(

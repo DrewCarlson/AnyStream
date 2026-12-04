@@ -104,6 +104,9 @@ internal class FakeServer {
     val requests = mutableListOf<String>()
     var refused = emptySet<String>()
 
+    /** What changes answer by method and path, like [requests]. */
+    val answers = mutableMapOf<String, String>()
+
     /** The bodies of all changes. */
     val changes = mutableListOf<String>()
     var beforeChange: suspend () -> Unit = {}
@@ -140,6 +143,7 @@ internal class FakeServer {
             MockEngine { request ->
                 val path = request.url.encodedPath
                 requests += "${request.method.value} $path"
+                val answer = answers[requests.last()] ?: results[path].orEmpty()
                 val onPlayback = onPlayback
                 if (onPlayback != null && path.startsWith("/api/ws/stream/")) return@MockEngine connect(onPlayback)
                 val onDevices = onDevices
@@ -148,7 +152,7 @@ internal class FakeServer {
                     changes += request.body.toByteArray().decodeToString()
                     beforeChange()
                 }
-                val body = if (request.method == HttpMethod.Get) bodies[path] else results[path].orEmpty().takeIf { path !in refused }
+                val body = if (request.method == HttpMethod.Get) bodies[path] else answer.takeIf { path !in refused }
                 respond(
                     content = body.orEmpty(),
                     status = if (body == null) HttpStatusCode.InternalServerError else HttpStatusCode.OK,

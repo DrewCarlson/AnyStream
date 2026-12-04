@@ -47,7 +47,9 @@ import anystream.service.stream.markers.MarkerDetector
 import anystream.service.stream.preview.PreviewGenerator
 import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.service.tasks.ServerTasks
+import anystream.service.user.ApiKeys
 import anystream.service.user.OidcProviderService
+import anystream.service.webhook.WebhookEvents
 import anystream.util.SqlSessionStorage
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import dev.zacsweers.metro.DependencyGraph
@@ -86,6 +88,8 @@ interface ServerGraph {
     val previewScheduler: PreviewScheduler
     val markerScheduler: MarkerScheduler
     val sessionStorage: SqlSessionStorage
+    val apiKeys: ApiKeys
+    val webhookEvents: WebhookEvents
     val routingControllers: RoutingControllers
     val oidcProviderService: OidcProviderService
     val trafficMeter: ServerTrafficMeter

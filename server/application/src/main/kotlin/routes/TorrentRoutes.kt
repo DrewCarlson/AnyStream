@@ -23,6 +23,7 @@ import anystream.di.ServerScope
 import anystream.json
 import anystream.models.Permission
 import anystream.torrent.search.TorrentDescription2
+import anystream.util.authenticateChange
 import anystream.util.withUserSession
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -79,9 +80,9 @@ class TorrentRoutes(
                         route("/{hash}") {
                             get("/files") { getTorrentFiles() }
 
-                            get("/pause") { getPauseTorrent() }
+                            authenticateChange { get("/pause") { getPauseTorrent() } }
 
-                            get("/resume") { getResumeTorrent() }
+                            authenticateChange { get("/resume") { getResumeTorrent() } }
 
                             delete { deleteTorrent() }
                         }

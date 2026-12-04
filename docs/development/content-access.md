@@ -43,6 +43,9 @@ albums is. See `MusicDao`.
   well. Its name ends with the port, because all servers on a host share their cookies. Without a session,
   `findCommonAccess` only allows what no limited user is barred from. Household profiles don't count there, because every
   user can limit their own. Apps that are old enough to need it don't know profiles.
+- API keys see what their user can see, as `authenticate` accepts both. Use `authenticate(DEVICE_ONLY)` for routes that
+  give or change access, and `authenticateChange` for a `GET` that changes something, which read only keys must not do.
+- Webhooks get the names of all titles, also of hidden ones. Only those who may configure the server can add them.
 - `metadata.min_age` is derived from the rating and its country by `findMinimumAge`. All ages are updated at startup, so
   changing the table there is enough.
 

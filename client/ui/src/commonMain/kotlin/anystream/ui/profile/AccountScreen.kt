@@ -54,7 +54,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.account.details
 import anystream.presentation.account.title
@@ -88,6 +87,10 @@ internal fun AccountScreen(
         ) {
             SettingsHeading("Signed in devices")
             DeviceList(model)
+            if (!model.apiKeys.isNullOrEmpty() || model.hasFailedToRevoke) {
+                SettingsHeading("API keys", Modifier.padding(top = 16.dp))
+                ApiKeyList(model)
+            }
             if (model.hasPassword) {
                 SettingsHeading("Change password", Modifier.padding(top = 16.dp))
                 PasswordForm(model)
@@ -101,7 +104,13 @@ private fun ColumnScope.DeviceList(model: AccountScreenModel) {
     val devices = model.devices
     if (devices == null && !model.hasFailedToLoad) Message("Loading…")
     devices.orEmpty().forEachIndexed { index, device ->
-        DeviceRow(device, onSignOut = { model.onSignOutDevice(device) }, isFirst = index == 0)
+        AccessRow(
+            title = device.title,
+            details = device.details(Clock.System.now()),
+            action = "Sign out",
+            onRemove = if (device.isCurrent) null else ({ model.onSignOutDevice(device) }),
+            isFirst = index == 0,
+        )
     }
     if (model.hasFailedToLoad) {
         Message("Couldn't load your devices.", isError = true)
@@ -118,11 +127,23 @@ private fun ColumnScope.DeviceList(model: AccountScreenModel) {
     }
 }
 
+/** Keys are created in the browser, where they are easy to copy. */
 @Composable
-private fun DeviceRow(
-    device: UserDevice,
-    onSignOut: () -> Unit,
-    isFirst: Boolean,
+private fun ColumnScope.ApiKeyList(model: AccountScreenModel) {
+    model.apiKeys.orEmpty().forEach { key ->
+        AccessRow(key.name, key.details(Clock.System.now()), "Revoke", onRemove = { model.onRevokeApiKey(key) })
+    }
+    if (model.hasFailedToRevoke) Message("The key could not be revoked.", isError = true)
+}
+
+/** Something with access to the account, which the user can end unless [onRemove] is null. */
+@Composable
+private fun AccessRow(
+    title: String,
+    details: String,
+    action: String,
+    onRemove: (() -> Unit)?,
+    isFirst: Boolean = false,
 ) {
     Row(
         modifier = Modifier
@@ -132,18 +153,18 @@ private fun DeviceRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(modifier = Modifier.weight(1f).scrollsWithKeys(isFirst).semantics(mergeDescendants = true) {}) {
-            Text(device.title, style = MaterialTheme.typography.titleMedium)
+            Text(title, style = MaterialTheme.typography.titleMedium)
             Text(
-                text = device.details(Clock.System.now()),
+                text = details,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (!device.isCurrent) {
+        if (onRemove != null) {
             TextButton(
-                onClick = onSignOut,
-                modifier = Modifier.semantics { contentDescription = "Sign out ${device.title}" },
-            ) { Text("Sign out") }
+                onClick = onRemove,
+                modifier = Modifier.semantics { contentDescription = "$action $title" },
+            ) { Text(action) }
         }
     }
 }

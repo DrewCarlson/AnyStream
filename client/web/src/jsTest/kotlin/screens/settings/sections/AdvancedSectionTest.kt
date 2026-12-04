@@ -99,6 +99,7 @@ class AdvancedSectionTest {
                 ),
             )
             server.bodies[BACKUPS] = json.encodeToString(response)
+            server.bodies["/api/admin/webhooks"] = "[]"
             listOf("backups.interval" to "\"36h\"", "backups.kept" to "7").forEach { (key, value) ->
                 server.bodies["/api/settings/$key"] =
                     json.encodeToString(SettingView(key, value, "", "", "", "", "", "", null, 0))

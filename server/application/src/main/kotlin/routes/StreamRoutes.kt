@@ -60,8 +60,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.drewcarlson.ktor.permissions.withPermission
 import java.io.IOException
 import kotlin.time.Clock
@@ -403,8 +406,10 @@ class StreamRoutes(
 
         for (frame in incoming) {
             if (frame is Frame.Text) {
-                val position = json.decodeFromString<PlaybackState>(frame.readText()).position
-                streamService.updatePosition(session, position)
+                val message = json.parseToJsonElement(frame.readText()).jsonObject
+                streamService.updatePosition(session, json.decodeFromJsonElement<PlaybackState>(message).position)
+                // Older clients don't send it.
+                message[IS_PAUSED]?.jsonPrimitive?.booleanOrNull?.let { session.isPaused = it }
             }
         }
     }
