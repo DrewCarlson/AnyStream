@@ -21,6 +21,7 @@ import anystream.db.MarkerDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
+import anystream.db.PreparedVersionDao
 import anystream.db.SettingsDao
 import anystream.db.TitleTracks
 import anystream.db.TrackPreferencesDao
@@ -34,6 +35,7 @@ import anystream.db.util.awaitFirstOrNullInto
 import anystream.di.ServerScope
 import anystream.models.*
 import anystream.models.TrackPreferences
+import anystream.service.stream.prepared.PreparedVersionFiles
 import anystream.service.stream.subtitle.SubtitleStore
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -45,6 +47,7 @@ import org.jooq.DSLContext
 import org.jooq.exception.DataAccessException
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
 
@@ -67,6 +70,8 @@ class StreamServiceQueriesJooq(
     private val userAccessDao: UserAccessDao,
     private val userLimitsDao: UserLimitsDao,
     private val subtitleStore: SubtitleStore,
+    private val preparedVersionDao: PreparedVersionDao,
+    private val preparedVersionFiles: PreparedVersionFiles,
 ) : StreamServiceQueries {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -151,6 +156,11 @@ class StreamServiceQueriesJooq(
     ): List<MediaMarker> {
         return markerDao.findMarkers(mediaLinkId, fileVersion)
     }
+
+    override suspend fun fetchPreparedFiles(
+        mediaLinkId: MediaLinkId,
+        fileVersion: String,
+    ): Map<Path, VideoQuality> = preparedVersionDao.findReady(mediaLinkId, fileVersion).mapKeys { (id) -> preparedVersionFiles.find(id) }
 
     override suspend fun fetchTrackPreferences(userId: UserId): TrackPreferences {
         return trackPreferencesDao.find(userId)

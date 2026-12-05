@@ -157,6 +157,7 @@ private val AUDIO_TYPES = listOf(
     AudioType("alac", MimeTypes.AUDIO_ALAC),
 )
 
+private val FMP4_CODECS = setOf("hevc", "av1")
 private val HLS_AUDIO_CODECS = setOf("aac", "ac3", "eac3", "eac3_joc")
 
 /** What ExoPlayer can play right now, it depends on the connected display and audio device. */
@@ -199,7 +200,7 @@ internal fun createMedia3Capabilities(
             // The segments lose the metadata that Dolby Vision without a base layer needs.
             PlayableFormat(
                 containers = setOf("fmp4"),
-                video = video.filter { it.codec == "hevc" && it.dynamicRanges != DOLBY_VISION },
+                video = video.filter { it.codec in FMP4_CODECS && it.dynamicRanges != DOLBY_VISION },
                 audio = hlsAudio,
             ),
         ),

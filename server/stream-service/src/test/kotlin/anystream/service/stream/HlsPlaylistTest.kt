@@ -19,12 +19,14 @@ package anystream.service.stream
 
 import anystream.models.DynamicRange
 import anystream.models.SubtitleTrack
+import anystream.service.stream.encoding.VideoTarget
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import java.util.Locale
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.seconds
@@ -104,7 +106,24 @@ class HlsPlaylistTest :
             }
             master(plan(DynamicRange.HDR10, frameRate = null)).shouldBeNull()
             master(plan(DynamicRange.DOLBY_VISION)).shouldBeNull()
-            // Everything that is encoded is SDR.
+            // Everything that is encoded to H.264 is SDR.
             master(plan(DynamicRange.DOLBY_VISION, copyVideo = false)).shouldNotBeNull().any { "VIDEO-RANGE" in it } shouldBe false
+        }
+
+        test("efficient codecs are listed with their details and refer to the segments") {
+            fun encoded(
+                target: VideoTarget,
+                frameRate: Double? = 23.976,
+            ) = plan(DynamicRange.HDR10, frameRate, copyVideo = false).copy(videoTarget = target)
+
+            val hevc = master(encoded(VideoTarget.HEVC)).shouldNotBeNull()
+            hevc[2] shouldContain "RESOLUTION=3840x2160,CODECS=\"hvc1.1.6.L150.B0,mp4a.40.2\",SUBTITLES=\"subtitles\""
+            hevc[2] shouldNotContain "VIDEO-RANGE"
+            hevc.last() shouldBe "playlist.m3u8?token=token&size=0"
+
+            val hdr = master(encoded(VideoTarget.HEVC_HDR10)).shouldNotBeNull()
+            hdr[2] shouldContain "CODECS=\"hvc1.2.4.L150.B0,"
+            hdr[2] shouldContain ",VIDEO-RANGE=PQ,FRAME-RATE=23.976"
+            master(encoded(VideoTarget.HEVC_HDR10, frameRate = null)).shouldBeNull()
         }
     })

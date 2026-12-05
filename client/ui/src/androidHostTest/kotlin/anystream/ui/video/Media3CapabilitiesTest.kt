@@ -126,11 +126,11 @@ class Media3CapabilitiesTest {
     }
 
     @Test
-    fun `HLS uses ts for h264 and fmp4 for hevc`() {
+    fun `HLS uses ts for h264 and fmp4 for hevc and av1`() {
         val hls = detect { true }.hls
 
         assertEquals(listOf(setOf("ts"), setOf("fmp4")), hls.map { it.containers })
-        assertEquals(listOf(setOf("h264"), setOf("hevc")), hls.map { format -> format.video.map { it.codec }.toSet() })
+        assertEquals(listOf(setOf("h264"), setOf("hevc", "av1")), hls.map { format -> format.video.map { it.codec }.toSet() })
         hls.forEach { format ->
             assertEquals(listOf("aac", "ac3", "eac3", "eac3_joc"), format.audio.map { it.codec })
         }

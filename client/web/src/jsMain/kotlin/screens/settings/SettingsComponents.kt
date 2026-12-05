@@ -46,11 +46,11 @@ data class SettingsSectionDef(
 val SETTINGS_SECTIONS = listOf(
     SettingsSectionDef("server", "Server", "bi-hdd-network", setOf(Permission.ConfigureSystem)),
     SettingsSectionDef("library", "Libraries", "bi-folder", setOf(Permission.ManageCollection, Permission.ConfigureSystem)),
+    SettingsSectionDef("prepared", "Prepared versions", "bi-lightning-charge", setOf(Permission.ManageCollection)),
     SettingsSectionDef("profiles", "Account & users", "bi-person"),
     SettingsSectionDef("history", "History", "bi-clock-history"),
     SettingsSectionDef("downloads", "Downloads", "bi-cloud-arrow-down", setOf(Permission.ManageTorrents)),
     SettingsSectionDef("playback", "Playback", "bi-play-circle"),
-    SettingsSectionDef("network", "Network", "bi-wifi", setOf(Permission.ConfigureSystem)),
     SettingsSectionDef("import", "Import", "bi-box-arrow-in-down", setOf(Permission.Global)),
     SettingsSectionDef("advanced", "Advanced", "bi-shield-check", setOf(Permission.ConfigureSystem)),
 )

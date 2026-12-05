@@ -19,10 +19,12 @@ package anystream.service.stream
 
 import anystream.di.ServerScope
 import anystream.models.VideoLimit
+import anystream.service.stream.encoding.EfficientEncoder
 import anystream.service.stream.encoding.EncoderDetector
 import anystream.service.stream.encoding.SubtitleOverlay
 import anystream.service.stream.encoding.ToneMapper
 import anystream.service.stream.encoding.VideoEncoder
+import anystream.service.stream.encoding.VideoTarget
 import anystream.service.stream.encoding.createSubtitleOverlay
 import anystream.service.stream.encoding.defaultBitrate
 import anystream.service.stream.encoding.encodedSize
@@ -36,7 +38,6 @@ import com.github.kokorin.jaffree.process.Stopper
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import java.io.IOException
-import java.lang.ProcessBuilder.Redirect.DISCARD
 import java.nio.file.Path
 import java.util.Locale
 import java.util.concurrent.ExecutionException
@@ -125,12 +126,7 @@ class KillableFFmpeg(
             return signal(if (paused) "STOP" else "CONT")
         }
 
-        private fun signal(name: String): Boolean {
-            val process = process?.takeIf { it.isAlive } ?: return true
-            // Part of every shell, unlike the program with the same name.
-            val command = ProcessBuilder("sh", "-c", "kill -$name ${process.pid()}").redirectOutput(DISCARD).redirectError(DISCARD)
-            return runCatching { command.start().waitFor() == 0 }.getOrDefault(false) || !process.isAlive
-        }
+        private fun signal(name: String): Boolean = process?.signal(name) != false
     }
 
     override fun createStopper(): Stopper = stopper
@@ -146,6 +142,9 @@ class KillableFFmpeg(
 }
 
 fun interface SegmentEncoder {
+    /** What can be used for a [StreamPlan.videoTarget] other than H.264. */
+    val efficientEncoders: List<EfficientEncoder> get() = emptyList()
+
     /** Write segments to [SegmentJob.outputDir] until the end of the file. */
     suspend fun start(job: SegmentJob): SegmentProcess
 }
@@ -156,11 +155,26 @@ class FFmpegSegmentEncoder(
     private val ffmpeg: () -> KillableFFmpeg,
     private val encoderDetector: EncoderDetector,
 ) : SegmentEncoder {
+    override val efficientEncoders: List<EfficientEncoder> get() = encoderDetector.efficientEncoders
+
     override suspend fun start(job: SegmentJob): SegmentProcess {
         val encoder = when {
-            job.plan.copyVideo || job.plan.info.video == null -> null
-            job.allowHardware -> encoderDetector.findEncoders().first()
-            else -> VideoEncoder.SOFTWARE
+            job.plan.copyVideo || job.plan.info.video == null -> {
+                null
+            }
+
+            job.plan.usesEfficientCodec -> {
+                efficientEncoders.find { it.target == job.plan.videoTarget }?.encoder
+                    ?: throw IOException("Nothing can encode to ${job.plan.videoTarget}")
+            }
+
+            job.allowHardware -> {
+                encoderDetector.findEncoders().first()
+            }
+
+            else -> {
+                VideoEncoder.SOFTWARE
+            }
         }
         val instance = ffmpeg()
         val overlay = encoder?.let { createOverlay(job, it) }
@@ -243,7 +257,7 @@ class FFmpegSegmentEncoder(
             audio = job.plan.info.audio,
             subtitle = job.plan.subtitle ?: return null,
             videoFilters = createFilters(job, video),
-            encoderFilter = encoder.inputFilter,
+            encoderFilter = encoder.inputFilter(job.plan.videoTarget),
             limit = job.plan.encodeLimit,
             readFrom = job.readFrom(),
         )
@@ -264,10 +278,16 @@ class FFmpegSegmentEncoder(
     private fun createFilters(
         job: SegmentJob,
         video: MediaInfo.VideoTrack,
-    ): List<String> =
-        listOfNotNull(ToneMapper.createInputFilter(video.dynamicRange)) +
-            createVideoFilters(video, job.plan.encodeLimit) +
-            ToneMapper.createFilters(video.dynamicRange, job.outputDir)
+    ): List<String> {
+        val videoFilters = createVideoFilters(video, job.plan.encodeLimit)
+        return if (job.plan.videoTarget == VideoTarget.HEVC_HDR10) {
+            listOf(ToneMapper.KEEP_HDR10) + videoFilters
+        } else {
+            listOfNotNull(ToneMapper.createInputFilter(video.dynamicRange)) +
+                videoFilters +
+                ToneMapper.createFilters(video.dynamicRange, job.outputDir)
+        }
+    }
 
     private fun MediaInfo.seekOffset(): Duration {
         val seeksEarly = video?.hasBFrames == true && "mp4" !in formats
@@ -299,9 +319,9 @@ class FFmpegSegmentEncoder(
                     val size = overlay?.size ?: video.encodedSize(plan.encodeLimit)
                     val frameRate = listOfNotNull(video.frameRate, plan.encodeLimit?.frameRate?.toDouble()).minOrNull()
                     val bitrate = plan.maxBitrate ?: defaultBitrate(size.width, size.height, frameRate)
-                    encoder.arguments(bitrate).forEach { addArgument(it) }
+                    encoder.arguments(bitrate, plan.videoTarget).forEach { addArgument(it) }
                     if (overlay == null) {
-                        addArguments("-vf", (createFilters(job, video) + encoder.inputFilter).joinToString(","))
+                        addArguments("-vf", (createFilters(job, video) + encoder.inputFilter(plan.videoTarget)).joinToString(","))
                     }
                     // Files with a variable frame rate can be encoded at far more than their average.
                     plan.encodeLimit?.let { addArguments("-fpsmax", it.frameRate.toString()) }

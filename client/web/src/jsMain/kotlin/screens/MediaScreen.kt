@@ -149,6 +149,7 @@ private fun MediaDetailsPage(
     if (isEditingDetails) EditDetailsDialog(id, onChanged = { reloads++ }, onClose = { isEditingDetails = false })
     if (isEditingArtwork) ArtworkDialog(id, onClose = { isEditingArtwork = false })
     model.subtitleFinder?.let { SubtitleFinder(it, model.onSubtitleFinderClosed) }
+    model.preparedVersions?.let { PreparedVersionsDialog(it) }
     Div({ classes("as-media-page") }) {
         Div({
             classes("as-media-backdrop")

@@ -206,7 +206,7 @@ private fun BackupSettings(
 }
 
 /** Other values can be set with the API. */
-private fun withCurrent(
+internal fun withCurrent(
     options: List<Pair<String, String>>,
     current: String,
 ): List<Pair<String, String>> {

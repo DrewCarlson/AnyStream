@@ -41,6 +41,9 @@ private val QUALITIES = listOf(
     VideoQuality(360, 700_000),
 )
 
+/** What can be prepared, larger pictures take too long to convert and play as they are on what shows them. */
+val PREPARED_QUALITIES: List<VideoQuality> = QUALITIES.filter { it.height <= 1080 }
+
 /** H.264 needs more data than newer formats for the same picture. */
 private fun codecEfficiency(codec: String): Double {
     return when (codec) {
@@ -180,7 +183,7 @@ private val MediaInfo.usefulBitrate: Double
     get() = bitrate?.let { it * codecEfficiency(video?.codec.orEmpty()) } ?: Double.MAX_VALUE
 
 /** An unknown bitrate counts as the usual one for the size. */
-private fun MediaInfo.fits(quality: VideoQuality): Boolean {
+internal fun MediaInfo.fits(quality: VideoQuality): Boolean {
     if (video?.width == null || video.height == null) return true
     val bitrate = bitrate ?: defaultBitrate(video.width, video.height, video.frameRate).toLong()
     return quality.holds(video) && bitrate <= quality.bitrate * BITRATE_TOLERANCE

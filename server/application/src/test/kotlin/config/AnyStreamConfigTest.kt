@@ -158,6 +158,21 @@ class AnyStreamConfigTest {
     }
 
     @Test
+    fun `efficient codecs are only used when they are turned on`() {
+        assertFalse(AnyStreamConfig().transcoding.efficientCodecs)
+        listOf("true", "ON", "1").forEach {
+            fakeEnv["EFFICIENT_CODECS"] = it
+            assertTrue(AnyStreamConfig().transcoding.efficientCodecs)
+        }
+        val source =
+            """
+            transcoding:
+              efficient_codecs: false
+            """.trimIndent()
+        assertFalse(yaml.decodeFromString(AnyStreamConfig.serializer(), source).transcoding.efficientCodecs)
+    }
+
+    @Test
     fun `yaml transcoding section overrides HARDWARE_ENCODING env`() {
         fakeEnv["HARDWARE_ENCODING"] = "false"
         val source =

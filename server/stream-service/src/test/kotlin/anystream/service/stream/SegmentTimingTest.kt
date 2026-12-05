@@ -67,6 +67,7 @@ class FFmpegInstalled : Condition {
 internal fun createSegmentEncoder(encoder: VideoEncoder): FFmpegSegmentEncoder {
     val detector = mockk<EncoderDetector> {
         coEvery { findEncoders() } returns listOf(encoder)
+        every { efficientEncoders } returns emptyList()
         every { globalArguments(any()) } answers { firstArg<VideoEncoder>().globalArguments(Path.of("/dev/dri/renderD128")) }
     }
     return FFmpegSegmentEncoder({ KillableFFmpeg(FFMPEG_DIR!!.resolve("ffmpeg")) }, detector)

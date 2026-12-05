@@ -20,7 +20,6 @@ package anystream.service.stream
 import anystream.models.AudioFormat
 import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
-import anystream.models.DynamicRange
 import anystream.models.PlayableFormat
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
@@ -28,6 +27,8 @@ import anystream.models.VideoFormat
 import anystream.models.VideoLimit
 import anystream.models.VideoQuality
 import anystream.service.stream.encoding.AudioOutput
+import anystream.service.stream.encoding.EfficientEncoder
+import anystream.service.stream.encoding.VideoTarget
 import anystream.service.stream.encoding.chooseAudioOutput
 import anystream.service.stream.encoding.exceeds
 import anystream.service.stream.encoding.holds
@@ -47,9 +48,7 @@ private val COPYABLE_AUDIO = setOf("aac", "ac3", "eac3", "eac3_joc")
 private val CODECS_WITHOUT_LEVEL = setOf("vp8", "vp9")
 
 /** For clients that don't state any, larger H.264 is rarely playable. */
-private val DEFAULT_ENCODE_LIMIT = VideoLimit(3840, 2160, 60)
-
-private val FULL_HD = VideoQuality(1080, Int.MAX_VALUE)
+internal val DEFAULT_ENCODE_LIMIT = VideoLimit(3840, 2160, 60)
 
 /** The part of the bandwidth that audio may use to be copied. */
 private const val COPIED_AUDIO_SHARE = 0.1
@@ -68,6 +67,8 @@ internal data class PlaybackChoice(
     val audioOutput: AudioOutput,
     /** Why the file isn't played as it is. */
     val reasons: Set<PlaybackReason>,
+    /** What the video is encoded to unless it is copied. */
+    val videoTarget: VideoTarget = VideoTarget.H264,
 )
 
 /**
@@ -81,6 +82,7 @@ internal data class PlaybackChoice(
  * @param burnsSubtitle whether a subtitle is drawn into the video, which has to be encoded then.
  * @param audioMode changes the audio, which has to be encoded then.
  * @param streamsSubtitle whether a text subtitle has to be next to the video, which original files don't allow.
+ * @param encoders for better codecs than H.264, which is all that is used after something else failed.
  */
 internal fun choosePlayback(
     info: MediaInfo,
@@ -93,6 +95,7 @@ internal fun choosePlayback(
     burnsSubtitle: Boolean = false,
     audioMode: AudioMode? = null,
     streamsSubtitle: Boolean = false,
+    encoders: List<EfficientEncoder> = emptyList(),
 ): PlaybackChoice {
     val directMismatches = directMismatches(info, capabilities)
     val changesAudio = audioMode != null && info.audio != null
@@ -126,20 +129,21 @@ internal fun choosePlayback(
         )
     val fitsLimit = !isTooLarge || info.fitsWithoutOtherTracks(limit.bitrate, audioOutput)
     val copyVideo = info.video == null || (canCopy && videoMismatches.isEmpty() && info.video.fits(quality) && fitsLimit)
+    val encoding = info.video?.takeUnless { copyVideo }?.let { video ->
+        val usableEncoders = if (failedMethod == null) encoders else emptyList()
+        chooseEncoding(video, capabilities.hls, quality, limit, usableEncoders, burnsSubtitle)
+    }
+    val videoTarget = encoding?.target ?: VideoTarget.H264
     // Once the video is encoded, large audio would take its bandwidth.
     val audioLimit = quality?.bitrate ?: limit?.bitrate?.takeIf { isTooLarge || !copyVideo }
     val audioMismatches = info.audio
-        ?.let { hlsMismatches(it, capabilities.hls, info.video.takeIf { copyVideo }) }
+        ?.let { hlsMismatches(it, capabilities.hls, info.video.takeIf { copyVideo }, videoTarget) }
         .orEmpty() + setOfNotNull(PlaybackReason.AUDIO_MODE.takeIf { changesAudio })
     return PlaybackChoice(
         isDirect = false,
         copyVideo = copyVideo,
         copyAudio = info.audio == null || (canCopy && audioMismatches.isEmpty() && info.audio.fits(audioLimit, audioOutput)),
-        encodeLimit = info.video?.takeUnless { copyVideo }?.let { video ->
-            // Colors are converted by the processor, which is too slow for larger video on most servers.
-            val most = quality ?: FULL_HD.takeIf { video.dynamicRange != DynamicRange.SDR }
-            chooseEncodeLimit(video, capabilities.hls).within(most).within(limit)
-        },
+        encodeLimit = encoding?.limit,
         audioOutput = audioOutput,
         reasons = directMismatches.orEmpty() + videoMismatches + audioMismatches +
             setOfNotNull(
@@ -148,6 +152,7 @@ internal fun choosePlayback(
                 PlaybackReason.STREAMED_SUBTITLES.takeIf { streamsSubtitle },
                 failedMethod?.let { PlaybackReason.PLAYER_FAILED },
             ),
+        videoTarget = videoTarget,
     )
 }
 
@@ -200,14 +205,18 @@ private fun hlsMismatches(
     return if (container == "ts" && video.rotation != 0) mismatches + PlaybackReason.VIDEO_ROTATION else mismatches
 }
 
-/** @param copiedVideo has to match in the same format. */
+/**
+ * @param copiedVideo has to match in the same format.
+ * @param target what other video is encoded to.
+ */
 private fun hlsMismatches(
     audio: MediaInfo.AudioTrack,
     formats: List<PlayableFormat>,
     copiedVideo: MediaInfo.VideoTrack?,
+    target: VideoTarget,
 ): Set<PlaybackReason> {
     if (audio.codec !in COPYABLE_AUDIO) return setOf(PlaybackReason.AUDIO_CODEC)
-    val container = HLS_CONTAINERS[copiedVideo?.codec] ?: "ts"
+    val container = HLS_CONTAINERS[copiedVideo?.codec] ?: target.container
     return formats
         .filter { container in it.containers }
         .filter { copiedVideo == null || it.video.mismatches(copiedVideo, container).isEmpty() }
@@ -289,13 +298,16 @@ internal fun chooseEncodeLimit(
         .filter { it.codec == "h264" }
         .flatMap { it.limits.orEmpty() }
         .ifEmpty { listOf(DEFAULT_ENCODE_LIMIT) }
-        .maxWith(
-            compareBy(
-                { minOf(it.frameRate, DEFAULT_ENCODE_LIMIT.frameRate, video.frameRate?.roundToInt() ?: 0) },
-                { it.scaleFor(video) },
-                { it.width * it.height },
-            ),
-        )
+        .findBest(video)
+
+internal fun List<VideoLimit>.findBest(video: MediaInfo.VideoTrack): VideoLimit =
+    maxWith(
+        compareBy(
+            { minOf(it.frameRate, DEFAULT_ENCODE_LIMIT.frameRate, video.frameRate?.roundToInt() ?: 0) },
+            { it.scaleFor(video) },
+            { it.width * it.height },
+        ),
+    )
 
 internal fun VideoLimit.within(quality: VideoQuality?): VideoLimit =
     if (quality == null) {

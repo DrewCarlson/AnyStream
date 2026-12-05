@@ -51,11 +51,10 @@ class PlayerSession internal constructor(
     initialState: PlaybackState,
     /** Of the user when they signed in. */
     internal val permissions: Set<Permission>,
-    val method: PlaybackMethod,
+    method: PlaybackMethod,
     val reasons: Set<PlaybackReason>,
     val hasVideo: Boolean,
-    /** Of the video that is delivered, null when it isn't known. */
-    val frameRate: Double?,
+    frameRate: Double?,
     val hasAudio: Boolean,
     val audioTrack: Int?,
     val audioMode: AudioMode?,
@@ -71,11 +70,23 @@ class PlayerSession internal constructor(
     internal val startNumber: Long,
     internal val mediaFile: MediaFile,
     internal val recording: PlaybackRecording,
-    /** Only for [PlaybackMethod.DIRECT]. */
+    /** Only for [PlaybackMethod.DIRECT], also when it was converted in advance. */
     val original: OriginalFile? = null,
     /** Whether positions, what was played to its end and the history are stored. Not for music. */
     internal val isRemembered: Boolean = true,
+    /** The file that was converted in advance and is played instead of [mediaFile]. */
+    internal val preparedFile: Path? = null,
 ) : ObservedPlayer {
+    /** Changes when the stream could not be started as it was planned. */
+    @Volatile
+    var method: PlaybackMethod = method
+        internal set
+
+    /** Of the video that is delivered, null when it isn't known. Changes like [method]. */
+    @Volatile
+    var frameRate: Double? = frameRate
+        internal set
+
     /** Ends with the session, parent of everything that only exists for it. */
     val job: Job = SupervisorJob()
 

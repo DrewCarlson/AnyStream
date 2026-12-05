@@ -76,6 +76,9 @@ internal object ToneMapper {
             else -> "setparams=colorspace=bt2020nc"
         }
 
+    /** For HDR10 that isn't converted, not every encoder gets these from the file. */
+    const val KEEP_HDR10 = "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc"
+
     /** The filters that turn video with this [range] into SDR, using a file that is written to [directory]. */
     fun createFilters(
         range: DynamicRange,

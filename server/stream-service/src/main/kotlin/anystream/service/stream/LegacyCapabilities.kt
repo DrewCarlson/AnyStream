@@ -25,7 +25,7 @@ import anystream.models.PlaybackRequest
 import anystream.models.VideoFormat
 
 /** H.264 that all decoders support, as older clients only report codec names. */
-private val H264_PROFILES = setOf("Baseline", "Constrained Baseline", "Main", "High")
+internal val H264_PROFILES = setOf("Baseline", "Constrained Baseline", "Main", "High")
 
 /** The capabilities of the client, older ones only play HLS. */
 internal fun PlaybackRequest.toCapabilities(): ClientCapabilities {

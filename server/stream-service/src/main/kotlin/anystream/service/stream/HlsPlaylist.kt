@@ -20,6 +20,7 @@ package anystream.service.stream
 import anystream.models.DynamicRange
 import anystream.models.SubtitleTrack
 import anystream.models.languageTag
+import anystream.service.stream.encoding.VideoTarget
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.time.Duration
@@ -88,15 +89,21 @@ internal fun createMasterPlaylist(
     plan: StreamPlan,
     subtitles: List<SubtitleTrack>,
 ): String? {
-    val video = plan.info.video?.takeIf { plan.copyVideo }
+    // Everything else that is encoded is SDR.
+    val video = plan.info.video?.takeIf { plan.copyVideo || plan.videoTarget == VideoTarget.HEVC_HDR10 }
     if (subtitles.isEmpty() || video?.canBeDescribed == false) return null
     return buildString {
         appendLine("#EXTM3U")
         appendSubtitles(token, subtitles)
-        val bandwidth = (plan.maxBitrate?.toLong() ?: plan.info.bitrate ?: UNKNOWN_BITRATE) + plan.audioOutput.bitrate
-        val range = video?.hdrRange?.let { ",VIDEO-RANGE=$it,FRAME-RATE=${"%.3f".format(Locale.ROOT, video.frameRate)}" }.orEmpty()
-        appendLine("#EXT-X-STREAM-INF:BANDWIDTH=$bandwidth,SUBTITLES=\"$SUBTITLE_GROUP\",CLOSED-CAPTIONS=NONE$range")
-        appendLine("playlist.m3u8?token=$token")
+        val description = if (plan.usesEfficientCodec) {
+            plan.describeEfficientCodec()
+        } else {
+            "BANDWIDTH=${(plan.maxBitrate?.toLong() ?: plan.info.bitrate ?: UNKNOWN_BITRATE) + plan.audioOutput.bitrate}"
+        }
+        val range = video?.hdrRange?.let { ",VIDEO-RANGE=$it,FRAME-RATE=${"%.3f".format(Locale.ROOT, plan.frameRate)}" }.orEmpty()
+        appendLine("#EXT-X-STREAM-INF:$description,SUBTITLES=\"$SUBTITLE_GROUP\",CLOSED-CAPTIONS=NONE$range")
+        // Without the size, efficient codecs get another playlist like this one.
+        appendLine("playlist.m3u8?token=$token" + if (plan.usesEfficientCodec) "&size=0" else "")
     }
 }
 

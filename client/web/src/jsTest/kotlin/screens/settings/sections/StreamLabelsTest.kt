@@ -58,8 +58,17 @@ class StreamLabelsTest {
         assertEquals("Hardware (Quick Sync)", label("h264_qsv"))
         assertEquals("Hardware (VideoToolbox)", label("h264_videotoolbox"))
         assertEquals("Hardware (VAAPI)", label("h264_vaapi"))
+        assertEquals("Hardware (NVENC, HEVC)", label("hevc_nvenc"))
+        assertEquals("Hardware (Quick Sync, AV1)", label("av1_qsv"))
         assertEquals("Software", label("libx264", isHardware = false))
         assertEquals(null, label(null, isHardware = false))
+    }
+
+    @Test
+    fun namesWhatIsEncoded() {
+        assertEquals("Encoded", partialLabel(TranscodeDecision.FULL))
+        assertEquals("Video encoded", partialLabel(TranscodeDecision.VIDEO_ONLY))
+        assertEquals("Audio encoded", partialLabel(TranscodeDecision.AUDIO_ONLY))
     }
 
     @Test

@@ -25,7 +25,9 @@ import anystream.models.TranscodeDecision
 import anystream.models.VideoLimit
 import anystream.models.VideoQuality
 import anystream.service.stream.encoding.AudioOutput
+import anystream.service.stream.encoding.EfficientEncoder
 import anystream.service.stream.encoding.ImageSubtitle
+import anystream.service.stream.encoding.VideoTarget
 import anystream.service.stream.encoding.usefulBitrate
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
@@ -55,13 +57,18 @@ data class StreamPlan(
     val subtitle: ImageSubtitle? = null,
     /** How the audio is encoded unless it is copied. */
     val audioOutput: AudioOutput = AudioOutput(),
+    /** What the video is encoded to unless it is copied. */
+    val videoTarget: VideoTarget = VideoTarget.H264,
 ) {
     val runtime: Duration get() = info.runtime
     val encodesVideo: Boolean get() = info.video != null && !copyVideo
 
+    /** Only hardware can encode it, and not every player that claims to play it really does. */
+    val usesEfficientCodec: Boolean get() = encodesVideo && videoTarget != VideoTarget.H264
+
     /** Of the video that is delivered, null when it isn't known. */
     val frameRate: Double? = info.video?.frameRate?.let { minOf(it, encodeLimit?.frameRate?.toDouble() ?: it) }
-    val isFmp4: Boolean = copyVideo && info.video?.codec == "hevc"
+    val isFmp4: Boolean = usesEfficientCodec || (copyVideo && info.video?.codec == "hevc")
 
     /** AC-3 can't be described before it was read, so the first segment of every run starts with the header. */
     val isHeaderInSegment: Boolean = isFmp4 && copyAudio && info.audio?.codec in LATE_HEADER_AUDIO
@@ -79,7 +86,10 @@ data class StreamPlan(
         val copied = listOfNotNull(info.video?.let { copyVideo }, info.audio?.let { copyAudio })
         when {
             copied.all { it } -> PlaybackMethod.HLS_COPY
-            copied.none { it } -> PlaybackMethod.HLS_FULL
+
+            // Players stop after the last method failed, and H.264 is still left.
+            copied.none { it } && !usesEfficientCodec -> PlaybackMethod.HLS_FULL
+
             else -> PlaybackMethod.HLS_PARTIAL
         }
     }
@@ -96,6 +106,7 @@ data class StreamPlan(
  * @param subtitle to draw into the video.
  * @param audioMode changes the audio.
  * @param streamsSubtitle why the original isn't played, even if it could.
+ * @param encoders for better codecs than H.264.
  * @param findKeyframes only called when the client can play the video as it is.
  */
 internal suspend fun createStreamPlan(
@@ -109,21 +120,35 @@ internal suspend fun createStreamPlan(
     subtitle: ImageSubtitle? = null,
     audioMode: AudioMode? = null,
     streamsSubtitle: Boolean = false,
+    encoders: List<EfficientEncoder> = emptyList(),
     findKeyframes: suspend () -> List<Duration>?,
 ): StreamPlan {
-    fun choose(allowVideoCopy: Boolean) =
-        choosePlayback(
-            info = info,
-            capabilities = capabilities,
-            failedMethod = failedMethod,
-            quality = quality,
-            ceiling = ceiling,
-            limit = limit,
-            allowVideoCopy = allowVideoCopy,
-            burnsSubtitle = subtitle != null,
-            audioMode = audioMode,
-            streamsSubtitle = streamsSubtitle,
-        )
+    fun chooseWith(
+        usedEncoders: List<EfficientEncoder>,
+        allowVideoCopy: Boolean,
+    ) = choosePlayback(
+        info = info,
+        capabilities = capabilities,
+        failedMethod = failedMethod,
+        quality = quality,
+        ceiling = ceiling,
+        limit = limit,
+        allowVideoCopy = allowVideoCopy,
+        burnsSubtitle = subtitle != null,
+        audioMode = audioMode,
+        streamsSubtitle = streamsSubtitle,
+        encoders = usedEncoders,
+    )
+
+    fun choose(allowVideoCopy: Boolean): PlaybackChoice {
+        val choice = chooseWith(encoders, allowVideoCopy)
+        // It can only be copied next to these codecs when every segment is known to have some of it.
+        val isAudioLost = choice.videoTarget != VideoTarget.H264 &&
+            choice.copyAudio &&
+            info.audio?.codec in LATE_HEADER_AUDIO &&
+            info.audio?.end == null
+        return if (isAudioLost) chooseWith(emptyList(), allowVideoCopy) else choice
+    }
     val preferred = choose(allowVideoCopy = true)
     val copiedSegments = when {
         info.video == null || !preferred.copyVideo -> null
@@ -145,12 +170,14 @@ internal suspend fun createStreamPlan(
                 // More doesn't help when the player only supports smaller video than the quality.
                 val isSmaller = quality != null && box.scaleFor(video) < quality.scaleFor(video)
                 val most = quality?.bitrate ?: ceiling ?: Int.MAX_VALUE
-                val wanted = if (quality == null || isSmaller) minOf(usefulBitrate(video, box, subtitle), most) else most
+                val needed = if (quality == null || isSmaller) minOf(usefulBitrate(video, box, subtitle), most) else most
+                val wanted = choice.videoTarget.bitrateFor(needed)
                 minOf(wanted, limit?.let { streamBitrate(it.bitrate) - choice.audioBitrate(info) } ?: wanted)
             }
         },
         subtitle = subtitle,
         audioOutput = choice.audioOutput,
+        videoTarget = choice.videoTarget,
     )
     return if (plan.isHeaderInSegment && !plan.hasAudioInEverySegment()) {
         plan.copy(copyAudio = false, reasons = plan.reasons + PlaybackReason.AUDIO_CODEC)

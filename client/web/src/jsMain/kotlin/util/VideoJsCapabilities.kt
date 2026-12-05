@@ -245,19 +245,19 @@ private suspend fun detectHls(): List<PlayableFormat> =
         val type = if (isNative) MediaDecodingType.file else MediaDecodingType.mediaSource
         val h264 = async { findVideoFormat(H264, "mp4", type) }
         if (isNative) {
-            val hevc = async { findVideoFormats(listOf(HEVC_MAIN, HEVC_MAIN_10), "mp4", type) }
+            val fmp4 = async { findVideoFormats(listOf(HEVC_MAIN, HEVC_MAIN_10, av1Probe(bitDepth = 8)), "mp4", type) }
             val audio = findAudioFormats("mp4", type).filter { it.codec in HLS_AUDIO_CODECS }
-            hlsFormats(h264.await(), hevc.await(), audio)
+            hlsFormats(h264.await(), fmp4.await(), audio)
         } else {
-            // video.js only reads AAC from ts segments, whatever the browser can play. It refuses
-            // HEVC because the playlists of the server don't tell the profile.
-            hlsFormats(h264.await())
+            // video.js only reads AAC from ts segments, whatever the browser can play. It refuses copied
+            // HEVC because its playlists don't tell the profile. AV1 is never copied, only encoded.
+            hlsFormats(h264.await(), findVideoFormats(listOf(av1Probe(bitDepth = 8)), "mp4", type))
         }
     }
 
 private fun hlsFormats(
     h264: VideoFormat? = null,
-    hevc: List<VideoFormat> = emptyList(),
+    fmp4Video: List<VideoFormat> = emptyList(),
     audio: List<AudioFormat> = listOf(AudioFormat("aac")),
 ): List<PlayableFormat> {
     val ts = PlayableFormat(
@@ -269,10 +269,10 @@ private fun hlsFormats(
     val fmp4 = PlayableFormat(
         containers = setOf("fmp4"),
         // The server writes the label of the segments itself.
-        video = hevc.map { it.copy(codecTags = null) },
+        video = fmp4Video.map { it.copy(codecTags = null) },
         audio = audio,
     )
-    return listOfNotNull(ts, fmp4.takeIf { hevc.isNotEmpty() })
+    return listOfNotNull(ts, fmp4.takeIf { fmp4Video.isNotEmpty() })
 }
 
 private suspend fun findVideoFormats(

@@ -37,6 +37,9 @@ class BackgroundWork(
     /** How often to look whether players still need the processor. */
     internal var pollInterval = 30.seconds
 
+    /** Whether somebody watches a video that is converted meanwhile. */
+    val isProcessorNeeded: Boolean get() = transcodeSessionManager.isEncodingVideo
+
     /** The jobs that wait take turns. */
     suspend fun <T> run(block: suspend () -> T): T =
         lock.withLock {
@@ -46,6 +49,6 @@ class BackgroundWork(
 
     /** For jobs with several steps. */
     suspend fun awaitIdleProcessor() {
-        while (transcodeSessionManager.isEncodingVideo) delay(pollInterval)
+        while (isProcessorNeeded) delay(pollInterval)
     }
 }

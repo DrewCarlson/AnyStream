@@ -14,7 +14,8 @@ It also saves the database:
 - before a new version of AnyStream changes it,
 - before another backup is restored.
 
-The last 3 of each are kept.
+The last 3 of each are kept. [Prepared versions](6-streaming.md#prepare-versions) of videos aren't part of a backup, and are
+converted again when their files are missing.
 
 If the database can't be saved before a new version changes it, for example because the disk is full or the folder isn't
 writable, the server doesn't start and leaves the database as it is. The log tells why. Correct that and start the server

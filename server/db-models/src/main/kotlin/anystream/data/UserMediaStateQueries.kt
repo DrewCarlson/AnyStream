@@ -97,7 +97,7 @@ internal fun isWatched(
     return if (isWatched) condition else condition.not()
 }
 
-private fun isMarked(
+internal fun isMarked(
     userId: UserId,
     metadataId: Field<MetadataId?>,
 ): Condition =

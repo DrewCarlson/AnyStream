@@ -14,7 +14,7 @@ file and uses the first method that fits:
 2. **Direct Stream** -- The video and audio are kept but repackaged as HLS, for example because a browser can't
    open the file's container.
 3. **Partial Transcode** -- Either the video or the audio is transcoded, the other one is kept.
-4. **Full Transcode** -- Both are transcoded, to H.264 video and AAC audio in [stereo or 5.1](#surround-sound).
+4. **Full Transcode** -- Both are transcoded, to H.264 video (or [HEVC and AV1](#hevc-and-av1)) and AAC audio in [stereo or 5.1](#surround-sound).
 
 Players sometimes report a format they can't play after all. When a player shows no picture, has no sound or
 reports an error, it continues with the next method at the same position.
@@ -41,7 +41,7 @@ your phone can use less than your TV. It can also be set in **Settings > Playbac
 **Profile > Playback** of the other apps.
 
 A lower quality is always transcoded, which needs more from the server than the original. HDR video that has to be
-converted for a device is delivered in 1080p, unless you choose 4K.
+converted to normal colors for a device is delivered in 1080p, unless you choose 4K.
 
 ### Automatic Quality
 
@@ -187,6 +187,22 @@ See [Docker](installation/docker.md#hardware-encoding) for how to give a contain
 `HARDWARE_ENCODING` to `false` to only use the processor, or `hardware_encoding` below `transcoding` in the
 configuration file, which wins when both are set.
 
+### HEVC and AV1
+
+Converted videos are H.264, which every device plays. Newer hardware can also encode to HEVC or AV1, which look the same
+with less bandwidth. Set the environment variable `EFFICIENT_CODECS` to `true`, or `efficient_codecs` below
+`transcoding` in the configuration file, to use them. This is off by default because it hasn't been measured on much
+hardware yet.
+
+AnyStream then tests the encoders at the start and lists them with their speed in the log as
+`Available encoders for efficient codecs`. A video is only encoded with them when the player supports the codec and the
+hardware is fast enough for its size, everything else is still converted to H.264. HDR10 videos stay HDR in HEVC when the
+player supports it, and then also keep their size unless you choose a lower quality. The processor never encodes to these
+codecs, and [automatic quality](#automatic-quality) and [prepared versions](#prepare-versions) always use H.264.
+
+When the encoder stops working in the middle of a video, the player shows an error. Starting the video again uses H.264
+if the hardware still fails.
+
 ## Limit Transcodes
 
 Set **Videos converted at once** in the advanced system settings to the number of videos your server can transcode at the
@@ -230,6 +246,35 @@ came through a proxy, or when the proxy isn't trusted. When a proxy adds no such
 settings, AnyStream can't notice it, and everyone counts as at home if the address of the proxy is private. In Docker,
 visitors can also appear with the private address of the Docker network. The limit doesn't work for them then, unless a
 reverse proxy tells their address.
+
+## Prepare Versions
+
+A slow server can convert videos before somebody plays them. Playing them then needs hardly more than an original that
+isn't converted. Users who manage the library order these versions:
+
+- for a movie, a season, a show or an episode with "Prepare Versions" in the menu of its page, in all apps,
+- for everything you haven't watched of a library in **Settings > Prepared versions** of the web app. Titles that are added
+  later aren't included.
+
+The versions are converted one after the other in the background, and pause while the server converts a video that
+somebody watches. In **Settings > Prepared versions** you see the progress, and cancel, delete or repeat them. There you
+also choose the hours in which the server works on them, and the space they may use, which is 100 GB unless you change it.
+When it is used up, or the disk has hardly any space left, nothing more is converted until you delete some.
+
+The player uses a prepared version by itself when it would otherwise have to convert the video, and the version fits the
+device, the chosen quality and the limits of the user. Originals that a device can play are always preferred. Users who may
+not convert videos can play prepared ones. Selected image subtitles still have to be drawn into the picture while playing,
+and [automatic quality](#automatic-quality) always converts the original, as a prepared version has only one quality.
+When the hardware can keep [HDR](#hevc-and-av1) for the device, the original is converted too, as prepared versions have
+normal colors.
+
+The files are stored in the folder `prepared` of the [data path](installation/configure-server.md#config-file), not next to
+your media, and don't appear in the library. They are MP4 files with H.264 video up to 1080p and all audio tracks in stereo.
+Versions that no player needs aren't created and are shown as not needed. When an original is replaced, its version is
+converted again. When it is removed from the library, its versions are deleted.
+
+After a restart, the server starts again with the video that it was converting. On Windows, a conversion that can't be
+paused is stopped and starts again later.
 
 ## Transcode Path
 

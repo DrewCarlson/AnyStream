@@ -105,6 +105,7 @@ The following environment variables can be set on the AnyStream container:
 | `BASE_URL`       | (none)                        | Public URL when behind a reverse proxy (e.g. `https://stream.example.com`). |
 | `TRANSCODE_PATH` | `/tmp`                        | Directory for temporary transcode files.                                  |
 | `HARDWARE_ENCODING` | `true`                     | Set it to `false` to encode video without the graphics hardware.          |
+| `EFFICIENT_CODECS` | `false`                     | Set it to `true` to convert to [HEVC and AV1](../6-streaming.md#hevc-and-av1) where possible. |
 | `TRUSTED_PROXIES` | private addresses            | Reverse proxies whose headers are believed, see [Reverse Proxy](configure-server.md#reverse-proxy). |
 | `WEB_PATH`       | `/app/client-web`             | Path to web client files (pre-installed in the image).                    |
 | `QBT_URL`        | (none)                        | qBittorrent Web API URL (e.g. `http://qbittorrent:9090`).                |

@@ -20,7 +20,9 @@ package anystream.service.stream
 import anystream.models.MediaLinkId
 import anystream.models.PlaybackSessionId
 import anystream.models.TranscodeSession.State
+import anystream.service.stream.encoding.EfficientEncoder
 import anystream.service.stream.encoding.VideoEncoder
+import anystream.service.stream.encoding.VideoTarget
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
@@ -57,6 +59,8 @@ internal class FakeEncoder(
     var failOnStart = false
     var hardware: VideoEncoder? = null
     var failHardwareOnStart = false
+    var failEfficientOnStart = false
+    override var efficientEncoders = emptyList<EfficientEncoder>()
 
     inner class Run(
         val job: SegmentJob,
@@ -85,7 +89,7 @@ internal class FakeEncoder(
         /** Write segments up to and including [last], leaving the one after it unfinished. */
         fun writeUntil(last: Int) {
             while (next <= minOf(last + 1, job.plan.lastSegment)) {
-                job.outputDir.resolve("${job.name}-$next.ts").writeText("${job.startSegment}:$next")
+                job.outputDir.resolve("${job.name}-$next.${job.plan.segmentExtension}").writeText("${job.startSegment}:$next")
                 next++
             }
         }
@@ -116,8 +120,12 @@ internal class FakeEncoder(
     override suspend fun start(job: SegmentJob): Run {
         return Run(job).also {
             runs += it
-            if (failOnStart || (failHardwareOnStart && it.videoEncoder.isHardware)) it.fail()
-            if (autoFinish) {
+            val fails = failOnStart ||
+                (failHardwareOnStart && it.videoEncoder.isHardware) ||
+                (failEfficientOnStart && job.plan.usesEfficientCodec)
+            if (fails) {
+                it.fail()
+            } else if (autoFinish) {
                 it.writeUntil(job.plan.lastSegment)
                 it.finish()
             }
@@ -336,6 +344,24 @@ class TranscodeSessionManagerTest :
                     seek.await() shouldBe "50:50"
                 }
                 getFailure(sessionId).shouldBeNull()
+            }()
+        }
+
+        test("efficient codecs are tried again on the hardware, as the header only fits them") {
+            withManager { encoder ->
+                encoder.hardware = VideoEncoder.NVENC
+                startUntil(encoder, 3, videoPlan.copy(videoTarget = VideoTarget.HEVC))
+                state().videoEncoder shouldBe "hevc_nvenc"
+                coroutineScope {
+                    val waiting = async { getFilePathForSegment(sessionId, "link-4.mp4")?.readText() }
+                    delay(200.milliseconds)
+                    encoder.runs[0].fail()
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[1].job.allowHardware shouldBe true
+                    encoder.runs[1].writeUntil(4)
+                    waiting.await() shouldBe "4:4"
+                }
+                state().videoEncoder shouldBe "hevc_nvenc"
             }()
         }
 

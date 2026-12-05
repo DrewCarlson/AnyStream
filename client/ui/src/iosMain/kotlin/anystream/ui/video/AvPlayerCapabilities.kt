@@ -136,7 +136,7 @@ internal fun createAvPlayerCapabilities(
         // Segments get the right codec tag, whatever the file has.
         hls = listOf(
             PlayableFormat(setOf("ts"), listOfNotNull(h264?.copy(codecTags = null)), hlsAudio),
-            PlayableFormat(setOf("fmp4"), hevc.map { it.copy(codecTags = null) }, hlsAudio),
+            PlayableFormat(setOf("fmp4"), (hevc + listOfNotNull(av1)).map { it.copy(codecTags = null) }, hlsAudio),
         ),
     )
 }

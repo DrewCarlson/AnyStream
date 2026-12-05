@@ -81,6 +81,7 @@ and YAML keys is:
 | `TRANSCODE_PATH`     | `paths.transcode_path` |
 | `FFMPEG_PATH`        | `paths.ffmpeg_path`  |
 | `HARDWARE_ENCODING`  | `transcoding.hardware_encoding` |
+| `EFFICIENT_CODECS`   | `transcoding.efficient_codecs` |
 | `TRUSTED_PROXIES`    | `network.trusted_proxies` |
 
 ## Importing Media

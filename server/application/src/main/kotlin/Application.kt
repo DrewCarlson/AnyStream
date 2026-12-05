@@ -166,10 +166,18 @@ fun Application.module(serverGraph: ServerGraph) {
         launch(Dispatchers.IO) { serverGraph.webhookEvents.run() }
     }
     // The first player would have to wait for the result otherwise.
-    applicationScope.launch { serverGraph.encoderDetector.findEncoders() }
+    val encoderDetection = applicationScope.launch {
+        serverGraph.encoderDetector.findEncoders()
+        serverGraph.encoderDetector.detectEfficientEncoders()
+    }
     val backgroundWork = applicationScope.launch(Dispatchers.IO) {
         launch { serverGraph.markerScheduler.run() }
         launch { serverGraph.previewScheduler.run() }
+        launch {
+            // It would slow down the encoders while their speed is measured.
+            encoderDetection.join()
+            serverGraph.preparedVersionScheduler.run()
+        }
     }
     // Raised before requests have ended. Ctrl+C also ends the ffmpeg of the current video, so the next one would start.
     monitor.subscribe(ApplicationStopPreparing) { backgroundWork.cancel() }

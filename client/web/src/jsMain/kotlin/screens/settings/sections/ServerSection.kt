@@ -26,6 +26,7 @@ import anystream.components.Avatar
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.PlaybackSession
+import anystream.models.TranscodeDecision
 import anystream.models.TranscodeSession
 import anystream.models.UserPublic
 import anystream.models.api.EpisodeResponse
@@ -221,15 +222,22 @@ private fun ActiveStreamsTable() {
 }
 
 private fun methodLabel(session: PlaybackSession): String {
-    val encodesVideo = session.transcode?.transcodeDecision?.shouldTranscodeVideo == true
     return when (session.method) {
         PlaybackMethod.DIRECT -> "Direct"
         PlaybackMethod.HLS_COPY -> "Copy"
-        PlaybackMethod.HLS_PARTIAL -> if (encodesVideo) "Video encoded" else "Audio encoded"
+        PlaybackMethod.HLS_PARTIAL -> partialLabel(session.transcode?.transcodeDecision)
         PlaybackMethod.HLS_FULL -> "Encoded"
         null -> "Unknown"
     }
 }
+
+/** Everything can be encoded, too, when another codec is left to try. */
+internal fun partialLabel(decision: TranscodeDecision?): String =
+    when {
+        decision == TranscodeDecision.FULL -> "Encoded"
+        decision?.shouldTranscodeVideo == true -> "Video encoded"
+        else -> "Audio encoded"
+    }
 
 /** Null when the video isn't encoded. */
 internal fun encoderLabel(transcode: TranscodeSession): String? {
@@ -240,7 +248,8 @@ internal fun encoderLabel(transcode: TranscodeSession): String? {
         "videotoolbox" -> "VideoToolbox"
         else -> suffix.uppercase()
     }
-    return "Hardware ($name)"
+    val codec = encoder.substringBefore('_').takeIf { it != "h264" }?.uppercase()
+    return "Hardware (${listOfNotNull(name, codec).joinToString()})"
 }
 
 internal fun reasonsLabel(reasons: Set<PlaybackReason>): String =

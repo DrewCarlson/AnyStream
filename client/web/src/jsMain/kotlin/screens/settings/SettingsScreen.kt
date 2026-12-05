@@ -34,6 +34,7 @@ import anystream.screens.settings.sections.DownloadsSection
 import anystream.screens.settings.sections.HistorySection
 import anystream.screens.settings.sections.ImportSection
 import anystream.screens.settings.sections.PlaybackSection
+import anystream.screens.settings.sections.PreparedVersionsSection
 import anystream.screens.settings.sections.ProfilesSection
 import anystream.screens.settings.sections.ServerSection
 import app.softwork.routingcompose.RouteBuilder
@@ -54,6 +55,10 @@ fun RouteBuilder.SettingsScreen(subscreen: String) {
 
             "activity" -> {
                 ActivityRoutes()
+            }
+
+            "prepared" -> {
+                PreparedVersionsSection()
             }
 
             "profiles" -> {

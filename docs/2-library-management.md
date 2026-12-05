@@ -64,6 +64,9 @@ works in the name of the movie's folder and for episodes.
 Without a choice, the version that you are watching is played, then the one that you played last, then the one with the
 best picture. See [Playback State](6-streaming.md#playback-state) for where another version continues.
 
+The server can also [convert versions in advance](6-streaming.md#prepare-versions) for devices that can't play the original.
+They aren't listed here.
+
 ### TV Shows
 
 TV Shows must have a directory with the show's title containing season folders which in turn contain individual episode

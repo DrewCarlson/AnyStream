@@ -68,7 +68,7 @@ private fun StreamPlan.describe(): String {
 }
 
 /** Of the encoded video. */
-private val StreamPlan.frameSize: FrameSize?
+internal val StreamPlan.frameSize: FrameSize?
     get() = info.video?.let { video -> subtitle?.let { video.overlaySize(it, encodeLimit) } ?: video.encodedSize(encodeLimit) }
 
 /** Null when it isn't known exactly, players find out by themselves then. */

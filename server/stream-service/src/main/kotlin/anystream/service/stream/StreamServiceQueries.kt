@@ -69,6 +69,12 @@ interface StreamServiceQueries {
         fileVersion: String,
     ): List<MediaMarker>
 
+    /** The files that were converted from this version of a file in advance, with the quality that they were ordered in. */
+    suspend fun fetchPreparedFiles(
+        mediaLinkId: MediaLinkId,
+        fileVersion: String,
+    ): Map<Path, VideoQuality>
+
     suspend fun fetchTrackPreferences(userId: UserId): TrackPreferences
 
     /** @param titleId of a movie or show. */

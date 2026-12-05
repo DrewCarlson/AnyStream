@@ -26,6 +26,7 @@ import anystream.di.DATA_PATH
 import anystream.di.ServerScope
 import anystream.di.TRANSCODE_PATH
 import anystream.jobs.MarkerScheduler
+import anystream.jobs.PreparedVersionScheduler
 import anystream.jobs.PreviewScheduler
 import anystream.library.LibraryBootstrap
 import anystream.library.LibraryCoordinator
@@ -44,6 +45,7 @@ import anystream.service.stream.ProcessRegistry
 import anystream.service.stream.StreamService
 import anystream.service.stream.encoding.EncoderDetector
 import anystream.service.stream.markers.MarkerDetector
+import anystream.service.stream.prepared.PreparedVersionEncoder
 import anystream.service.stream.preview.PreviewGenerator
 import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.service.tasks.ServerTasks
@@ -87,6 +89,7 @@ interface ServerGraph {
     val serverLogs: ServerLogs
     val previewScheduler: PreviewScheduler
     val markerScheduler: MarkerScheduler
+    val preparedVersionScheduler: PreparedVersionScheduler
     val sessionStorage: SqlSessionStorage
     val apiKeys: ApiKeys
     val webhookEvents: WebhookEvents
@@ -134,7 +137,11 @@ interface ServerGraph {
     @SingleIn(ServerScope::class)
     @Provides
     fun provideEncoderDetector(config: AnyStreamConfig): EncoderDetector =
-        EncoderDetector(config.paths.ffmpeg.resolve("ffmpeg"), config.transcoding.hardwareEncoding)
+        EncoderDetector(
+            ffmpeg = config.paths.ffmpeg.resolve("ffmpeg"),
+            isHardwareEnabled = config.transcoding.hardwareEncoding,
+            usesEfficientCodecs = config.transcoding.efficientCodecs,
+        )
 
     @SingleIn(ServerScope::class)
     @Provides
@@ -160,6 +167,15 @@ interface ServerGraph {
         config: AnyStreamConfig,
         settings: SettingsDao,
     ): ServerAnnouncer = ServerAnnouncer(config, settings)
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun providePreparedVersionEncoder(
+        config: AnyStreamConfig,
+        probe: MediaFileProbe,
+        encoderDetector: EncoderDetector,
+        processRegistry: ProcessRegistry,
+    ): PreparedVersionEncoder = PreparedVersionEncoder(config.paths.ffmpeg.resolve("ffmpeg"), probe, encoderDetector, processRegistry)
 
     @Named(DATA_PATH)
     @Provides

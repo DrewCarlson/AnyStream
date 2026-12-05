@@ -47,8 +47,11 @@ import anystream.models.UserStreamLimits
 import anystream.models.VideoFormat
 import anystream.models.VideoQuality
 import anystream.models.api.DownloadedSubtitle
+import anystream.service.stream.encoding.EfficientEncoder
 import anystream.service.stream.encoding.FrameSize
 import anystream.service.stream.encoding.ImageSubtitle
+import anystream.service.stream.encoding.VideoEncoder
+import anystream.service.stream.encoding.VideoTarget
 import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.service.stream.subtitle.toTrack
 import io.kotest.assertions.nondeterministic.eventually
@@ -116,6 +119,14 @@ private class FakeQueries(
         mediaLinkId: MediaLinkId,
         fileVersion: String,
     ) = detectedMarkers[fileVersion].orEmpty()
+
+    /** By the version of the file. */
+    val preparedFiles = mutableMapOf<String, Map<Path, VideoQuality>>()
+
+    override suspend fun fetchPreparedFiles(
+        mediaLinkId: MediaLinkId,
+        fileVersion: String,
+    ) = preparedFiles[fileVersion].orEmpty()
 
     override suspend fun fetchMaxVideoEncodings() = maxVideoEncodings
 
@@ -382,6 +393,46 @@ class StreamServiceTest :
             val service = serviceFor(storage = changing)
             shouldThrow<StreamStartException> { service.start() }
             service.getPlaybackSessions().sessions.shouldBeEmpty()
+        }
+
+        test("H.264 is used when the hardware fails to start a better codec") {
+            val encoder = FakeEncoder().apply {
+                hardware = VideoEncoder.NVENC
+                efficientEncoders = listOf(EfficientEncoder(VideoTarget.HEVC, VideoEncoder.NVENC, pixelRate = 1e9))
+            }
+            val videoProbe = mockk<MediaFileProbe> {
+                coEvery { probeFile(any(), any()) } returns MediaInfo(
+                    formats = setOf("matroska"),
+                    runtime = 100.minutes,
+                    video = MediaInfo.VideoTrack(0, "vp9", 1920, 1080, hasBFrames = false, frameRate = 24.0),
+                    audio = MediaInfo.AudioTrack(1, "opus"),
+                    container = "mkv",
+                )
+            }
+            val service = serviceFor(encoder, fileProbe = videoProbe)
+            val formats = listOf(
+                PlayableFormat(setOf("ts"), listOf(VideoFormat("h264")), listOf(AudioFormat("aac"))),
+                PlayableFormat(setOf("fmp4"), listOf(VideoFormat("hevc")), listOf(AudioFormat("aac"))),
+            )
+            val request = PlaybackRequest(capabilities = ClientCapabilities(hls = formats))
+            val efficient = service.start(request)
+            efficient.method shouldBe PlaybackMethod.HLS_PARTIAL
+            service.getPlaylist(linkId, efficient.token).shouldNotBeNull() shouldContain "CODECS=\"hvc1"
+            service.getPlaylist(linkId, efficient.token, size = 0).shouldNotBeNull() shouldContain "-init.mp4"
+
+            service.getPlaylist(linkId, efficient.token, size = 1).shouldBeNull()
+
+            encoder.failEfficientOnStart = true
+            val session = service.start(request)
+            session.method shouldBe PlaybackMethod.HLS_FULL
+            service.getPlaylist(linkId, session.token).shouldNotBeNull() shouldContain "-0.ts"
+
+            // Clients of older versions can't ask for something else when it doesn't play.
+            encoder.failEfficientOnStart = false
+            encoder.runs.clear()
+            service.start(client)
+            encoder.runs.none { it.job.plan.usesEfficientCodec } shouldBe true
+            service.stopAll()
         }
 
         test("a failed start leaves nothing behind") {
@@ -914,7 +965,9 @@ class StreamServiceTest :
             single.run { canAdaptQuality to adaptsQuality } shouldBe (true to false)
             service.getMasterPlaylist(linkId, single.token, withSubtitles = false) shouldBe null
             service.getPlaylist(linkId, single.token).shouldNotBeNull() shouldContain "\n${single.token}-link-0.ts\n"
-            service.getPlaylist(linkId, single.token, size = 0) shouldBe null
+            // The only size, which the playlist with the codecs refers to.
+            service.getPlaylist(linkId, single.token, size = 0) shouldBe service.getPlaylist(linkId, single.token)
+            service.getPlaylist(linkId, single.token, size = 1) shouldBe null
             service.stopAll()
         }
 
@@ -1173,6 +1226,93 @@ class StreamServiceTest :
             shouldThrow<StreamStartException> { service.start(request) }.message shouldBe
                 "The video needs more than the 6 Mbps allowed for you, and your account can't convert it."
             encoder.runs.none { it.job.plan.encodesVideo } shouldBe true
+            service.stopAll()
+        }
+
+        test("a version that was prepared is played instead of converting the video") {
+            val file = tempfile(suffix = ".mkv").toPath().apply { writeText("video") }
+            val prepared = tempfile(suffix = ".mp4").toPath().apply { writeText("prepared") }
+            val storage = FakeQueries(createMediaLink("$file"))
+            storage.preparedFiles[file.fileVersion()] = mapOf(prepared to VideoQuality(1080, 8_000_000))
+            val info = MediaInfo(
+                formats = setOf("matroska"),
+                runtime = 100.minutes,
+                video = MediaInfo.VideoTrack(0, "hevc", 1920, 1080, hasBFrames = true, bitrate = 7_000_000),
+                audio = MediaInfo.AudioTrack(1, "aac", bitrate = 192_000),
+                container = "mkv",
+                bitrate = 7_200_000,
+            )
+            val preparedInfo = info.copy(
+                formats = setOf("mp4"),
+                video = info.video?.copy(codec = "h264", bitrate = 4_000_000),
+                container = "mp4",
+                bitrate = 4_200_000,
+            )
+            val fileProbe = mockk<MediaFileProbe> {
+                coEvery { probeFile(file, any()) } returns info
+                coEvery { probeFile(prepared, any()) } returns preparedInfo
+                coEvery { findKeyframes(any(), any(), any()) } returns List(1000) { 6.seconds * it }
+            }
+            val encoder = FakeEncoder()
+            val service = serviceFor(encoder, storage, fileProbe)
+            val formats = listOf(PlayableFormat(setOf("mp4", "ts"), listOf(VideoFormat("h264")), listOf(AudioFormat("aac"))))
+            val request = PlaybackRequest(capabilities = ClientCapabilities(formats, formats))
+
+            val direct = service.start(request)
+            direct.method shouldBe PlaybackMethod.DIRECT
+            direct.original?.path shouldBe prepared
+            direct.original?.container shouldBe "mp4"
+            direct.mediaPath shouldBe file
+            direct.reasons shouldBe setOf(PlaybackReason.CONTAINER, PlaybackReason.VIDEO_CODEC)
+            service.isPlayingPrepared(prepared) shouldBe true
+            service.closeSession(direct)
+            service.isPlayingPrepared(prepared) shouldBe false
+
+            // Also for those who can't convert, and in HLS.
+            storage.limits = UserStreamLimits(allowsEncoding = false)
+            service.start(request).method shouldBe PlaybackMethod.DIRECT
+            storage.limits = UserStreamLimits()
+            service.start(request.copy(audioMode = AudioMode.NIGHT)).method shouldBe PlaybackMethod.HLS_PARTIAL
+            service.start(request.copy(failedMethod = PlaybackMethod.DIRECT)).method shouldBe PlaybackMethod.HLS_COPY
+            encoder.runs.map { it.job.mediaFile }.distinct() shouldBe listOf(prepared)
+            encoder.runs.none { it.job.plan.encodesVideo } shouldBe true
+
+            // Only one of its audio tracks is sent when all together exceed the chosen quality.
+            coEvery { fileProbe.probeFile(prepared, any()) } returns
+                preparedInfo.copy(video = preparedInfo.video?.copy(bitrate = 7_500_000), bitrate = 9_500_000)
+            service.start(request.copy(quality = VideoQuality(1080, 8_000_000))).method shouldBe PlaybackMethod.HLS_COPY
+            encoder.runs.last().job.mediaFile shouldBe prepared
+            coEvery { fileProbe.probeFile(prepared, any()) } returns preparedInfo
+
+            // It is larger than what the user chose or may use.
+            service.start(request.copy(quality = VideoQuality(720, 3_000_000))).method shouldBe PlaybackMethod.HLS_PARTIAL
+            encoder.runs.last().job.run { mediaFile to plan.encodesVideo } shouldBe (file to true)
+            storage.limits = UserStreamLimits(maxBitrate = 3_000_000)
+            service.start(request)
+            encoder.runs.last().job.mediaFile shouldBe file
+            storage.limits = UserStreamLimits()
+
+            // Subtitles for AirPlay are streamed next to it.
+            val text = SubtitleTrack("external-1", "subrip", "eng")
+            storage.downloadedSubtitles[text] = file
+            service.start(request.copy(streamsSubtitles = true, tracks = TrackChoice(subtitleTrack = text.id))).run {
+                method shouldBe PlaybackMethod.HLS_COPY
+                tracks.subtitle shouldBe text
+            }
+            encoder.runs.last().job.mediaFile shouldBe prepared
+            storage.downloadedSubtitles.clear()
+
+            // Several sizes can only be made from the original.
+            service.start(request.copy(adaptsQuality = true)).adaptsQuality shouldBe true
+            encoder.runs.last().job.run { mediaFile to plan.encodesVideo } shouldBe (file to true)
+
+            // Nobody converts what can be played.
+            val playsEverything = listOf(PlayableFormat(setOf("mkv"), listOf(VideoFormat("hevc")), listOf(AudioFormat("aac"))))
+            service.start(PlaybackRequest(capabilities = ClientCapabilities(playsEverything))).original?.path shouldBe file
+
+            // The original was replaced.
+            file.writeText("another video")
+            service.start(request).original shouldBe null
             service.stopAll()
         }
 

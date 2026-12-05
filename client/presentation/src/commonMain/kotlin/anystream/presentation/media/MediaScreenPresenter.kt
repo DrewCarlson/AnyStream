@@ -55,6 +55,8 @@ import anystream.presentation.downloads.actionLabel
 import anystream.presentation.downloads.launchDownloadTask
 import anystream.presentation.model.MenuOptionModel
 import anystream.presentation.playlist.producePlaylistPicker
+import anystream.presentation.prepared.preparedTargets
+import anystream.presentation.prepared.producePreparedVersions
 import anystream.presentation.subtitles.produceSubtitleFinder
 import anystream.routing.Routes
 import dev.zacsweers.metro.AppScope
@@ -150,6 +152,7 @@ class MediaScreenPresenter(
         }
         var feedback by remember { mutableStateOf<CommandFeedback?>(null) }
         var isFindingSubtitles by remember { mutableStateOf(false) }
+        var isPreparing by remember { mutableStateOf(false) }
         val userStates = remember(response, pending) { response.watchedStatesWith(pending) }
         var selectedFile by remember { mutableStateOf<MediaLinkId?>(null) }
         val play = remember(response, pending, selectedFile) {
@@ -159,7 +162,8 @@ class MediaScreenPresenter(
             val isVideo = play != null && (response is MovieResponse || response is EpisodeResponse)
             val findSubtitles = MenuOptionModel("Find Subtitles") { isFindingSubtitles = true }.takeIf { isVideo }
             produceViewMenuOptions() + listOfNotNull(findSubtitles) +
-                produceManageMenuOptions(response, client, scope) { feedback = it }
+                produceManageMenuOptions(response, client, scope) { feedback = it } +
+                MenuOptionModel("Prepare Versions") { isPreparing = true }
         } else {
             produceViewMenuOptions()
         }
@@ -236,6 +240,12 @@ class MediaScreenPresenter(
             collectionPicker = collectionPicker,
             subtitleFinder = subtitleFinder,
             onSubtitleFinderClosed = { isFindingSubtitles = false },
+            preparedVersions = producePreparedVersions(
+                client = client,
+                targets = remember(response) { response.preparedTargets() },
+                isOpen = isPreparing,
+                onDismiss = { isPreparing = false },
+            ),
             onStartOver = play?.takeIf { canMark }?.run { resumedId?.let { { startOver(it, mediaLinkId) } } },
             onSelectFile = { selectedFile = it },
             shareUrl = client.core.serverUrl?.let { "$it/${Routes.Details(details.mediaId).path}" },

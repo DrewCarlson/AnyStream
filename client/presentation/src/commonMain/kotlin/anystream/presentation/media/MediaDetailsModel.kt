@@ -409,7 +409,7 @@ private fun StreamEncoding.videoLabel(): String =
         bitRate?.takeIf { it > 0 }?.let { "${(it / 1_000_000.0).toOneDecimal()} Mbps" },
     ).joinToString(" · ")
 
-private fun Long.toSizeString(): String? =
+internal fun Long.toSizeString(): String? =
     when {
         this <= 0 -> null
         this >= 1_000_000_000 -> "${(this / 1_000_000_000.0).toOneDecimal()} GB"

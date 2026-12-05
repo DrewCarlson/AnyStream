@@ -30,7 +30,11 @@ import anystream.models.api.MovieResponse
 import anystream.models.api.PlaybackProgress
 import anystream.models.api.PlaybackSessions
 import anystream.models.api.TvShowResponse
+import anystream.service.stream.encoding.EfficientEncoder
 import anystream.service.stream.encoding.SessionQualities
+import anystream.service.stream.encoding.fits
+import anystream.service.stream.prepared.PreparedCandidate
+import anystream.service.stream.prepared.findBestPrepared
 import anystream.service.stream.subtitle.EXTERNAL_PREFIX
 import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.service.stream.subtitle.belongsTo
@@ -208,6 +212,8 @@ class StreamService(
         val canBurnSubtitles = request.burnsSubtitles && info.canBurnSubtitles && limits.allowsEncoding
         val subtitleFiles = findSubtitleFiles(mediaLink, file, access)
         val subtitles = info.subtitleTracks + subtitleFiles.keys
+        // Older clients don't tell when they can't play something after all.
+        val encoders = if (request.capabilities == null) emptyList() else transcodeSessionManager.efficientEncoders
 
         fun chooseSubtitle(isVideoEncoded: Boolean) =
             wishes.chooseSubtitle(
@@ -226,18 +232,24 @@ class StreamService(
         var plan = if (adaptsQuality) {
             sizePlans.findStart(request.bandwidth)
         } else {
-            createPlan(file, info, request, qualities, subtitle)
+            createPlan(file, info, request, qualities, subtitle, encoders)
         }
+        val prepared = plan
+            ?.takeIf { !adaptsQuality && it.encodesVideo && it.subtitle == null }
+            ?.let { findPrepared(mediaLinkId, file, info, request, qualities, limits, it, subtitle?.takeUnless(SubtitleTrack::isImage)) }
+        if (prepared != null) plan = prepared.plan
         if (!adaptsQuality && plan?.copyVideo == false && subtitle?.isImage != true) {
             subtitle = chooseSubtitle(isVideoEncoded = true)
-            if (subtitle?.isImage == true) plan = createPlan(file, info, request, qualities, subtitle)
+            if (subtitle?.isImage == true) plan = createPlan(file, info, request, qualities, subtitle, encoders)
         }
         if (plan?.encodesVideo == true &&
             !limits.allowsEncoding
         ) {
             throw StreamStartException(limits.encodingMessage(qualities.isOriginalTooLarge))
         }
-        val original = if (plan == null) openOriginal(file, checkNotNull(info.container)) else null
+        val playedFile = prepared?.file ?: file
+        val playedInfo = prepared?.info ?: info
+        val original = if (plan == null) openOriginal(playedFile, checkNotNull(playedInfo.container)) else null
         val tracks = SessionTracks(
             audio = info.audioTracks,
             subtitles = subtitles,
@@ -246,8 +258,8 @@ class StreamService(
         )
         val detectedMarkers = findDetectedMarkers(mediaLinkId, file)
         val method = plan?.method ?: PlaybackMethod.DIRECT
-        val reasons = plan?.reasons.orEmpty()
-        logger.debug("Playing {} as {}, reasons: {}", file, method, reasons)
+        val reasons = prepared?.reasons ?: plan?.reasons.orEmpty()
+        logger.debug("Playing {} as {}, reasons: {}", playedFile, method, reasons)
         if (limits.maxStreams != null) awaitFreeStream(userId, request, limits)
         val previousSessions: List<PlayerSession>
         val session = stateLock.withLock {
@@ -297,7 +309,7 @@ class StreamService(
                 method = method,
                 reasons = reasons,
                 hasVideo = info.video != null,
-                frameRate = if (plan == null) info.video?.frameRate else plan.frameRate,
+                frameRate = if (plan == null) playedInfo.video?.frameRate else plan.frameRate,
                 hasAudio = info.audio != null,
                 audioTrack = info.audio?.position,
                 audioMode = request.audioMode.takeIf { info.audio != null },
@@ -317,6 +329,7 @@ class StreamService(
                 ),
                 original = original,
                 isRemembered = isRemembered,
+                preparedFile = prepared?.file,
             ).also {
                 it.watchedChange = replaced?.watchedChange
                 // Together with the start of the new one, so that they never count as two streams.
@@ -339,20 +352,13 @@ class StreamService(
                     ).isDirect
                 try {
                     withTimeoutOrNull(if (canPlayOriginal) subtitlesStartTimeout else Duration.INFINITE) {
-                        transcodeSessionManager.startSession(
-                            id = session.id,
-                            mediaLinkId = mediaLinkId,
-                            mediaFile = file,
-                            outputDir = transcodePath.resolve(session.state.id.value),
-                            plan = plan,
-                            startAt = session.state.position,
-                            maxVideoEncodings = queries.fetchMaxVideoEncodings(),
-                            sizes = sizePlans.ifEmpty { listOf(plan) },
-                        )
+                        startConversion(session, plan, sizePlans.ifEmpty { listOf(plan) }) {
+                            createPlan(file, info, request, qualities, subtitle, encoders = emptyList())
+                        }
                     } ?: throw StreamStartException("The stream took too long to start")
                 } catch (e: StreamStartException) {
                     if (!canPlayOriginal || !isSessionActive(session)) throw e
-                    logger.debug("Playing {} without streamed subtitles: {}", file, e.message)
+                    logger.debug("Playing {} without streamed subtitles: {}", playedFile, e.message)
                     val withoutSubtitles = request.copy(streamsSubtitles = false, replaces = session.token)
                     return startPlayback(mediaLinkId, userId, permissions, withoutSubtitles, isAtHome, failed = session)
                 }
@@ -366,6 +372,41 @@ class StreamService(
             throw e
         }
         return session
+    }
+
+    /**
+     * @param sizes all that the player can choose from, including [plan].
+     * @param createH264Plan for when the hardware is busy or refuses the video after all.
+     */
+    private suspend fun startConversion(
+        session: PlayerSession,
+        plan: StreamPlan,
+        sizes: List<StreamPlan>,
+        createH264Plan: suspend () -> StreamPlan?,
+    ) {
+        suspend fun start(
+            chosenPlan: StreamPlan,
+            chosenSizes: List<StreamPlan>,
+        ) = transcodeSessionManager.startSession(
+            id = session.id,
+            mediaLinkId = session.state.mediaLinkId,
+            mediaFile = session.preparedFile ?: session.mediaPath,
+            outputDir = transcodePath.resolve(session.state.id.value),
+            plan = chosenPlan,
+            startAt = session.state.position,
+            maxVideoEncodings = queries.fetchMaxVideoEncodings(),
+            sizes = chosenSizes,
+        )
+        try {
+            start(plan, sizes)
+        } catch (e: StreamStartException) {
+            val h264Plan = if (plan.usesEfficientCodec && isSessionActive(session)) createH264Plan() else null
+            if (h264Plan == null) throw e
+            logger.warn("Converting {} to H.264, as {} failed: {}", session.mediaPath, plan.videoTarget, e.message)
+            session.method = h264Plan.method
+            session.frameRate = h264Plan.frameRate
+            start(h264Plan, listOf(h264Plan))
+        }
     }
 
     /**
@@ -428,6 +469,8 @@ class StreamService(
         request: PlaybackRequest,
         qualities: SessionQualities,
         subtitle: SubtitleTrack?,
+        encoders: List<EfficientEncoder>,
+        quality: VideoQuality? = qualities.chosen,
     ): StreamPlan? {
         val capabilities = request.toCapabilities()
         val burned = subtitle?.takeIf { it.isImage }?.let { mediaFileProbe.findImageSubtitle(file, info, it) }
@@ -436,7 +479,7 @@ class StreamService(
             info = info,
             capabilities = capabilities,
             failedMethod = request.failedMethod,
-            quality = qualities.chosen,
+            quality = quality,
             limit = qualities.limit,
             burnsSubtitle = burned != null,
             audioMode = request.audioMode,
@@ -448,28 +491,62 @@ class StreamService(
             capabilities = capabilities,
             segmentDuration = SEGMENT_DURATION,
             failedMethod = request.failedMethod,
-            quality = qualities.chosen,
+            quality = quality,
             ceiling = request.quality?.bitrate,
             limit = qualities.limit,
             subtitle = burned,
             audioMode = request.audioMode,
             streamsSubtitle = streamsSubtitle,
+            encoders = encoders,
         ) {
             mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
         }
     }
 
+    /** A file that was converted in advance and plays without converting the video again, null when there is none like [live]. */
+    private suspend fun findPrepared(
+        mediaLinkId: MediaLinkId,
+        file: Path,
+        info: MediaInfo,
+        request: PlaybackRequest,
+        qualities: SessionQualities,
+        limits: StreamLimits,
+        live: StreamPlan,
+        subtitle: SubtitleTrack?,
+    ): PreparedPlayback? {
+        val version = readVersion(file) ?: return null
+        val candidates = queries.fetchPreparedFiles(mediaLinkId, version).mapNotNull { (path, quality) ->
+            // All audio tracks are in the same order.
+            val preparedInfo = mediaFileProbe.probeFile(path) { tracks -> tracks.find { it.index == info.audio?.position } }
+            preparedInfo?.let { PreparedCandidate(path, it, quality) }
+        }
+        // What isn't as good is still better than nothing.
+        val best = findBestPrepared(candidates, live, request.quality, acceptsLess = !limits.allowsEncoding)
+        return best.firstNotNullOfOrNull { candidate ->
+            // With several audio tracks it can be larger than what was chosen, only one of them is sent then.
+            val quality = request.quality?.takeUnless { candidate.info.fits(it) }
+            val plan = createPlan(candidate.path, candidate.info, request, qualities, subtitle, encoders = emptyList(), quality)
+            PreparedPlayback(candidate.path, candidate.info, plan, live.reasons).takeUnless { plan?.encodesVideo == true }
+        }
+    }
+
+    /** Whether a file that was converted in advance is still needed by a player. */
+    fun isPlayingPrepared(file: Path): Boolean = activeSessions().any { it.preparedFile == file }
+
     internal suspend fun findDetectedMarkers(
         mediaLinkId: MediaLinkId,
         file: Path,
     ): List<MediaMarker> {
-        val version = try {
-            withContext(IO) { file.fileVersion() }
-        } catch (_: IOException) {
-            return emptyList()
-        }
+        val version = readVersion(file) ?: return emptyList()
         return queries.fetchDetectedMarkers(mediaLinkId, version)
     }
+
+    private suspend fun readVersion(file: Path): String? =
+        try {
+            withContext(IO) { file.fileVersion() }
+        } catch (_: IOException) {
+            null
+        }
 
     /** The subtitles next to the video and those from online providers. */
     internal suspend fun findSubtitleFiles(
@@ -802,16 +879,20 @@ class StreamService(
         userId: UserId,
     ): PlayerSession? = findSession(mediaLinkId, token)?.takeIf { it.state.userId == userId }
 
-    /** @param size the position of one of the sizes in the master playlist, null when there is none. */
+    /**
+     * @param size the position of one of the sizes in the master playlist. Null for the address that players get when
+     * there is only one, where the codecs can come first.
+     */
     fun getPlaylist(
         mediaLinkId: MediaLinkId,
         token: String,
         size: Int? = null,
     ): String? {
         val session = findSession(mediaLinkId, token) ?: return null
-        if (session.adaptsQuality != (size != null)) return null
+        if (session.adaptsQuality && size == null) return null
         val plan = transcodeSessionManager.getSizes(session.id).getOrNull(size ?: 0) ?: return null
-        return createHlsPlaylist(segmentName(mediaLinkId, size), token, plan)
+        val codecPlaylist = if (size == null) createCodecPlaylist(token, plan) else null
+        return codecPlaylist ?: createHlsPlaylist(segmentName(mediaLinkId, size.takeIf { session.adaptsQuality }), token, plan)
     }
 
     /**
@@ -899,6 +980,15 @@ class StreamService(
 
 private val PlaybackProgress.isValid: Boolean
     get() = runtime.isPositive() && runtime.isFinite() && position.isFinite() && watched.isFinite() && startedAt <= updatedAt
+
+private class PreparedPlayback(
+    val file: Path,
+    val info: MediaInfo,
+    /** Null when the file is played as it is. */
+    val plan: StreamPlan?,
+    /** Why the original isn't played. */
+    val reasons: Set<PlaybackReason>,
+)
 
 private fun Duration.isPastThreshold(): Boolean {
     return this > REMEMBER_STATE_THRESHOLD

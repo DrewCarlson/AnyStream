@@ -23,6 +23,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import java.io.IOException
 import java.io.InputStream
+import java.lang.ProcessBuilder.Redirect.DISCARD
 import java.nio.file.Path
 import kotlin.io.path.isExecutable
 import kotlin.time.Duration.Companion.seconds
@@ -45,6 +46,7 @@ private val PROBE_RETRY_DELAY = 3.seconds
 internal suspend fun <T> runInBackground(
     command: List<String>,
     errors: ProcessBuilder.Redirect = ProcessBuilder.Redirect.DISCARD,
+    onStart: (Process) -> Unit = {},
     read: (InputStream) -> T,
 ): Pair<Int, T> =
     coroutineScope {
@@ -53,6 +55,7 @@ internal suspend fun <T> runInBackground(
         val process = (if (errors == ProcessBuilder.Redirect.PIPE) builder.redirectErrorStream(true) else builder.redirectError(errors))
             .start()
         try {
+            onStart(process)
             async(IO) {
                 val result = process.inputStream.use(read)
                 process.waitFor() to result
@@ -61,6 +64,14 @@ internal suspend fun <T> runInBackground(
             process.destroyForcibly()
         }
     }
+
+/** Send STOP or CONT to hold or continue a process, not available on Windows. False when that failed. */
+internal fun Process.signal(name: String): Boolean {
+    if (!isAlive) return true
+    // Part of every shell, unlike the program with the same name.
+    val command = ProcessBuilder("sh", "-c", "kill -$name ${pid()}").redirectOutput(DISCARD).redirectError(DISCARD)
+    return runCatching { command.start().waitFor() == 0 }.getOrDefault(false) || !isAlive
+}
 
 /** Whether [ffmpeg] and the ffprobe next to it can be started, nothing is known about a file otherwise. */
 internal suspend fun isFFmpegAvailable(ffmpeg: Path): Boolean =

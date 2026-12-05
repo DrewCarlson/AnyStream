@@ -31,6 +31,7 @@ import anystream.client.api.MetadataRefreshApiClient
 import anystream.client.api.MusicApiClient
 import anystream.client.api.NotificationsClient
 import anystream.client.api.PlaylistsApiClient
+import anystream.client.api.PreparedVersionsApiClient
 import anystream.client.api.SettingsApiClient
 import anystream.client.api.StreamApiClient
 import anystream.client.api.SubtitlesApiClient
@@ -83,6 +84,7 @@ class AnyStreamClient(
     val playlists = PlaylistsApiClient(core = core)
     val mediaEdit = MediaEditApiClient(core = core)
     val collections = CollectionsApiClient(core = core)
+    val preparedVersions = PreparedVersionsApiClient(core = core)
     val metadataRefresh = MetadataRefreshApiClient(core = core)
     val settings = SettingsApiClient(core = core)
     val activity = ActivityApiClient(core = core)

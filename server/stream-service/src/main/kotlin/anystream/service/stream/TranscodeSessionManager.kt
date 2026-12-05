@@ -21,6 +21,7 @@ import anystream.di.ServerScope
 import anystream.models.MediaLinkId
 import anystream.models.PlaybackSessionId
 import anystream.models.TranscodeSession
+import anystream.service.stream.encoding.EfficientEncoder
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -167,6 +168,9 @@ class TranscodeSessionManager(
 
     /** Output directories that still belong to a session, also guards creating and deleting them. */
     private val usedDirs = mutableSetOf<Path>()
+
+    /** What sessions can encode to instead of H.264. */
+    val efficientEncoders: List<EfficientEncoder> get() = segmentEncoder.efficientEncoders
 
     // The collections change while they are copied, which toList() can't handle.
     fun allSessionIds(): List<PlaybackSessionId> = ArrayList(streams.keys)
@@ -401,7 +405,8 @@ class TranscodeSessionManager(
                     throw e
                 } catch (e: Throwable) {
                     val encoder = run.process.videoEncoder
-                    if (encoder?.isHardware != true) throw e
+                    // The header of the stream only fits one codec and encoder, so it can only be tried again.
+                    if (encoder?.isHardware != true || session.plan.usesEfficientCodec) throw e
                     // Requests keep waiting for their segments, so players don't notice.
                     logger.warn("{} failed, converting {} in software: {}", encoder, session.name, e.message)
                     session.stream.allowHardware = false
@@ -459,7 +464,7 @@ class TranscodeSessionManager(
                 lastTranscodedSegment = startSegment - 1,
                 ffmpegCommand = process.command,
                 state = TranscodeSession.State.RUNNING,
-                videoEncoder = process.videoEncoder?.codec,
+                videoEncoder = process.videoEncoder?.codecFor(session.plan.videoTarget),
                 isHardwareEncoded = process.videoEncoder?.isHardware == true,
             )
         }
