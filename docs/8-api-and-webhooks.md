@@ -23,8 +23,8 @@ curl -H "Authorization: Bearer ask_0123…" https://media.example.com/api/home
 - A key does what its user can do, and sees the same titles. When you create it, it gets the permissions you have at
   that moment. If you lose some of them, are disabled or deleted, that applies to the key at once. It never gets more.
 - A key that can only read is refused with the status 403 when it would change something, including starting a scan.
-- No key can create or revoke keys, manage users, invites, profiles or devices, switch profiles, download for offline use, change passwords, approve a new device, or
-  manage backups and webhooks. That needs a signed in device.
+- No key can create or revoke keys, manage users, invites, profiles or devices, switch profiles, download for offline use, change passwords, approve a new device,
+  import from another server, or manage backups and webhooks. That needs a signed in device.
 - Keys can't be used for the WebSockets, so not to play something or to get notifications. Use webhooks for those.
 - A key in the address of a request is ignored, as addresses end up in logs.
 - A new password doesn't end your keys, revoke them yourself if somebody else could know them.

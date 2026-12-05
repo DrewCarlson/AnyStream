@@ -17,14 +17,18 @@
  */
 package anystream.db
 
+import anystream.db.tables.references.USER_LIST
 import anystream.db.tables.references.USER_LIST_ITEM
 import anystream.db.util.awaitInto
 import anystream.models.MetadataId
+import anystream.models.UserId
 import anystream.models.UserListId
+import anystream.util.ObjectId
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.max
+import kotlin.time.Clock
 
 /**
  * Adds [ids] in their order. Those that are in the list already stay where they are. Needs a transaction.
@@ -50,3 +54,18 @@ internal suspend fun DSLContext.findEndOfList(listId: UserListId): Int =
         .where(USER_LIST_ITEM.LIST_ID.eq(listId))
         .awaitInto<Int>()
         .single()
+
+/** The list without a name. Needs a transaction. */
+internal suspend fun DSLContext.findOrCreateWatchlist(userId: UserId): UserListId {
+    insertInto(USER_LIST)
+        .set(USER_LIST.ID, UserListId(ObjectId.next()))
+        .set(USER_LIST.USER_ID, userId)
+        .set(USER_LIST.CREATED_AT, Clock.System.now())
+        .onConflictDoNothing()
+        .awaitFirstOrNull()
+    return select(USER_LIST.ID)
+        .from(USER_LIST)
+        .where(USER_LIST.USER_ID.eq(userId), USER_LIST.NAME.isNull)
+        .awaitInto<UserListId>()
+        .single()
+}

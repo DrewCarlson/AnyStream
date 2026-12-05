@@ -28,15 +28,12 @@ import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.UserId
-import anystream.models.UserListId
-import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.select
 import org.jooq.kotlin.coroutines.transactionCoroutine
-import kotlin.time.Clock
 
 /** The movies and shows that users want to watch. */
 @SingleIn(ServerScope::class)
@@ -77,20 +74,7 @@ class WatchlistDao(
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
             if (!tx.isListable(metadataId, access)) return@transactionCoroutine false
-            tx
-                .insertInto(USER_LIST)
-                .set(USER_LIST.ID, UserListId(ObjectId.next()))
-                .set(USER_LIST.USER_ID, userId)
-                .set(USER_LIST.CREATED_AT, Clock.System.now())
-                .onConflictDoNothing()
-                .awaitFirstOrNull()
-            val listId = tx
-                .select(USER_LIST.ID)
-                .from(USER_LIST)
-                .where(isWatchlistOf(userId))
-                .awaitInto<UserListId>()
-                .single()
-            tx.appendToList(listId, listOf(metadataId))
+            tx.appendToList(tx.findOrCreateWatchlist(userId), listOf(metadataId))
             true
         }
 

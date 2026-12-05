@@ -133,6 +133,7 @@ class ApiKeysIntegrationTest :
                     HttpMethod.Put to "/api/users/$adminId/permissions",
                     HttpMethod.Get to "/api/admin/backups",
                     HttpMethod.Get to "/api/admin/webhooks",
+                    HttpMethod.Get to "/api/admin/import",
                     HttpMethod.Post to "/api/household/profiles",
                     HttpMethod.Post to "/api/household/switch",
                     HttpMethod.Get to "/api/downloads/unknown/file",
