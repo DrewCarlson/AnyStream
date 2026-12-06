@@ -126,6 +126,8 @@ fun forcedTypes(): List<ForcedType> =
                 "user_access.user_id",
                 "user_library.user_id",
                 "user_limits.user_id",
+                "user_two_step.user_id",
+                "user_recovery_code.user_id",
                 "playback_history.user_id",
                 "user_list.user_id",
                 "user_rating.user_id",

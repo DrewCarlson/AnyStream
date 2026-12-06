@@ -51,9 +51,41 @@ Open **Settings > Account & users** in the web client, or **Profile > Account** 
 - See the devices you are signed in with, and when they were used. An open app or browser tab counts as used.
   Sign out a lost device, or all others at once. It stops playing and has to sign in again.
 - Change your password, which signs out all other devices.
+- Ask for a code after your password, see [Two-Step Login](#two-step-login).
 - Create [API keys](8-api-and-webhooks.md#api-keys) for other programs in the web client, and revoke them everywhere.
 
 Devices that signed in before the server remembered them get their name the next time they are used.
+
+## Two-Step Login
+
+With two-step login, somebody who knows your password still can't sign in without your phone:
+
+1. Choose **Set up** under **Two-step login** in your account, and enter your password.
+2. Scan the QR code with an authenticator app like the one you use for other websites, or enter the key there.
+3. Enter the code that the app shows. From now on each login with your password needs one, on every device.
+4. Write down the ten recovery codes. Each replaces a code once when you don't have your phone, and they are only shown
+   this time. You can create new ones, which replace the old ones.
+
+Each code works once, and after ten wrong ones you have to wait. When a correct code is refused, check that the server and
+your phone have the right time. They can differ by 30 seconds.
+
+Devices that you sign in by scanning their QR code need no code, neither do logins with an
+[identity provider](5-oidc-authentication.md), [API keys](8-api-and-webhooks.md#api-keys) and switching between
+[household profiles](#household-profiles). Switching two-step login off needs your password.
+
+!!! note
+
+    Apps from before two-step login can't ask for the code and show "Wrong username or password". Update them, or sign
+    them in with their QR code.
+
+If you lose your phone and the recovery codes, an administrator can choose **Remove two-step login** in **Settings >
+Account & users**. This signs you out everywhere, and your password is enough again. When this happens to the only
+administrator, stop the server and run this in its database:
+
+```sql
+DELETE FROM user_recovery_code WHERE user_id = (SELECT id FROM user WHERE username = 'admin');
+DELETE FROM user_two_step WHERE user_id = (SELECT id FROM user WHERE username = 'admin');
+```
 
 ## Household Profiles
 

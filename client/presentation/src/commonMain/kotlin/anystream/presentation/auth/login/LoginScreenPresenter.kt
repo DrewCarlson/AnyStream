@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.models.ServerValidation
 import anystream.models.api.CreateSessionResponse
+import anystream.models.api.CreateSessionResponse.CodeError
 import anystream.models.api.PairingMessage
 import anystream.presentation.auth.AuthSubProps
 import anystream.presentation.auth.NearbyServers
@@ -62,6 +63,8 @@ class LoginScreenPresenter(
         val scope = rememberCoroutineScope()
         var username by remember { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
+        var needsCode by remember(props.serverUrl) { mutableStateOf(false) }
+        var code by remember(props.serverUrl) { mutableStateOf("") }
         var pairingCode by remember { mutableStateOf<String?>(null) }
         var pairingExpired by remember { mutableStateOf(false) }
         var pairingFailed by remember { mutableStateOf(false) }
@@ -70,13 +73,14 @@ class LoginScreenPresenter(
         var state by remember { mutableStateOf(State.IDLE) }
 
         val loginTrigger = scope.rememberEventTrigger(props) {
-            if (state == State.IDLE && props.serverValidation != ServerValidation.VALID) {
+            // A code only works once, so it must not be sent twice.
+            if (state != State.IDLE || props.serverValidation != ServerValidation.VALID || (needsCode && code.isBlank())) {
                 return@rememberEventTrigger
             }
             state = State.AUTHENTICATING
             loginError = null
             try {
-                when (val result = client.user.login(username, password)) {
+                when (val result = client.user.login(username, password, code = code.takeIf { needsCode })) {
                     is CreateSessionResponse.Success -> {
                         state = State.AUTHENTICATED
                         props.onLoginComplete()
@@ -84,7 +88,11 @@ class LoginScreenPresenter(
 
                     is CreateSessionResponse.Error -> {
                         state = State.IDLE
-                        loginError = result
+                        // Asking for a code is no error.
+                        loginError = result.takeIf { needsCode || it.codeError != CodeError.REQUIRED }
+                        val asksForCode = result.codeError != null || (needsCode && result.retryAfterSeconds != null)
+                        if (!asksForCode) code = ""
+                        needsCode = asksForCode
                     }
                 }
             } catch (e: CancellationException) {
@@ -166,6 +174,8 @@ class LoginScreenPresenter(
             nearbyServers = props.nearbyServers,
             username = username,
             password = password,
+            needsCode = needsCode,
+            code = code,
             pairingCode = pairingCode,
             pairingExpired = pairingExpired,
             pairingFailed = pairingFailed,
@@ -177,6 +187,12 @@ class LoginScreenPresenter(
             supportsPairing = props.supportsPairing,
             onUsernameChanged = { username = it },
             onPasswordChanged = { password = it },
+            onCodeChanged = { code = it },
+            onCancelCode = {
+                needsCode = false
+                code = ""
+                loginError = null
+            },
             onServerUrlChanged = props.onServerUrlChange,
             onSubmitLogin = loginTrigger::trigger,
             onOidcLogin = props.authSubProps.onStartOidcAuth,

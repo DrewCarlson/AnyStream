@@ -58,14 +58,16 @@ class UserServiceTest :
             dao = UserDao(db)
             inviteDao = InviteCodeDao(db)
             sessionStorage = SqlSessionStorage(SessionsDao(db), CoroutineScope(Dispatchers.Default))
+            val loginThrottle = LoginThrottle()
             userService = UserService(
                 queries = dao,
                 inviteCodeDao = inviteDao,
                 config = AnyStreamConfig(),
                 sessionStorage = sessionStorage,
-                loginThrottle = LoginThrottle(),
+                loginThrottle = loginThrottle,
                 userAccessDao = UserAccessDao(db),
                 userLimitsDao = UserLimitsDao(db),
+                twoStepLogin = TwoStepLogin(TwoStepDao(db), dao, loginThrottle),
             )
         }
 

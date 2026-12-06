@@ -116,6 +116,7 @@ class AccountScreenPresenter(
             hasFailedToRevoke = hasFailedToRevoke,
             isChangingPassword = isChangingPassword,
             passwordResult = passwordResult,
+            twoStep = twoStepModel(client.twoStep),
             onRetry = { loads += 1 },
             onSignOutDevice = { device -> signOut { client.user.signOutDevice(device.id) } },
             onSignOutOthers = { signOut { client.user.signOutOtherDevices() } },

@@ -200,28 +200,6 @@ class UserDao(
         }
     }
 
-    /**
-     * Deletes the sessions of the user, and refuses those of logins that are not finished yet. This includes the profiles
-     * they manage, which could switch back to them.
-     */
-    private suspend fun DSLContext.endLogins(
-        userId: UserId,
-        keepSession: SessionId? = null,
-    ) {
-        refuseUnfinishedLogins(userId)
-        deleteFrom(SESSION)
-            .where(SESSION.USER_ID.`in`(selectHousehold(userId)))
-            .run { if (keepSession == null) this else and(SESSION.ID.ne(keepSession)) }
-            .awaitFirstOrNull()
-    }
-
-    private suspend fun DSLContext.refuseUnfinishedLogins(userId: UserId) {
-        update(USER)
-            .set(USER.LOGIN_VERSION, USER.LOGIN_VERSION.plus(1))
-            .where(isInHousehold(userId))
-            .awaitFirstOrNull()
-    }
-
     suspend fun fetchUserByIdentity(
         issuer: String,
         subject: String,

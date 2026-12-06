@@ -104,6 +104,7 @@ class UserService(
     private val loginThrottle: LoginThrottle,
     private val userAccessDao: UserAccessDao,
     private val userLimitsDao: UserLimitsDao,
+    private val twoStepLogin: TwoStepLogin,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val isOidcEnabled = config.oidc.enable && config.oidc.provider != null
@@ -127,6 +128,7 @@ class UserService(
         val permissions = queries.fetchPermissions()
         val access = userAccessDao.fetchLimits()
         val limits = userLimitsDao.fetchAll()
+        val twoStepUsers = twoStepLogin.fetchUserIds()
         val users = queries.fetchUsers()
         val usernames = users.associate { it.id to it.username }
         // Profiles come after the user who manages them.
@@ -144,6 +146,7 @@ class UserService(
                 access = access[user.id] ?: ContentAccess.All,
                 managedBy = user.householdId,
                 limits = limits[user.id] ?: UserStreamLimits(),
+                hasTwoStepLogin = user.id in twoStepUsers,
             )
         }
     }
@@ -201,6 +204,16 @@ class UserService(
                     ManageUserResult.NotFound
                 }
             }
+        }
+
+    /** For a user who can't create codes any more. Signs them out everywhere. */
+    suspend fun removeTwoStepLogin(
+        userId: UserId,
+        adminId: UserId,
+    ): ManageUserResult =
+        manageUser(userId, adminId) {
+            twoStepLogin.reset(userId)
+            ManageUserResult.Changed
         }
 
     /** Administrators can't lock themselves out, and change their own password by entering the current one. */
@@ -489,6 +502,10 @@ class UserService(
         val isCorrect = withContext(Dispatchers.Default) { verifyPassword(body.password, passwordHash ?: NO_PASSWORD_HASH) }
         if (user == null || passwordHash == null || !isCorrect) {
             return refuseLogin(CreateSessionResponse.Error(passwordError = CreateSessionResponse.PasswordError.INCORRECT))
+        }
+        if (user.disabled != true) {
+            // The attempt counts until the code is right, otherwise the password would give back the ones for guessing it.
+            twoStepLogin.checkLogin(user.id, body.code)?.let { return refuseLogin(it) }
         }
         loginThrottle.succeed(username, clientAddress)
         if (user.disabled == true) {

@@ -68,6 +68,7 @@ class ManagedUser(
     val managedBy: UserId? = null,
     /** Unlike [access], they apply to everyone. */
     val limits: UserStreamLimits = UserStreamLimits(),
+    val hasTwoStepLogin: Boolean = false,
 )
 
 @Poko

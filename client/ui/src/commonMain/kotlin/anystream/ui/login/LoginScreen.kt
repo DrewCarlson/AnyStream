@@ -80,6 +80,7 @@ import anystream.ui.util.TV_SIDE_MARGIN
 import anystream.ui.util.WindowSize
 import anystream.ui.util.isShortWindow
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.takesFocus
 import anystream.ui.util.windowSize
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
@@ -274,6 +275,11 @@ private fun FormBody(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.formWidth(),
     ) {
+        if (model.needsCode) {
+            CodeForm(model)
+            return@Column
+        }
+
         // The model can be behind what is typed, so only a link or a chosen server replaces it.
         var serverUrlValue by remember(model.linkedServer, model.nearbyServers.replacements) {
             mutableStateOf(TextFieldValue(model.serverUrl))
@@ -444,6 +450,58 @@ private fun ColumnScope.InternalAuthForm(model: LoginScreenModel) {
         isLoading = model.state.isAuthenticating,
         onClick = model.onSubmitLogin,
     )
+}
+
+/** After the right password of a user with two-step login. */
+@Composable
+private fun ColumnScope.CodeForm(model: LoginScreenModel) {
+    var codeValue by remember { mutableStateOf(TextFieldValue(model.code)) }
+    val focusManager = LocalFocusManager.current
+    Text(
+        text = "Enter the code from your authenticator app, or one of your recovery codes.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = 24.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        textAlign = TextAlign.Center,
+    )
+    OutlineTextField(
+        textFieldValue = codeValue,
+        onValueChange = {
+            codeValue = it
+            model.onCodeChanged(it.text)
+        },
+        leadingIcon = Res.drawable.ic_curved_password,
+        label = "Code",
+        // Recovery codes have letters, too.
+        keyboardOptions = KeyboardOptions(
+            autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Text,
+            imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(
+            onDone = {
+                focusManager.clearFocus(force = true)
+                model.onSubmitLogin()
+            },
+        ),
+        isError = model.loginError?.codeError != null,
+        readOnly = model.isInputLocked,
+        modifier = Modifier.takesFocus(),
+    )
+    ErrorText(model.loginError?.message)
+
+    Spacer(Modifier.height(24.dp))
+    PrimaryButton(
+        text = "Sign In",
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).keepsFocus(),
+        isLoading = model.state.isAuthenticating,
+        onClick = model.onSubmitLogin,
+    )
+    TextButton(
+        onClick = model.onCancelCode,
+        enabled = !model.isInputLocked,
+        modifier = Modifier.padding(top = 16.dp).keepsFocus(),
+    ) { Text("Back") }
 }
 
 @Composable

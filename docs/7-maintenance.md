@@ -32,10 +32,10 @@ history, watchlists, playlists, collections and ratings. It doesn't contain:
 
 !!! warning
 
-    Backups contain the hashes of all passwords and PINs, the invites that are still valid, the
-    [webhooks](8-api-and-webhooks.md#webhooks) with their secrets, and the key and password of OpenSubtitles.com when you
-    use it. Keep them as private as the database itself. PINs are short enough to be found from their hash. Backups also
-    keep what users have removed from their history since.
+    Backups contain the hashes of all passwords and PINs, the keys that create the codes for two-step login, the invites
+    that are still valid, the [webhooks](8-api-and-webhooks.md#webhooks) with their secrets, and the key and password of
+    OpenSubtitles.com when you use it. Keep them as private as the database itself. PINs are short enough to be found from
+    their hash. Backups also keep what users have removed from their history since.
 
 Backups are in the folder `backups` next to the database, and their names start with its name. They don't help when that disk breaks, so download some of
 them, or copy the folder to another computer regularly. Every file is complete and can be copied at any time.

@@ -27,6 +27,8 @@ val CreateSessionResponse.Error.message: String
         val retryAfter = retryAfterSeconds
         return when {
             isDisabled -> "Your account is disabled. Ask the administrator of this server."
+            codeError != null && retryAfter != null -> tooManyAttemptsMessage(retryAfter.seconds, "codes")
+            codeError != null -> "Wrong code. Each code only works once."
             retryAfter != null -> tooManyAttemptsMessage(retryAfter.seconds)
             usernameError != null || passwordError != null -> "Wrong username or password."
             else -> "Something went wrong signing in."

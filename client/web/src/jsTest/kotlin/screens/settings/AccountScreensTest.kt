@@ -36,10 +36,14 @@ import anystream.models.api.ApiKeyInfo
 import anystream.models.api.CreateApiKeyBody
 import anystream.models.api.CreateApiKeyResponse
 import anystream.models.api.ManagedUser
+import anystream.models.api.TwoStepRecoveryCodes
+import anystream.models.api.TwoStepSetup
+import anystream.models.api.TwoStepStatus
 import anystream.models.api.UserDevice
 import anystream.screens.settings.sections.AccountSection
 import anystream.waitUntil
 import kotlinx.browser.document
+import kotlinx.browser.window
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.decodeFromString
@@ -82,6 +86,7 @@ class AccountScreensTest {
         limits: ContentAccess = ContentAccess.All,
         isManaged: Boolean = false,
         streamLimits: UserStreamLimits = UserStreamLimits(),
+        hasTwoStepLogin: Boolean = false,
     ) = ManagedUser(
         user = UserPublic(UserId(id), id, id),
         permissions = permissions,
@@ -91,6 +96,7 @@ class AccountScreensTest {
         arePermissionsManaged = isManaged,
         access = limits,
         limits = streamLimits,
+        hasTwoStepLogin = hasTwoStepLogin,
     )
 
     private fun checkUsers(
@@ -270,6 +276,77 @@ class AccountScreensTest {
             val (me, viewer) = root.all("details summary").map { it.textContent.orEmpty() }
             assertContains(viewer, "Up to 12 years · Shows")
             assertFalse("12" in me)
+        }
+
+    @Test
+    fun twoStepLoginIsRemovedAfterAQuestion() =
+        runTest {
+            server.bodies["/api/users/admin"] = json.encodeToString(listOf(user("viewer", hasTwoStepLogin = true)))
+            server.bodies["/api/users/invite"] = "[]"
+            server.bodies["/api/library"] = "[]"
+            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { UserManagerScreen(UserId("me")) } }
+            waitUntil { root.all("details").size == 1 }
+            assertContains(
+                root
+                    .all("summary")
+                    .single()
+                    .textContent
+                    .orEmpty(),
+                "two-step login",
+            )
+
+            fun buttons() = root.all("button").filter { it.textContent == "Remove two-step login" }
+            val confirm = window.asDynamic().confirm
+            try {
+                server.requests.clear()
+                window.asDynamic().confirm = { _: String -> false }
+                buttons().single().click()
+                assertTrue(server.requests.isEmpty())
+
+                server.bodies["/api/users/admin"] = json.encodeToString(listOf(user("viewer")))
+                window.asDynamic().confirm = { _: String -> true }
+                buttons().single().click()
+                waitUntil { buttons().isEmpty() }
+            } finally {
+                window.asDynamic().confirm = confirm
+            }
+            assertEquals("DELETE /api/users/viewer/two-step", server.requests.first())
+        }
+
+    @Test
+    fun twoStepLoginIsSwitchedOn() =
+        runTest {
+            server.bodies["/api/users/session/list"] = "[]"
+            server.bodies["/api/two-step"] = json.encodeToString(TwoStepStatus(isAvailable = true, isEnabled = false))
+            server.results["/api/two-step/setup"] = json.encodeToString(TwoStepSetup("ABCDEFGH", "otpauth://totp/user?secret=ABCDEFGH"))
+            server.results["/api/two-step/confirm"] = json.encodeToString(TwoStepRecoveryCodes(listOf("AAAA-BBBB", "CCCC-DDDD")))
+            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { AccountSection() } }
+
+            fun button(text: String) = root.all("button").firstOrNull { it.textContent == text } as HTMLButtonElement?
+
+            suspend fun submit(
+                value: String,
+                text: String,
+            ) {
+                waitUntil { button(text) != null }
+                val field = root.all("form input:not([type=checkbox])").last() as HTMLInputElement
+                field.value = value
+                field.dispatchEvent(Event("input", js("({ bubbles: true })")))
+                waitUntil { button(text)?.disabled == false }
+                button(text)!!.click()
+            }
+            submit("password", "Set up two-step login")
+            submit("123456", "Switch on two-step login")
+            waitUntil { root.all("pre").isNotEmpty() }
+
+            assertEquals("AAAA-BBBB\nCCCC-DDDD", root.all("pre").single().textContent)
+            assertEquals(listOf("""{"password":"password"}""", """{"code":"123456"}"""), server.changes)
+
+            server.bodies["/api/two-step"] =
+                json.encodeToString(TwoStepStatus(isAvailable = true, isEnabled = true, recoveryCodesLeft = 10))
+            button("I have saved them")!!.click()
+            waitUntil { button("Switch off two-step login") != null }
+            assertContains(root.textContent.orEmpty(), "Recovery codes left: 10.")
         }
 
     @Test

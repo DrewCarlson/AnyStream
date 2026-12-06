@@ -27,6 +27,8 @@ import kotlinx.serialization.Serializable
 class CreateSessionBody(
     val username: String,
     val password: String,
+    /** Of the authenticator app or a recovery code, for users with two-step login. */
+    val code: String? = null,
 )
 
 /** Exchanges the single-use [code] from an OIDC login redirect for a session. */
@@ -55,6 +57,8 @@ sealed class CreateSessionResponse {
         val retryAfterSeconds: Int? = null,
         /** The password was right, but an administrator disabled the account. */
         val isDisabled: Boolean = false,
+        /** The password was right. Older apps don't know this, so there is also a [passwordError]. */
+        val codeError: CodeError? = null,
     ) : CreateSessionResponse()
 
     @Serializable
@@ -70,6 +74,14 @@ sealed class CreateSessionResponse {
 
     enum class PasswordError {
         INVALID,
+        INCORRECT,
+    }
+
+    enum class CodeError {
+        /** The user has two-step login, and no code was sent. */
+        REQUIRED,
+
+        /** Also when it was used before. */
         INCORRECT,
     }
 }

@@ -95,6 +95,7 @@ internal fun AccountScreen(
                 SettingsHeading("Change password", Modifier.padding(top = 16.dp))
                 PasswordForm(model)
             }
+            TwoStepSection(model.twoStep)
         }
     }
 }
@@ -222,7 +223,7 @@ private fun ColumnScope.PasswordForm(model: AccountScreenModel) {
 }
 
 @Composable
-private fun PasswordField(
+internal fun PasswordField(
     label: String,
     value: TextFieldValue,
     autofill: ContentType,

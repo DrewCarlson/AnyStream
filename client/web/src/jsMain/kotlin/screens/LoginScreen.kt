@@ -48,6 +48,10 @@ fun LoginScreen(model: LoginScreenModel) {
             null
         },
         form = {
+            if (model.needsCode) {
+                CodeForm(model)
+                return@AuthLayout
+            }
             if (model.hasInternalAuth) {
                 AuthField(
                     label = "Username",
@@ -108,4 +112,42 @@ fun LoginScreen(model: LoginScreenModel) {
             }
         },
     )
+}
+
+/** After the right password of a user with two-step login. */
+@Composable
+private fun CodeForm(model: LoginScreenModel) {
+    AuthField(
+        label = "Code",
+        icon = "bi-shield-lock",
+        value = model.code,
+        onChange = model.onCodeChanged,
+        disabled = model.isInputLocked,
+        hint = "From your authenticator app, or one of your recovery codes.",
+        extraAttrs = {
+            attr("autocomplete", "one-time-code")
+            // The browser only does this for the first page.
+            ref {
+                it.focus()
+                onDispose { }
+            }
+            onKeyDown {
+                if (it.key == "Enter") {
+                    it.preventDefault()
+                    if (!model.isInputLocked) model.onSubmitLogin()
+                }
+            }
+        },
+    )
+    model.loginError?.let { AuthErrorBanner(it.message) }
+    AuthPrimaryButton(
+        label = "Sign in",
+        disabled = model.isInputLocked,
+        onClick = model.onSubmitLogin,
+    )
+    Div({ classes("as-auth-footer") }) {
+        AuthLink("Back") {
+            if (model.state == State.IDLE) model.onCancelCode()
+        }
+    }
 }

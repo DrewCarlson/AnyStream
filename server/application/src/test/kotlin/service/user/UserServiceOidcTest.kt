@@ -23,6 +23,7 @@ import anystream.db.DeleteUserResult
 import anystream.db.HouseholdDao
 import anystream.db.InviteCodeDao
 import anystream.db.SessionsDao
+import anystream.db.TwoStepDao
 import anystream.db.UserAccessDao
 import anystream.db.UserDao
 import anystream.db.UserLimitsDao
@@ -76,6 +77,7 @@ class UserServiceOidcTest :
                 loginThrottle = LoginThrottle(),
                 userAccessDao = UserAccessDao(db),
                 userLimitsDao = UserLimitsDao(db),
+                twoStepLogin = TwoStepLogin(TwoStepDao(db), dao, LoginThrottle()),
             )
 
         fun identity(

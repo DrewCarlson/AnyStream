@@ -36,6 +36,7 @@ import anystream.client.api.SettingsApiClient
 import anystream.client.api.StreamApiClient
 import anystream.client.api.SubtitlesApiClient
 import anystream.client.api.TorrentsApiClient
+import anystream.client.api.TwoStepApiClient
 import anystream.client.api.UserApiClient
 import anystream.client.together.TogetherClient
 import io.ktor.client.HttpClient
@@ -69,6 +70,7 @@ class AnyStreamClient(
 
     val user = UserApiClient(core = core)
     val household = HouseholdApiClient(core = core)
+    val twoStep = TwoStepApiClient(core = core)
     val stream = StreamApiClient(core = core)
     val downloads = DownloadsApiClient(core = core)
     val subtitles = SubtitlesApiClient(core = core)

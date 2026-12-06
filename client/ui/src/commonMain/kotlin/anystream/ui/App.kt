@@ -367,12 +367,16 @@ private fun DisplayScreenModel(
     val musicPlayer = LocalAppGraph.current.musicPlayer
     // For lists that scroll behind the navigation bar.
     val topPadding = PaddingValues(top = padding.calculateTopPadding())
+    val codeScreen = (screen as? LoginScreenModel)?.takeIf { it.needsCode }
     @Suppress("DEPRECATION")
     BackHandler(
-        enabled = appUiModel.canGoBack,
+        enabled = appUiModel.canGoBack || codeScreen != null,
         onBack = {
             val isCreatingAccount = screen is SignupScreenModel && screen.isInputLocked
-            if (!isCreatingAccount) appUiModel.goBack()
+            when {
+                codeScreen != null -> if (!codeScreen.isInputLocked) codeScreen.onCancelCode()
+                !isCreatingAccount -> appUiModel.goBack()
+            }
         },
     )
     when (val screenModel = screen) {

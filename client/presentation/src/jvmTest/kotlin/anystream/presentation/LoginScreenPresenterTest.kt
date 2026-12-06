@@ -25,15 +25,19 @@ import anystream.client.json
 import anystream.models.ServerValidation
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.api.CreateSessionBody
 import anystream.models.api.CreateSessionResponse
+import anystream.models.api.CreateSessionResponse.CodeError
 import anystream.models.api.PairingMessage
 import anystream.presentation.auth.AuthSubProps
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.LoginScreenModel.State
 import anystream.presentation.auth.login.LoginScreenPresenter
 import anystream.presentation.auth.login.LoginScreenProps
+import anystream.presentation.auth.login.message
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.ktor.http.content.TextContent
 import io.ktor.websocket.Frame
 import kotlinx.coroutines.CompletableDeferred
 import java.io.IOException
@@ -122,6 +126,61 @@ class LoginScreenPresenterTest :
                 pairing.awaitSession(1).send(PairingMessage.Authorized("code", "secret", "id"))
                 models.awaitModel<LoginScreenModel> { it.pairingExpired }.isInputLocked shouldBe false
             }
+        }
+
+        test("a code is asked for after the right password, and sent with it") {
+            val login = Pairing()
+            val wrong = CreateSessionResponse.PasswordError.INCORRECT
+
+            fun answer(
+                codeError: CodeError?,
+                retryAfterSeconds: Int? = null,
+            ) {
+                val error = CreateSessionResponse.Error(null, wrong, retryAfterSeconds = retryAfterSeconds, codeError = codeError)
+                login.server.bodies[LOGIN] = { encode(error) }
+            }
+            answer(CodeError.REQUIRED)
+            present({ login.model() }) { models ->
+                val start = models.awaitModel<LoginScreenModel>()
+                start.onUsernameChanged("user")
+                start.onPasswordChanged("password")
+                start.onSubmitLogin()
+                val asked = models.awaitModel<LoginScreenModel> { it.needsCode && it.state == State.IDLE }
+                asked.loginError shouldBe null
+
+                answer(CodeError.INCORRECT)
+                asked.onCodeChanged("123456")
+                asked.onSubmitLogin()
+                val refused = models.awaitModel<LoginScreenModel> { it.loginError != null }
+                refused.needsCode shouldBe true
+                refused.loginError?.message shouldBe "Wrong code. Each code only works once."
+
+                answer(CodeError.INCORRECT, retryAfterSeconds = 30)
+                refused.onSubmitLogin()
+                models
+                    .awaitModel<LoginScreenModel> { it.loginError?.retryAfterSeconds != null }
+                    .loginError
+                    ?.message shouldBe "Too many wrong codes. Try again in a minute."
+
+                // The password was changed since.
+                answer(null)
+                refused.onSubmitLogin()
+                val restarted = models.awaitModel<LoginScreenModel> { it.loginError != null && !it.needsCode }
+                restarted.loginError?.message shouldBe "Wrong username or password."
+                restarted.code shouldBe ""
+
+                answer(CodeError.REQUIRED)
+                restarted.onSubmitLogin()
+                models.awaitModel<LoginScreenModel> { it.needsCode && it.state == State.IDLE }.onCancelCode()
+                models.awaitModel<LoginScreenModel> { !it.needsCode && it.state == State.IDLE }.run {
+                    password shouldBe "password"
+                    code shouldBe ""
+                }
+            }
+            login.server.requests
+                .filter { it.url.encodedPath == LOGIN }
+                .map { json.decodeFromString<CreateSessionBody>((it.body as TextContent).text).code } shouldBe
+                listOf(null, "123456", "123456", "123456", null)
         }
 
         test("an expired code doesn't interrupt signing in with the password") {

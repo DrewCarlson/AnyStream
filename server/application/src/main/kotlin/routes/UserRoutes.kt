@@ -160,6 +160,7 @@ class UserRoutes(
                                 put { changeAccess() }
                             }
                             post("/password") { resetPassword() }
+                            delete("/two-step") { manageUser(userService::removeTwoStepLogin) }
                         }
                     }
                 }

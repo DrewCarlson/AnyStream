@@ -77,6 +77,9 @@ standard username/password login.
   Linked accounts get the permissions of their groups when they log in with the provider, and the stored ones when they
   log in with their password. Once an administrator saved them in AnyStream, these are used for both.
 
+AnyStream asks for no [two-step login](3-clients-and-mobile.md#two-step-login) code after a login with the provider, use
+the second factor of the provider for these. Linked accounts can use it for logins with their password.
+
 New users get their provider's username (determined by `username_fields`), which must have 4 to 64 characters.
 
 ## Managing Users

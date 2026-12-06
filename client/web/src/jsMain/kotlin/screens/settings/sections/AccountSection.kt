@@ -43,7 +43,7 @@ import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 import kotlin.time.Clock
 
-/** The devices and the password of the user who is signed in. */
+/** The devices, the password, the two-step login and the API keys of the user who is signed in. */
 @Composable
 fun AccountSection() {
     val client = LocalAnyStreamClient.current
@@ -59,6 +59,7 @@ fun AccountSection() {
             SettingsSubheading("Change password")
             PasswordForm(model)
         }
+        TwoStepSection(model.twoStep)
         // Older servers have none.
         if (model.apiKeys != null) {
             SettingsSubheading("API keys")

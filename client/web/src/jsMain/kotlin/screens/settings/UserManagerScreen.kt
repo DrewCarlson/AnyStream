@@ -156,6 +156,9 @@ fun UserManagerScreen(currentUser: UserId) {
                 onResetPassword = {
                     change("${user.user.displayName} has a new password") { client.user.resetPassword(user.user.id, it) }
                 },
+                onRemoveTwoStepLogin = {
+                    change("${user.user.displayName} signs in without a code") { client.user.removeTwoStepLogin(user.user.id) }
+                },
                 onDelete = {
                     change("${user.user.displayName} was deleted") {
                         client.user.deleteUser(user.user.id.value)
@@ -205,6 +208,7 @@ private fun UserRow(
     onChangeLimits: (UserStreamLimits) -> Unit,
     onChangeDisabled: (Boolean) -> Unit,
     onResetPassword: (String) -> Deferred<Boolean>?,
+    onRemoveTwoStepLogin: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val name = user.user.displayName
@@ -224,6 +228,7 @@ private fun UserRow(
                         permissions.takeIf { owner == null },
                         user.access.label(user.permissions, libraries),
                         user.limits.label(),
+                        "two-step login".takeIf { user.hasTwoStepLogin },
                         lastLogin,
                     ).joinToString(" · "),
                 )
@@ -284,6 +289,13 @@ private fun UserRow(
                     label = "${if (user.isDisabled) "Enable" else "Disable"} $name",
                     isEnabled = !isBusy,
                 ) { onChangeDisabled(!user.isDisabled) }
+                if (user.hasTwoStepLogin) {
+                    SettingsButton("Remove two-step login", "Remove two-step login of $name", isEnabled = !isBusy) {
+                        val question = "Let $name sign in without a code and sign them out everywhere? " +
+                            "Only do this when they lost their device and their recovery codes."
+                        if (window.confirm(question)) onRemoveTwoStepLogin()
+                    }
+                }
                 SettingsButton("Delete", "Delete $name", isEnabled = !isBusy, isDangerous = true) {
                     val who = if (hasProfiles) "$name, their profiles" else name
                     if (window.confirm("Delete $who and everything they have watched? This can't be undone.")) onDelete()
@@ -438,7 +450,9 @@ internal fun AccessChoice(
         }
         if (access.maxAge != null) {
             LabeledCheckbox("Show titles without a known rating", access.allowsUnrated) { onChange(access.copy(allowsUnrated = it)) }
-            P({ classes("small", "text-secondary") }) { Text("Music has no ratings, so it is hidden without this.") }
+            P(
+                { classes("small", "text-secondary") },
+            ) { Text("Music, audiobooks and books have no ratings, so they are hidden without this.") }
         }
         LabeledCheckbox("All libraries, also new ones", access.libraryIds == null) { isAll ->
             onChange(access.copy(libraryIds = if (isAll) null else libraries.map(Library::id).toSet()))

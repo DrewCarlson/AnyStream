@@ -162,8 +162,9 @@ Wrong passwords are counted for the address they come from:
 The right password resets the first limit, but it has to wait too once a limit is reached. IPv6 addresses with the same
 first 64 bits count as one. Private and loopback addresses (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`,
 `192.168.0.0/16`, `::1` and `fc00::/7`) and those of trusted proxies have no limit for all users together, because
-everyone can appear with the same one. Changing your own password has its own limit of 10 wrong passwords. The counts
-start again when the server restarts.
+everyone can appear with the same one. Changing your own password has its own limit of 10 wrong passwords, and so have
+the codes of [two-step login](../3-clients-and-mobile.md#two-step-login) for each user. The
+counts start again when the server restarts.
 
 Without `TRUSTED_PROXIES` or `network.trusted_proxies`, every computer with a private address is believed to be a proxy
 and can invent the addresses it sends. The last limit is for that. It counts for each computer that sends addresses, by

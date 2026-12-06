@@ -50,6 +50,8 @@ import anystream.models.api.SearchResponse
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.account.PasswordResult
+import anystream.presentation.account.TwoStepModel
+import anystream.presentation.account.TwoStepState
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.message
 import anystream.presentation.auth.signup.SignupScreenModel
@@ -612,6 +614,31 @@ class TelevisionTest :
             }
         }
 
+        test("the code of a two-step login is entered with the remote") {
+            var model by mutableStateOf(loginModel)
+            var logins = 0
+            var code = ""
+            login { model.copy(onSubmitLogin = { logins++ }, onCodeChanged = { code = it }) }.use { screen ->
+                screen.press(Key.DirectionDown, times = 3)
+                model = loginModel.copy(needsCode = true)
+                screen.advance(1.seconds)
+                screen.focused shouldBe "Code"
+                screen.names shouldNotContain "Username"
+                screen.names shouldNotContain "Create an account"
+
+                screen.press(Key.DirectionCenter)
+                screen.focusedNode!!.config[SemanticsActions.SetText].action!!(AnnotatedString("123456"))
+                screen.advance(100.milliseconds)
+                code shouldBe "123456"
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Sign In"
+                screen.press(Key.DirectionCenter)
+                logins shouldBe 1
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Back"
+            }
+        }
+
         listOf(
             "Try again" to loginModel.copy(pairingFailed = true),
             "New code" to loginModel.copy(pairingExpired = true),
@@ -705,6 +732,42 @@ class TelevisionTest :
                 screen.focused shouldBe "Show passwords"
                 screen.boundsOf("It is wrong.").run { (height > 0 && bottom <= 540).shouldBeTrue() }
             }
+        }
+
+        test("two-step login is set up with the remote") {
+            var password: String? = null
+            var isSaved = false
+            var twoStep by mutableStateOf(TwoStepModel(TwoStepState.Off, onStartSetup = { password = it }, onClose = { isSaved = true }))
+            val device = UserDevice(id = "1", name = "TV", signedInAt = Instant.fromEpochSeconds(0), isCurrent = true)
+            ScreenFixture { AccountScreen(AccountScreenModel(listOf(device), hasPassword = false, twoStep = twoStep), {}) }
+                .use { screen ->
+                    screen.focused shouldBe "TV"
+                    screen.names shouldContain "Two-step login"
+                    screen.press(Key.DirectionDown)
+                    screen.focused shouldBe "Your password"
+                    screen.press(Key.DirectionCenter)
+                    screen.focusedNode!!.config[SemanticsActions.SetText].action!!(AnnotatedString("password"))
+                    screen.advance(100.milliseconds)
+                    screen.press(Key.DirectionDown)
+                    screen.focused shouldBe "Set up"
+                    screen.press(Key.DirectionCenter)
+                    password shouldBe "password"
+
+                    twoStep = twoStep.copy(state = TwoStepState.Confirming("ABCDEFGH", "otpauth://totp"))
+                    screen.advance(1.seconds)
+                    screen.names shouldContain "QR code for your authenticator app"
+                    screen.names shouldContain "ABCD EFGH"
+                    screen.press(Key.DirectionDown)
+                    screen.focused shouldBe "Code from the app"
+
+                    twoStep = twoStep.copy(state = TwoStepState.RecoveryCodes(listOf("AAAA-BBBB", "CCCC-DDDD")))
+                    screen.advance(1.seconds)
+                    screen.names shouldContain "AAAA-BBBB\nCCCC-DDDD"
+                    screen.press(Key.DirectionDown)
+                    screen.focused shouldBe "I have saved them"
+                    screen.press(Key.DirectionCenter)
+                    isSaved shouldBe true
+                }
         }
 
         test("history entries are removed one after the other, and all of them only after a question") {

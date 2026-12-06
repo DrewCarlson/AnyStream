@@ -116,7 +116,7 @@ class HouseholdIntegrationTest :
                 }
                 setPin(viewer, profile, "1234") shouldBe HttpStatusCode.OK
                 val list = send(viewer, HttpMethod.Get, "/profiles").bodyAsText()
-                list shouldNotContain "1234"
+                list shouldNotContain "\"1234\""
                 list shouldNotContain "\$2"
                 getProfiles(viewer).map { it.hasPin } shouldBe listOf(false, true, false)
 

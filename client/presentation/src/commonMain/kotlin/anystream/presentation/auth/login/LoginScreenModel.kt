@@ -29,6 +29,9 @@ data class LoginScreenModel(
     val nearbyServers: NearbyServers = NearbyServers(),
     val username: String = "",
     val password: String = "",
+    /** The password was right, and the user has two-step login. */
+    val needsCode: Boolean = false,
+    val code: String = "",
     val supportsPairing: Boolean = false,
     val pairingCode: String? = null,
     val pairingExpired: Boolean = false,
@@ -43,6 +46,9 @@ data class LoginScreenModel(
     val onServerUrlChanged: (String) -> Unit = {},
     val onUsernameChanged: (String) -> Unit = {},
     val onPasswordChanged: (String) -> Unit = {},
+    val onCodeChanged: (String) -> Unit = {},
+    /** Goes back to the username and password. */
+    val onCancelCode: () -> Unit = {},
     val onSubmitLogin: () -> Unit = {},
     val onOidcLogin: (() -> Unit)? = null,
     val onRestartPairing: () -> Unit = {},

@@ -43,6 +43,7 @@ data class AccountScreenModel(
     val isChangingPassword: Boolean = false,
     /** Another object for each attempt. */
     val passwordResult: PasswordResult? = null,
+    val twoStep: TwoStepModel = TwoStepModel(),
     val onRetry: () -> Unit = {},
     val onSignOutDevice: (UserDevice) -> Unit = {},
     val onSignOutOthers: () -> Unit = {},

@@ -194,6 +194,13 @@ class UserApiClient(
                 setBody(ResetPasswordBody(password))
             }.changeUserError()
 
+    /**
+     * For a user who can't create codes any more, signs them out everywhere.
+     * Returns why the server refused the change, or null when it was made.
+     */
+    suspend fun removeTwoStepLogin(userId: UserId): ChangeUserError? =
+        core.http.delete("/api/users/${userId.value}/two-step").changeUserError()
+
     private suspend fun HttpResponse.changeUserError(): ChangeUserError? {
         if (status == Conflict) return body()
         orThrow()
@@ -266,15 +273,17 @@ class UserApiClient(
         core.http.delete("/api/users/$id").orThrow()
     }
 
+    /** @param code only for users with two-step login, see [CreateSessionResponse.Error.codeError]. */
     suspend fun login(
         username: String,
         password: String,
         pairing: Boolean = false,
+        code: String? = null,
     ): CreateSessionResponse {
         return core.http
             .post("/api/users/session") {
                 contentType(ContentType.Application.Json)
-                setBody(CreateSessionBody(username, password))
+                setBody(CreateSessionBody(username, password, code))
             }.bodyOrThrow<CreateSessionResponse>()
             .also { response ->
                 if (!pairing && response is CreateSessionResponse.Success) {

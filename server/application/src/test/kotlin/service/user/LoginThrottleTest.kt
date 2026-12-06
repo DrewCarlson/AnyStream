@@ -172,6 +172,18 @@ class LoginThrottleTest :
             throttle.startPasswordChange(UserId("other")) shouldBe null
         }
 
+        test("codes, PINs and passwords are counted separately") {
+            val throttle = LoginThrottle(time, 1000)
+            val user = UserId("id")
+
+            List(20) { throttle.startCode(user) }.count { it == null } shouldBe 10
+            throttle.startPin(user) shouldBe null
+            throttle.startPasswordChange(user) shouldBe null
+            throttle.startCode(UserId("other")) shouldBe null
+            throttle.succeedCode(user)
+            throttle.startCode(user) shouldBe null
+        }
+
         test("many addresses don't make it forget who tried the most") {
             val throttle = LoginThrottle(time, 100)
             throttle.startTimes(20)

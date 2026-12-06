@@ -56,7 +56,7 @@ private data class AttemptKey(
 )
 
 /**
- * Slows down guessing passwords and PINs. Attempts are counted for the address they come from,
+ * Slows down guessing passwords, PINs and codes. Attempts are counted for the address they come from,
  * so others can't use up those of a user who logs in from somewhere else.
  */
 @SingleIn(ServerScope::class)
@@ -109,6 +109,19 @@ class LoginThrottle(
     fun succeedPin(userId: UserId) {
         restoredAt.remove(pinKey(userId))
     }
+
+    /**
+     * Like [start] for the code after a correct password. A code is short, so its attempts are counted for all addresses
+     * together, and only those who know the password can make some.
+     */
+    fun startCode(userId: UserId): Duration? = start(mapOf(codeKey(userId) to USER_LIMIT))
+
+    @Synchronized
+    fun succeedCode(userId: UserId) {
+        restoredAt.remove(codeKey(userId))
+    }
+
+    private fun codeKey(userId: UserId) = AttemptKey(user = "${userId.value}/code")
 
     private fun pinKey(userId: UserId) = AttemptKey(user = "${userId.value}/pin")
 
