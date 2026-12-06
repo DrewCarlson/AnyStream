@@ -51,11 +51,13 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
 import anystream.presentation.music.MusicLibraryScreenModel
+import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.person.PersonScreenModel
 import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
+import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.search.SearchScreenModel
@@ -84,6 +86,8 @@ import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.DevicePairingScannerScreen
 import anystream.ui.profile.DownloadsScreen
 import anystream.ui.profile.HistoryScreen
+import anystream.ui.profile.NewEpisodesScreen
+import anystream.ui.profile.ProblemReportsScreen
 import anystream.ui.profile.ProfileScreen
 import anystream.ui.profile.ProfilesScreen
 import anystream.ui.search.SearchScreen
@@ -187,7 +191,11 @@ fun App(
             val blurStyle = HazeMaterials.ultraThin()
             KeyNavigation(isEnabled = appUiModel.screen !is VideoPlayerModel, modifier = modifier.fillMaxSize()) {
                 if (hasNavigationRail) {
-                    SideNavigation(selectedRoute = appUiModel.selectedRoute, onRouteChange = onTabClick)
+                    SideNavigation(
+                        selectedRoute = appUiModel.selectedRoute,
+                        onRouteChange = onTabClick,
+                        newEpisodesCount = appUiModel.newEpisodesCount,
+                    )
                 }
                 Scaffold(
                     modifier = Modifier
@@ -264,6 +272,7 @@ fun App(
                                         .hazeEffect(hazeState) { blurEffect { style = blurStyle } },
                                     selectedRoute = appUiModel.selectedRoute,
                                     onRouteChange = onTabClick,
+                                    newEpisodesCount = appUiModel.newEpisodesCount,
                                 )
                             }
                         }
@@ -468,6 +477,32 @@ private fun DisplayScreenModel(
 
         is HistoryScreenModel -> {
             HistoryScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onMediaClick = { metadataId ->
+                    appUiModel.navigate(Routes.Details(metadataId))
+                },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is NewEpisodesScreenModel -> {
+            NewEpisodesScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onMediaClick = { metadataId ->
+                    appUiModel.navigate(Routes.Details(metadataId))
+                },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is ProblemReportsScreenModel -> {
+            ProblemReportsScreen(
                 model = screenModel,
                 modifier = Modifier
                     .padding(topPadding)

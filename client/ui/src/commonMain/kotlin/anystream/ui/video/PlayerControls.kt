@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,6 +53,8 @@ import kotlin.time.Duration
 
 internal const val PLAYBACK_OPTIONS = "Playback options"
 
+internal const val REPORT_PROBLEM = "Report a problem"
+
 private val CONTROLS_BACKGROUND = Color(0xFF181A20).copy(alpha = 0.6f)
 
 /** The edges of a TV picture can be cut off. */
@@ -75,6 +78,7 @@ internal fun PlayerTopBar(
     isTelevision: Boolean,
     onShowOptions: () -> Unit,
     onClose: () -> Unit,
+    onReportProblem: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onShowDevices: (() -> Unit)? = null,
 ) {
@@ -114,6 +118,15 @@ internal fun PlayerTopBar(
                     icon = rememberVectorPainter(Icons.Rounded.Devices),
                     name = "Devices and watching together",
                     onClick = it,
+                    iconSize = 30.dp,
+                )
+            }
+
+            if (onReportProblem != null) {
+                PlayerButton(
+                    icon = rememberVectorPainter(Icons.Rounded.Flag),
+                    name = REPORT_PROBLEM,
+                    onClick = onReportProblem,
                     iconSize = 30.dp,
                 )
             }

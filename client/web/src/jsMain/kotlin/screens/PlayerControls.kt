@@ -51,6 +51,7 @@ import kotlin.math.roundToInt
 import kotlin.time.Duration
 
 const val PLAYER_MENU = "Playback options"
+const val REPORT_PROBLEM = "Report a problem"
 const val PLAYER_MENU_BUTTON = "player-menu-button"
 const val TOGETHER_BUTTON = "player-together-button"
 
@@ -89,6 +90,7 @@ fun PlayerTopBar(
     onToggleFullscreen: (() -> Unit)?,
     onEnterMiniMode: () -> Unit,
     onShowDevices: (() -> Unit)?,
+    onReportProblem: () -> Unit,
 ) {
     Div({
         classes("as-player-top-bar")
@@ -96,6 +98,7 @@ fun PlayerTopBar(
     }) {
         PlayerButton("Small player", "bi-chevron-down", "Esc".takeUnless { isFullscreen }, onClick = onEnterMiniMode)
         onShowDevices?.let { PlayerButton(TOGETHER_LABEL, "bi-display", id = TOGETHER_BUTTON, onClick = it) }
+        PlayerButton(REPORT_PROBLEM, "bi-flag", onClick = onReportProblem)
         onToggleFullscreen?.let {
             PlayerButton(
                 label = if (isFullscreen) "Exit fullscreen" else "Fullscreen",

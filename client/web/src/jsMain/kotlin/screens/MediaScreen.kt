@@ -22,6 +22,7 @@ import anystream.LocalAnyStreamClient
 import anystream.components.CollectionCard
 import anystream.components.LocalToaster
 import anystream.components.MediaShelf
+import anystream.components.ProblemDialog
 import anystream.components.SubtitleFinder
 import anystream.components.media.*
 import anystream.components.show
@@ -150,6 +151,7 @@ private fun MediaDetailsPage(
     if (isEditingArtwork) ArtworkDialog(id, onClose = { isEditingArtwork = false })
     model.subtitleFinder?.let { SubtitleFinder(it, model.onSubtitleFinderClosed) }
     model.preparedVersions?.let { PreparedVersionsDialog(it) }
+    model.problemForm?.let { ProblemDialog(it) }
     Div({ classes("as-media-page") }) {
         Div({
             classes("as-media-backdrop")
@@ -172,6 +174,8 @@ private fun MediaDetailsPage(
             personalRating = model.personalRating,
             onRate = model.onRate,
             onAddToCollection = model.onAddToCollection,
+            follow = model.follow,
+            onReportProblem = model.onReportProblem,
             options = model.menuOptions,
             onEditDetails = { isEditingDetails = true },
             onEditArtwork = { isEditingArtwork = true },

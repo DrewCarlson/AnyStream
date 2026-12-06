@@ -31,5 +31,5 @@ internal actual fun isTelevision(): Boolean {
 
 internal actual val KeyEvent.isCanceled: Boolean get() = nativeKeyEvent.isCanceled
 
-internal val PackageManager.isTelevision: Boolean
+val PackageManager.isTelevision: Boolean
     get() = hasSystemFeature(PackageManager.FEATURE_LEANBACK) || hasSystemFeature("amazon.hardware.fire_tv")

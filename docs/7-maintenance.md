@@ -22,7 +22,7 @@ writable, the server doesn't start and leaves the database as it is. The log tel
 again, or go back to the version from before.
 
 A backup contains users and what they may see, settings, libraries, titles, playback positions, what was watched, the
-history, watchlists, playlists, collections and ratings. It doesn't contain:
+history, watchlists, playlists, collections, ratings, followed shows and problem reports. It doesn't contain:
 
 - your media files,
 - pictures, which are in the data folder next to the database,

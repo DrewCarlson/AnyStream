@@ -54,9 +54,12 @@ import anystream.presentation.downloads.DownloadActionModel
 import anystream.presentation.downloads.actionLabel
 import anystream.presentation.downloads.launchDownloadTask
 import anystream.presentation.model.MenuOptionModel
+import anystream.presentation.newepisodes.produceFollow
 import anystream.presentation.playlist.producePlaylistPicker
 import anystream.presentation.prepared.preparedTargets
 import anystream.presentation.prepared.producePreparedVersions
+import anystream.presentation.problem.ProblemTarget
+import anystream.presentation.problem.produceProblemForm
 import anystream.presentation.subtitles.produceSubtitleFinder
 import anystream.routing.Routes
 import dev.zacsweers.metro.AppScope
@@ -216,6 +219,7 @@ class MediaScreenPresenter(
             onAdd = onReload,
             onFeedback = { feedback = it },
         )
+        var problem by remember { mutableStateOf<ProblemTarget?>(null) }
         return MediaScreenModel.Loaded(
             response = response,
             menuOptions = menuOptions,
@@ -246,6 +250,13 @@ class MediaScreenPresenter(
                 isOpen = isPreparing,
                 onDismiss = { isPreparing = false },
             ),
+            follow = produceFollow(client, response, onFeedback = { feedback = it }),
+            onReportProblem = {
+                // The play button of a show and season is about one of their episodes.
+                val file = play?.mediaLinkId?.takeIf { response is MovieResponse || response is EpisodeResponse }
+                problem = ProblemTarget(details.mediaId, file)
+            },
+            problemForm = produceProblemForm(client, problem, onDismiss = { problem = null }),
             onStartOver = play?.takeIf { canMark }?.run { resumedId?.let { { startOver(it, mediaLinkId) } } },
             onSelectFile = { selectedFile = it },
             shareUrl = client.core.serverUrl?.let { "$it/${Routes.Details(details.mediaId).path}" },

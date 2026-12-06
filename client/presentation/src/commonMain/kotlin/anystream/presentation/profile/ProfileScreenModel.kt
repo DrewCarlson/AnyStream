@@ -31,6 +31,10 @@ data class ProfileScreenModel(
     val onDownloadsClicked: (() -> Unit)? = null,
     val onAccountClicked: () -> Unit = {},
     val onHistoryClicked: () -> Unit = {},
+    /** How many the user hasn't seen, null when the server doesn't know new episodes. */
+    val newEpisodesCount: Int? = null,
+    val onNewEpisodesClicked: () -> Unit = {},
+    val onProblemReportsClicked: () -> Unit = {},
     val onPlaylistsClicked: () -> Unit = {},
     val onPlaybackSettingsClicked: () -> Unit = {},
     val onPairDeviceClicked: () -> Unit = {},

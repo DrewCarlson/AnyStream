@@ -32,7 +32,8 @@ albums is. See `MusicDao`.
 
 - Tables with own content of users, like positions and playlists, keep it while a title is hidden. Filter it when it is
   read. The history also outlives titles; limited users don't see those that are gone, because nothing tells their
-  rating or library anymore.
+  rating or library anymore. The same applies to the problems that a user has reported, while those who manage
+  libraries see all of them.
 - Collections belong to nobody. Users only see the part that is visible to them, and not even the name of a collection
   without such a part.
 - `StreamService.startPlayback` checks the access, and `endForbiddenSessions` ends what is playing after a change. The

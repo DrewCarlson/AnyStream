@@ -71,9 +71,12 @@ import anystream.presentation.player.findAdjacentEpisodes
 import anystream.presentation.player.findAdjacentTitles
 import anystream.presentation.player.findContinueWatching
 import anystream.presentation.player.upNextCards
+import anystream.presentation.problem.ProblemTarget
+import anystream.presentation.problem.produceProblemForm
 import anystream.presentation.subtitles.SubtitleFinderModel
 import anystream.presentation.subtitles.produceSubtitleFinder
 import anystream.ui.LocalAppGraph
+import anystream.ui.problem.ProblemDialog
 import anystream.ui.together.PlayOffer
 import anystream.ui.together.TogetherSheet
 import anystream.ui.util.EnableFullscreen
@@ -141,6 +144,9 @@ private fun VideoPlayerContent(
         playerViewModel.load(model.mediaLinkId)
     }
 
+    var problem by remember { mutableStateOf<ProblemTarget?>(null) }
+    produceProblemForm(appGraph.client, problem, onDismiss = { problem = null })?.let { ProblemDialog(it) }
+
     val media = playerViewModel.media
     var isTogetherOpen by remember { mutableStateOf(false) }
     val isConnected by appGraph.client.together.isConnected
@@ -166,6 +172,10 @@ private fun VideoPlayerContent(
         },
         onShowDevices = if (isConnected) ({ isTogetherOpen = true }) else null,
         subtitleLook = rememberSubtitleLook(appGraph.client.playbackPreferences.subtitles),
+        onReportProblem = {
+            playerHandle.pause()
+            problem = ProblemTarget(mediaLinkId = model.mediaLinkId, position = playerHandle.progressFlow.value)
+        },
     ) {
         PlatformVideoPlayer(playerHandle = playerHandle, modifier = Modifier.fillMaxSize())
     }
@@ -206,6 +216,7 @@ internal fun PlayerScreen(
     subtitleFinder: @Composable (onDone: () -> Unit) -> SubtitleFinderModel = { SubtitleFinderModel() },
     onShowDevices: (() -> Unit)? = null,
     subtitleLook: SubtitleLook = SubtitleLook(),
+    onReportProblem: (() -> Unit)? = null,
     isTelevision: Boolean = isTelevision(),
     isScreenReaderOn: Boolean = isScreenReaderOn(),
     picture: @Composable () -> Unit,
@@ -473,6 +484,11 @@ internal fun PlayerScreen(
                         Text(PLAYBACK_OPTIONS, color = Color.White)
                     }
                 }
+                if (onReportProblem != null) {
+                    OutlinedButton(onClick = onReportProblem, modifier = Modifier.focusBorder(ButtonDefaults.shape)) {
+                        Text(REPORT_PROBLEM, color = Color.White)
+                    }
+                }
                 OutlinedButton(onClick = onClose, modifier = Modifier.focusBorder(ButtonDefaults.shape)) {
                     Text("Close", color = Color.White)
                 }
@@ -535,6 +551,7 @@ internal fun PlayerScreen(
             onShowOptions = { isChoosingTracks = true },
             onShowDevices = onShowDevices,
             onClose = onClose,
+            onReportProblem = onReportProblem,
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
@@ -649,7 +666,7 @@ private suspend fun <T> fetchOrNull(fetch: suspend () -> T): T? {
 private fun PlayerPanel(
     message: String,
     modifier: Modifier = Modifier,
-    buttons: @Composable RowScope.() -> Unit,
+    buttons: @Composable () -> Unit,
 ) {
     Column(
         modifier = modifier
@@ -665,6 +682,6 @@ private fun PlayerPanel(
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), content = buttons)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) { buttons() }
     }
 }

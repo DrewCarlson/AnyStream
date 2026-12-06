@@ -37,7 +37,9 @@ import anystream.models.api.MusicAlbumResponse
 import anystream.models.api.MusicArtist
 import anystream.models.api.MusicArtistResponse
 import anystream.models.api.MusicTrack
+import anystream.models.api.NewEpisode
 import anystream.models.api.Playlist
+import anystream.models.api.ProblemReport
 import anystream.models.api.SearchResponse
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
@@ -51,10 +53,12 @@ import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
 import anystream.presentation.music.MusicLibraryScreenModel
 import anystream.presentation.music.MusicState
+import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.person.PersonScreenModel
 import anystream.presentation.person.PersonTitleModel
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
+import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.welcome.WelcomeScreenModel
@@ -74,6 +78,8 @@ import anystream.ui.playlist.PlaylistScreen
 import anystream.ui.playlist.PlaylistsScreen
 import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.HistoryScreen
+import anystream.ui.profile.NewEpisodesScreen
+import anystream.ui.profile.ProblemReportsScreen
 import anystream.ui.profile.ProfileScreen
 import anystream.ui.search.SearchScreen
 import io.kotest.core.spec.style.FunSpec
@@ -133,7 +139,7 @@ private val screens = mapOf<String, @Composable () -> Unit>(
         )
     },
     "signup" to { SignupScreen(SignupScreenModel(), {}) },
-    "profile" to { ProfileScreen(ProfileScreenModel()) },
+    "profile" to { ProfileScreen(ProfileScreenModel(newEpisodesCount = 3)) },
     "account" to {
         val devices = listOf(UserDevice("1", "Phone", signedInAt = epoch, isCurrent = true), UserDevice("2", "TV", signedInAt = epoch))
         AccountScreen(AccountScreenModel(devices), {})
@@ -141,6 +147,14 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     "history" to {
         val entry = HistoryEntry(id = 1, title = "Movie", metadataId = MetadataId("1"), startedAt = epoch, watched = 5.minutes)
         HistoryScreen(HistoryScreenModel(listOf(entry)), {}, {})
+    },
+    "new episodes" to {
+        val episode = NewEpisode(MetadataId("1"), "Pilot", MetadataId("show"), "Show", 1, 1, epoch, isNew = true)
+        NewEpisodesScreen(NewEpisodesScreenModel(listOf(episode)), {}, {})
+    },
+    "problem reports" to {
+        val report = ProblemReport(id = 1, title = "Movie", metadataId = MetadataId("1"), createdAt = epoch)
+        ProblemReportsScreen(ProblemReportsScreenModel(listOf(report)), {}, {})
     },
     "playlists" to {
         PlaylistsScreen(PlaylistsScreenModel.Loaded(listOf(Playlist(UserListId("a"), "Weekend", 1)), {}), {}, {})

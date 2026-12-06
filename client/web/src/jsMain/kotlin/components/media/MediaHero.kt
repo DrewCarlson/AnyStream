@@ -33,6 +33,7 @@ import anystream.playerMediaLinkId
 import anystream.presentation.media.PlayModel
 import anystream.presentation.media.STANDARD_EDITION
 import anystream.presentation.model.MenuOptionModel
+import anystream.presentation.newepisodes.FollowModel
 import anystream.startOver
 import anystream.state.LocalMediaImageVersions
 import anystream.util.clockTimeAfter
@@ -63,6 +64,8 @@ internal fun MediaHero(
     personalRating: PersonalRating?,
     onRate: (Int?) -> Unit,
     onAddToCollection: (() -> Unit)?,
+    follow: FollowModel?,
+    onReportProblem: () -> Unit,
     options: List<MenuOptionModel>,
     onEditDetails: () -> Unit,
     onEditArtwork: () -> Unit,
@@ -151,6 +154,15 @@ internal fun MediaHero(
                             isActive = value != null,
                         ) { isRating = true }
                     }
+                    if (follow != null) {
+                        val isFollowing = follow.isFollowing
+                        MediaAction(
+                            label = if (isFollowing) "Following" else "Follow",
+                            icon = if (isFollowing) "bell-fill" else "bell",
+                            description = if (isFollowing) "Following, stop following" else "Follow to see new episodes",
+                            isActive = isFollowing,
+                        ) { follow.onSetFollowing(!isFollowing) }
+                    }
                     MediaAction("Add to playlist", "plus-lg", onClick = onAddToPlaylist)
                     onAddToCollection?.let { MediaAction("Add to collection", "collection-play", onClick = it) }
                     details.extras.trailerId?.let { id ->
@@ -170,6 +182,7 @@ internal fun MediaHero(
                         }
                     }
                     shareUrl?.let { url -> MediaAction("Share", "share") { shareLink(details.title, url, toaster) } }
+                    MediaAction("Report a problem", "flag", onClick = onReportProblem)
                     findAppLink("/media/${details.item.mediaId}${window.location.search}")?.let { link ->
                         A(link, { classes("as-media-action", "as-app-link") }) {
                             MediaIcon("phone")

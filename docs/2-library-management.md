@@ -325,6 +325,33 @@ their episodes except specials. Only the first 500 titles of a collection are pl
 "Rate" on the page of a movie or show gives it 1 to 10 stars, which are shown next to the public ratings. Every user has
 their own ratings, nobody else sees them. Sort a library by "My rating" to find your favorites.
 
+## New Episodes
+
+"Follow" on the page of a show tells you about its new episodes. Shows are followed by themselves when you watch one of
+their episodes, mark one as watched, or import it as watched from another server. You can turn that off on the list of
+new episodes, and stop following any show on its page. Shows that you had watched before the update to this version are
+followed, too.
+
+The list has the episodes of the last 30 days that you haven't watched and whose files can be played. It is under "New
+episodes" in the menu of the web client and under **Profile > New episodes** in the apps, with the number of those that
+arrived since you looked at it. The Android app also asks the server about every four hours and shows a notification
+for each show, if you allow it. Nothing is sent to anybody else for that. TVs and iPhones show new episodes only inside
+the app.
+
+## Problem Reports
+
+When something is wrong with a title, everybody can tell those who manage the libraries: "Report a problem" is on the
+page of every title, in the player, and below the error when a video doesn't play. In the apps it is in the menu at the
+top of the page. Choose what kind of problem it is and describe it. A user can send 20 reports a day.
+
+Everyone with the permission to manage the libraries sees all reports under "Problems" in the menu of the web client,
+with the number of open ones. They can be filtered by state and kind. The server adds the name of the user, the path of
+the file, the position, the device, and how the file was played if it still was at that moment. Answer a report, and
+close it once the problem is solved.
+
+You find your own reports with their state and answer in the menu with your name in the web client, or under **Profile >
+Problem reports** in the apps. Reports stay when their title or file is removed.
+
 ## Limiting Users
 
 Administrators choose what a user can see in the web client under **Settings > Account & users**, or before they create

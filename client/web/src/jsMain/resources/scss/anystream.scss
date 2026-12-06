@@ -114,6 +114,7 @@ html, body, #root, #main-panel {
   text-decoration: none;
   transition: background-color .15s ease, color .15s ease;
   min-height: 40px;
+  position: relative;
 
   &:hover {
     background-color: rgba(255, 255, 255, 0.04);
@@ -123,6 +124,17 @@ html, body, #root, #main-panel {
   &.active {
     background-color: color-mix(in oklab, $primary 14%, transparent);
     color: $primary;
+  }
+}
+
+.as-sidenav-badge {
+  margin-left: auto;
+
+  // In front of the icon while the menu is collapsed.
+  .as-sidenav-icon + & {
+    position: absolute;
+    top: 2px;
+    right: 2px;
   }
 }
 

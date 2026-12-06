@@ -35,6 +35,8 @@ data class ProfileScreenProps(
     val onAccountClicked: () -> Unit,
     val onDownloadsClicked: () -> Unit,
     val onHistoryClicked: () -> Unit,
+    val onNewEpisodesClicked: () -> Unit,
+    val onProblemReportsClicked: () -> Unit,
     val onPlaylistsClicked: () -> Unit,
     val onPlaybackSettingsClicked: () -> Unit,
     val onPairDeviceClicked: () -> Unit,
@@ -51,6 +53,7 @@ class ProfileScreenPresenter(
     override fun model(props: ProfileScreenProps): ProfileScreenModel {
         val user by client.user.user.collectAsState(client.user.authedUser())
         val serverUrl by client.core.serverUrlFlow.collectAsState()
+        val newEpisodesCount by client.newEpisodes.unseenCount.collectAsState()
 
         val downloadedItems by remember { downloads?.items ?: flowOf(null) }.collectAsState(null)
         val isLoggingOut by signOut.isRunning.collectAsState()
@@ -64,6 +67,9 @@ class ProfileScreenPresenter(
             onDownloadsClicked = if (downloads == null) null else props.onDownloadsClicked,
             onAccountClicked = props.onAccountClicked,
             onHistoryClicked = props.onHistoryClicked,
+            newEpisodesCount = newEpisodesCount,
+            onNewEpisodesClicked = props.onNewEpisodesClicked,
+            onProblemReportsClicked = props.onProblemReportsClicked,
             onPlaylistsClicked = props.onPlaylistsClicked,
             onPlaybackSettingsClicked = props.onPlaybackSettingsClicked,
             onPairDeviceClicked = props.onPairDeviceClicked,

@@ -63,6 +63,8 @@ class TvShowResponse(
     val personalRating: PersonalRating? = null,
     /** What it belongs to, without smart ones. Null for older servers. */
     val collections: List<MediaCollection>? = null,
+    /** Whether the user who asked sees its new episodes, null for older servers. */
+    val isFollowing: Boolean? = null,
 ) : MediaLookupResponse {
     override val title: String = tvShow.name
 }

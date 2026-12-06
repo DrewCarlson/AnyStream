@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -38,6 +39,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
+import anystream.models.ProblemType
 import anystream.models.ServerValidation
 import anystream.models.UserListId
 import anystream.models.UserMediaState
@@ -45,7 +47,9 @@ import anystream.models.api.CreateSessionResponse
 import anystream.models.api.DownloadInfo
 import anystream.models.api.HistoryEntry
 import anystream.models.api.HomeRow
+import anystream.models.api.NewEpisode
 import anystream.models.api.Playlist
+import anystream.models.api.ProblemReport
 import anystream.models.api.SearchResponse
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
@@ -64,9 +68,12 @@ import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.PlayModel
 import anystream.presentation.media.PlaylistEdit
+import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.playlist.PlaylistPickerModel
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
+import anystream.presentation.problem.ProblemFormModel
+import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.search.SearchScreenModel
 import anystream.routing.Routes
@@ -80,6 +87,8 @@ import anystream.ui.playlist.PlaylistsScreen
 import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.DownloadsScreen
 import anystream.ui.profile.HistoryScreen
+import anystream.ui.profile.NewEpisodesScreen
+import anystream.ui.profile.ProblemReportsScreen
 import anystream.ui.profile.ProfilesScreen
 import anystream.ui.search.SearchScreen
 import io.kotest.assertions.nondeterministic.eventually
@@ -871,6 +880,70 @@ class TelevisionTest :
                 screen.press(Key.Enter)
                 model.items?.map { it.mediaLinkId.value } shouldBe listOf("1", "2", "4")
                 screen.focused shouldBe "Delete download of Movie 4"
+            }
+        }
+
+        test("a problem is reported with the remote") {
+            var isSent = false
+            var model by mutableStateOf(movieModel)
+            model = model.copy(
+                onReportProblem = {
+                    val form = ProblemFormModel(onSend = { isSent = true })
+                    model = model.copy(problemForm = form.copy(onTypeChanged = { model = model.copy(problemForm = form.copy(type = it)) }))
+                },
+            )
+            ScreenFixture { MediaScreen(model, {}, {}, {}, {}) }.use { screen ->
+                screen.names shouldContain "More options"
+                model.onReportProblem()
+                screen.advance(1.seconds)
+                screen.focusedNode?.config?.getOrNull(SemanticsProperties.Role) shouldBe Role.RadioButton
+                screen.press(Key.DirectionDown)
+                screen.press(Key.DirectionCenter)
+                model.problemForm?.type shouldBe ProblemType.SOUND
+                screen.press(Key.DirectionDown, times = ProblemType.entries.size - 1)
+                screen.focused shouldBe "What is wrong?"
+                screen.press(Key.DirectionDown)
+                if (screen.focused == "Cancel") screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Send"
+                screen.press(Key.DirectionCenter)
+                isSent shouldBe true
+            }
+        }
+
+        test("new episodes and own reports lead to their title") {
+            val opened = mutableListOf<MetadataId>()
+            val episodes = (1..3).map { number ->
+                NewEpisode(
+                    metadataId = MetadataId("e$number"),
+                    title = "Pilot",
+                    showId = MetadataId("s$number"),
+                    showTitle = "Show $number",
+                    arrivedAt = Instant.fromEpochSeconds(0),
+                )
+            }
+            val reports = (1..3).map { number ->
+                ProblemReport(
+                    id = number,
+                    title = "Movie $number",
+                    // The first one is gone.
+                    metadataId = MetadataId("m$number").takeIf { number > 1 },
+                    createdAt = Instant.fromEpochSeconds(0),
+                )
+            }
+            ScreenFixture(
+                screens = mapOf(
+                    "episodes" to { NewEpisodesScreen(NewEpisodesScreenModel(episodes), { opened += it }, {}) },
+                    "reports" to { ProblemReportsScreen(ProblemReportsScreenModel(reports), { opened += it }, {}) },
+                ),
+            ).use { screen ->
+                screen.focused shouldStartWith "Show 1"
+                screen.press(Key.DirectionDown)
+                screen.press(Key.DirectionCenter)
+                screen.open("reports")
+                screen.focused shouldStartWith "Movie 1"
+                screen.press(Key.DirectionDown)
+                screen.press(Key.DirectionCenter)
+                opened shouldBe listOf(MetadataId("e2"), MetadataId("m2"))
             }
         }
 

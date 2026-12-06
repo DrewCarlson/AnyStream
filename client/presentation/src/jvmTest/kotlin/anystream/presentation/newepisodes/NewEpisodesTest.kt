@@ -1,0 +1,188 @@
+/*
+ * AnyStream
+ * Copyright (C) 2021 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation.newepisodes
+
+import anystream.client.json
+import anystream.models.MetadataId
+import anystream.models.UserId
+import anystream.models.UserPublic
+import anystream.models.api.MediaLookupResponse
+import anystream.models.api.NewEpisode
+import anystream.models.api.NewEpisodesResponse
+import anystream.models.api.SeenEpisodesBody
+import anystream.models.api.TvShowResponse
+import anystream.presentation.FakeServer
+import anystream.presentation.awaitModel
+import anystream.presentation.changes
+import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.media.MediaScreenPresenter
+import anystream.presentation.media.MediaScreenProps
+import anystream.presentation.present
+import anystream.presentation.show
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpMethod
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+
+private const val NEW_EPISODES = "/api/new-episodes"
+
+class NewEpisodesTest :
+    FunSpec({
+        val start = Instant.parse("2026-01-10T12:00:00Z")
+
+        fun episode(
+            id: String,
+            showId: String = "show",
+            minute: Int = 0,
+            isNew: Boolean = true,
+        ) = NewEpisode(MetadataId(id), "Pilot", MetadataId(showId), "Show $showId", 1, 2, start + minute.minutes, isNew)
+
+        test("opening the list marks what it shows as seen") {
+            val server = FakeServer()
+            val isMarked = CompletableDeferred<Unit>()
+            val presenter = NewEpisodesScreenPresenter(server.client())
+            present({ presenter.model(NewEpisodesScreenProps()) }) { models ->
+                val failed = models.awaitModel<NewEpisodesScreenModel> { it.failure != null }
+                failed.episodes shouldBe null
+                server.bodies[NEW_EPISODES] = {
+                    json.encodeToString(NewEpisodesResponse(listOf(episode("b", minute = 1), episode("a", isNew = false))))
+                }
+                server.bodies["$NEW_EPISODES/seen"] = {
+                    isMarked.complete(Unit)
+                    ""
+                }
+                server.bodies["$NEW_EPISODES/count"] = { """{"count":0}""" }
+                failed.onRetry()
+                // They stay marked until the next time.
+                val loaded = models.awaitModel<NewEpisodesScreenModel> { it.episodes != null && !it.isLoading }
+                loaded.episodes?.map { it.isNew } shouldBe listOf(true, false)
+                isMarked.await()
+            }
+            val body = server.requests
+                .single { it.url.encodedPath == "$NEW_EPISODES/seen" }
+                .body
+                .toByteArray()
+                .decodeToString()
+            json.decodeFromString<SeenEpisodesBody>(body).until shouldBe start + 1.minutes
+        }
+
+        test("nothing is marked when nothing is new") {
+            val server = FakeServer()
+            server.bodies[NEW_EPISODES] = { json.encodeToString(NewEpisodesResponse(listOf(episode("a", isNew = false)))) }
+            val presenter = NewEpisodesScreenPresenter(server.client())
+            present({ presenter.model(NewEpisodesScreenProps()) }) { models ->
+                models.awaitModel<NewEpisodesScreenModel> { it.episodes?.size == 1 && !it.isLoading }
+            }
+            server.requests.none { it.method == HttpMethod.Put } shouldBe true
+        }
+
+        test("the setting returns when it can't be changed") {
+            val server = FakeServer()
+            server.bodies[NEW_EPISODES] = { json.encodeToString(NewEpisodesResponse()) }
+            val presenter = NewEpisodesScreenPresenter(server.client())
+            present({ presenter.model(NewEpisodesScreenProps()) }) { models ->
+                models.awaitModel<NewEpisodesScreenModel> { it.episodes != null && !it.isLoading }.onSetFollowsWatched(false)
+                val failed = models.awaitModel<NewEpisodesScreenModel> { it.hasFailedToChange }
+                failed.followsWatched shouldBe true
+                server.bodies["$NEW_EPISODES/settings"] = { "" }
+                server.bodies[NEW_EPISODES] = { json.encodeToString(NewEpisodesResponse(followsWatched = false)) }
+                failed.onSetFollowsWatched(false)
+                models.awaitModel<NewEpisodesScreenModel> { !it.followsWatched && !it.isLoading }.hasFailedToChange shouldBe false
+            }
+        }
+
+        test("an older server is recognized") {
+            val server = FakeServer()
+            server.bodies[NEW_EPISODES] = { "<html></html>" }
+            server.contentTypes[NEW_EPISODES] = "text/html"
+            val presenter = NewEpisodesScreenPresenter(server.client())
+            present({ presenter.model(NewEpisodesScreenProps()) }) { models ->
+                models
+                    .awaitModel<NewEpisodesScreenModel> { it.failure != null }
+                    .failure
+                    .shouldNotBeNull() shouldContain "doesn't know"
+            }
+        }
+
+        test("a show is followed on its page, which older servers don't offer") {
+            val server = FakeServer()
+
+            fun answer(isFollowing: Boolean?) {
+                val response = TvShowResponse(tvShow = show("a"), seasons = emptyList(), isFollowing = isFollowing)
+                server.bodies["/api/media/a"] = { json.encodeToString<MediaLookupResponse>(response) }
+            }
+            answer(isFollowing = null)
+            val presenter = MediaScreenPresenter(server.client())
+            present({ presenter.model(MediaScreenProps(MetadataId("a"), server.changes())) }) { models ->
+                models.awaitModel<MediaScreenModel.Loaded>().follow shouldBe null
+            }
+
+            answer(isFollowing = false)
+            val changes = server.changes()
+            present({ presenter.model(MediaScreenProps(MetadataId("a"), changes)) }) { models ->
+                val loaded = models.awaitModel<MediaScreenModel.Loaded> { it.follow != null }
+                loaded.follow?.isFollowing shouldBe false
+                loaded.follow?.onSetFollowing(true)
+                models.awaitModel<MediaScreenModel.Loaded> { it.feedback != null }.follow?.isFollowing shouldBe false
+
+                server.bodies["$NEW_EPISODES/shows/a"] = { "" }
+                models.awaitModel<MediaScreenModel.Loaded>().follow?.onSetFollowing(true)
+                models.awaitModel<MediaScreenModel.Loaded> { it.follow?.isFollowing == true }
+            }
+        }
+
+        test("the count belongs to the user who is signed in") {
+            val server = FakeServer()
+            server.bodies["$NEW_EPISODES/count"] = { """{"count":3}""" }
+            val client = server.client()
+            runTest {
+                backgroundScope.launch { client.newEpisodes.keepUnseenCount() }
+                client.newEpisodes.unseenCount.first { it == 3 }
+                server.bodies.remove("$NEW_EPISODES/count")
+                server.session.writeUser(UserPublic(UserId("other"), "other", "Other"))
+                client.newEpisodes.unseenCount.first { it == null }
+                server.bodies["$NEW_EPISODES/count"] = { """{"count":120}""" }
+                client.newEpisodes.unseenCount
+                    .first { it != null }
+                    .toBadge() shouldBe "99+"
+            }
+        }
+
+        test("a notice tells about every show that has something new") {
+            val episodes = listOf(
+                episode("c", showId = "a", minute = 3),
+                episode("b", showId = "b", minute = 2),
+                episode("a", showId = "a", minute = 1),
+                episode("d", showId = "d", minute = 1),
+                episode("e", showId = "b", isNew = false),
+            )
+            episodes.toNotices(since = start + 1.minutes) shouldBe listOf(
+                NewEpisodesNotice(MetadataId("a"), "Show a", "2 new episodes", opens = MetadataId("a")),
+                NewEpisodesNotice(MetadataId("b"), "Show b", "S1 · E2 · Pilot", opens = MetadataId("b")),
+            )
+            episodes.toNotices(since = start + 3.minutes) shouldBe emptyList()
+        }
+    })

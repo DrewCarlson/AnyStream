@@ -30,12 +30,14 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.*
@@ -320,6 +322,16 @@ private fun MediaActions(
                 )
             }
             model.personalRating?.let { RateButton(details.title, it, model.onRate) }
+            model.follow?.let { follow ->
+                ActionButton(
+                    text = if (follow.isFollowing) "Following" else "Follow",
+                    icon = if (follow.isFollowing) Icons.Filled.Notifications else Icons.Outlined.Notifications,
+                    onClick = { follow.onSetFollowing(!follow.isFollowing) },
+                    modifier = Modifier.semantics {
+                        stateDescription = if (follow.isFollowing) "Activate to stop following" else "Activate to see new episodes"
+                    },
+                )
+            }
             model.download?.let {
                 ActionButton(it.label, if (it.isComplete) Icons.Default.DownloadDone else Icons.Default.Download, it.onClick)
             }

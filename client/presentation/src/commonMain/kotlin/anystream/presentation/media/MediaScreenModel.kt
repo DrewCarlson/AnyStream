@@ -30,8 +30,10 @@ import anystream.presentation.collection.CollectionPickerModel
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.downloads.DownloadActionModel
 import anystream.presentation.model.MenuOptionModel
+import anystream.presentation.newepisodes.FollowModel
 import anystream.presentation.playlist.PlaylistPickerModel
 import anystream.presentation.prepared.PreparedVersionsModel
+import anystream.presentation.problem.ProblemFormModel
 import anystream.presentation.subtitles.SubtitleFinderModel
 import kotlin.time.Duration
 
@@ -80,6 +82,11 @@ sealed interface MediaScreenModel : ScreenModel {
         val onSubtitleFinderClosed: () -> Unit = {},
         /** Shown while somebody manages the versions that are converted in advance. */
         val preparedVersions: PreparedVersionsModel? = null,
+        /** Null when it can't be followed. */
+        val follow: FollowModel? = null,
+        val onReportProblem: () -> Unit = {},
+        /** Shown while a problem is reported. */
+        val problemForm: ProblemFormModel? = null,
         /** Plays from the beginning, null when it would do that anyway. */
         val onStartOver: (() -> Unit)? = null,
         /** Choose the file to play. */

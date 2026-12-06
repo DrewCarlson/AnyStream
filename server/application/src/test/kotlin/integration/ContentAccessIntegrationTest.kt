@@ -115,6 +115,8 @@ class ContentAccessIntegrationTest :
                         "/api/image/{imageKey}/{imageType}.jpg",
                         "/api/library/{libraryId}/filters",
                         "/api/history",
+                        "/api/new-episodes",
+                        "/api/problems",
                         "/api/playlists",
                         "/api/collections",
                         "/api/collections/{collectionId}",
@@ -172,6 +174,8 @@ class ContentAccessIntegrationTest :
                     "media/hidden-by-age/progress" to HttpMethod.Delete,
                     "watchlist/hidden-by-age" to HttpMethod.Put,
                     "watchlist/hidden-by-age" to HttpMethod.Delete,
+                    "new-episodes/shows/hidden-show" to HttpMethod.Put,
+                    "new-episodes/shows/hidden-show" to HttpMethod.Delete,
                 ).forEach { (path, method) ->
                     client
                         .get("/api/$path") {
@@ -248,10 +252,20 @@ class ContentAccessIntegrationTest :
                 val admin = signupAdmin()
                 addContent()
                 val session = signup("downloader", createInvite(admin, ContentAccess.All, Permission.ManageTorrents))
-                listOf("home", "home/watching", "home/popular", "history", "playlists", "collections", "library", "media/visible")
-                    .forEach { path ->
-                        withClue(path) { client.get("/api/$path") { withSession(session) }.status shouldBe HttpStatusCode.Forbidden }
-                    }
+                listOf(
+                    "home",
+                    "home/watching",
+                    "home/popular",
+                    "history",
+                    "new-episodes",
+                    "problems",
+                    "playlists",
+                    "collections",
+                    "library",
+                    "media/visible",
+                ).forEach { path ->
+                    withClue(path) { client.get("/api/$path") { withSession(session) }.status shouldBe HttpStatusCode.Forbidden }
+                }
             }
         }
 
@@ -347,10 +361,20 @@ private class Content(
             library.addPosition(user, MetadataId(it), 20.minutes)
         }
         listOf("visible-show-s1e1", "hidden-show-s1e1", "hidden-by-age").forEach { watched.markWatched(user, MetadataId(it)) }
+        // Watching follows the shows, whose other episodes arrived just now.
+        db.execute("UPDATE show_follow SET since_at = 0")
+        db.execute("UPDATE media_link SET first_ready_at = ?", System.currentTimeMillis())
         (visibleIds + hiddenIds).filter { it.startsWith("visible") || it.startsWith(HIDDEN) }.forEach { id ->
             db.execute(
                 "INSERT INTO playback_history (user_id, media_link_id, metadata_id, title, started_at, watched_ms, is_complete) " +
                     "VALUES (?, '', ?, ?, '2026-01-01T00:00:00Z', 60000, 0)",
+                user.value,
+                id,
+                id,
+            )
+            db.execute(
+                "INSERT INTO problem_report (user_id, type, message, metadata_id, title, created_at) " +
+                    "VALUES (?, 'OTHER', 'Text', ?, ?, '2026-01-01T00:00:00Z')",
                 user.value,
                 id,
                 id,

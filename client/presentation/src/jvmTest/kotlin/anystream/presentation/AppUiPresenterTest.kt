@@ -66,6 +66,8 @@ import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.music.AlbumScreenPresenter
 import anystream.presentation.music.ArtistScreenPresenter
 import anystream.presentation.music.MusicLibraryScreenPresenter
+import anystream.presentation.newepisodes.NewEpisodesScreenModel
+import anystream.presentation.newepisodes.NewEpisodesScreenPresenter
 import anystream.presentation.pairing.PairingScannerScreenPresenter
 import anystream.presentation.person.PersonScreenModel
 import anystream.presentation.person.PersonScreenPresenter
@@ -73,6 +75,8 @@ import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistScreenPresenter
 import anystream.presentation.playlist.PlaylistsScreenPresenter
+import anystream.presentation.problem.ProblemReportsScreenModel
+import anystream.presentation.problem.ProblemReportsScreenPresenter
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.profile.ProfileScreenPresenter
 import anystream.presentation.profile.ProfilesScreenPresenter
@@ -198,6 +202,10 @@ class AppUiPresenterTest :
                 val history = models.awaitModel<AppUiModel> { it.screen is HistoryScreenModel }
                 history.selectedRoute shouldBe Routes.Profile
                 history.goBack()
+                (profile.screen as ProfileScreenModel).onNewEpisodesClicked()
+                models.awaitModel<AppUiModel> { it.screen is NewEpisodesScreenModel }.goBack()
+                (profile.screen as ProfileScreenModel).onProblemReportsClicked()
+                models.awaitModel<AppUiModel> { it.screen is ProblemReportsScreenModel }.goBack()
                 (profile.screen as ProfileScreenModel).onPlaybackSettingsClicked()
                 val settings = models.awaitModel<AppUiModel> { it.screen is PlaybackSettingsScreenModel }
                 settings.selectedRoute shouldBe Routes.Profile
@@ -467,11 +475,13 @@ internal fun appUiPresenter(
         ),
         mediaScreenPresenter = MediaScreenPresenter(client),
         musicLibraryScreenPresenter = MusicLibraryScreenPresenter(client),
+        newEpisodesScreenPresenter = NewEpisodesScreenPresenter(client),
         pairingScannerScreenPresenter = PairingScannerScreenPresenter(client),
         personScreenPresenter = PersonScreenPresenter(client),
         playbackSettingsScreenPresenter = PlaybackSettingsScreenPresenter(client),
         playlistScreenPresenter = PlaylistScreenPresenter(client),
         playlistsScreenPresenter = PlaylistsScreenPresenter(client),
+        problemReportsScreenPresenter = ProblemReportsScreenPresenter(client),
         profileScreenPresenter = ProfileScreenPresenter(client, signOut, downloads),
         profilesScreenPresenter = ProfilesScreenPresenter(client),
         searchScreenPresenter = SearchScreenPresenter(client),

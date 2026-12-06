@@ -17,25 +17,34 @@
  */
 package anystream.android
 
+import android.Manifest
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import anystream.presentation.auth.OidcLauncher
+import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.ui.App
 import anystream.ui.launcher.WatchNextPublisher
+import anystream.ui.util.isTelevision
 
 class LeanbackActivity : MainActivity()
 
 open class MainActivity : AppCompatActivity() {
     private val appGraph by lazy { (application as App).appGraph }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private var hasAskedForNotifications = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val app = application as anystream.android.App
@@ -58,6 +67,9 @@ open class MainActivity : AppCompatActivity() {
         }
         setContent {
             val appModel by app.appModels.collectAsState()
+            val screen = appModel.appUiModel.screen
+            val isFollowing = screen is NewEpisodesScreenModel || (screen as? MediaScreenModel.Loaded)?.follow?.isFollowing == true
+            LaunchedEffect(isFollowing) { if (isFollowing) askForNotifications() }
             App(
                 appGraph = appGraph,
                 appModel = appModel,
@@ -86,6 +98,13 @@ open class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openLink(intent)
+    }
+
+    /** Once the user sees what they are for. Android remembers a second no. */
+    private fun askForNotifications() {
+        if (hasAskedForNotifications || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || packageManager.isTelevision) return
+        hasAskedForNotifications = true
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     private fun openLink(intent: Intent) {

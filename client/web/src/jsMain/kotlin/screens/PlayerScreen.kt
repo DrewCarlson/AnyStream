@@ -25,6 +25,7 @@ import anystream.client.SeekPreviews
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
 import anystream.client.together.connectPlayer
+import anystream.components.ProblemDialog
 import anystream.components.SubtitleFinder
 import anystream.components.together.GroupMessages
 import anystream.components.together.PlayOffer
@@ -57,6 +58,8 @@ import anystream.presentation.player.findAdjacentEpisodes
 import anystream.presentation.player.findAdjacentTitles
 import anystream.presentation.player.findContinueWatching
 import anystream.presentation.player.upNextCards
+import anystream.presentation.problem.ProblemTarget
+import anystream.presentation.problem.produceProblemForm
 import anystream.presentation.subtitles.produceSubtitleFinder
 import anystream.util.BrowserMediaSession
 import anystream.util.PlaybackCheck
@@ -187,6 +190,9 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
         onDispose { playerStartOver.update { it?.takeIf { request -> request.mediaLinkId != mediaLinkId } } }
     }
     LaunchedEffect(mediaLinkId, startOver) { isAsleep.value = false }
+    // Outside of the attempts, because one that fails must not take what the user has written.
+    var problem by remember { mutableStateOf<ProblemTarget?>(null) }
+    produceProblemForm(LocalAnyStreamClient.current, problem, onDismiss = { problem = null })?.let { ProblemDialog(it) }
     // Kept for all episodes and attempts, because the browser leaves fullscreen when the element is removed.
     PlayerContainer(isInMiniMode) { container, isFullscreen, setFullscreen ->
         key(mediaLinkId, startOver) {
@@ -239,6 +245,7 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                     skipOffer = skipOffer,
                     lastSubtitles = lastSubtitles,
                     connectedPlayer = connectedPlayer,
+                    onReportProblem = { position -> problem = ProblemTarget(mediaLinkId = mediaLinkId, position = position) },
                     onPlayEpisode = { episode ->
                         if (isInMiniMode) miniMediaLinkId = episode.mediaLinkId
                         speedMediaLinkId = episode.mediaLinkId
@@ -346,6 +353,7 @@ private fun Player(
     skipOffer: SkipOffer,
     lastSubtitles: MutableState<String?>,
     connectedPlayer: WebConnectedPlayer,
+    onReportProblem: (position: Duration?) -> Unit,
     onPlayEpisode: (PlayNext) -> Unit,
     onRetry: (position: Duration?, token: String?) -> Unit,
     onFallback: (position: Duration, token: String?, isPlaying: Boolean) -> Unit,
@@ -557,6 +565,10 @@ private fun Player(
         if (errorMessage == null) {
             if (player?.paused() == true) player?.play() else player?.pause()
         }
+    }
+    val reportProblem = {
+        player?.pause()
+        onReportProblem(lastPosition)
     }
     val previews by produceState<SeekPreviews?>(null, source?.previewsUrl) {
         value = source?.previewsUrl?.let { client.stream.getPreviews(it) }
@@ -969,6 +981,7 @@ private fun Player(
                 isTogetherOpen = !isTogetherOpen
                 isChoosingTracks = false
             }.takeIf { isConnected },
+            onReportProblem = reportProblem,
         )
 
         if (!playerIsPlaying && errorMessage == null) {
@@ -997,6 +1010,7 @@ private fun Player(
             isInMiniMode = isInMiniMode,
             onChooseTracks = { isChoosingTracks = true }
                 .takeIf { (trackState.hasChoice || quality.hasChoice || isNightModeOn != null) && !isInMiniMode },
+            onReportProblem = reportProblem.takeUnless { isInMiniMode },
             onRetry = { onRetry(lastPosition, sessionHandle?.token) },
             onClose = { playerMediaLinkId.value = null },
         )
@@ -1164,6 +1178,7 @@ private fun PlayerErrorPanel(
     message: String,
     isInMiniMode: Boolean,
     onChooseTracks: (() -> Unit)?,
+    onReportProblem: (() -> Unit)?,
     onRetry: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -1182,7 +1197,7 @@ private fun PlayerErrorPanel(
     }) {
         Div { Text(message) }
         Div({
-            classes("d-flex", "flex-shrink-0")
+            classes("d-flex", "flex-shrink-0", "flex-wrap", "justify-content-center")
             style {
                 gap(8.px)
             }
@@ -1197,6 +1212,12 @@ private fun PlayerErrorPanel(
                     classes("btn", "btn-secondary")
                     onClick { it() }
                 }) { Text(PLAYER_MENU) }
+            }
+            onReportProblem?.let {
+                Button({
+                    classes("btn", "btn-secondary")
+                    onClick { it() }
+                }) { Text(REPORT_PROBLEM) }
             }
             Button({
                 classes("btn", "btn-secondary")

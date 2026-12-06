@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +40,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import anystream.presentation.newepisodes.toBadge
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.ui.components.Avatar
 import anystream.ui.components.isQrScannerSupported
@@ -108,6 +110,14 @@ fun ProfileScreen(
                 onClick = onClick,
             )
         }
+        if (model.newEpisodesCount != null) {
+            ProfileOption(
+                label = "New episodes",
+                icon = Res.drawable.ic_episode,
+                onClick = model.onNewEpisodesClicked,
+                badge = model.newEpisodesCount.toBadge(),
+            )
+        }
         ProfileOption(
             label = "History",
             icon = Res.drawable.ic_curved_activity,
@@ -122,6 +132,11 @@ fun ProfileScreen(
             label = "Playback",
             icon = Res.drawable.ic_curved_settings,
             onClick = model.onPlaybackSettingsClicked,
+        )
+        ProfileOption(
+            label = "Problem reports",
+            icon = Res.drawable.ic_message,
+            onClick = model.onProblemReportsClicked,
         )
         if (isQrScannerSupported() && !LocalKeyFocus.current.isTelevision) {
             ProfileOption(
@@ -164,6 +179,7 @@ private fun ProfileOption(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isFirst: Boolean = false,
+    badge: String? = null,
 ) {
     Row(
         modifier = modifier
@@ -192,5 +208,6 @@ private fun ProfileOption(
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.SemiBold,
         )
+        if (badge != null) Badge { Text(badge) }
     }
 }

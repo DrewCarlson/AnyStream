@@ -134,6 +134,14 @@ sealed class Routes {
         override val path: String = "downloads"
     }
 
+    data object NewEpisodes : Routes() {
+        override val path: String = "new-episodes"
+    }
+
+    data object ProblemReports : Routes() {
+        override val path: String = "problems"
+    }
+
     data object PlaybackSettings : Routes() {
         override val path: String = "settings/playback"
     }
@@ -158,12 +166,14 @@ sealed class Routes {
                 History,
                 Home,
                 is Library,
+                NewEpisodes,
                 PairingScanner,
                 is Person,
                 PlaybackSettings,
                 is Player,
                 is Playlist,
                 Playlists,
+                ProblemReports,
                 Profile,
                 Profiles,
                 Search,

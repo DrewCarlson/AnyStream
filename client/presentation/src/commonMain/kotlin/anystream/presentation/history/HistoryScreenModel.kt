@@ -67,13 +67,16 @@ val HistoryEntry.label: String
 fun List<HistoryEntry>.groupByDay(
     now: Instant,
     zone: TimeZone = TimeZoneContext.System.currentTimeZone(),
-): Map<String, List<HistoryEntry>> {
+): Map<String, List<HistoryEntry>> = groupBy { it.startedAt.toDayLabel(now, zone) }
+
+internal fun Instant.toDayLabel(
+    now: Instant,
+    zone: TimeZone,
+): String {
     val today = now.toLocalDateTime(zone).date
-    return groupBy { entry ->
-        when (val day = entry.startedAt.toLocalDateTime(zone).date) {
-            today -> "Today"
-            today.minus(DatePeriod(days = 1)) -> "Yesterday"
-            else -> day.toDateString()
-        }
+    return when (val day = toLocalDateTime(zone).date) {
+        today -> "Today"
+        today.minus(DatePeriod(days = 1)) -> "Yesterday"
+        else -> day.toDateString()
     }
 }

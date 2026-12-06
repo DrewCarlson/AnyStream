@@ -54,6 +54,7 @@ import anystream.ui.components.StatusScreen
 import anystream.ui.components.navigationBarHeight
 import anystream.ui.playlist.PlaylistPicker
 import anystream.ui.prepared.PreparedVersions
+import anystream.ui.problem.ProblemDialog
 import anystream.ui.subtitles.SubtitleFinderSheet
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.TV_MARGIN
@@ -186,6 +187,7 @@ private fun MediaDetails(
     model.collectionPicker?.let { CollectionPicker(it) }
     model.subtitleFinder?.let { SubtitleFinderSheet(it, model.onSubtitleFinderClosed) }
     model.preparedVersions?.let { PreparedVersions(it) }
+    model.problemForm?.let { ProblemDialog(it) }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -242,16 +244,14 @@ private fun MediaDetails(
             .focusProperties { down = list }
         val background = Modifier.background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f), CircleShape)
         BackButton(onClick = onBackClick, modifier = buttonModifier.then(background))
-        if (model.menuOptions.isNotEmpty()) {
-            OptionsMenu(
-                model.menuOptions,
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .then(buttonModifier)
-                    .padding(end = screenEndMargin - 16.dp)
-                    .then(background),
-            )
-        }
+        OptionsMenu(
+            model.menuOptions + MenuOptionModel("Report a problem", model.onReportProblem),
+            Modifier
+                .align(Alignment.TopEnd)
+                .then(buttonModifier)
+                .padding(end = screenEndMargin - 16.dp)
+                .then(background),
+        )
         SnackbarHost(snackbarState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 }

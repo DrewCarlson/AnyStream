@@ -37,6 +37,8 @@ data class AppUiModel(
     val userId: UserId? = null,
     /** What to ask because of a link, in front of [screen]. */
     val linkPrompt: LinkPrompt? = null,
+    /** How many episodes of followed shows the user hasn't seen, null when it isn't known. */
+    val newEpisodesCount: Int? = null,
 ) {
     val canGoBack: Boolean
         get() = screenKeys.size > 1

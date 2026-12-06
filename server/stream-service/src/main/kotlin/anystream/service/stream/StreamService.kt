@@ -659,11 +659,18 @@ class StreamService(
         mediaLinkId: MediaLinkId,
         userId: UserId,
     ): PlaybackState? =
+        findSession(mediaLinkId, userId)
+            // A forgotten position is not continued.
+            ?.run { if (watchedChange == null) state else state.copy(position = ZERO) }
+
+    /** The player of [userId] that last played the file. */
+    fun findSession(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+    ): PlayerSession? =
         activeSessions()
             .filter { it.state.mediaLinkId == mediaLinkId && it.state.userId == userId }
             .maxByOrNull { it.state.updatedAt }
-            // A forgotten position is not continued.
-            ?.run { if (watchedChange == null) state else state.copy(position = ZERO) }
 
     /**
      * Add what the user played without a connection. It never replaces what is newer, and sending it again changes nothing.

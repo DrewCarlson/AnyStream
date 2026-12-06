@@ -45,6 +45,7 @@ class MetadataDbQueries(
 ) {
     private val extrasQueries = MediaExtrasQueries(db)
     private val watchlistDao = WatchlistDao(db)
+    private val newEpisodesDao = NewEpisodesDao(db)
     private val playlistDao = PlaylistDao(db)
     private val collectionDao = CollectionDao(db)
     private val ratingDao = UserRatingDao(db)
@@ -253,6 +254,7 @@ class MetadataDbQueries(
             personalRating = includePlaybackStateForUser?.let { PersonalRating(ratingDao.find(it, showId)) },
             collections = collectionDao.findWithTitle(showId, access),
             bonusFiles = if (includeLinks) findBonusFiles(show, access) else emptyList(),
+            isFollowing = includePlaybackStateForUser?.let { newEpisodesDao.isFollowing(it, showId) },
         )
     }
 

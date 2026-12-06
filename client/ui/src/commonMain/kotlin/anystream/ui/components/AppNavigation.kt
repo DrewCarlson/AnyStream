@@ -39,7 +39,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import anystream.presentation.newepisodes.toBadge
 import anystream.routing.Routes
 import anystream.ui.generated.resources.*
 import anystream.ui.util.LocalKeyFocus
@@ -59,6 +62,7 @@ internal fun BottomNavigation(
     selectedRoute: Routes,
     onRouteChange: (Routes) -> Unit,
     modifier: Modifier = Modifier,
+    newEpisodesCount: Int? = null,
 ) {
     NavigationBar(
         containerColor = Color.Transparent,
@@ -68,10 +72,12 @@ internal fun BottomNavigation(
             LocalRippleConfiguration provides null,
         ) {
             TABS.forEach { (route, label) ->
+                val badge = badgeOf(route, newEpisodesCount)
                 NavigationBarItem(
                     selected = selectedRoute == route,
+                    modifier = Modifier.describesBadge(badge),
                     label = { Text(label) },
-                    icon = { TabIcon(route, isSelected = selectedRoute == route) },
+                    icon = { TabIcon(route, isSelected = selectedRoute == route, badge) },
                     colors = NavigationBarItemDefaults.colors(
                         indicatorColor = Color.Transparent,
                         selectedIconColor = selectedColor,
@@ -92,6 +98,7 @@ internal fun SideNavigation(
     selectedRoute: Routes,
     onRouteChange: (Routes) -> Unit,
     modifier: Modifier = Modifier,
+    newEpisodesCount: Int? = null,
 ) {
     val keyFocus = LocalKeyFocus.current
     val isTelevision = keyFocus.isTelevision
@@ -124,11 +131,12 @@ internal fun SideNavigation(
             }.focusGroup(),
     ) {
         TABS.forEach { (route, label) ->
+            val badge = badgeOf(route, newEpisodesCount)
             NavigationRailItem(
                 selected = selectedRoute == route,
-                modifier = if (selectedRoute == route) Modifier.focusRequester(selectedTab) else Modifier,
+                modifier = (if (selectedRoute == route) Modifier.focusRequester(selectedTab) else Modifier).describesBadge(badge),
                 label = { Text(label) },
-                icon = { TabIcon(route, isSelected = selectedRoute == route) },
+                icon = { TabIcon(route, isSelected = selectedRoute == route, badge) },
                 colors = NavigationRailItemDefaults.colors(
                     indicatorColor = Color.Transparent,
                     selectedIconColor = selectedColor,
@@ -144,10 +152,21 @@ internal fun SideNavigation(
 
 private val FocusDirection.isVertical: Boolean get() = this == FocusDirection.Up || this == FocusDirection.Down
 
+/** New episodes are listed in the profile. */
+private fun badgeOf(
+    route: Routes,
+    newEpisodesCount: Int?,
+): String? = newEpisodesCount.toBadge()?.takeIf { route == Routes.Profile }
+
+/** The icon isn't read to the user, because there is a label. */
+private fun Modifier.describesBadge(badge: String?): Modifier =
+    if (badge == null) this else semantics { stateDescription = "New episodes: $badge" }
+
 @Composable
 private fun TabIcon(
     route: Routes,
     isSelected: Boolean,
+    badge: String?,
 ) {
     val modifier = Modifier.size(20.dp)
     if (route == Routes.Search) {
@@ -158,5 +177,7 @@ private fun TabIcon(
         Routes.Home -> if (isSelected) Res.drawable.ic_home_fill else Res.drawable.ic_home_outline
         else -> if (isSelected) Res.drawable.ic_profile_fill else Res.drawable.ic_curved_profile
     }
-    Icon(painterResource(icon), contentDescription = null, modifier = modifier)
+    BadgedBox(badge = { if (badge != null) Badge { Text(badge) } }) {
+        Icon(painterResource(icon), contentDescription = null, modifier = modifier)
+    }
 }

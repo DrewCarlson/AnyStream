@@ -27,6 +27,7 @@ import anystream.models.Permission
 import anystream.models.UserPublic
 import anystream.models.api.ActiveActivityView
 import anystream.models.api.Notification
+import anystream.presentation.newepisodes.toBadge
 import anystream.util.ExternalClickMask
 import anystream.util.bootstrapIcon
 import anystream.util.tooltip
@@ -115,6 +116,9 @@ fun SideMenu() {
 
             if (Permission.check(Permission.ViewCollection, permissions)) {
                 SideNavItem("Playlists", "bi-music-note-list", "/playlists", expanded)
+                val newEpisodes by client.newEpisodes.unseenCount.collectAsState()
+                // Older servers don't have them.
+                if (newEpisodes != null) SideNavItem("New episodes", "bi-bell", "/new-episodes", expanded, newEpisodes.toBadge())
                 libraries.forEach { library ->
                     SideNavItem(
                         text = library.name,
@@ -127,6 +131,12 @@ fun SideMenu() {
 
             if (Permission.check(Permission.ManageTorrents, permissions)) {
                 SideNavItem("Requests", "bi-cloud-arrow-down", "/requests", expanded)
+            }
+
+            if (Permission.check(Permission.ManageCollection, permissions)) {
+                val openProblems by client.problems.openCount.collectAsState()
+                LaunchedEffect(Unit) { client.problems.keepOpenCount() }
+                SideNavItem("Problems", "bi-flag", "/problems", expanded, openProblems.toBadge())
             }
 
             if (showSystemDetails) {
@@ -258,6 +268,7 @@ private fun SideNavItem(
     icon: String,
     path: String,
     expanded: Boolean,
+    badge: String? = null,
 ) {
     val router = Router.current
     val currentPath by router.getPath("/")
@@ -271,6 +282,8 @@ private fun SideNavItem(
                 attr("aria-current", "page")
             }
             if (!expanded) tooltip(text, "right")
+            // Otherwise the collapsed menu would only tell the number.
+            if (badge != null) attr("aria-label", "$text: $badge")
             attr("href", path)
             navigateOnClick(router, path) { navigation?.open = false }
         },
@@ -279,6 +292,7 @@ private fun SideNavItem(
         if (expanded) {
             Span({ classes("ms-2", "text-truncate") }) { Text(text) }
         }
+        if (badge != null) Span({ classes("badge", "text-bg-primary", "as-sidenav-badge") }) { Text(badge) }
     }
 }
 
@@ -599,6 +613,16 @@ private fun ProfileMenu(
             ) {
                 I({ classes("bi", "bi-people", "me-2") })
                 Text("Switch profile")
+            }
+            A(
+                "/problems",
+                {
+                    classes("nav-link", "fs-6")
+                    navigateOnClick(router, "/problems", onClose)
+                },
+            ) {
+                I({ classes("bi", "bi-flag", "me-2") })
+                Text("Problem reports")
             }
             A(
                 null,

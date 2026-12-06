@@ -47,5 +47,6 @@ class App :
     override fun onCreate() {
         super.onCreate()
         InitVariantFeaturesImpl().init()
+        NewEpisodesWorker.schedule(this)
     }
 }

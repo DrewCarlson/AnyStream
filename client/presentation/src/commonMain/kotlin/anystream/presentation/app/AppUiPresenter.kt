@@ -56,6 +56,8 @@ import anystream.presentation.music.MusicDetailsProps
 import anystream.presentation.music.MusicLibraryScreenPresenter
 import anystream.presentation.music.MusicLibraryScreenProps
 import anystream.presentation.music.MusicLibrarySessions
+import anystream.presentation.newepisodes.NewEpisodesScreenPresenter
+import anystream.presentation.newepisodes.NewEpisodesScreenProps
 import anystream.presentation.pairing.PairingScannerScreenPresenter
 import anystream.presentation.pairing.PairingScannerScreenProps
 import anystream.presentation.person.PersonScreenPresenter
@@ -65,6 +67,8 @@ import anystream.presentation.playlist.PlaylistScreenPresenter
 import anystream.presentation.playlist.PlaylistScreenProps
 import anystream.presentation.playlist.PlaylistsScreenPresenter
 import anystream.presentation.playlist.PlaylistsScreenProps
+import anystream.presentation.problem.ProblemReportsScreenPresenter
+import anystream.presentation.problem.ProblemReportsScreenProps
 import anystream.presentation.profile.ProfileScreenPresenter
 import anystream.presentation.profile.ProfileScreenProps
 import anystream.presentation.profile.ProfilesScreenPresenter
@@ -113,11 +117,13 @@ class AppUiPresenter(
     private val authScreenPresenter: AuthScreenPresenter,
     private val mediaScreenPresenter: MediaScreenPresenter,
     private val musicLibraryScreenPresenter: MusicLibraryScreenPresenter,
+    private val newEpisodesScreenPresenter: NewEpisodesScreenPresenter,
     private val pairingScannerScreenPresenter: PairingScannerScreenPresenter,
     private val personScreenPresenter: PersonScreenPresenter,
     private val playbackSettingsScreenPresenter: PlaybackSettingsScreenPresenter,
     private val playlistScreenPresenter: PlaylistScreenPresenter,
     private val playlistsScreenPresenter: PlaylistsScreenPresenter,
+    private val problemReportsScreenPresenter: ProblemReportsScreenPresenter,
     private val profileScreenPresenter: ProfileScreenPresenter,
     private val profilesScreenPresenter: ProfilesScreenPresenter,
     private val searchScreenPresenter: SearchScreenPresenter,
@@ -150,6 +156,9 @@ class AppUiPresenter(
                     router.replaceStack(Routes.LOGIN_STACK)
                 }
         }
+
+        LaunchedEffect(Unit) { client.newEpisodes.keepUnseenCount() }
+        val newEpisodesCount by client.newEpisodes.unseenCount.collectAsState()
 
         // These live outside their screens so that they are still there when returning from details.
         val userId = (props.authState as? AuthState.Authed)?.user?.id
@@ -240,6 +249,7 @@ class AppUiPresenter(
             navigate = router::pushRoute,
             goBack = router::popCurrentRoute,
             linkPrompt = linkPrompt,
+            newEpisodesCount = newEpisodesCount,
         )
     }
 
@@ -442,6 +452,14 @@ class AppUiPresenter(
                 historyScreenPresenter.model(HistoryScreenProps(lastLoaded))
             }
 
+            Routes.NewEpisodes -> {
+                newEpisodesScreenPresenter.model(NewEpisodesScreenProps(lastLoaded))
+            }
+
+            Routes.ProblemReports -> {
+                problemReportsScreenPresenter.model(ProblemReportsScreenProps(lastLoaded))
+            }
+
             Routes.PlaybackSettings -> {
                 playbackSettingsScreenPresenter.model(PlaybackSettingsScreenProps)
             }
@@ -453,6 +471,8 @@ class AppUiPresenter(
                         onAccountClicked = { router.pushRoute(Routes.Account) },
                         onDownloadsClicked = { router.pushRoute(Routes.Downloads) },
                         onHistoryClicked = { router.pushRoute(Routes.History) },
+                        onNewEpisodesClicked = { router.pushRoute(Routes.NewEpisodes) },
+                        onProblemReportsClicked = { router.pushRoute(Routes.ProblemReports) },
                         onPlaylistsClicked = { router.pushRoute(Routes.Playlists) },
                         onPlaybackSettingsClicked = { router.pushRoute(Routes.PlaybackSettings) },
                         onPairDeviceClicked = { router.pushRoute(Routes.PairingScanner) },
