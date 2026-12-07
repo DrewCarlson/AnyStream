@@ -247,7 +247,9 @@ class SqliteJobDao(
                     val links = anystream.db.MediaLinkDao(tx)
                     // Renamed files can be played with their old title, or are identified again by the scan that found them.
                     val isRenamed = links.findById(file)?.run { renamedAt != null || lifecycleState == LifecycleState.NEW.name }
-                    if (job.stage != Stage.IDENTIFY || isRenamed != true) links.setLifecycleState(file, LifecycleState.FAILED)
+                    // Like those that keep their title when the one in their NFO file isn't found.
+                    val keepsTitle = isRenamed == true || job.payload.replacesTitle()
+                    if (job.stage != Stage.IDENTIFY || !keepsTitle) links.setLifecycleState(file, LifecycleState.FAILED)
                 }
             }
             if (retryAt == null) runs.recordLastProblem(job.runId, problem)

@@ -95,6 +95,7 @@ class FileSystemWatcher(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val rootWatches = ConcurrentHashMap<DirectoryId, RootWatch>()
+    private val ignoredUntil = ConcurrentHashMap<Path, Long>()
 
     /** @param fileKey Identifies the directory that is watched, null if the file system has no such key. */
     private class RootWatch(
@@ -180,6 +181,17 @@ class FileSystemWatcher(
         }
     }
 
+    /** The server is about to write the [file] itself, which is nothing to scan for. */
+    fun ignore(file: Path) {
+        ignoredUntil[file] = System.currentTimeMillis() + IGNORE_MS
+    }
+
+    private fun isIgnored(file: Path): Boolean {
+        val now = System.currentTimeMillis()
+        ignoredUntil.values.removeIf { it < now }
+        return ignoredUntil.containsKey(file)
+    }
+
     private suspend fun runWatcher(
         root: Path,
         events: Channel<Path>,
@@ -218,6 +230,7 @@ class FileSystemWatcher(
                     }
                     val ctx = event.context() as? Path ?: continue
                     val child = dir.resolve(ctx)
+                    if (isIgnored(child)) continue
                     events.trySend(child)
                     if (kind == StandardWatchEventKinds.ENTRY_CREATE && runCatching { child.isDirectory() }.getOrDefault(false)) {
                         // Auto-register the new subtree so child events fire.
@@ -404,4 +417,9 @@ class FileSystemWatcher(
             logger.debug("Could not read setting {}: {}", key, t.toString())
             null
         }
+
+    private companion object {
+        /** Long enough for file systems that are polled for changes. */
+        const val IGNORE_MS = 30_000L
+    }
 }

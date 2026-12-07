@@ -36,11 +36,25 @@ data class ProviderQuery(
     val mediaKind: MediaKind,
     val text: String? = null,
     val remoteId: RemoteId? = null,
+    /** With them, only the title that has one of these ids is found. The [text] helps to find it. */
+    val externalIds: ExternalIds? = null,
     val year: Int? = null,
     val firstResultOnly: Boolean = false,
     val seasonNumber: Int? = null,
     val episodeNumber: Int? = null,
 )
+
+/** What other services call a title. */
+@Serializable
+data class ExternalIds(
+    val tmdb: Int? = null,
+    val imdb: String? = null,
+    val tvdb: Int? = null,
+) {
+    val isEmpty: Boolean get() = this == ExternalIds()
+
+    fun orElse(others: ExternalIds): ExternalIds = ExternalIds(tmdb ?: others.tmdb, imdb ?: others.imdb, tvdb ?: others.tvdb)
+}
 
 @Serializable
 data class ProviderMatch(
@@ -62,6 +76,7 @@ sealed interface ProviderRecord {
         override val remoteId: RemoteId,
         val title: String,
         val originalTitle: String? = null,
+        val sortTitle: String? = null,
         val year: Int? = null,
         val overview: String? = null,
         val tagline: String? = null,
@@ -90,6 +105,7 @@ sealed interface ProviderRecord {
         override val remoteId: RemoteId,
         val title: String,
         val originalTitle: String? = null,
+        val sortTitle: String? = null,
         val overview: String? = null,
         val status: String? = null,
         val firstAirDate: Instant? = null,

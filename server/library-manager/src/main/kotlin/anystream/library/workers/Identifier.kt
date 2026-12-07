@@ -112,6 +112,7 @@ class Identifier(
     /** The titles around an extra don't change while it is linked. */
     private val extrasLock = Mutex()
     private val showLocator = ShowLocator(libraryDao, mediaLinkDao, metadataDao, fs, TvFileNameParser())
+    private val nfoMatcher = NfoMatcher(libraryDao, mediaLinkDao, metadataDao, core, fs, showLocator)
 
     override val stage: Stage = Stage.IDENTIFY
     override val workerId: String = "identifier-1"
@@ -182,13 +183,21 @@ class Identifier(
 
         if (link.mediaKind == MediaKind.MUSIC) return identifyTrack(link, rootJobId, scope, trigger)
 
+        if (jobRow.payload.decodeJobPayload<JobPayload.NfoMatch>() != null) {
+            val isReplaceable = link.metadataId != null && link.extraType == null
+            if (!isReplaceable) return WorkerOutcome.Success(JobResult.None)
+            return identifyByNfo(link, rootJobId, scope, trigger)
+                ?: renumberByNfo(link, rootJobId, scope, trigger)
+                ?: WorkerOutcome.Success(JobResult.None)
+        }
+
         val resume = jobRow.payload.decodeJobPayload<JobPayload.Identify>()
 
         if (link.extraType != null && resume?.force != true) return identifyExtra(link, rootJobId, scope, trigger)
 
         // Only a manual match or a rename changes an existing link. When a later stage
         // failed, that stage is all that has to run again.
-        if (resume?.force != true && link.metadataId != null && link.renamedAt == null) {
+        if (resume?.force != true && resume?.replaces != true && link.metadataId != null && link.renamedAt == null) {
             if (link.lifecycleState in IDENTIFIED_LIFECYCLE_STATES) return WorkerOutcome.Success(JobResult.None)
             return keepTitle(link, rootJobId, scope, trigger)
         }
@@ -205,7 +214,7 @@ class Identifier(
             // Resume path: a held job just unblocked and carries the resolved id.
             resumeAfterRefresh(link, resume, rootJobId, scope, trigger)
         } else {
-            identifyByName(link, rootJobId, scope, trigger)
+            identifyByNfo(link, rootJobId, scope, trigger) ?: identifyByName(link, rootJobId, scope, trigger)
         }
         val isRenamedMeanwhile = resume?.force != true && mediaLinkDao.findById(link.id)?.filePath != link.filePath
         return if (isRenamedMeanwhile) WorkerOutcome.Success(JobResult.None) else outcome
@@ -293,6 +302,68 @@ class Identifier(
                 matchFailed(link, ProblemCode.PROBE_FAILED, "The file can't be read or contains no sound")
             }
         }
+    }
+
+    /** Null when no NFO file tells the title of [link], or when the user chose another one. */
+    private suspend fun identifyByNfo(
+        link: MediaLink,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ): WorkerOutcome<JobResult>? {
+        if (link.chosenAt != null) return null
+        val match = when (val found = nfoMatcher.find(link)) {
+            is WorkerOutcome.Failure -> return found
+            is WorkerOutcome.Success -> found.value ?: return null
+        }
+        val replaces = link.metadataId != null
+        val title = metadataDao.findByRemoteId(match.remoteId.canonical)
+        if (title != null) {
+            return linkByNfo(link, title, match.episode, replaces, rootJobId, scope, trigger)
+        }
+        val id = MetadataId(match.remoteId.canonical)
+        val command = if (match.episode == null) {
+            LibraryCommand.RefreshMetadata(MetadataTarget.Movie(id), RefreshDepth.SELF_ONLY)
+        } else {
+            LibraryCommand.RefreshMetadata(MetadataTarget.Show(id), RefreshDepth.SELF_AND_DESCENDANTS)
+        }
+        val refreshJob = enqueueRefresh(command, rootJobId, scope, trigger) ?: return null
+        val resume = JobPayload.Identify(match.remoteId, match.episode, filePath = link.filePath, replaces = replaces)
+        reEnqueueWithParent(link, refreshJob, resume, rootJobId, scope, trigger)
+        return WorkerOutcome.Success(JobResult.None)
+    }
+
+    /** Another episode of the show that [link] has, for shows without an NFO file of their own. */
+    private suspend fun renumberByNfo(
+        link: MediaLink,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ): WorkerOutcome<JobResult>? {
+        if (link.chosenAt != null || link.mediaKind != MediaKind.TV) return null
+        val episode = link.filePath?.let { nfoMatcher.findEpisode(fs.getPath(it)) } ?: return null
+        val show = link.rootMetadataId?.let { metadataDao.find(it) } ?: return null
+        return linkByNfo(link, show, episode, replaces = true, rootJobId, scope, trigger)
+    }
+
+    /** @param replaces whether [link] has a title already, which it keeps when [title] doesn't have the [episode]. */
+    private suspend fun linkByNfo(
+        link: MediaLink,
+        title: Metadata,
+        episode: EpisodeFile?,
+        replaces: Boolean,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ): WorkerOutcome<JobResult> {
+        val targets = if (episode == null) listOf(title) else findEpisodes(title, episode)?.episodes
+        if (replaces) {
+            val current = listOfNotNull(link.metadataId) + mediaLinkDao.findAdditionalEpisodeIds(link.id)
+            if (link.isRenamed && targets == null) return keepTitle(link, rootJobId, scope, trigger)
+            if (targets == null || (!link.isRenamed && targets.map(Metadata::id) == current)) return WorkerOutcome.Success(JobResult.None)
+        }
+        if (episode != null) return linkEpisodesOrFail(link, title, episode, rootJobId, scope, trigger)
+        return linkAndAnalyze(link, listOf(title.id), title.id, rootJobId, scope, trigger)
     }
 
     private suspend fun identifyByName(
@@ -408,7 +479,7 @@ class Identifier(
         val file = fs.getPath(filePath).titleFile()
         val names = showLocator.namesOfShow(directory, file)
         val kept = keptTitle(link, names)
-        val episode = showLocator.parseEpisode(directory, file)
+        val episode = nfoMatcher.findEpisode(fs.getPath(filePath)) ?: showLocator.parseEpisode(directory, file)
         val location = showLocator.locate(directory, file, link.renamedAt)
         if (kept != null && (episode == null || location == null)) return keepTitle(link, rootJobId, scope, trigger, kept.fit)
         if (episode == null) return parseFailed(link, "episode filename parse failed")
@@ -600,13 +671,7 @@ class Identifier(
         manual: Boolean = false,
         uncertain: Boolean = false,
     ): WorkerOutcome<JobResult> {
-        val season = file.seasonNumber.takeIf { file.episodeNumber != null }
-        val episodes = if (season == null) {
-            metadataDao.findAllByRootIdAndType(show.id, MediaType.TV_EPISODE)
-        } else {
-            metadataDao.findAllByRootIdAndParentIndexAndType(show.id, season, MediaType.TV_EPISODE)
-        }
-        val found = episodes.findEpisodes(file) ?: return matchFailed(
+        val found = findEpisodes(show, file) ?: return matchFailed(
             link,
             ProblemCode.NEEDS_EPISODE,
             formatEpisodeMissingError(show.remoteId ?: show.id.value, file),
@@ -623,6 +688,19 @@ class Identifier(
         )
     }
 
+    private suspend fun findEpisodes(
+        show: Metadata,
+        file: EpisodeFile,
+    ): FoundEpisodes? {
+        val season = file.seasonNumber.takeIf { file.episodeNumber != null }
+        val episodes = if (season == null) {
+            metadataDao.findAllByRootIdAndType(show.id, MediaType.TV_EPISODE)
+        } else {
+            metadataDao.findAllByRootIdAndParentIndexAndType(show.id, season, MediaType.TV_EPISODE)
+        }
+        return episodes.findEpisodes(file)
+    }
+
     private suspend fun resumeAfterRefresh(
         link: MediaLink,
         resume: JobPayload.Identify,
@@ -630,9 +708,15 @@ class Identifier(
         scope: JobScope,
         trigger: JobTrigger,
     ): WorkerOutcome<JobResult> {
+        // The user can have chosen a title while the one of the NFO file was loaded.
+        if (resume.replaces && link.chosenAt != null) return WorkerOutcome.Success(JobResult.None)
         val rootRecord = metadataDao.findByRemoteId(resume.rootRemoteId.canonical)
-            ?: return matchFailed(link, ProblemCode.INTERNAL, "metadata ${resume.rootRemoteId} still missing after refresh")
+        if (rootRecord == null && resume.replaces) return WorkerOutcome.Success(JobResult.None)
+        if (rootRecord == null) {
+            return matchFailed(link, ProblemCode.INTERNAL, "metadata ${resume.rootRemoteId} still missing after refresh")
+        }
         val episode = resume.episode
+        if (resume.replaces) return linkByNfo(link, rootRecord, episode, replaces = true, rootJobId, scope, trigger)
         if (episode != null) {
             return linkEpisodesOrFail(link, rootRecord, episode, rootJobId, scope, trigger, resume.force, resume.uncertain)
         }

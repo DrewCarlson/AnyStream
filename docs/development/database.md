@@ -92,6 +92,10 @@ Backups are made with the backup API of SQLite, which copies the pages as they a
 A user can enter another value for a field of a title. Its row in `metadata_field_source` is then `locked` and remembers
 what the provider says in `provider_value`, which gets back into `metadata` when the field is unlocked.
 
+What an NFO file says about a title is kept in `metadata_nfo`. An import puts it over the values of the provider before
+they are written, so for a locked field `provider_value` can come from the file. `library_nfo` lists the libraries whose
+titles are written to NFO files.
+
 - `MediaField` lists the fields that can be edited. Whatever else writes one of their columns has to leave locked ones
   alone and call `updateProviderValues()`, like `MetadataWriter` and `MetadataExtrasWriter`.
 - Imports and edits of a title run one after the other, see `TitleLocks`.

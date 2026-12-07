@@ -50,6 +50,10 @@ sealed interface JobPayload {
     @Serializable
     data object RemoveLibraryRoot : JobPayload
 
+    /** IDENTIFY: the NFO file next to a file says that it has another title than the one it has. */
+    @Serializable
+    data object NfoMatch : JobPayload
+
     /**
      * REFRESH_METADATA: how deep to fan out child refreshes, and whether images
      * that were fetched before are fetched again.
@@ -73,6 +77,7 @@ sealed interface JobPayload {
      * fields of [EpisodeFile] are null.
      *
      * @property filePath The file whose name was searched, null when the title was chosen.
+     * @property replaces Whether the file can have another title until now, which an NFO file contradicts.
      */
     @Serializable
     data class Identify(
@@ -85,6 +90,7 @@ sealed interface JobPayload {
         val absoluteNumber: Int? = null,
         val airDate: LocalDate? = null,
         val filePath: String? = null,
+        val replaces: Boolean = false,
     ) : JobPayload {
         constructor(
             rootRemoteId: RemoteId,
@@ -92,6 +98,7 @@ sealed interface JobPayload {
             force: Boolean = false,
             uncertain: Boolean = false,
             filePath: String? = null,
+            replaces: Boolean = false,
         ) : this(
             rootRemoteId = rootRemoteId,
             seasonNumber = episode?.seasonNumber,
@@ -102,6 +109,7 @@ sealed interface JobPayload {
             absoluteNumber = episode?.absoluteNumber,
             airDate = episode?.airDate,
             filePath = filePath,
+            replaces = replaces,
         )
 
         val episode: EpisodeFile?
@@ -125,6 +133,10 @@ inline fun <reified T : JobPayload> String?.decodeJobPayload(): T? {
         null
     }
 }
+
+/** Whether an IDENTIFY job only looks for another title of a file that has one. */
+internal fun String?.replacesTitle(): Boolean =
+    decodeJobPayload<JobPayload.NfoMatch>() != null || decodeJobPayload<JobPayload.Identify>()?.replaces == true
 
 @PublishedApi
 internal fun String.decodeJobPayloadOrThrow(): JobPayload = payloadJson.decodeFromString(JobPayload.serializer(), this)

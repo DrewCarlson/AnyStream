@@ -117,7 +117,15 @@ class EnricherTest :
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
-                val enricher = Enricher(mediaLinkDao, libraryDao, queue, publisher, mediaChangeNotifier, testLocalArtwork(db, fs))
+                val enricher = Enricher(
+                    mediaLinkDao,
+                    libraryDao,
+                    queue,
+                    publisher,
+                    mediaChangeNotifier,
+                    testLocalArtwork(db, fs),
+                    testNfoFiles(db, fs),
+                )
 
                 queue.submit(
                     testNewJobRow(
@@ -159,7 +167,15 @@ class EnricherTest :
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
-                val enricher = Enricher(mediaLinkDao, libraryDao, queue, publisher, mediaChangeNotifier, testLocalArtwork(db, fs))
+                val enricher = Enricher(
+                    mediaLinkDao,
+                    libraryDao,
+                    queue,
+                    publisher,
+                    mediaChangeNotifier,
+                    testLocalArtwork(db, fs),
+                    testNfoFiles(db, fs),
+                )
 
                 queue.submit(
                     testNewJobRow(
@@ -210,8 +226,15 @@ class EnricherTest :
 
             val queue = SqliteJobQueue(SqliteJobDao(db))
             val bus = NotificationBus()
-            val enricher =
-                Enricher(mediaLinkDao, libraryDao, queue, LifecyclePublisher(), testMediaChangeNotifier(bus), testLocalArtwork(db, fs))
+            val enricher = Enricher(
+                mediaLinkDao,
+                libraryDao,
+                queue,
+                LifecyclePublisher(),
+                testMediaChangeNotifier(bus),
+                testLocalArtwork(db, fs),
+                testNfoFiles(db, fs),
+            )
             coroutineScope {
                 val changed = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(5_000) { bus.events.first() } }
                 movies.forEach { (_, video, _) ->

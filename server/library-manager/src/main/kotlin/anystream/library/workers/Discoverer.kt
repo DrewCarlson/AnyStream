@@ -77,6 +77,7 @@ class Discoverer(
     private val watcher: FileSystemWatcher,
     private val localArtwork: LocalArtwork,
     private val music: MusicLibrary,
+    private val nfoFiles: NfoFiles,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -170,6 +171,7 @@ class Discoverer(
             .mediaLinks.existingIds
             .map(::MediaLinkId)
         localArtwork.removeMissing(directory.filePath)
+        nfoFiles.removeMissing(directory.filePath, rootJobId, trigger)
         // Files in other library folders that took over the title of a removed one.
         val unprocessed = copies
             .chunked(MAX_LINKS)
@@ -262,6 +264,9 @@ class Discoverer(
         localArtwork.removeMissing(directory.filePath)
         localArtwork.update(current)
         if (current.any { it.mediaKind == MediaKind.MUSIC }) music.refreshCovers(directory)
+        // The files of a renamed folder are found before the old ones are forgotten.
+        nfoFiles.update(current, rootJobId, trigger)
+        nfoFiles.removeMissing(directory.filePath, rootJobId, trigger)
         return WorkerOutcome.Success(JobResult.None)
     }
 

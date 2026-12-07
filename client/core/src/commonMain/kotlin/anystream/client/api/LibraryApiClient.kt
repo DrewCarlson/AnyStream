@@ -38,6 +38,7 @@ import anystream.models.api.HomeLayout
 import anystream.models.api.HomeResponse
 import anystream.models.api.HomeRow
 import anystream.models.api.LibraryFolderList
+import anystream.models.api.LibraryNfoOptions
 import anystream.models.api.ListFilesResponse
 import anystream.models.api.MediaLinkMatchResult
 import anystream.models.api.MediaLinkResponse
@@ -294,6 +295,19 @@ class LibraryApiClient(
 
     suspend fun scanLibrary(libraryId: LibraryId): List<CommandAcceptance> {
         return core.http.get("/api/library/${libraryId.value}/scan").bodyOrThrow()
+    }
+
+    suspend fun getNfoOptions(libraryId: LibraryId): LibraryNfoOptions = core.http.get("/api/library/${libraryId.value}/nfo").bodyOrThrow()
+
+    suspend fun setNfoOptions(
+        libraryId: LibraryId,
+        options: LibraryNfoOptions,
+    ) {
+        core.http
+            .put("/api/library/${libraryId.value}/nfo") {
+                contentType(ContentType.Application.Json)
+                setBody(options)
+            }.orThrow()
     }
 
     suspend fun getMissingFiles(libraryId: LibraryId): MissingFilesResponse =

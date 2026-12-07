@@ -29,6 +29,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.api.LibraryNfoOptions
 import anystream.models.api.MissingFile
 import anystream.models.api.MissingFilesResponse
 import anystream.models.api.RemoveMissingFilesResponse
@@ -38,6 +39,7 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.http.HttpMethod
@@ -113,6 +115,23 @@ class LibraryApiClientTest :
             library.getMissingFiles(LibraryId("movies")) shouldBe missing
             library.removeMissingFiles(LibraryId("movies")) shouldBe removed
             engine.requestHistory.map { it.url.fullPath }.distinct() shouldBe listOf("/api/library/movies/missing")
+        }
+
+        test("writing NFO files is read and changed for a library") {
+            val (core, engine) = fakeCore { request ->
+                respondJson(if (request.method == HttpMethod.Get) """{"writesFiles":false}""" else "")
+            }
+            val library = LibraryApiClient(core, sessionDataStoreOf())
+
+            library.getNfoOptions(LibraryId("movies")) shouldBe LibraryNfoOptions(writesFiles = false)
+            library.setNfoOptions(LibraryId("movies"), LibraryNfoOptions(writesFiles = true))
+            engine.requestHistory.map { "${it.method.value} ${it.url.fullPath}" } shouldBe
+                listOf("GET /api/library/movies/nfo", "PUT /api/library/movies/nfo")
+            engine.requestHistory
+                .last()
+                .body
+                .toByteArray()
+                .decodeToString() shouldBe """{"writesFiles":true}"""
         }
 
         test("titles are added to the watchlist and removed") {

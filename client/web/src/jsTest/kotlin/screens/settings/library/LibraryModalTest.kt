@@ -26,6 +26,9 @@ import anystream.FakeRouter
 import anystream.FakeServer
 import anystream.all
 import anystream.components.LocalToaster
+import anystream.models.Library
+import anystream.models.LibraryId
+import anystream.models.MediaKind
 import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
@@ -33,6 +36,7 @@ import kotlinx.coroutines.test.runTest
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.events.Event
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -121,5 +125,31 @@ class LibraryModalTest {
             escape()
             settle()
             assertEquals(1, root.all(".as-toast").size)
+        }
+
+    @Test
+    fun nfoFilesAreOnlyWrittenWhenItIsTurnedOn() =
+        runTest {
+            val path = "/api/library/movies/nfo"
+            server.bodies[path] = """{"writesFiles":false}"""
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) {
+                    EditLibraryModal(Library(LibraryId("movies"), MediaKind.MOVIE, "Movies"), onClosed = {})
+                }
+            }
+
+            fun toggle() = root.all("input[role=switch]").single() as HTMLInputElement
+            waitUntil { root.all("input[role=switch]").isNotEmpty() && !toggle().disabled }
+            assertEquals(false, toggle().checked)
+            toggle().click()
+            waitUntil { server.changes.isNotEmpty() && toggle().checked && !toggle().disabled }
+            assertEquals(true, toggle().checked)
+            assertEquals(listOf("""{"writesFiles":true}"""), server.changes)
+
+            server.refused = setOf(path)
+            toggle().click()
+            waitUntil { root.all(".as-toast").isNotEmpty() }
+            settle()
+            assertEquals(true, toggle().checked)
         }
 }

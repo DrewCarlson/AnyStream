@@ -25,6 +25,8 @@ import anystream.di.ServerScope
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.api.ProviderRecord
+import anystream.metadata.nfo.findNfoTitles
+import anystream.metadata.nfo.withNfo
 import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.MetadataId
@@ -92,8 +94,8 @@ class MetadataWriter(
     // Both add tags, which must not be added twice.
     private val tagMutex = Mutex()
     internal val titleLocks = TitleLocks()
-    private val creditsWriter = MetadataCreditsWriter(db, tagMutex)
-    private val extrasWriter = MetadataExtrasWriter(db, tagMutex)
+    internal val creditsWriter = MetadataCreditsWriter(db, tagMutex)
+    internal val extrasWriter = MetadataExtrasWriter(db, tagMutex)
 
     suspend fun write(
         record: ProviderRecord,
@@ -116,17 +118,18 @@ class MetadataWriter(
     // ---- Movie --------------------------------------------------------------
 
     private suspend fun writeMovie(
-        record: ProviderRecord.Movie,
+        provided: ProviderRecord.Movie,
         providerId: ProviderId,
     ): MetadataMutation.Movie {
-        val remoteIdString = record.remoteId.canonical
+        val remoteIdString = provided.remoteId.canonical
         val provisionalId = resolveOrAllocateId(remoteIdString)
         val now = Clock.System.now()
         val existingRevision = currentRevisionByRemoteId(remoteIdString)
         val nextRevision = (existingRevision ?: 0) + 1
         val inserted = existingRevision == null
-        val nextRefreshAt = refreshCadence.computeNextRefreshAt(record, now).toEpochMilliseconds()
+        val nextRefreshAt = refreshCadence.computeNextRefreshAt(provided, now).toEpochMilliseconds()
         val locked = db.findLockedFields(provisionalId)
+        val record = provided.withNfo(db.findNfoTitles(provisionalId)[provisionalId])
 
         val metadataId = upsertMetadataRow(
             id = provisionalId,
@@ -200,17 +203,18 @@ class MetadataWriter(
 
     /** Without its seasons. */
     private suspend fun writeShow(
-        record: ProviderRecord.TvShow,
+        provided: ProviderRecord.TvShow,
         providerId: ProviderId,
         now: Instant,
     ): MetadataMutation.TvShow {
-        val showRemote = record.remoteId.canonical
+        val showRemote = provided.remoteId.canonical
         val provisionalShowId = resolveOrAllocateId(showRemote)
         val existingRevision = currentRevisionByRemoteId(showRemote)
         val nextRevision = (existingRevision ?: 0) + 1
         val inserted = existingRevision == null
-        val nextRefreshAt = refreshCadence.computeNextRefreshAt(record, now).toEpochMilliseconds()
+        val nextRefreshAt = refreshCadence.computeNextRefreshAt(provided, now).toEpochMilliseconds()
         val locked = db.findLockedFields(provisionalShowId)
+        val record = provided.withNfo(db.findNfoTitles(provisionalShowId)[provisionalShowId])
 
         val showId = upsertMetadataRow(
             id = provisionalShowId,
@@ -273,7 +277,7 @@ class MetadataWriter(
     )
 
     private suspend fun writeSeason(
-        season: ProviderRecord.TvSeason,
+        provided: ProviderRecord.TvSeason,
         showId: MetadataId,
         providerId: ProviderId,
         now: Instant,
@@ -281,11 +285,13 @@ class MetadataWriter(
         val episodeIds = mutableListOf<MetadataId>()
         val newEpisodeIds = mutableListOf<MetadataId>()
         val pending = mutableListOf<PendingImageDownload>()
-        val seasonRemote = season.remoteId.canonical
+        val seasonRemote = provided.remoteId.canonical
         val provisionalSeasonId = resolveOrAllocateId(seasonRemote)
         val seasonExisting = currentRevisionByRemoteId(seasonRemote)
         val seasonRevision = (seasonExisting ?: 0) + 1
         val locked = db.findLockedFields(provisionalSeasonId)
+        val nfoTitles = db.findNfoTitles(provisionalSeasonId)
+        val season = provided.withNfo(nfoTitles[provisionalSeasonId])
         val seasonId = upsertMetadataRow(
             id = provisionalSeasonId,
             remoteId = seasonRemote,
@@ -307,9 +313,10 @@ class MetadataWriter(
         season.images.distinctBy { it.imageType }.forEach { src ->
             pending += PendingImageDownload(seasonId, src)
         }
-        for (episode in season.episodes) {
-            val episodeRemote = episode.remoteId.canonical
+        for (providedEpisode in season.episodes) {
+            val episodeRemote = providedEpisode.remoteId.canonical
             val provisionalEpisodeId = resolveOrAllocateId(episodeRemote)
+            val episode = providedEpisode.withNfo(nfoTitles[provisionalEpisodeId])
             val episodeExisting = currentRevisionByRemoteId(episodeRemote)
             val episodeRevision = (episodeExisting ?: 0) + 1
             val episodeId = upsertMetadataRow(

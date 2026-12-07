@@ -29,7 +29,10 @@ import anystream.components.show
 import anystream.components.submit
 import anystream.models.Directory
 import anystream.models.Library
+import anystream.models.MediaKind
 import anystream.models.api.LibraryFolderList
+import anystream.models.api.LibraryNfoOptions
+import anystream.screens.settings.SettingsToggleRow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -148,6 +151,8 @@ fun EditLibraryModal(
                 }
             },
         )
+
+        if (library.mediaKind == MediaKind.MOVIE || library.mediaKind == MediaKind.TV) NfoOption(library)
     }
 
     if (pickerOpen) {
@@ -185,6 +190,36 @@ fun EditLibraryModal(
             },
         )
     }
+}
+
+@Composable
+private fun NfoOption(library: Library) {
+    val client = LocalAnyStreamClient.current
+    val toaster = LocalToaster.current
+    val scope = rememberCoroutineScope()
+    var writesFiles by remember(library.id) { mutableStateOf<Boolean?>(null) }
+    var isSaving by remember(library.id) { mutableStateOf(false) }
+    LaunchedEffect(library.id) {
+        writesFiles = runCatching { client.library.getNfoOptions(library.id).writesFiles }.getOrNull()
+    }
+
+    SectionLabel("Other apps", topMargin = 22)
+    SettingsToggleRow(
+        label = "Write NFO files",
+        description = "Saves details next to the media, so that apps like Kodi and Jellyfin can read them. " +
+            "Files that other apps wrote are never changed.",
+        checked = writesFiles == true,
+        isEnabled = writesFiles != null && !isSaving,
+        onCheckedChange = { isOn ->
+            isSaving = true
+            scope.launch {
+                runCatching { client.library.setNfoOptions(library.id, LibraryNfoOptions(isOn)) }
+                    .onSuccess { writesFiles = isOn }
+                    .onFailure { toaster.show("Couldn't change this option. Try again.", ToastLevel.Error) }
+                isSaving = false
+            }
+        },
+    )
 }
 
 private data class FolderStats(

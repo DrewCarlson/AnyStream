@@ -19,6 +19,7 @@ package anystream.metadata.providers.wire
 
 import anystream.commands.WorkerOutcome
 import anystream.di.ServerScope
+import anystream.metadata.core.api.ExternalIds
 import anystream.metadata.core.api.MetadataProvider
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
@@ -121,6 +122,10 @@ class WireMetadataProvider(
                     listOfNotNull(safeGetMovie(tmdbId))
                 }
 
+                query.externalIds != null -> {
+                    listOfNotNull(findMovie(query.externalIds, query))
+                }
+
                 query.text != null -> {
                     val results = if (query.firstResultOnly) {
                         listOfNotNull(
@@ -162,6 +167,10 @@ class WireMetadataProvider(
                     listOfNotNull(safeGetTvShow(tmdbId))
                 }
 
+                query.externalIds != null -> {
+                    listOfNotNull(findTvShow(query.externalIds, query))
+                }
+
                 query.text != null -> {
                     val response = wireApi.searchTv(query.text)
                     val results = if (query.firstResultOnly) {
@@ -194,6 +203,39 @@ class WireMetadataProvider(
             }
         }
 
+    /** The service only knows its own ids, others are compared with those of the likeliest search results. */
+    private suspend fun findMovie(
+        ids: ExternalIds,
+        query: ProviderQuery,
+    ): WireMovie? {
+        ids.tmdb?.let { id -> safeGetMovie(id)?.let { return it } }
+        if (ids.imdb == null || query.text == null) return null
+        return wireApi
+            .searchMovies(query.text)
+            .movies
+            .sortedBy { it.year != query.year }
+            .take(MAX_CANDIDATES)
+            .firstNotNullOfOrNull { result -> safeGetMovie(result.tmdbId)?.takeIf { it.imdbId == ids.imdb } }
+    }
+
+    private suspend fun findTvShow(
+        ids: ExternalIds,
+        query: ProviderQuery,
+    ): WireTvShow? {
+        ids.tmdb?.let { id -> safeGetTvShow(id)?.let { return it } }
+        if ((ids.imdb == null && ids.tvdb == null) || query.text == null) return null
+        return wireApi
+            .searchTv(query.text)
+            .tvShows
+            .sortedBy { it.year != query.year }
+            .take(MAX_CANDIDATES)
+            .firstNotNullOfOrNull { result ->
+                safeGetTvShow(result.tmdbId)?.takeIf { show ->
+                    (ids.tvdb != null && show.tvdbId == ids.tvdb) || (ids.imdb != null && show.imdbId == ids.imdb)
+                }
+            }
+    }
+
     private suspend fun safeGetMovie(tmdbId: Int): WireMovie? =
         try {
             wireApi.getMovie(tmdbId)
@@ -215,4 +257,9 @@ class WireMetadataProvider(
             logger.debug("Wire provider call failed", e)
             WorkerOutcome.Failure.ProviderFailure(providerId = id.value, cause = e)
         }
+
+    private companion object {
+        /** How many search results are loaded to compare their ids. */
+        const val MAX_CANDIDATES = 5
+    }
 }

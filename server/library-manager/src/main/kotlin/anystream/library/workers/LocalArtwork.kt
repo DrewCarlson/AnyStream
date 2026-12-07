@@ -139,7 +139,7 @@ class LocalArtwork(
     }
 
     /** The movie, show or season whose folder this is. Null when it has several, or only a part of one. */
-    private suspend fun findOwner(folder: Path): MetadataId? {
+    internal suspend fun findOwner(folder: Path): MetadataId? {
         val links = mediaLinkDao
             .findByBasePathAndDescriptors(folder.toString(), MEDIA)
             .filter { it.metadataId != null }

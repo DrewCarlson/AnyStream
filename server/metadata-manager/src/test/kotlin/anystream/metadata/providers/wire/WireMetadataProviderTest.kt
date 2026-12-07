@@ -18,7 +18,9 @@
 package anystream.metadata.providers.wire
 
 import anystream.commands.WorkerOutcome
+import anystream.metadata.core.api.ExternalIds
 import anystream.metadata.core.api.ProviderCollection
+import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
@@ -86,6 +88,27 @@ class WireMetadataProviderTest :
                     ),
                 ).shouldBeInstanceOf<WorkerOutcome.Success<List<*>>>()
             result.value.shouldHaveSize(1)
+        }
+
+        test("ids of other sites are compared with those of the search results") {
+            suspend fun search(
+                ids: ExternalIds,
+                kind: MediaKind = MediaKind.MOVIE,
+                text: String? = "Memento",
+            ): List<RemoteId> =
+                provider
+                    .search(ProviderQuery(kind, text = text, externalIds = ids))
+                    .shouldBeInstanceOf<WorkerOutcome.Success<List<ProviderMatch>>>()
+                    .value
+                    .map { it.remoteId }
+
+            val memento = listOf(RemoteId.parseOrThrow("wire:movie:77"))
+            search(ExternalIds(tmdb = 77), text = null) shouldBe memento
+            search(ExternalIds(imdb = "tt0209144")) shouldBe memento
+            search(ExternalIds(imdb = "tt0209144"), text = null) shouldBe emptyList()
+            search(ExternalIds(imdb = "tt0000001")) shouldBe emptyList()
+            search(ExternalIds(tvdb = 1), MediaKind.TV) shouldBe emptyList()
+            search(ExternalIds(tmdb = 250307), MediaKind.TV) shouldBe listOf(RemoteId.parseOrThrow("wire:tv:250307"))
         }
 
         test("fetch returns ProviderRecord.Movie with no DB side effects") {

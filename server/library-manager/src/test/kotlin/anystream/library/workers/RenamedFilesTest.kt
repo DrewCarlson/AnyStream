@@ -151,6 +151,7 @@ class RenamedFilesTest :
                 mockk(relaxed = true),
                 testLocalArtwork(db, fs),
                 mockk(),
+                testNfoFiles(db, fs),
             )
         })
 

@@ -565,6 +565,18 @@ class MediaLinkDao(
             ).awaitInto<MediaLinkId>()
             .toSet()
 
+    /** Those of the files [ids] that nothing is about to look up. */
+    suspend fun findIdsNotLookedUp(ids: Collection<MediaLinkId>): Set<MediaLinkId> =
+        ids
+            .chunked(MAX_VALUES)
+            .flatMap {
+                db
+                    .select(MEDIA_LINK.ID)
+                    .from(MEDIA_LINK)
+                    .where(MEDIA_LINK.ID.`in`(it), hasOpenJob(JOB.STAGE.eq(Stage.IDENTIFY.name)).not())
+                    .awaitInto<MediaLinkId>()
+            }.toSet()
+
     suspend fun findByBasePathAndDescriptor(
         basePath: String,
         descriptor: Descriptor,

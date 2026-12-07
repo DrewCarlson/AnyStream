@@ -122,6 +122,7 @@ class ExtrasTest :
                 mockk<FileSystemWatcher>(relaxed = true),
                 testLocalArtwork(db, fs),
                 mockk(),
+                testNfoFiles(db, fs),
             )
         })
 

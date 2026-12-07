@@ -176,6 +176,7 @@ class WorkerSupervisorTest :
                     mockk(relaxed = true),
                     testLocalArtwork(db, fs),
                     mockk(),
+                    testNfoFiles(db, fs),
                 )
                 val identifier = Identifier(
                     mediaLinkDao = mediaLinkDao,
@@ -190,7 +191,15 @@ class WorkerSupervisorTest :
                     scanner = scanner,
                 )
                 val analyzer = Analyzer(analyzerImpl, mediaLinkDao, queue, publisher)
-                val enricher = Enricher(mediaLinkDao, libraryDao, queue, publisher, mediaChangeNotifier, testLocalArtwork(db, fs))
+                val enricher = Enricher(
+                    mediaLinkDao,
+                    libraryDao,
+                    queue,
+                    publisher,
+                    mediaChangeNotifier,
+                    testLocalArtwork(db, fs),
+                    testNfoFiles(db, fs),
+                )
                 val loops = mapOf(
                     Stage.DISCOVER to WorkerLoop(discoverer, queue),
                     Stage.IDENTIFY to WorkerLoop(identifier, queue),

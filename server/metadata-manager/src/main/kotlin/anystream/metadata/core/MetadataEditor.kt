@@ -31,7 +31,6 @@ import anystream.models.api.MediaField
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import org.jooq.DSLContext
@@ -70,7 +69,7 @@ class MetadataEditor(
             if (field !in editable) return EditResult.Invalid(field)
             text?.let { field.clean(it) ?: return EditResult.Invalid(field) }
         }
-        return writer.titleLocks.withLock(findLockId(title)) {
+        return writer.titleLocks.withLock(db.findLockId(title)) {
             withContext(Dispatchers.IO) {
                 db.transactionResult { configuration ->
                     val tx = DSL.using(configuration)
@@ -82,19 +81,6 @@ class MetadataEditor(
                 }
             }
         }
-    }
-
-    /** What an import of the title locks. */
-    private suspend fun findLockId(title: Metadata): String {
-        val rootId = title.rootId ?: return title.remoteId ?: title.id.value
-        return db
-            .select(METADATA.REMOTE_ID)
-            .from(METADATA)
-            .where(METADATA.ID.eq(rootId))
-            .fetchAsync()
-            .await()
-            .firstOrNull()
-            ?.value1() ?: rootId.value
     }
 }
 
@@ -166,7 +152,7 @@ private fun MetadataRecord.stored(field: MediaField): String? =
         MediaField.CONTENT_RATING -> ContentRating(contentRating, contentRatingCountry).encode()
     }
 
-private fun MetadataRecord.store(
+internal fun MetadataRecord.store(
     field: MediaField,
     value: String?,
 ) {

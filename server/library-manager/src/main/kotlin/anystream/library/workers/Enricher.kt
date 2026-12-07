@@ -62,6 +62,7 @@ class Enricher(
     private val lifecycle: LifecyclePublisher,
     private val mediaChangeNotifier: MediaChangeNotifier,
     private val localArtwork: LocalArtwork,
+    private val nfoFiles: NfoFiles,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -92,6 +93,7 @@ class Enricher(
             if (rootMetadataId != null && video.mediaKind != MediaKind.MUSIC) {
                 SupplementaryFileLinker.linkDirectory(libraryDao, mediaLinkDao, video.directoryId)
                 localArtwork.update(listOf(video))
+                nfoFiles.update(listOf(video), job.rootJobIdForChildren, job.row.trigger, isLinked = true)
             }
 
             mediaLinkDao.setLifecycleState(videoId, LifecycleState.ENRICHED)

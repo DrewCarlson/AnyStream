@@ -78,6 +78,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.future.await
 import kotlin.io.path.readBytes
@@ -175,6 +176,7 @@ class MetadataRefresherTest :
                     mediaLinkDao = mediaLinkDao,
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
+                    nfoExporter = mockk(relaxed = true),
                 )
 
                 queue.submit(
@@ -260,6 +262,7 @@ class MetadataRefresherTest :
                     mediaLinkDao = mediaLinkDao,
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
+                    nfoExporter = mockk(relaxed = true),
                 )
 
                 queue.submit(
@@ -322,6 +325,7 @@ class MetadataRefresherTest :
                     mediaLinkDao = mediaLinkDao,
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
+                    nfoExporter = mockk(relaxed = true),
                 )
 
                 CommandCoordinator(jobDao, NoOpPolicyResolver(), stubJobScopeResolver())
@@ -395,6 +399,7 @@ class MetadataRefresherTest :
                     mediaLinkDao = mediaLinkDao,
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
+                    nfoExporter = mockk(relaxed = true),
                 )
 
                 queue.submit(
@@ -455,6 +460,7 @@ class MetadataRefresherTest :
                     mediaLinkDao = mediaLinkDao,
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
+                    nfoExporter = mockk(relaxed = true),
                 )
 
                 // The IDENTIFY worker queues this job with the RemoteId form as
@@ -503,6 +509,7 @@ class MetadataRefresherTest :
                     mediaLinkDao = mediaLinkDao,
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
+                    nfoExporter = mockk(relaxed = true),
                 )
 
                 // First pass: initial import.
@@ -599,6 +606,7 @@ class MetadataRefresherTest :
                     mediaLinkDao = mediaLinkDao,
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
+                    nfoExporter = mockk(relaxed = true),
                 )
 
                 queue.submit(
@@ -679,6 +687,7 @@ class MetadataRefresherTest :
                     mediaLinkDao = mediaLinkDao,
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
+                    nfoExporter = mockk(relaxed = true),
                 )
 
                 queue.submit(
@@ -721,6 +730,7 @@ class MetadataRefresherTest :
                 mediaLinkDao = mediaLinkDao,
                 queue = queue,
                 lifecycle = LifecyclePublisher(),
+                nfoExporter = mockk(relaxed = true),
             )
             queue.submit(testNewJobRow(Stage.REFRESH_METADATA, TargetKind.METADATA, movie.value, "/metadata/movie", nextAttemptAt = 0))
             val outcome = refresher.run(queue.claimNext(Stage.REFRESH_METADATA, "test")!!)
@@ -827,6 +837,7 @@ class MetadataRefresherTest :
                     mediaLinkDao = mediaLinkDao,
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
+                    nfoExporter = mockk(relaxed = true),
                 )
 
                 suspend fun refresh() {

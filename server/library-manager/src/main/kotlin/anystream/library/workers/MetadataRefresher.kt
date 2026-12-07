@@ -72,6 +72,7 @@ class MetadataRefresher(
     private val imageStore: MetadataImageStore,
     private val queue: JobQueue,
     private val lifecycle: LifecyclePublisher,
+    private val nfoExporter: NfoExporter,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -133,6 +134,7 @@ class MetadataRefresher(
                     .findByMetadataId(metadataId, ContentAccess.All)
                     .filter { it.lifecycleState == LifecycleState.READY.name }
                     .forEach { lifecycle.emit(LifecycleEvent.Refreshed(it.id)) }
+                nfoExporter.write(mutation.metadataId)
                 WorkerOutcome.Success(JobResult(change = ItemChange(ItemChangeKind.METADATA_UPDATED)))
             }
 

@@ -64,6 +64,12 @@ sealed class AddLibraryFolderResponse {
     ) : AddLibraryFolderResponse()
 }
 
+/** @property writesFiles whether NFO files for other programs are written next to the files of the library. */
+@Serializable
+data class LibraryNfoOptions(
+    val writesFiles: Boolean,
+)
+
 @Poko
 @Serializable
 class LibraryFolderList(

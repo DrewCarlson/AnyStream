@@ -106,8 +106,18 @@ class DiscovererTest :
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
-                val discoverer =
-                    Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs, watcher, testLocalArtwork(db, fs), mockk())
+                val discoverer = Discoverer(
+                    scanner,
+                    libraryDao,
+                    mediaLinkDao,
+                    queue,
+                    publisher,
+                    fs,
+                    watcher,
+                    testLocalArtwork(db, fs),
+                    mockk(),
+                    testNfoFiles(db, fs),
+                )
 
                 val rootJobId = queue.submit(
                     testNewJobRow(
@@ -158,8 +168,18 @@ class DiscovererTest :
                 val jobDao = SqliteJobDao(db)
                 val queue = SqliteJobQueue(jobDao)
                 val publisher = LifecyclePublisher()
-                val discoverer =
-                    Discoverer(scanner, libraryDao, mediaLinkDao, queue, publisher, fs, watcher, testLocalArtwork(db, fs), mockk())
+                val discoverer = Discoverer(
+                    scanner,
+                    libraryDao,
+                    mediaLinkDao,
+                    queue,
+                    publisher,
+                    fs,
+                    watcher,
+                    testLocalArtwork(db, fs),
+                    mockk(),
+                    testNfoFiles(db, fs),
+                )
 
                 val jobId = queue.submit(
                     testNewJobRow(
@@ -207,6 +227,7 @@ class DiscovererTest :
                 watcher,
                 testLocalArtwork(db, fs),
                 mockk(),
+                testNfoFiles(db, fs),
             ).run(claimed)
         }
 
@@ -391,6 +412,7 @@ class DiscovererTest :
                     watcher,
                     testLocalArtwork(db, fs),
                     mockk(),
+                    testNfoFiles(db, fs),
                 )
                 val job = ClaimedJob(
                     mockk(relaxed = true) {

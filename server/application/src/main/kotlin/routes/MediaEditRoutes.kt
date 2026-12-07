@@ -22,6 +22,7 @@ import anystream.db.MetadataDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.library.observability.NotificationBus
+import anystream.library.workers.NfoExporter
 import anystream.metadata.core.EditResult
 import anystream.metadata.core.ImageEditor
 import anystream.metadata.core.MetadataEditor
@@ -74,6 +75,7 @@ class MediaEditRoutes(
     private val imageEditor: ImageEditor,
     private val streamService: StreamService,
     private val notificationBus: NotificationBus,
+    private val nfoExporter: NfoExporter,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/media/{metadataId}") {
@@ -129,6 +131,7 @@ class MediaEditRoutes(
         mediaLinkDao
             .findLibraryId(title.rootId ?: title.id, ContentAccess.All)
             ?.let { notificationBus.emit(Notification.MediaChanged(it)) }
+        nfoExporter.writeEdited(title)
     }
 
     private suspend fun RoutingContext.chooseImage() {

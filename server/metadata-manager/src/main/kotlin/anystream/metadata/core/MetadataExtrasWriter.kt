@@ -32,6 +32,7 @@ import anystream.db.tables.references.TAG
 import anystream.metadata.core.api.ProviderCollection
 import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
+import anystream.metadata.nfo.NfoTitle
 import anystream.models.CollectionId
 import anystream.models.MetadataId
 import anystream.models.RemoteId
@@ -78,14 +79,20 @@ internal class MetadataExtrasWriter(
         locked: Set<MediaField>,
     ) {
         val originalTitle = record.originalTitle?.ifBlank { null }
+        val sortTitle = record.sortTitle?.ifBlank { null }
         val tagline = record.tagline?.ifBlank { null }
-        db.updateProviderValues(metadataId, locked, mapOf(MediaField.ORIGINAL_TITLE to originalTitle, MediaField.TAGLINE to tagline))
+        db.updateProviderValues(
+            metadataId,
+            locked,
+            mapOf(MediaField.ORIGINAL_TITLE to originalTitle, MediaField.SORT_TITLE to sortTitle, MediaField.TAGLINE to tagline),
+        )
         transaction { tx ->
             tx
                 .update(METADATA)
                 .set(METADATA.TRAILER_ID, record.validTrailerId)
                 .apply {
                     if (MediaField.ORIGINAL_TITLE !in locked) set(METADATA.ORIGINAL_TITLE, originalTitle)
+                    if (MediaField.SORT_TITLE !in locked) set(METADATA.SORT_TITLE, sortTitle)
                     if (MediaField.TAGLINE !in locked) set(METADATA.TAGLINE, tagline)
                 }.where(METADATA.ID.eq(metadataId))
                 .execute()
@@ -103,20 +110,38 @@ internal class MetadataExtrasWriter(
         locked: Set<MediaField>,
     ) {
         val originalTitle = record.originalTitle?.ifBlank { null }
-        db.updateProviderValues(metadataId, locked, mapOf(MediaField.ORIGINAL_TITLE to originalTitle))
+        val sortTitle = record.sortTitle?.ifBlank { null }
+        db.updateProviderValues(
+            metadataId,
+            locked,
+            mapOf(MediaField.ORIGINAL_TITLE to originalTitle, MediaField.SORT_TITLE to sortTitle),
+        )
         transaction { tx ->
             tx
                 .update(METADATA)
                 .set(METADATA.TRAILER_ID, record.validTrailerId)
                 .set(METADATA.SHOW_STATUS, parseShowStatus(record.status))
                 .set(METADATA.NETWORK, record.networks.firstOrNull(String::isNotBlank))
-                .apply { if (MediaField.ORIGINAL_TITLE !in locked) set(METADATA.ORIGINAL_TITLE, originalTitle) }
-                .where(METADATA.ID.eq(metadataId))
+                .apply {
+                    if (MediaField.ORIGINAL_TITLE !in locked) set(METADATA.ORIGINAL_TITLE, originalTitle)
+                    if (MediaField.SORT_TITLE !in locked) set(METADATA.SORT_TITLE, sortTitle)
+                }.where(METADATA.ID.eq(metadataId))
                 .execute()
             tx.replaceGenres(metadataId, record.genres)
             tx.replaceRatings(metadataId, record.ratings)
             tx.replaceRecommendations(metadataId, record.recommendations)
         }
+    }
+
+    /** Replaces only what [nfo] mentions of a movie or show. */
+    suspend fun apply(
+        metadataId: MetadataId,
+        nfo: NfoTitle,
+        isMovie: Boolean,
+    ) = transaction { tx ->
+        if (nfo.genres.isNotEmpty()) tx.replaceGenres(metadataId, nfo.genres)
+        if (nfo.companies.isNotEmpty() && isMovie) tx.replaceCompanies(metadataId, nfo.companies)
+        if (nfo.ratings.isNotEmpty()) tx.replaceRatings(metadataId, nfo.ratings + tx.findRatings(metadataId))
     }
 
     private suspend fun transaction(block: (DSLContext) -> Unit) =
@@ -177,6 +202,9 @@ internal class MetadataExtrasWriter(
             .map { MetadataRatingRecord(metadataId, it.source, it.value, it.votes) }
         batchInsert(rows).execute()
     }
+
+    private fun DSLContext.findRatings(metadataId: MetadataId): List<ProviderRating> =
+        fetch(METADATA_RATING, METADATA_RATING.METADATA_ID.eq(metadataId)).map { ProviderRating(it.source, it.value, it.votes) }
 
     private fun DSLContext.replaceRecommendations(
         metadataId: MetadataId,

@@ -288,6 +288,43 @@ playing. Starting a video pauses the music, which can be continued afterwards.
 
 Music isn't listed under "Continue watching", has no watched state and can't be added to playlists.
 
+### NFO Files
+
+NFO files next to the media describe it, in the format of Kodi that Jellyfin, Emby and others write too:
+
+      /../Movies/Primer (2004)/Primer (2004).nfo
+      /../Movies/Primer (2004)/movie.nfo
+      /../TV/Noir (2001)/tvshow.nfo
+      /../TV/Noir (2001)/Season 01/season.nfo
+      /../TV/Noir (2001)/Season 01/Noir (2001) - S01E01.nfo
+
+A `movie.nfo` counts when the folder belongs to one movie only, and `tvshow.nfo` and `season.nfo` in the folder of the
+show or season. The NFO file of an episode can have several `episodedetails`, one for each episode in the file. A DVD or
+Blu-ray folder is described by the `movie.nfo` next to it. NFO files of music are not read.
+
+The ids of TMDB, IMDb and TheTVDB in a `uniqueid`, or in a link to TMDB or IMDb, decide which movie or show it is,
+whatever the files are called. A file that only has a link is enough for that. Without an id, the title and year are looked
+up. For episodes, the season and episode number in their NFO file come before the ones in the name of the file. A title
+that you chose yourself stays. Titles that the metadata provider doesn't know can't be added with an NFO file.
+
+These details are used: titles, plot, tagline, dates, content rating, runtime, genres, studios, cast and crew, ratings of
+known sites and a trailer on YouTube. What you [edited](#editing-titles) comes first, then the NFO file, then the metadata
+provider. Whatever the file leaves out comes from the provider, and so does the content rating when AnyStream doesn't know
+the age for the one in the file. Pictures that it links to are not loaded, use [artwork files](#artwork-files) for your own.
+
+AnyStream reads new and changed NFO files when it scans the folder. When one is deleted, the title gets the details of the
+provider back. Files larger than 1 MB are ignored, and so is everything outside of the elements that describe a title, like
+a DTD.
+
+AnyStream can also write these files, so that other programs can read its details. Turn on "Write NFO files" when you edit a
+library in the settings of the web client, it is off by default. The files are written next to the media, and again when
+details change. This needs folders that AnyStream may write to, they are often mounted read-only for Docker.
+
+- A file that another program wrote, or that you changed, is never overwritten. It is read instead, so to change details
+  in AnyStream again, delete the file or edit the title.
+- Nothing is written outside of the folders of the library, also not through symbolic links.
+- Files are never deleted, also not when you turn this off again.
+
 ## Watched State
 
 Every user has their own watched state. A title is marked as watched when you finish it, and movies, episodes, seasons

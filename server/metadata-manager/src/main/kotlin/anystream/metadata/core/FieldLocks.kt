@@ -19,6 +19,7 @@ package anystream.metadata.core
 
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
+import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.api.MediaField
 import kotlinx.coroutines.future.await
@@ -32,6 +33,18 @@ import kotlin.time.Instant
 
 /** The name of a field in `metadata_field_source`. */
 internal val MediaField.key: String get() = name.lowercase()
+
+/** What an import of the [title] locks. */
+internal suspend fun DSLContext.findLockId(title: Metadata): String {
+    val rootId = title.rootId ?: return title.remoteId ?: title.id.value
+    return select(METADATA.REMOTE_ID)
+        .from(METADATA)
+        .where(METADATA.ID.eq(rootId))
+        .fetchAsync()
+        .await()
+        .firstOrNull()
+        ?.value1() ?: rootId.value
+}
 
 /** The fields of the title [id] and of its seasons or episodes that updates have to leave alone. */
 internal suspend fun DSLContext.findLockedFields(id: MetadataId): Map<MetadataId, Set<MediaField>> =
