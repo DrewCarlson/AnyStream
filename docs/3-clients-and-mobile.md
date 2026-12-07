@@ -184,7 +184,7 @@ Phones and tablets can keep movies and episodes to watch them without a connecti
 is on the device. When the server can't be reached, **Watch downloads** on the home screen leads there as well.
 
 - You get the original file with all of its audio tracks and text subtitles. Subtitles that are pictures, and files that
-  the device can't play, need the server.
+  the device can't play, need the server. So do [DVDs and Blu-rays](2-library-management.md#dvds-and-blu-rays).
 - Downloads wait for Wi-Fi, unless you turn on **Download over mobile data**. They continue in the background and where
   they stopped, one after the other. Android can end them when you close the app from the list of recent apps, they
   continue when you open it again.
@@ -238,6 +238,17 @@ the chapters.
 A button skips the intro, the recap or the credits when the server [knows where they are](6-streaming.md#skipping-intros-and-credits).
 On a TV it is selected when it appears, so **OK** is enough. In **Settings > Playback** you can choose to skip intros and
 recaps automatically, or to turn the button off. While a screen reader is on, the controls stay visible.
+
+## Theme Music
+
+The pages of movies and shows can quietly play their music, if the library [has some](2-library-management.md#theme-music).
+Turn it on for each device in **Settings > Playback** of the web client or **Profile > Playback** of the apps. It plays
+once, continues while you go on to a season or an episode of the same show, and stops when you leave, play something or
+switch to another app or tab.
+
+It stays silent as long as the music player of AnyStream is open, while other apps play music, and on iPhones that are
+muted. Nothing is loaded when the device saves data: **Data Saver** in mobile networks on Android, **Low Data Mode** on
+iOS, and the setting of browsers that have one. Browsers only allow sound after you have clicked something.
 
 ## Controlling Other Devices
 

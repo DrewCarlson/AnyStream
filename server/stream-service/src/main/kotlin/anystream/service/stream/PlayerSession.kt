@@ -17,6 +17,7 @@
  */
 package anystream.service.stream
 
+import anystream.disc.readFileVersion
 import anystream.models.AudioMode
 import anystream.models.MediaMarker
 import anystream.models.MetadataId
@@ -37,8 +38,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import java.nio.file.Path
 import java.security.SecureRandom
-import kotlin.io.path.fileSize
-import kotlin.io.path.getLastModifiedTime
 import kotlin.time.Duration
 
 private const val STREAM_TOKEN_BYTES = 32
@@ -175,5 +174,5 @@ class OriginalFile internal constructor(
     internal fun isUnchanged(): Boolean = runCatching { path.fileVersion() }.getOrNull() == version
 }
 
-/** Changes when the file is replaced, throws an exception when it is missing. */
-fun Path.fileVersion(): String = "${fileSize()}-${getLastModifiedTime().toMillis()}"
+/** Changes when the file or disc is replaced, throws an exception when it is missing. */
+fun Path.fileVersion(): String = readFileVersion().run { "$sizeBytes-$modifiedAt" }

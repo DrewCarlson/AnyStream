@@ -18,6 +18,7 @@
 package anystream.service.stream.encoding
 
 import anystream.service.stream.MediaInfo
+import anystream.service.stream.setMediaInput
 import com.github.kokorin.jaffree.LogLevel
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import kotlinx.coroutines.CancellationException
@@ -79,7 +80,7 @@ private suspend fun readCanvas(
     val result = runInterruptible(IO) {
         ffprobe()
             .setLogLevel(LogLevel.QUIET)
-            .setInput(file)
+            .setMediaInput(file)
             .setSelectStreams(streamIndex.toString())
             .setReadIntervals("${position.inWholeSeconds}%+#1")
             .setShowEntries("stream=width,height:packet=data")

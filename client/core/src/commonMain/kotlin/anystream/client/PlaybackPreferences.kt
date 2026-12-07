@@ -26,6 +26,7 @@ private const val NIGHT_MODE_KEY = "NIGHT_MODE"
 private const val LEAVE_ACTION_KEY = "LEAVE_ACTION"
 private const val SKIP_MODE_KEY = "SKIP_MODE"
 private const val REFRESH_RATE_MODE_KEY = "REFRESH_RATE_MODE"
+private const val THEME_MUSIC_KEY = "THEME_MUSIC"
 
 private val MAX_QUALITIES = listOf(
     VideoQuality(2160, 20_000_000),
@@ -117,6 +118,11 @@ class PlaybackPreferences(
 
     /** How much later than the picture the sound is played, by players that can do that. */
     val audioDelays = MediaDelays(dataStore, "AUDIO_DELAYS")
+
+    /** Whether the pages of movies and shows play their music. */
+    var playsThemeMusic: Boolean
+        get() = dataStore.read(THEME_MUSIC_KEY).toBoolean()
+        set(value) = dataStore.write(THEME_MUSIC_KEY, value.toString())
 }
 
 /** Best first. [stored] can be another one, as the player offers what fits the file. */

@@ -214,6 +214,7 @@ fun forcedTypes(): List<ForcedType> =
                 "directory.parent_id",
                 "media_link.directory_id",
                 "job.directory_id",
+                "theme_music.directory_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.DirectoryIdConverter",
         ),

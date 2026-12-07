@@ -84,6 +84,7 @@ fun PlaybackSection() {
         MaxQualityRow()
         AutomaticQualityRow()
         SkipModeRow()
+        ThemeMusicRow()
         SubtitleStyleRows()
         val preferences = saved
         if (preferences == null) {
@@ -175,6 +176,21 @@ private fun SkipModeRow() {
         preferences.skipMode = it
         skipMode = it
     }
+}
+
+@Composable
+private fun ThemeMusicRow() {
+    val preferences = LocalAnyStreamClient.current.playbackPreferences
+    var isOn by remember { mutableStateOf(preferences.playsThemeMusic) }
+    SettingsToggleRow(
+        label = "Theme music on this device",
+        description = "Quietly plays the music of a movie or show on its page",
+        checked = isOn,
+        onCheckedChange = {
+            preferences.playsThemeMusic = it
+            isOn = it
+        },
+    )
 }
 
 @Composable

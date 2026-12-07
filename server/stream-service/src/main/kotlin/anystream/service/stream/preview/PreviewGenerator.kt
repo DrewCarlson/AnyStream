@@ -17,6 +17,7 @@
  */
 package anystream.service.stream.preview
 
+import anystream.disc.discInputArguments
 import anystream.service.stream.INTERRUPTED_EXIT_CODES
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
@@ -86,7 +87,7 @@ class PreviewGenerator(
             directory.createDirectories()
             try {
                 if (directory.fileStore().usableSpace < MIN_FREE_SPACE) throw IOException("Not enough space in ${target.parent}")
-                val (exitCode, message) = run(createCommand(mediaFile, video, directory))
+                val (exitCode, message) = run(createCommand(info.discScript ?: mediaFile, video, directory))
                 if (exitCode in INTERRUPTED_EXIT_CODES) throw PreviewInterruptedException("ffmpeg was ended with exit code $exitCode")
                 if (exitCode != 0) throw PreviewException(message ?: "ffmpeg failed with exit code $exitCode")
                 val frames = directory
@@ -118,6 +119,7 @@ class PreviewGenerator(
             // Unlike in video, colors of JPEG files are always stored like this.
             "scale=out_color_matrix=bt601:out_range=pc" + "format=yuvj420p"
         return listOf(ffmpeg.toString(), "-nostdin", "-loglevel", "error", "-threads", "2", "-skip_frame", "nokey") +
+            discInputArguments(mediaFile) +
             listOf("-i", mediaFile.toString(), "-map", "0:${video.index}", "-vf", filters.joinToString(",")) +
             listOf("-c:v", "mjpeg", "-q:v", "$JPEG_QUALITY", "-threads", "2") +
             listOf("-f", "image2", "${directory.toString().replace("%", "%%")}/%06d.jpg")

@@ -345,6 +345,7 @@ private fun ContentContainer(appGraph: JsAppGraph) {
             )
 
             if (!isWebExclusiveRoute) {
+                ThemeMusicEffect(appModel.appUiModel.screen)
                 when (val screenModel = appModel.appUiModel.screen) {
                     is LoginScreenModel -> {
                         LoginScreen(screenModel)

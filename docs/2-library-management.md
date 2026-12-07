@@ -148,6 +148,37 @@ together with their positions. The names of versions and editions are read then 
 for those that are added or replaced from now on. Without it, the page of a movie doesn't show the position of
 another version, although the player continues there.
 
+### DVDs and Blu-rays
+
+A copy of a DVD or Blu-ray with its original folders is one title, called like the folder around it:
+
+      /../Movies/Dune (2021)/BDMV/PLAYLIST/00800.mpls
+      /../Movies/Dune (2021)/BDMV/STREAM/00001.m2ts
+      /../Movies/Alien (1979)/VIDEO_TS/VTS_01_0.IFO
+      /../Movies/Alien (1979)/VIDEO_TS/VTS_01_1.VOB
+
+`Dune (2021)/Disc 1/BDMV` works as well. AnyStream finds the longest film on the disc and plays only that, with its
+chapters, audio tracks and subtitles. The server always [converts the video](6-streaming.md#dvds-and-blu-rays). These are
+not supported:
+
+- **Encrypted discs.** The page of the file says so, and nothing is decrypted.
+- **ISO images** and other images of discs. They are ignored, unpack them into a folder.
+- **DVDs with several versions or angles of a film in the same files.** Of Blu-rays, the first angle is played.
+- **Several episodes on one disc.** A disc is one movie or episode, save episodes as files of their own.
+
+Discs that an older version of AnyStream took for many videos are corrected by the next scan.
+
+### Theme Music
+
+The page of a movie or show can play music. Put a file called `theme` into its folder, or any files into a folder called
+`theme-music` there, of which the first one is used:
+
+      /../TV/Dark (2017)/theme.mp3
+      /../Movies/Alien (1979)/theme-music/Main Title.mp3
+
+Every device plays MP3 files. FLAC, M4A, AAC, OGG, Opus and WAV work on those that know them. Files over 20 MB are not
+played. The music is off until you [turn it on](3-clients-and-mobile.md#theme-music).
+
 ### Music
 
 Artists, albums and tracks come from the tags of your files: title, artist, album, album artist, track, disc, year and

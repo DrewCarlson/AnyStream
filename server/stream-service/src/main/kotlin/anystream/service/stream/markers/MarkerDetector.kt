@@ -17,6 +17,7 @@
  */
 package anystream.service.stream.markers
 
+import anystream.disc.discInputArguments
 import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
 import anystream.service.stream.INTERRUPTED_EXIT_CODES
@@ -136,7 +137,7 @@ class MarkerDetector(
         val video = info.video ?: throw MarkerException("The file has no video")
         val offset = maxOf(info.runtime * EARLIEST_FILM_CREDITS, info.runtime - FILM_END)
         val pictures = decode(
-            file = file,
+            file = info.discScript ?: file,
             start = info.start + offset,
             offset = offset,
             length = info.runtime - offset,
@@ -162,7 +163,7 @@ class MarkerDetector(
         length: Duration,
     ): IntArray =
         decode(
-            file = file,
+            file = info.discScript ?: file,
             start = info.start + offset,
             offset = offset,
             length = length,
@@ -190,7 +191,7 @@ class MarkerDetector(
     ): T {
         val (exitCode, result) = runInBackground(
             listOf(ffmpeg.toString(), "-nostdin", "-loglevel", "quiet", "-copyts") + inputOptions +
-                listOf("-ss", offset.toSeconds(), "-t", length.toSeconds(), "-i", file.toString()) +
+                listOf("-ss", offset.toSeconds(), "-t", length.toSeconds()) + discInputArguments(file) + listOf("-i", file.toString()) +
                 outputOptions("setpts=PTS-${start.toSeconds()}/TB") + "pipe:1",
             read = read,
         )

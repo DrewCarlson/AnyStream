@@ -37,6 +37,7 @@ import anystream.client.api.ProblemsApiClient
 import anystream.client.api.SettingsApiClient
 import anystream.client.api.StreamApiClient
 import anystream.client.api.SubtitlesApiClient
+import anystream.client.api.ThemeApiClient
 import anystream.client.api.TorrentsApiClient
 import anystream.client.api.TwoStepApiClient
 import anystream.client.api.UserApiClient
@@ -82,6 +83,7 @@ class AnyStreamClient(
     val serverImport = ImportApiClient(core = core)
     val torrents = TorrentsApiClient(core = core)
     val images = ImagesApiClient(core = core)
+    val themes = ThemeApiClient(core = core)
     val library = LibraryApiClient(core = core, dataStore = dataStore)
     val music = MusicApiClient(core = core)
     val together = TogetherClient(core = core)

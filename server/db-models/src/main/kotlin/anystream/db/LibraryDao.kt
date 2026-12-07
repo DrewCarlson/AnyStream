@@ -22,13 +22,16 @@ import anystream.db.tables.records.LibraryRecord
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.LIBRARY
 import anystream.db.tables.references.MEDIA_LINK
+import anystream.db.tables.references.THEME_MUSIC
 import anystream.db.util.*
 import anystream.di.ServerScope
+import anystream.models.ContentAccess
 import anystream.models.Directory
 import anystream.models.DirectoryId
 import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.MediaKind
+import anystream.models.MetadataId
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -279,5 +282,65 @@ class LibraryDao(
                     and(DIRECTORY.LIBRARY_ID.eq(libraryId))
                 }
             }.awaitInto()
+    }
+
+    /** Remember the music in or below a folder for the page of its title, null when there is none anymore. */
+    suspend fun saveTheme(
+        directoryId: DirectoryId,
+        filePath: String?,
+    ) {
+        val saved = db
+            .select(THEME_MUSIC.FILE_PATH)
+            .from(THEME_MUSIC)
+            .where(THEME_MUSIC.DIRECTORY_ID.eq(directoryId))
+            .awaitFirstOrNull()
+            ?.value1()
+        if (saved == filePath) return
+        if (filePath == null) {
+            db.deleteFrom(THEME_MUSIC).where(THEME_MUSIC.DIRECTORY_ID.eq(directoryId)).awaitFirstOrNull()
+        } else {
+            db
+                .insertInto(THEME_MUSIC)
+                .set(THEME_MUSIC.DIRECTORY_ID, directoryId)
+                .set(THEME_MUSIC.FILE_PATH, filePath)
+                .onConflict(THEME_MUSIC.DIRECTORY_ID)
+                .doUpdate()
+                .set(THEME_MUSIC.FILE_PATH, filePath)
+                .awaitFirstOrNull()
+        }
+    }
+
+    /**
+     * The music for the movie or show [titleId], null when there is none or the user can't see any of its files. It
+     * is next to them or in a folder above, but the one of the library belongs to no title.
+     */
+    suspend fun findTheme(
+        titleId: MetadataId,
+        access: ContentAccess,
+    ): String? {
+        var directoryIds: List<DirectoryId> = db
+            .selectDistinct(MEDIA_LINK.DIRECTORY_ID)
+            .from(MEDIA_LINK)
+            .where(
+                MEDIA_LINK.ROOT_METADATA_ID.eq(titleId).or(MEDIA_LINK.METADATA_ID.eq(titleId)),
+                MEDIA_LINK.EXTRA_TYPE.isNull,
+                isPresent(),
+                access.allowsFile(),
+            )
+            .awaitInto()
+        while (directoryIds.isNotEmpty()) {
+            val folders = db
+                .select(DIRECTORY.PARENT_ID, THEME_MUSIC.FILE_PATH)
+                .from(DIRECTORY)
+                .leftJoin(THEME_MUSIC)
+                .on(THEME_MUSIC.DIRECTORY_ID.eq(DIRECTORY.ID))
+                .where(DIRECTORY.ID.`in`(directoryIds), DIRECTORY.PARENT_ID.isNotNull)
+                .orderBy(DIRECTORY.FILE_PATH)
+                .fetchAsync()
+                .await()
+            folders.firstNotNullOfOrNull { it.value2() }?.let { return it }
+            directoryIds = folders.mapNotNull { it.value1() }.distinct()
+        }
+        return null
     }
 }

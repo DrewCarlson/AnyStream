@@ -49,6 +49,7 @@ import anystream.media.file.ParsedFileNameResult.Tv.EpisodeFile
 import anystream.media.file.ReleaseName
 import anystream.media.file.TvFileNameParser
 import anystream.media.file.normalizedTitle
+import anystream.media.file.titleFile
 import anystream.media.processor.SupplementaryFileLinker
 import anystream.media.scanner.MediaFileScanner
 import anystream.metadata.core.CoreMetadataService
@@ -329,7 +330,7 @@ class Identifier(
     ): WorkerOutcome<JobResult> {
         val filePath = link.filePath
             ?: return parseFailed(link, "media link has no filePath")
-        val parsed = movieParser.parseFileName(fs.getPath(filePath))
+        val parsed = movieParser.parseFileName(fs.getPath(filePath).titleFile())
         val movieFile = parsed as? ParsedFileNameResult.MovieFile
         val names = listOfNotNull(movieFile?.let { ReleaseName(it.name, it.year) })
         val kept = keptTitle(link, names)
@@ -404,10 +405,11 @@ class Identifier(
             ?: return parseFailed(link, "media link has no filePath")
         val directory = libraryDao.fetchDirectory(link.directoryId)
             ?: return matchFailed(link, ProblemCode.INTERNAL, "directory not found")
-        val names = showLocator.namesOfShow(directory, fs.getPath(filePath))
+        val file = fs.getPath(filePath).titleFile()
+        val names = showLocator.namesOfShow(directory, file)
         val kept = keptTitle(link, names)
-        val episode = showLocator.parseEpisode(directory, fs.getPath(filePath))
-        val location = showLocator.locate(directory, fs.getPath(filePath), link.renamedAt)
+        val episode = showLocator.parseEpisode(directory, file)
+        val location = showLocator.locate(directory, file, link.renamedAt)
         if (kept != null && (episode == null || location == null)) return keepTitle(link, rootJobId, scope, trigger, kept.fit)
         if (episode == null) return parseFailed(link, "episode filename parse failed")
         if (location == null) return matchFailed(link, ProblemCode.NO_MATCH, "Episode files must be inside a folder of their show")
@@ -570,16 +572,17 @@ class Identifier(
         chosen: RemoteIdExtras.TvShowExtras?,
     ): EpisodeFile? {
         // The name of an extra can contain its episode.
-        val isExtra = link.filePath?.let(fs::getPath)?.let { file ->
+        val file = link.filePath?.let { fs.getPath(it).titleFile() }
+        val isExtra = file?.let { path ->
             if (chosen?.seasonNumber == null) {
-                ExtraClassifier.isNamedAsExtra(file, link.mediaKind)
+                ExtraClassifier.isNamedAsExtra(path, link.mediaKind)
             } else {
-                ExtraClassifier.isTrailer(file, link.mediaKind)
+                ExtraClassifier.isTrailer(path, link.mediaKind)
             }
         }
         if (isExtra == true) return null
-        val named = link.filePath?.let { path ->
-            libraryDao.fetchDirectory(link.directoryId)?.let { showLocator.parseEpisode(it, fs.getPath(path)) }
+        val named = file?.let { path ->
+            libraryDao.fetchDirectory(link.directoryId)?.let { showLocator.parseEpisode(it, path) }
         }
         val season = chosen?.seasonNumber ?: return named
         chosen.episodeNumber?.let { return EpisodeFile(season, it) }
@@ -653,7 +656,7 @@ class Identifier(
         link: MediaLink,
         movie: Metadata,
     ): Boolean {
-        val file = fs.getPath(link.filePath ?: return false)
+        val file = fs.getPath(link.filePath ?: return false).titleFile()
         if (link.mediaKind != MediaKind.MOVIE || ExtraClassifier.isTrailer(file, link.mediaKind)) return false
         if (file.nameWithoutExtension.normalizedTitle() == movie.title.orEmpty().normalizedTitle()) return true
         // Another version can be next to it, but the movie of an extra is outside of the folder with extras.

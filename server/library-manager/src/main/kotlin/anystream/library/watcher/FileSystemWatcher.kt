@@ -23,6 +23,7 @@ import anystream.commands.LibraryCommand
 import anystream.db.LibraryDao
 import anystream.db.tables.references.SETTING
 import anystream.di.ServerScope
+import anystream.disc.discType
 import anystream.library.LibraryCoordinator
 import anystream.models.Directory
 import anystream.models.DirectoryId
@@ -336,7 +337,9 @@ class FileSystemWatcher(
         path: Path,
         root: Path,
     ): Path {
-        val candidate = if (Files.isDirectory(path)) path else (path.parent ?: root)
+        // A disc is one file for the library, whatever changes in it.
+        val disc = generateSequence(path) { it.parent }.takeWhile { it != root }.lastOrNull { it.discType != null }
+        val candidate = if (disc == null && Files.isDirectory(path)) path else ((disc ?: path).parent ?: root)
         return if (candidate.startsWith(root)) candidate else root
     }
 

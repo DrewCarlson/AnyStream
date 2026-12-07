@@ -26,6 +26,11 @@ import anystream.db.MetadataDao
 import anystream.db.RenamedTitle
 import anystream.db.pojos.toMediaLink
 import anystream.di.ServerScope
+import anystream.disc.FileVersion
+import anystream.disc.discType
+import anystream.disc.isDiscFolder
+import anystream.disc.readFileVersion
+import anystream.disc.toFileVersion
 import anystream.library.observability.MediaChangeNotifier
 import anystream.library.workers.ExtraLocator
 import anystream.library.workers.ShowLocator
@@ -39,6 +44,7 @@ import anystream.media.file.TvFileNameParser
 import anystream.media.file.folderLabel
 import anystream.media.file.parseReleaseName
 import anystream.media.file.seasonBehindTitle
+import anystream.media.file.titleFile
 import anystream.media.processor.SupplementaryFileLinker
 import anystream.models.ContentAccess
 import anystream.models.Descriptor
@@ -88,6 +94,10 @@ class MediaFileScanner(
             AUDIO_EXTENSIONS to Descriptor.AUDIO,
         )
 
+        /** What the names of themes end with, not every device plays all of them. */
+        private val THEME_EXTENSIONS = setOf("mp3", "m4a", "aac", "flac", "ogg", "oga", "opus", "wav")
+        private const val THEME_FOLDER = "theme-music"
+
         /** How many files are loaded with one query. */
         private const val MAX_LINKS = 500
     }
@@ -134,7 +144,7 @@ class MediaFileScanner(
         val directory = libraryDao.fetchDirectoryByPath(path.parent.absolutePathString())
             ?: return MediaScanResult.ErrorNotInLibrary
         return DirectoryScan(directory, mediaLinkDao.findAllInDirectory(directory.id)).run {
-            scanFile(path, attributes).also { saveKnownFiles() }
+            scanFile(path, attributes.toFileVersion()).also { saveKnownFiles() }
         }
     }
 
@@ -236,14 +246,17 @@ class MediaFileScanner(
         // Before the files, so that they are never removed when the disk is disconnected later.
         if (isMounted && directoryDb.isMounted != true) libraryDao.setMounted(directoryDb.id, true)
 
+        if (scan.isForVideos()) updateTheme(path, directoryDb, children)
+
         // Only what could be read is returned, files below directories that couldn't be are left as they are.
         val subResults = children
             .map { childPath ->
                 val attributes = childPath.readAttributesOrNull()
                 when {
                     attributes == null -> MediaScanResult.ErrorFileNotFound
+                    attributes.isDirectory && childPath.discType != null -> scanDisc(childPath, scan, directoryDb, knownDirectories)
                     attributes.isDirectory -> scanDirectory(childPath, null, directoryDb)
-                    else -> scan.scanFile(childPath, attributes)
+                    else -> scan.scanFile(childPath, attributes.toFileVersion())
                 }
             }.filterIsInstance<MediaScanResult.Success>()
         scan.saveKnownFiles()
@@ -270,6 +283,54 @@ class MediaFileScanner(
                 directories = resultIdContainer,
                 mediaLinks = ContentIdContainer.EMPTY,
             ).merge(subResults + removed)
+    }
+
+    /** Find the music for the title in this folder, which is a "theme.mp3" or in a folder called "theme-music". */
+    private suspend fun updateTheme(
+        path: Path,
+        directory: Directory,
+        children: List<Path>,
+    ) {
+        // The folder of a library belongs to no title.
+        val parentId = directory.parentId ?: return
+        if (path.name.equals(THEME_FOLDER, ignoreCase = true)) {
+            // It can be scanned alone when something changed in it.
+            val parent = libraryDao.fetchDirectory(parentId) ?: return
+            path.parent.listOrNull()?.let { updateTheme(path.parent, parent, it) }
+            return
+        }
+        val theme = children.find { it.nameWithoutExtension.equals("theme", ignoreCase = true) && it.isTheme() }
+            ?: children
+                .find { it.name.equals(THEME_FOLDER, ignoreCase = true) && it.isDirectory() }
+                ?.let { it.listOrNull() ?: return }
+                ?.filter { it.isTheme() }
+                ?.minByOrNull { it.name }
+        libraryDao.saveTheme(directory.id, theme?.absolutePathString())
+    }
+
+    private fun Path.isTheme(): Boolean = extension.lowercase() in THEME_EXTENSIONS
+
+    /** Scan a folder called like the one of a disc, which is one video when it has the contents of one. */
+    private suspend fun scanDisc(
+        path: Path,
+        scan: DirectoryScan,
+        parentDirectory: Directory,
+        knownDirectories: List<Directory>,
+    ): MediaScanResult {
+        val pathString = path.absolutePathString()
+        val isKnown = pathString in scan.files
+        val version = try {
+            if (!isKnown && !(scan.isForVideos() && path.isDiscFolder())) return scanDirectory(path, null, parentDirectory)
+            path.readFileVersion()
+        } catch (e: IOException) {
+            logger.warn("Failed to read the disc {}", path, e)
+            return MediaScanResult.ErrorFileNotFound
+        }
+        // Older versions took every part of a disc for a video of its own.
+        val hasParts = !isKnown && knownDirectories.any { it.filePath == pathString }
+        val removed = if (hasParts) listOf(pruneAllPathRecords(path)) else emptyList()
+        val result = scan.scanFile(path, version)
+        return if (result is MediaScanResult.Success) result.merge(removed) else result
     }
 
     /**
@@ -560,6 +621,10 @@ class MediaFileScanner(
         private val returned = mutableListOf<MediaLink>()
         private var root: Path? = null
 
+        private suspend fun findLibrary(): Library? = library ?: libraryDao.fetchLibraryForDirectory(directory.id)?.also { library = it }
+
+        suspend fun isForVideos(): Boolean = findLibrary()?.mediaKind.let { it == MediaKind.MOVIE || it == MediaKind.TV }
+
         /** @param link the record of the file, null for a new one. */
         private suspend fun labelsOf(
             path: Path,
@@ -569,23 +634,24 @@ class MediaFileScanner(
         ): FileLabels {
             if (!descriptor.isMediaFileLink()) return FileLabels()
             val root = root ?: findRoot(path)?.also { root = it } ?: return FileLabels()
-            val labels = ExtraClassifier.classify(path, root, mediaKind)
-            val keepsTitle = labels.extraType != null && link?.metadataId != null && !isWrongTitle(link, path)
-            return if (keepsTitle) ExtraClassifier.classifyTitle(path, root, mediaKind) else labels
+            val file = path.titleFile()
+            val labels = ExtraClassifier.classify(file, root, mediaKind)
+            val keepsTitle = labels.extraType != null && link?.metadataId != null && !isWrongTitle(link, file)
+            return if (keepsTitle) ExtraClassifier.classifyTitle(file, root, mediaKind) else labels
         }
 
         suspend fun scanFile(
             path: Path,
-            attributes: BasicFileAttributes,
+            fileVersion: FileVersion,
         ): MediaScanResult {
             val pathString = path.absolutePathString()
-            val link = files[pathString] ?: mediaLinkDao.findByFilePath(pathString) ?: return addFile(path, attributes)
+            val link = files[pathString] ?: mediaLinkDao.findByFilePath(pathString) ?: return addFile(path, fileVersion)
             val result = MediaScanResult.Success(
                 directories = ContentIdContainer.EMPTY,
                 mediaLinks = ContentIdContainer(existingIds = listOf(link.id.value)),
             )
             if (link.type != MediaLinkType.LOCAL) return result
-            val version = MediaLinkVersion(link.id, attributes.size(), attributes.lastModifiedTime().toMillis())
+            val version = MediaLinkVersion(link.id, fileVersion.sizeBytes, fileVersion.modifiedAt)
             if (link.missingSince != null) returned += link
             val labels = labelsOf(path, link.mediaKind, link.descriptor, link)
             if (labels != FileLabels(link.extraType, link.edition, link.versionLabel)) {
@@ -614,23 +680,25 @@ class MediaFileScanner(
 
         private suspend fun addFile(
             path: Path,
-            attributes: BasicFileAttributes,
+            fileVersion: FileVersion,
         ): MediaScanResult {
-            val library = library
-                ?: libraryDao.fetchLibraryForDirectory(directory.id)?.also { library = it }
-                ?: return MediaScanResult.ErrorNotInLibrary
+            val library = findLibrary() ?: return MediaScanResult.ErrorNotInLibrary
 
             val descriptorFilters = descriptorExtensionMapFor(library.mediaKind)
                 ?: return MediaScanResult.ErrorNothingToScan
 
-            val descriptor = descriptorFilters.firstNotNullOfOrNull { (extensions, descriptor) ->
-                descriptor.takeIf { path.extension.lowercase().run(extensions::contains) }
+            val descriptor = if (path.discType != null) {
+                Descriptor.VIDEO
+            } else {
+                descriptorFilters.firstNotNullOfOrNull { (extensions, descriptor) ->
+                    descriptor.takeIf { path.extension.lowercase().run(extensions::contains) }
+                }
             } ?: return MediaScanResult.ErrorNothingToScan
 
             val labels = labelsOf(path, library.mediaKind, descriptor)
             val mediaLink = path.toMediaLink(library.mediaKind, descriptor, directory.id).copy(
-                sizeBytes = attributes.size(),
-                modifiedAt = attributes.lastModifiedTime().toMillis(),
+                sizeBytes = fileVersion.sizeBytes,
+                modifiedAt = fileVersion.modifiedAt,
                 extraType = labels.extraType,
                 edition = labels.edition,
                 versionLabel = labels.versionLabel,
@@ -710,9 +778,9 @@ class MediaFileScanner(
         new: MediaLink,
     ): Boolean {
         if (new.extraType == null) return false
-        val path = fs.getPath(new.filePath!!)
+        val path = fs.getPath(new.filePath!!).titleFile()
         if (ExtraClassifier.isTrailer(path, new.mediaKind)) return true
-        val oldPath = fs.getPath(old.filePath ?: return true)
+        val oldPath = fs.getPath(old.filePath ?: return true).titleFile()
         val root = findRoot(oldPath) ?: return true
         if (ExtraClassifier.classify(oldPath, root, old.mediaKind).extraType != null) return false
         return new.mediaKind == MediaKind.TV || extraLocator.isNextToTitle(path, old)
@@ -746,7 +814,7 @@ class MediaFileScanner(
 
     /** The names that the movie or show of [link] can have. */
     private suspend fun namesOfTitle(link: MediaLink): List<ReleaseName> {
-        val file = fs.getPath(link.filePath ?: return emptyList())
+        val file = fs.getPath(link.filePath ?: return emptyList()).titleFile()
         return when (link.mediaKind) {
             MediaKind.MOVIE -> listOf(parseReleaseName(file.nameWithoutExtension))
             MediaKind.TV -> libraryDao.fetchDirectory(link.directoryId)?.let { showLocator.namesOfShow(it, file) }.orEmpty()

@@ -18,6 +18,7 @@
 package anystream.service.stream
 
 import anystream.di.ServerScope
+import anystream.disc.discInputArguments
 import anystream.models.VideoLimit
 import anystream.service.stream.encoding.EfficientEncoder
 import anystream.service.stream.encoding.EncoderDetector
@@ -224,7 +225,7 @@ class FFmpegSegmentEncoder(
         job: SegmentJob,
         encoder: VideoEncoder?,
     ): UrlInput {
-        val input = UrlInput.fromPath(job.mediaFile)
+        val input = job.openInput()
         val video = job.plan.info.video
         if (encoder != null && video != null) {
             (encoderDetector.globalArguments(encoder) + encoder.decoderArguments(video)).forEach { input.addArgument(it) }
@@ -239,6 +240,11 @@ class FFmpegSegmentEncoder(
             }
         }
         return input
+    }
+
+    private fun SegmentJob.openInput(): UrlInput {
+        val file = plan.info.discScript ?: mediaFile
+        return UrlInput.fromPath(file).also { input -> discInputArguments(file).forEach { input.addArgument(it) } }
     }
 
     /** Where to start reading tracks that are encoded. */
@@ -267,7 +273,7 @@ class FFmpegSegmentEncoder(
         job: SegmentJob,
         overlay: SubtitleOverlay,
     ) {
-        val input = UrlInput.fromPath(job.mediaFile)
+        val input = job.openInput()
         overlay.inputArguments.forEach { input.addArgument(it) }
         addInput(input)
         setComplexFilter(overlay.filterComplex)

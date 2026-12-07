@@ -263,6 +263,7 @@ class ContentAccessIntegrationTest :
                     "collections",
                     "library",
                     "media/visible",
+                    "media/visible/theme",
                 ).forEach { path ->
                     withClue(path) { client.get("/api/$path") { withSession(session) }.status shouldBe HttpStatusCode.Forbidden }
                 }

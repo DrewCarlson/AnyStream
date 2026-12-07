@@ -75,6 +75,7 @@ import anystream.ui.login.SignupScreen
 import anystream.ui.login.WelcomeScreen
 import anystream.ui.media.LibraryScreen
 import anystream.ui.media.MediaScreen
+import anystream.ui.media.ThemeMusicEffect
 import anystream.ui.music.AlbumScreen
 import anystream.ui.music.ArtistScreen
 import anystream.ui.music.MusicBar
@@ -98,6 +99,7 @@ import anystream.ui.settings.PlaybackSettingsScreen
 import anystream.ui.settings.RefreshRateRow
 import anystream.ui.settings.SkipModeRow
 import anystream.ui.settings.SubtitleStyleSettings
+import anystream.ui.settings.ThemeMusicRow
 import anystream.ui.theme.AppTheme
 import anystream.ui.together.InvitationDialog
 import anystream.ui.together.PlayOffer
@@ -169,6 +171,7 @@ fun App(
     )
     val hasBottomNavigation = appUiModel.showBottomNavigation && !hasSideTabs
     val music by appGraph.musicPlayer.state.collectAsState()
+    ThemeMusicEffect(client, appUiModel.screen, hasMusic = music != null)
     val isWatching = appUiModel.screen is VideoPlayerModel
     val shownMusic = music.takeUnless { isWatching || appUiModel.screen is PairingScannerScreenModel }
     val barInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).union(sideInsets.only(WindowInsetsSides.Horizontal))
@@ -527,6 +530,7 @@ private fun DisplayScreenModel(
                     SkipModeRow()
                     LeaveActionRow()
                     RefreshRateRow()
+                    ThemeMusicRow()
                     SubtitleStyleSettings(LocalAppGraph.current.client.playbackPreferences.subtitles)
                 },
             )

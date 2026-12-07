@@ -23,6 +23,7 @@ import anystream.media.file.ExtraClassifier
 import anystream.media.file.folderLabel
 import anystream.media.file.normalizedTitle
 import anystream.media.file.parseReleaseName
+import anystream.media.file.titleFile
 import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MetadataId
@@ -39,7 +40,7 @@ internal class ExtraLocator(
 ) {
     /** Null when no such file is linked yet, or when there are several titles. */
     suspend fun findTitle(extra: MediaLink): MetadataId? {
-        val file = fs.getPath(extra.filePath ?: return null)
+        val file = pathOf(extra.filePath ?: return null)
         val root = findRoot(file) ?: return null
         return findTitles(file, root, extra.mediaKind, mutableMapOf()).singleOrNull()
     }
@@ -52,7 +53,7 @@ internal class ExtraLocator(
         link: MediaLink,
         titleId: MetadataId,
     ): Map<MediaLink, MetadataId?> {
-        val file = fs.getPath(link.filePath ?: return emptyMap())
+        val file = pathOf(link.filePath ?: return emptyMap())
         val root = findRoot(file) ?: return emptyMap()
         var folder = file.parent
         while (folder != root && folder.parent != root && folderLabel(folder.name, season = null) != null) folder = folder.parent
@@ -62,13 +63,13 @@ internal class ExtraLocator(
             val firstWord = name.dropWhile { !it.isLetterOrDigit() }.dropWhile(Char::isLetterOrDigit).let(name::removeSuffix)
             mediaLinkDao
                 .findOtherExtrasStartingWith(file.resolveSibling(firstWord).toString(), titleId)
-                .filter { isNamesake(fs.getPath(it.filePath!!), file, link.mediaKind) }
+                .filter { isNamesake(pathOf(it.filePath!!), file, link.mediaKind) }
         } else {
             mediaLinkDao.findOtherExtrasWithinPath(folder.toString(), titleId)
         }
         val titlesByFolder = mutableMapOf<Path, Set<MetadataId>>()
         return extras
-            .associateWith { findTitles(fs.getPath(it.filePath!!), root, it.mediaKind, titlesByFolder) }
+            .associateWith { findTitles(pathOf(it.filePath!!), root, it.mediaKind, titlesByFolder) }
             .filter { (extra, titles) -> titles.isNotEmpty() && titles.singleOrNull() != extra.rootMetadataId }
             .mapValues { (_, titles) -> titles.singleOrNull() }
     }
@@ -81,7 +82,7 @@ internal class ExtraLocator(
         val root = findRoot(file) ?: return false
 
         fun Map<String, MetadataId>.withoutExtras() =
-            filterKeys { it != link.filePath && ExtraClassifier.classify(fs.getPath(it), root, link.mediaKind).extraType == null }
+            filterKeys { it != link.filePath && ExtraClassifier.classify(pathOf(it), root, link.mediaKind).extraType == null }
         var folder = ExtraClassifier.parentFolder(file, root)
         if (folder == file.parent && findNamesakes(file, link.mediaKind).withoutExtras().isNotEmpty()) return true
         if (folder == root || link.mediaKind != MediaKind.MOVIE) return false
@@ -94,7 +95,7 @@ internal class ExtraLocator(
             // Unlike "Animation/Shorts", where the other movies are only in the same category.
             val (name, year) = parseReleaseName(folder.name)
             val isMovieFolder = year != null ||
-                titles.keys.any { titleOf(fs.getPath(it)).startsWith(name.normalizedTitle()) }
+                titles.keys.any { titleOf(pathOf(it)).startsWith(name.normalizedTitle()) }
             return isMovieFolder && titles.values.distinct().size == 1
         }
     }
@@ -133,7 +134,7 @@ internal class ExtraLocator(
         val name = ExtraClassifier.nameWithoutSuffix(file, mediaKind).ifEmpty { return emptyMap() }
         return mediaLinkDao
             .findTitlesStartingWith(file.resolveSibling(name).toString())
-            .filterKeys { isNamesake(file, fs.getPath(it), mediaKind) }
+            .filterKeys { isNamesake(file, pathOf(it), mediaKind) }
     }
 
     private fun isNamesake(
@@ -151,6 +152,8 @@ internal class ExtraLocator(
     private fun titleOf(file: Path): String = titleOf(file.nameWithoutExtension)
 
     private fun titleOf(name: String): String = parseReleaseName(name).title.substringBefore(" - ").normalizedTitle()
+
+    private fun pathOf(filePath: String): Path = fs.getPath(filePath).titleFile()
 
     private suspend fun findRoot(file: Path): Path? =
         libraryDao

@@ -19,13 +19,20 @@ package anystream.media.analyzer
 
 import anystream.db.MediaLinkDao
 import anystream.di.ServerScope
+import anystream.disc.Disc
+import anystream.disc.DiscException
+import anystream.disc.discInputArguments
+import anystream.disc.openDisc
+import anystream.disc.toDiscException
 import anystream.media.VIDEO_EXTENSIONS
 import anystream.media.util.toStreamEncoding
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.StreamEncoding
 import anystream.models.api.MediaAnalyzerResult
+import anystream.models.isDisc
 import com.github.kokorin.jaffree.JaffreeException
+import com.github.kokorin.jaffree.LogLevel
 import com.github.kokorin.jaffree.StreamType
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import dev.zacsweers.metro.Inject
@@ -45,6 +52,7 @@ class MediaFileAnalyzer(
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
+    /** @throws DiscException when one of them is a disc that can't be played. */
     suspend fun analyzeMediaFiles(
         mediaLinkIds: List<MediaLinkId>,
         overwrite: Boolean = false,
@@ -61,7 +69,7 @@ class MediaFileAnalyzer(
             .filter { mediaLink ->
                 // TODO: Support audio files
                 val extension = mediaLink.filePath?.substringAfterLast('.', "")?.lowercase()
-                !extension.isNullOrBlank() && VIDEO_EXTENSIONS.contains(extension)
+                mediaLink.isDisc || (!extension.isNullOrBlank() && VIDEO_EXTENSIONS.contains(extension))
             }.mapNotNull { mediaLink ->
                 val hasDetails = mediaLinkDao.countStreamDetails(mediaLink.id) > 0
                 if (!hasDetails || overwrite) {
@@ -85,11 +93,16 @@ class MediaFileAnalyzer(
 
     /** Reads the file again when a scan noticed meanwhile that it was replaced. */
     private suspend fun processCurrentFile(mediaLink: MediaLink): MediaAnalyzerResult {
-        val result = processMediaFileStreams(mediaLink)
+        val result: Result<MediaAnalyzerResult> = try {
+            Result.success(processMediaFileStreams(mediaLink))
+        } catch (e: DiscException) {
+            // It can still have been copied.
+            Result.failure(e)
+        }
         val current = mediaLinkDao.findById(mediaLink.id) ?: return MediaAnalyzerResult.ErrorFileNotFound
         val isReplaced = mediaLink.modifiedAt != null &&
             (current.sizeBytes != mediaLink.sizeBytes || current.modifiedAt != mediaLink.modifiedAt)
-        return if (isReplaced) processCurrentFile(current) else result
+        return if (isReplaced) processCurrentFile(current) else result.getOrThrow()
     }
 
     private suspend fun processMediaFileStreams(mediaLink: MediaLink): MediaAnalyzerResult {
@@ -99,14 +112,16 @@ class MediaFileAnalyzer(
         }
 
         logger.debug("Processing media streams for {}", mediaLink)
+        val disc = if (mediaLink.isDisc) withContext(Dispatchers.IO) { openDisc(Path(mediaLink.filePath.orEmpty())) } else null
         return try {
             val streams = awaitAll(
-                ffprobe().processStreamsAsync(mediaLink, StreamType.VIDEO_NOT_PICTURE),
-                ffprobe().processStreamsAsync(mediaLink, StreamType.AUDIO),
-                ffprobe().processStreamsAsync(mediaLink, StreamType.SUBTITLE),
+                ffprobe().processStreamsAsync(mediaLink, disc, StreamType.VIDEO_NOT_PICTURE),
+                ffprobe().processStreamsAsync(mediaLink, disc, StreamType.AUDIO),
+                ffprobe().processStreamsAsync(mediaLink, disc, StreamType.SUBTITLE),
             ).flatten()
             MediaAnalyzerResult.Success(mediaLink.id.value, streams)
         } catch (e: JaffreeException) {
+            if (disc != null) throw e.toDiscException()
             logger.error("FFProbe error, failed to extract stream details", e)
             MediaAnalyzerResult.ProcessError(e.stackTraceToString())
         }
@@ -114,6 +129,7 @@ class MediaFileAnalyzer(
 
     private fun FFprobe.processStreamsAsync(
         mediaLink: MediaLink,
+        disc: Disc?,
         streamType: StreamType,
     ): Deferred<List<StreamEncoding>> {
         return scope.async {
@@ -121,10 +137,17 @@ class MediaFileAnalyzer(
             setShowFormat(true)
             setSelectStreams(streamType)
             setShowEntries("stream=index:stream_tags=language,LANGUAGE,title")
-            setInput(mediaLink.filePath.orEmpty())
+            if (disc == null) {
+                setInput(mediaLink.filePath.orEmpty())
+            } else {
+                setLogLevel(LogLevel.ERROR)
+                discInputArguments(disc.script).forEach { addArgument(it) }
+                setInput(disc.script)
+            }
             val result = execute()
             result.streams.mapNotNull { stream ->
-                stream.toStreamEncoding(mediaLink.id, result.format?.duration)
+                val encoding = stream.toStreamEncoding(mediaLink.id, result.format?.duration)
+                disc?.languageOf(stream.index)?.let { encoding?.copy(language = it) } ?: encoding
             }
         }
     }

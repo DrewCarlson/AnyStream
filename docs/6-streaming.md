@@ -33,6 +33,14 @@ reported last is the one that is remembered.
 - Reverse proxies have to forward the `Range` header and WebSocket connections. Most do so by default or have a
   setting for WebSockets.
 
+### DVDs and Blu-rays
+
+The [folders of discs](2-library-management.md#dvds-and-blu-rays) play like files, but never directly: the server puts the
+parts of the film together and always converts the video. Users who may not have videos converted can only play a
+[prepared version](#prepare-versions). This needs FFmpeg 5 or later with the `concat` and `subfile` protocols, which usual
+builds have. The page of the file and the player say so when yours doesn't, and also when a disc is encrypted or
+incomplete.
+
 ## Quality
 
 Media plays in its original quality unless you choose less in the options of the player. The choice is a maximum:

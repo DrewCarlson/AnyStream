@@ -135,6 +135,7 @@ class DownloadRoutesTest :
             val session: String,
         ) {
             var access = ContentAccess.All
+            var path: String = file.path
             val titleTracks = mutableListOf<TitleTracks>()
 
             suspend fun rememberTracks(
@@ -192,7 +193,8 @@ class DownloadRoutesTest :
             lateinit var test: TestServer
             val mediaLink = mockk<MediaLink> {
                 every { id } returns MediaLinkId("link")
-                every { filePath } returns file.path
+                every { filePath } answers { test.path }
+                every { descriptor } returns Descriptor.VIDEO
                 every { metadataId } returns MetadataId("movie")
                 every { rootMetadataId } returns null
                 every { mediaKind } returns MediaKind.MOVIE
@@ -322,6 +324,13 @@ class DownloadRoutesTest :
                 requestInfo().status shouldBe HttpStatusCode.NotFound
                 get(url).status shouldBe HttpStatusCode.NotFound
                 check().isAllowed shouldBe false
+            }
+        }
+
+        test("the folder of a disc is refused") {
+            withServer {
+                path = file.resolveSibling("BDMV").apply { mkdir() }.path
+                get("/api/downloads/link/file").status shouldBe HttpStatusCode.NotFound
             }
         }
 

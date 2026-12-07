@@ -194,6 +194,31 @@ class FileSystemWatcherTest :
                 }
             }
 
+        test("a change in a disc scans the folder it is in")
+            .config(timeout = Duration.parse("10s")) {
+                val root = makeTempRoot()
+                val rootId = seedRootDirectory(root)
+                val rootDirectory = libraryDao.fetchDirectory(rootId)!!
+                val movie = Files.createDirectory(root.resolve("Dune"))
+                val stream = Files.createDirectories(movie.resolve("BDMV/STREAM"))
+                val movieId = libraryDao.insertDirectory(rootId, rootDirectory.libraryId, movie.absolutePathString()).id
+                val jobDao = InMemoryJobDao()
+                val events = Channel<Path>(Channel.UNLIMITED)
+
+                coroutineScope {
+                    val watcher = makeWatcher(jobDao, this)
+                    val debouncer = async { watcher.debounceForTest(root, rootDirectory, events, debounceMs = 200L) }
+                    events.send(stream)
+                    events.send(stream.resolve("00001.m2ts"))
+                    withTimeout(3_000) {
+                        while (rescansFrom(jobDao).isEmpty()) delay(20)
+                    }
+                    events.close()
+                    withTimeout(2_000) { debouncer.await() }
+                    rescansFrom(jobDao).distinct() shouldBe listOf(movieId)
+                }
+            }
+
         /** Jimfs polls more often than the WatchService of macOS. */
         suspend fun withPollingWatcher(block: suspend (FileSystem, FileSystemWatcher, InMemoryJobDao) -> Unit) {
             val config = Configuration

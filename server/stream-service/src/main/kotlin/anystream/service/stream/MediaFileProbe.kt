@@ -18,13 +18,21 @@
 package anystream.service.stream
 
 import anystream.di.ServerScope
+import anystream.disc.Disc
+import anystream.disc.DiscException
+import anystream.disc.discInputArguments
+import anystream.disc.discType
+import anystream.disc.openDisc
+import anystream.disc.toDiscException
 import anystream.models.DynamicRange
 import anystream.models.SubtitleTrack
+import anystream.models.normalizeLanguage
 import anystream.service.stream.encoding.ImageSubtitle
 import anystream.service.stream.encoding.findImageSubtitle
 import anystream.service.stream.subtitle.findEmbeddedSubtitles
 import anystream.service.stream.subtitle.streamIndex
 import anystream.service.stream.subtitle.toAudioTrack
+import com.github.kokorin.jaffree.JaffreeException
 import com.github.kokorin.jaffree.LogLevel
 import com.github.kokorin.jaffree.StreamType
 import com.github.kokorin.jaffree.ffprobe.FFprobe
@@ -88,6 +96,8 @@ data class MediaInfo(
     val bitrate: Long? = null,
     /** In the order of their start. */
     val chapters: List<Chapter> = emptyList(),
+    /** What FFmpeg reads instead of the folder of a disc, null for files. */
+    val discScript: Path? = null,
 ) {
     /** Without an index, seeking isn't accurate enough to copy video. */
     val hasIndex: Boolean = formats.any(INDEXED_CONTAINERS::contains)
@@ -152,27 +162,35 @@ class MediaFileProbe(
     /**
      * Returns null when the file can't be read or has no playable streams.
      *
+     * @param path a file, or the folder of a disc.
      * @param chooseAudio the audio track to play, the default of the file when it returns null.
+     * @throws DiscException when it is a disc that can't be played.
      */
     suspend fun probeFile(
         path: Path,
         chooseAudio: (List<MediaAudioTrack>) -> MediaAudioTrack? = { null },
     ): MediaInfo? {
+        var disc: Disc? = null
         return try {
+            disc = if (path.discType == null) null else runInterruptible(IO) { openDisc(path) }
+            val input = disc?.script ?: path
             runInterruptible(IO) {
                 ffprobe()
-                    .setLogLevel(LogLevel.QUIET)
-                    .setInput(path)
+                    .setLogLevel(if (disc == null) LogLevel.QUIET else LogLevel.ERROR)
+                    .setMediaInput(input)
                     .setShowFormat(true)
                     .setShowStreams(true)
                     .setShowChapters(true)
                     .execute()
-            }.toMediaInfo(path, chooseAudio)
+            }.toMediaInfo(input, disc, chooseAudio)
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: DiscException) {
             throw e
         } catch (e: Exception) {
             // ffprobe also fails when the player was closed.
             currentCoroutineContext().ensureActive()
+            if (disc != null && e is JaffreeException) throw e.toDiscException()
             logger.error("Failed to analyze media file: ${path.fileName}", e)
             null
         }
@@ -183,7 +201,7 @@ class MediaFileProbe(
         path: Path,
         info: MediaInfo,
         track: SubtitleTrack,
-    ): ImageSubtitle = findImageSubtitle(ffprobe, path, info, checkNotNull(track.streamIndex()), track.codec)
+    ): ImageSubtitle = findImageSubtitle(ffprobe, info.discScript ?: path, info, checkNotNull(track.streamIndex()), track.codec)
 
     /**
      * Find a keyframe near every [interval] by seeking, without reading the whole file.
@@ -242,7 +260,7 @@ class MediaFileProbe(
         return runInterruptible(IO) {
             ffprobe()
                 .setLogLevel(LogLevel.QUIET)
-                .setInput(path)
+                .setMediaInput(path)
                 .setSelectStreams(streamIndex.toString())
                 .setReadIntervals(intervals)
                 .setShowEntries("packet=pts_time,flags")
@@ -252,6 +270,7 @@ class MediaFileProbe(
 
     private suspend fun FFprobeResult.toMediaInfo(
         path: Path,
+        disc: Disc?,
         chooseAudio: (List<MediaAudioTrack>) -> MediaAudioTrack?,
     ): MediaInfo? {
         val fileStart = format.startTime?.toDouble() ?: 0.0
@@ -268,14 +287,20 @@ class MediaFileProbe(
             ?: videoStreams.preferDefault()
         val audioStreams = streams.filter { it.codecType == StreamType.AUDIO }
         val playableAudio = audioStreams.withIndex().filter { it.value.codecName != null }
-        val audioTracks = playableAudio.map { (position, stream) -> stream.toAudioTrack(position, stream.audioCodec) }
+        val audioTracks = playableAudio.map { (position, stream) ->
+            val track = stream.toAudioTrack(position, stream.audioCodec)
+            disc?.findLanguage(stream.index)?.let { track.copy(language = it) } ?: track
+        }
+        val subtitleTracks = findEmbeddedSubtitles(streams).map { track ->
+            track.streamIndex()?.let { disc?.findLanguage(it) }?.let { track.copy(language = it) } ?: track
+        }
         val audio = chooseAudio(audioTracks)?.let { audioStreams[it.index] }
             ?: playableAudio.map { it.value }.preferDefault()
         if (video == null && audio == null) return null
         val audioRange = audio
             ?.takeIf { video?.codecName == "hevc" && it.codecName in setOf("ac3", "eac3") }
             ?.let { findRange(path, it.index, fileStart + runtime) }
-        val bitrate = format.bitRate?.takeIf { it > 0 }
+        val bitrate = if (disc == null) format.bitRate?.takeIf { it > 0 } else disc.bitrate
         val mediaStreams = listOfNotNull(video) + audioStreams
         val usesTags = areTagsPlausible(mediaStreams, bitrate)
         return MediaInfo(
@@ -333,9 +358,10 @@ class MediaFileProbe(
             start = fileStart.seconds,
             container = findContainer(formats, path),
             audioTracks = audioTracks,
-            subtitleTracks = findEmbeddedSubtitles(streams),
+            subtitleTracks = subtitleTracks,
             bitrate = bitrate,
             chapters = findChapters(fileStart, runtime),
+            discScript = disc?.script,
         )
     }
 
@@ -438,4 +464,12 @@ class MediaFileProbe(
     }
 
     private fun List<Stream>.preferDefault(): Stream? = firstOrNull { it.disposition?.default == true } ?: firstOrNull()
+}
+
+private fun Disc.findLanguage(streamIndex: Int): String? = languageOf(streamIndex)?.let(::normalizeLanguage)
+
+/** @param input a file, or the script of a disc. */
+internal fun FFprobe.setMediaInput(input: Path): FFprobe {
+    discInputArguments(input).forEach { addArgument(it) }
+    return setInput(input)
 }

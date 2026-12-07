@@ -30,6 +30,7 @@ import anystream.media.file.normalizedTitle
 import anystream.media.file.parseEpisode
 import anystream.media.file.parseShowName
 import anystream.media.file.seasonBehindTitle
+import anystream.media.file.titleFile
 import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.Directory
@@ -134,8 +135,10 @@ internal class ShowLocator(
 
         val links = mediaLinkDao
             .findByBasePathAndDescriptors((folder?.path ?: rootPath).toString(), listOf(Descriptor.VIDEO, Descriptor.AUDIO))
-            .filter { it.rootMetadataId != null && it.extraType == null && it.filePath != file.toString() }
-            .map { it to placeOf(fs.getPath(it.filePath!!), rootPath) }
+            .filter { it.rootMetadataId != null && it.extraType == null }
+            .map { it to fs.getPath(it.filePath!!).titleFile() }
+            .filter { (_, path) -> path != file }
+            .map { (link, path) -> link to placeOf(path, rootPath) }
         if (folder == null && links.any { (_, other) -> other.folder != null }) return null
 
         val siblings = links.filter { (_, other) -> other.isSameShow(place) }

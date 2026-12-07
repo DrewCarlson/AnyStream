@@ -19,6 +19,7 @@ package anystream.service.stream
 
 import anystream.di.ServerScope
 import anystream.di.TRANSCODE_PATH
+import anystream.disc.DiscException
 import anystream.models.*
 import anystream.models.Descriptor
 import anystream.models.MetadataId
@@ -205,8 +206,11 @@ class StreamService(
             remembered = queries.fetchTitleTracks(userId, titleId),
             preferences = queries.fetchTrackPreferences(userId),
         )
-        val info = mediaFileProbe.probeFile(file, wishes::chooseAudio)
-            ?: throw StreamStartException("The media file is missing or can't be read")
+        val info = try {
+            mediaFileProbe.probeFile(file, wishes::chooseAudio)
+        } catch (e: DiscException) {
+            throw StreamStartException(e.message.orEmpty())
+        } ?: throw StreamStartException("The media file is missing or can't be read")
         val limits = queries.fetchLimits(userId, isAtHome)
         val qualities = SessionQualities(info, request.quality, limits.maxBitrate, limits.allowsEncoding)
         val canBurnSubtitles = request.burnsSubtitles && info.canBurnSubtitles && limits.allowsEncoding
@@ -558,12 +562,13 @@ class StreamService(
         val otherVideos = links
             .filter { it.descriptor == Descriptor.VIDEO && it.id != mediaLink.id }
             .mapNotNull { it.filePath?.run(fs::getPath) }
+        val name = if (mediaLink.isDisc) mediaLink.filename else file.nameWithoutExtension
         val files = withContext(IO) {
             links
                 .filter { it.descriptor == Descriptor.SUBTITLE }
                 .mapNotNull { link ->
                     val path = link.filePath?.run(fs::getPath)?.takeIf { belongsTo(it, file, otherVideos) }
-                    path?.let { describeSubtitleFile("$EXTERNAL_PREFIX${link.id}", it, file.nameWithoutExtension) }?.to(path)
+                    path?.let { describeSubtitleFile("$EXTERNAL_PREFIX${link.id}", it, name) }?.to(path)
                 }.toMap()
         }
         return files + queries.fetchDownloadedSubtitles(mediaLink.id)
@@ -575,7 +580,7 @@ class StreamService(
         language: String,
     ): Boolean? {
         val file = mediaLink.filePath?.run(fs::getPath) ?: return null
-        val info = mediaFileProbe.probeFile(file) ?: return null
+        val info = mediaFileProbe.probeOrNull(file) ?: return null
         val subtitles = info.subtitleTracks + findSubtitleFiles(mediaLink, file, ContentAccess.All).keys
         return subtitles.any { !it.isForced && !it.isCommentary && isSameLanguage(it.language, language) }
     }

@@ -74,6 +74,12 @@ class PlaybackPreferencesTest :
             preferences.isNightModeOn shouldBe false
         }
 
+        test("theme music is off until it is turned on") {
+            preferences.playsThemeMusic shouldBe false
+            preferences.playsThemeMusic = true
+            PlaybackPreferences(store).playsThemeMusic shouldBe true
+        }
+
         test("leaving the app does what was chosen, if the device can") {
             preferences.leaveAction shouldBe LeaveAction.PICTURE_IN_PICTURE
             preferences.leaveAction = LeaveAction.SOUND

@@ -17,6 +17,7 @@
  */
 package anystream.service.stream
 
+import anystream.disc.DiscException
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -93,9 +94,17 @@ internal suspend fun MediaFileProbe.probeInBackground(
     file: Path,
     ffmpeg: Path,
 ): MediaInfo? {
-    probeFile(file)?.let { return it }
+    probeOrNull(file)?.let { return it }
     delay(PROBE_RETRY_DELAY)
-    probeFile(file)?.let { return it }
+    probeOrNull(file)?.let { return it }
     if (!isFFmpegAvailable(ffmpeg)) throw IOException("ffmpeg or ffprobe can't be started")
     return null
 }
+
+/** Also null for a disc that can't be played, the user knows from the scan why. */
+internal suspend fun MediaFileProbe.probeOrNull(file: Path): MediaInfo? =
+    try {
+        probeFile(file)
+    } catch (_: DiscException) {
+        null
+    }

@@ -29,6 +29,7 @@ import anystream.models.LifecycleState
 import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.filename
+import anystream.models.isDisc
 
 /**
  * Associates SUBTITLE / IMAGE files with the metadata of the video they belong
@@ -124,7 +125,7 @@ object SupplementaryFileLinker {
     ): MediaLink? {
         val named = videos
             .filter { video ->
-                stemOf(video.filename)?.let { isSupplementaryName(it, file.filename, file.descriptor) } == true
+                video.stem?.let { isSupplementaryName(it, file.filename, file.descriptor) } == true
             }.maxWithOrNull(compareBy({ it.filename.substringBeforeLast('.').length }, { it.metadataId != null }))
         if (named != null) return named
 
@@ -134,7 +135,7 @@ object SupplementaryFileLinker {
             .split('/', '\\')
             .dropLast(1)
         if (directories.dropLast(1).lastOrNull()?.lowercase() in subtitleDirectories) {
-            videos.find { stemOf(it.filename).equals(directories.last(), ignoreCase = true) }?.let { return it }
+            videos.find { it.stem.equals(directories.last(), ignoreCase = true) }?.let { return it }
         }
 
         // Files of extras are named after them.
@@ -158,7 +159,7 @@ object SupplementaryFileLinker {
 
     internal fun episodeOf(link: MediaLink): ParsedFileNameResult.Tv.EpisodeFile? {
         if (link.mediaKind != MediaKind.TV) return null
-        val name = stemOf(link.filename) ?: return null
+        val name = link.stem ?: return null
         return tvParser.parseFile(if (link.descriptor.isMediaFileLink()) name else name.replace(LANGUAGE, ""))
     }
 
@@ -230,6 +231,9 @@ object SupplementaryFileLinker {
         // `.eng` or `-eng` shouldn't qualify as an image marker; restrict to the known set.
         return marker in imageMarkers && ext.isNotEmpty()
     }
+
+    /** The name of a disc is the one of a folder. */
+    private val MediaLink.stem: String? get() = if (isDisc) filename else stemOf(filename)
 
     private fun stemOf(filename: String): String? {
         val dot = filename.lastIndexOf('.')

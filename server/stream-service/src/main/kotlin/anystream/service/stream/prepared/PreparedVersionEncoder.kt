@@ -17,6 +17,7 @@
  */
 package anystream.service.stream.prepared
 
+import anystream.disc.discInputArguments
 import anystream.models.AudioFormat
 import anystream.models.ClientCapabilities
 import anystream.models.PlayableFormat
@@ -261,16 +262,25 @@ class PreparedVersionEncoder(
             pausing.cancel()
             watching.cancel()
             when {
-                stalled.isCompleted -> stalled.await()
+                stalled.isCompleted -> {
+                    stalled.await()
+                }
 
-                exitCode == 0 -> null
+                exitCode == 0 -> {
+                    null
+                }
 
-                exitCode in INTERRUPTED_EXIT_CODES -> throw IOException("ffmpeg was ended with exit code $exitCode")
+                exitCode in INTERRUPTED_EXIT_CODES -> {
+                    throw IOException("ffmpeg was ended with exit code $exitCode")
+                }
 
-                withContext(IO) { target.parent.fileStore().usableSpace } < MIN_FREE_SPACE ->
+                withContext(IO) { target.parent.fileStore().usableSpace } < MIN_FREE_SPACE -> {
                     throw IOException("There isn't enough space in ${target.parent}")
+                }
 
-                else -> message ?: "ffmpeg failed with exit code $exitCode"
+                else -> {
+                    message ?: "ffmpeg failed with exit code $exitCode"
+                }
             }
         }
 
@@ -279,6 +289,7 @@ class PreparedVersionEncoder(
         encoder: VideoEncoder,
         target: Path,
     ): List<String> {
+        val input = conversion.info.discScript ?: conversion.file
         val video = conversion.video
         val filters = listOfNotNull(ToneMapper.createInputFilter(video.dynamicRange)) +
             createVideoFilters(video, conversion.limit) +
@@ -291,7 +302,8 @@ class PreparedVersionEncoder(
         return listOf(ffmpeg.toString(), "-nostdin", "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1") +
             encoderDetector.globalArguments(encoder) +
             encoder.decoderArguments(video) +
-            listOf("-i", conversion.file.toString(), "-map", "0:${video.index}") +
+            discInputArguments(input) +
+            listOf("-i", input.toString(), "-map", "0:${video.index}") +
             encoder.arguments(conversion.maxBitrate) +
             listOf("-vf", filters.joinToString(","), "-fpsmax", "$MAX_FRAME_RATE") +
             listOf("-force_key_frames", "expr:gte(t,n_forced*${KEYFRAME_INTERVAL.inWholeSeconds})") +

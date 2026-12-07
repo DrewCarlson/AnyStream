@@ -18,7 +18,9 @@
 package anystream.service.stream
 
 import anystream.di.ServerScope
+import anystream.disc.DiscException
 import anystream.models.ClientCapabilities
+import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
 import anystream.models.Permission
@@ -27,6 +29,7 @@ import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.UserId
 import anystream.models.api.DownloadCheck
+import anystream.models.isDisc
 import anystream.service.stream.markers.createMarkers
 import anystream.service.stream.subtitle.SubtitleExtractor
 import dev.zacsweers.metro.Inject
@@ -81,7 +84,11 @@ class DownloadProvider(
             remembered = queries.fetchTitleTracks(userId, mediaLink.rootMetadataId ?: metadataId),
             preferences = queries.fetchTrackPreferences(userId),
         )
-        val info = mediaFileProbe.probeFile(path, wishes::chooseAudio) ?: return null
+        val info = try {
+            mediaFileProbe.probeFile(path, wishes::chooseAudio)
+        } catch (_: DiscException) {
+            null
+        } ?: return null
         val file = openFile(path, info.container.orEmpty()) ?: return null
         val subtitles = info.subtitleTracks + streamService.findSubtitleFiles(mediaLink, path, access).keys
         val subtitle = wishes.chooseSubtitle(
@@ -109,8 +116,7 @@ class DownloadProvider(
     ): OriginalFile? {
         val mediaLink = queries.fetchMediaLink(mediaLinkId, queries.fetchAccess(userId, permissions))
         return mediaLink
-            ?.filePath
-            ?.run(fs::getPath)
+            ?.findPath()
             ?.let { openFile(it, container = "") }
             ?.first
     }
@@ -120,6 +126,9 @@ class DownloadProvider(
         userId: UserId,
         permissions: Set<Permission>,
     ): Boolean = queries.fetchMediaLink(mediaLinkId, queries.fetchAccess(userId, permissions)) != null
+
+    /** Null for the folder of a disc, which only the server can play. */
+    private fun MediaLink.findPath(): Path? = filePath?.takeUnless { isDisc }?.run(fs::getPath)
 
     private suspend fun openFile(
         path: Path,
@@ -149,7 +158,7 @@ class DownloadProvider(
     ): Subtitles? {
         val access = queries.fetchAccess(userId, permissions)
         val mediaLink = queries.fetchMediaLink(mediaLinkId, access)?.takeIf { it.metadataId != null } ?: return null
-        val path = mediaLink.filePath?.run(fs::getPath) ?: return null
+        val path = mediaLink.findPath() ?: return null
         val info = mediaFileProbe.probeFile(path) ?: return null
         val embedded = info.subtitleTracks.find { it.id == trackId }
         if (embedded == null) {
@@ -177,7 +186,7 @@ class DownloadProvider(
         val access = queries.fetchAccess(userId, permissions)
         val mediaLink = queries.fetchMediaLink(mediaLinkId, access) ?: return false
         val metadataId = mediaLink.metadataId ?: return false
-        val path = mediaLink.filePath?.run(fs::getPath) ?: return false
+        val path = mediaLink.findPath() ?: return false
         if (openFile(path, container = "")?.first?.version != version) return false
         val info = mediaFileProbe.probeFile(path) ?: return false
         val subtitles = info.subtitleTracks + streamService.findSubtitleFiles(mediaLink, path, access).keys
