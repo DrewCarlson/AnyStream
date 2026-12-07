@@ -25,7 +25,6 @@ import anystream.models.Permission
 import anystream.models.SessionId
 import anystream.modules.installStatusPages
 import anystream.routes.installWebClientRoutes
-import anystream.service.discovery.ServerAnnouncer
 import anystream.service.stats.TrafficMeter
 import anystream.util.SqlSessionStorage
 import anystream.util.WebsocketAuthorization
@@ -107,13 +106,16 @@ suspend fun main() {
             .create(config, this)
         installStatusPages()
         module(serverGraph)
-        announce(serverGraph.serverAnnouncer)
+        announce(serverGraph)
     }.startSuspend(wait = true)
 }
 
 /** Not part of [module], so tests announce nothing in the real network. */
-private fun Application.announce(announcer: ServerAnnouncer) {
-    val announcing = launch { announcer.run() }
+private fun Application.announce(serverGraph: ServerGraph) {
+    val announcing = launch {
+        launch { serverGraph.serverAnnouncer.run() }
+        launch(Dispatchers.IO) { serverGraph.ssdpServer.run() }
+    }
     // Raised before requests have ended.
     monitor.subscribe(ApplicationStopPreparing) { announcing.cancel() }
     monitor.subscribe(ApplicationStopping) {
@@ -158,6 +160,7 @@ fun Application.module(serverGraph: ServerGraph) {
         serverGraph.streamService.completeInterrupted()
         // Age limits must not hide what an older version didn't know the age of.
         serverGraph.metadataDao.updateMinimumAges()
+        serverGraph.dlnaSettings.createSettings()
     }
     applicationScope.launch {
         serverGraph.workerSupervisor.start()

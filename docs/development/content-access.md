@@ -47,6 +47,8 @@ albums is. See `MusicDao`.
 - API keys see what their user can see, as `authenticate` accepts both. Use `authenticate(DEVICE_ONLY)` for routes that
   give or change access, and `authenticateChange` for a `GET` that changes something, which read only keys must not do.
 - Webhooks get the names of all titles, also of hidden ones. Only those who may configure the server can add them.
+- TVs without an app can't sign in. `/api/dlna` uses the access of the user in the settings, and only answers the home
+  network.
 - `metadata.min_age` is derived from the rating and its country by `findMinimumAge`. All ages are updated at startup, so
   changing the table there is enough.
 

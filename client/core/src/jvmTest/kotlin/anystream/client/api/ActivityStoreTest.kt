@@ -36,6 +36,7 @@ import anystream.models.api.OperationKindView
 import anystream.models.api.OperationStateView
 import anystream.models.api.OperationSummaryView
 import anystream.models.api.TriggerView
+import anystream.models.api.fileName
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.*
@@ -244,5 +245,24 @@ class ActivityStoreTest :
             file(ItemVerbState.BROKEN).matches(ItemVerbState.ATTENTION, anystream.models.ProblemCode.NO_MATCH) shouldBe false
             file(ItemVerbState.BROKEN, "/shows/a.mkv").matches(ItemVerbState.ATTENTION, folderPath = "/movies/") shouldBe false
             file(ItemVerbState.BROKEN, "/movies-old/a.mkv").matches(ItemVerbState.ATTENTION, folderPath = "/movies") shouldBe false
+        }
+
+        test("discs are named after the folder around them") {
+            fun name(path: String) =
+                ItemSummaryView(
+                    MediaLinkId("a"),
+                    LibraryId("lib"),
+                    "Movies",
+                    path,
+                    LifecycleState.READY,
+                    0,
+                    null,
+                    null,
+                    ItemVerbState.HEALTHY,
+                ).fileName
+            name("/movies/Alien.mkv") shouldBe "Alien.mkv"
+            name("/movies/Alien (1979)/BDMV") shouldBe "Alien (1979)"
+            name("D:\\Movies\\Dune (2021)\\VIDEO_TS") shouldBe "Dune (2021)"
+            name("/BDMV") shouldBe "BDMV"
         }
     })

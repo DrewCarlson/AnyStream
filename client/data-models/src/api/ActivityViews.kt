@@ -17,6 +17,7 @@
  */
 package anystream.models.api
 
+import anystream.models.DISC_FOLDERS
 import anystream.models.ItemChangeKind
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
@@ -26,6 +27,7 @@ import anystream.models.ProblemCode
 import anystream.models.RunCause
 import anystream.models.Stage
 import anystream.models.UserId
+import anystream.models.lastSegment
 import kotlinx.serialization.Serializable
 
 /**
@@ -103,6 +105,13 @@ data class ItemSummaryView(
     val verbState: ItemVerbState,
     val problems: List<ItemProblemView> = emptyList(),
 )
+
+/** Discs are named after the folder around them, like [anystream.models.filename]. */
+val ItemSummaryView.fileName: String
+    get() {
+        val name = filePath.lastSegment()
+        return if (name.uppercase() in DISC_FOLDERS) filePath.dropLast(name.length + 1).lastSegment().ifEmpty { name } else name
+    }
 
 @Serializable
 data class ItemDetailView(

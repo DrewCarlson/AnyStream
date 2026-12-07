@@ -45,6 +45,7 @@ import anystream.models.ProblemCode
 import anystream.models.api.ItemDetailView
 import anystream.models.api.ItemSummaryView
 import anystream.models.api.ItemVerbState
+import anystream.models.api.fileName
 import anystream.util.relativeTimeAgo
 import app.softwork.routingcompose.Router
 import io.ktor.http.Url
@@ -179,10 +180,10 @@ fun ItemTable(
                         classes("as-item-title")
                         if (item.metadataTitle == null) classes("as-item-title-unknown")
                     }) {
-                        Text(item.metadataTitle ?: item.filePath.substringAfterLast('/'))
+                        Text(item.metadataTitle ?: item.fileName)
                     }
                     if (item.metadataTitle != null) {
-                        Div({ classes("as-item-path") }) { Text(item.filePath.substringAfterLast('/')) }
+                        Div({ classes("as-item-path") }) { Text(item.fileName) }
                     }
                     Div({ classes("as-item-hint") }) {
                         Text(
@@ -268,10 +269,10 @@ fun ItemDrillIn(mediaLinkId: MediaLinkId) {
                 ItemStatePill(item.verbState)
             }
             H2({ classes("as-screen-title") }) {
-                Text(item.metadataTitle ?: item.filePath.substringAfterLast('/'))
+                Text(item.metadataTitle ?: item.fileName)
             }
             if (item.metadataTitle != null) {
-                Div({ classes("as-item-drill-path") }) { Text(item.filePath.substringAfterLast('/')) }
+                Div({ classes("as-item-drill-path") }) { Text(item.fileName) }
             }
             view.lastChange?.let { change ->
                 Div({ classes("as-item-last-change") }) { Text("${change.describe()} · ${relativeTimeAgo(change.at)}") }
@@ -284,7 +285,7 @@ fun ItemDrillIn(mediaLinkId: MediaLinkId) {
                         act {
                             toaster.submit(
                                 CommandAction.RetryProcessing,
-                                item.metadataTitle ?: item.filePath.substringAfterLast('/'),
+                                item.metadataTitle ?: item.fileName,
                                 ToastAction("View file status", "/settings/library/items/${item.mediaLinkId.value}"),
                             ) { client.activity.retryProblem(problem.id) }
                         }

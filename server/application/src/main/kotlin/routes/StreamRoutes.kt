@@ -113,6 +113,23 @@ internal class OriginalFileContent(
     override fun readFrom(range: LongRange) = file.readChannel(range.first, range.last, context)
 }
 
+/** Sends [original] until the [job] of its session ends. */
+internal suspend fun RoutingContext.respondOriginal(
+    original: OriginalFile,
+    contentType: ContentType,
+    job: Job,
+) {
+    try {
+        call.respond(OriginalFileContent(original, contentType, job))
+    } catch (e: Exception) {
+        if (job.isActive) throw e
+        // Ktor leaves the connection open, on which the player would wait for the rest.
+        (call.pipelineCall.engineCall as? NettyApplicationCall)?.context?.close()
+        // Ends the call without an error in the log.
+        throw IOException("The session ended", e)
+    }
+}
+
 internal fun PlayerSession.withUrl(track: SubtitleTrack): SubtitleTrack =
     if (track.isImage) track else track.copy(url = "/api/stream/${state.mediaLinkId}/subtitles/${track.id}?token=$token")
 
@@ -285,15 +302,7 @@ class StreamRoutes(
             call.respond(NotFound)
         } else {
             call.response.header(HttpHeaders.CacheControl, "private, no-store")
-            try {
-                call.respond(OriginalFileContent(original, original.contentType, session.job))
-            } catch (e: Exception) {
-                if (session.job.isActive) throw e
-                // Ktor leaves the connection open, on which the player would wait for the rest.
-                (call.pipelineCall.engineCall as? NettyApplicationCall)?.context?.close()
-                // Ends the call without an error in the log.
-                throw IOException("The session ended", e)
-            }
+            respondOriginal(original, original.contentType, session.job)
         }
     }
 

@@ -96,6 +96,18 @@ class TitleMatcherTest :
             matcher.find(movie("Dune", path = "/x/Dune (2021)/Dune.mkv", ids = RemoteIds(tmdb = 841))) shouldBe dune
         }
 
+        test("discs are found by the folder around them") {
+            addMovie("dune", "/media/Dune (2021)/BDMV")
+            addMovie("alien", "/media/Alien (1979)/VIDEO_TS")
+            addMovie("mounted", "/BDMV")
+            val matcher = matcher()
+
+            matcher.find(movie("Dune", path = "/x/Dune (2021)")) shouldBe listOf(MetadataId("dune"))
+            matcher.find(movie("Alien", path = "D:\\Alien (1979)\\VIDEO_TS")) shouldBe listOf(MetadataId("alien"))
+            matcher.find(movie("Heat", path = "/x/Heat (1995)/BDMV")).shouldBeEmpty()
+            matcher.find(movie("Heat", path = "/BDMV")).shouldBeEmpty()
+        }
+
         test("episodes are found by their numbers in the show") {
             library.addShow("dark", mapOf(1 to 3))
             db.execute("UPDATE metadata SET tmdb_id = 7 WHERE id = 'dark'")

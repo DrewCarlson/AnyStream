@@ -57,7 +57,7 @@ enum class Descriptor {
 }
 
 /** The folders with the videos of DVDs and Blu-rays. */
-private val DISC_FOLDERS = setOf("VIDEO_TS", "BDMV")
+internal val DISC_FOLDERS = setOf("VIDEO_TS", "BDMV")
 
 /** Whether it is the folder of a DVD or Blu-ray, which is played like a file. */
 val MediaLink.isDisc: Boolean
@@ -70,7 +70,7 @@ val MediaLink.filename: String
         return if (isDisc) filePath.orEmpty().dropLast(name.length + 1).lastSegment().ifEmpty { name } else name
     }
 
-private fun String.lastSegment(): String = substringAfterLast('/').substringAfterLast('\\')
+internal fun String.lastSegment(): String = substringAfterLast('/').substringAfterLast('\\')
 
 val MediaLink.fileExtension: String?
     get() = filename

@@ -292,6 +292,29 @@ orientations and beside other apps. The tabs, the size of the posters and the co
 
 **Coming soon**
 
+## TVs Without an App
+
+Older TVs, receivers and players that support DLNA can browse the movies and shows of AnyStream and play them. It is off
+by default. In the basic system settings, enter a username at **User for TVs without an app** first, then turn on
+**Play on TVs without an app**. The server appears as **AnyStream** in the list of sources or media servers of the TV
+within a few seconds.
+
+- **Nobody has to sign in.** Everyone in the home network can see and play what the chosen user can. Create a user for it
+  with an [age limit and libraries](2-library-management.md) that suit the whole family. Its
+  [stream limits](6-streaming.md#limit-users) apply as well, and each TV counts as one stream.
+- Only devices in the **Home network** of the advanced system settings are answered, and nothing can be changed. Leave it
+  off when the port of the server is open to the internet and visitors appear with a private address, which can happen
+  [in Docker or behind a proxy](6-streaming.md#outside-the-home).
+- TVs get the original file, or a converted one with H.264 up to 1080p. AnyStream doesn't know what a TV can play, so the
+  one that most can play is first in the list. Some TVs let you choose, others always take the first.
+- Seeking works in original files. In converted ones it depends on the TV.
+- Subtitle files next to the video and those from online providers are offered as SRT, in the language that the user
+  prefers. Not all TVs show them, and subtitles inside of the video are left to the TV.
+- Music isn't offered, and [DVDs and Blu-rays](2-library-management.md#dvds-and-blu-rays) only converted.
+- TVs don't tell what was watched, so it isn't remembered.
+- The TV has to reach the server with its address in the network, without HTTPS. It finds the server with UDP port 1900.
+  In Docker, that needs the [network of the host](installation/docker.md#tvs-without-an-app).
+
 ## Chromecast
 
 **Coming Soon**

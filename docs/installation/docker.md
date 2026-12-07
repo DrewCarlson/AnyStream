@@ -199,6 +199,20 @@ services:
               capabilities: [gpu]
 ```
 
+## TVs Without an App
+
+[TVs without an app](../3-clients-and-mobile.md#tvs-without-an-app) search the network for the server, which doesn't reach
+containers in a Docker network of their own. Use the network of the host instead, on Linux:
+
+```yaml
+services:
+  anystream:
+    network_mode: host
+```
+
+Remove `ports` then, the server uses port 8888 of the host itself. Open TCP port 8888 and UDP port 1900 in the firewall for
+your home network.
+
 ## Configure Server
 
 Now your server is running and ready to be used!

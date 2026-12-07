@@ -29,6 +29,9 @@ private const val SHOW_PATH_LENGTH = 3
 /** Like "Memento (2000)/movie.mkv". */
 private const val MOVIE_PATH_LENGTH = 2
 
+/** Discs are stored as these folders, other servers can name the one around them. */
+private val DISC_FOLDERS = setOf("bdmv", "video_ts")
+
 /** Finds titles of another server in AnyStream by their ids, then by the names of their files. It never guesses. */
 internal class TitleMatcher(
     titles: List<ImportableTitle>,
@@ -105,6 +108,8 @@ internal class TitleMatcher(
         files ?: dao
             .findFiles()
             .map { it.toFile() }
+            // A disc can be mounted without a folder around it.
+            .filter { it.segments.isNotEmpty() }
             .groupBy { it.segments.last() }
             .also { files = it }
 
@@ -121,7 +126,10 @@ internal class TitleMatcher(
     private fun List<String>.countCommonEnd(other: List<String>): Int =
         asReversed().zip(other.asReversed()).takeWhile { (own, others) -> own == others }.size
 
-    private fun String.toSegments(): List<String> = normalize().split('/', '\\').filter(String::isNotEmpty)
+    private fun String.toSegments(): List<String> {
+        val segments = normalize().split('/', '\\').filter(String::isNotEmpty)
+        return if (segments.lastOrNull() in DISC_FOLDERS) segments.dropLast(1) else segments
+    }
 
     /** Disks of a Mac store accents in another way. */
     private fun String.normalize(): String = Normalizer.normalize(this, Normalizer.Form.NFC).lowercase()

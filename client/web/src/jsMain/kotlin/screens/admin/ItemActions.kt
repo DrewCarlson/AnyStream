@@ -30,6 +30,7 @@ import anystream.models.MediaKind
 import anystream.models.api.ItemMatchCandidate
 import anystream.models.api.ItemSummaryView
 import anystream.models.api.ItemVerbState
+import anystream.models.api.fileName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.*
@@ -103,7 +104,7 @@ fun ItemActions(
                     run {
                         toaster.submit(
                             CommandAction.RetryProcessing,
-                            item.metadataTitle ?: item.filePath.substringAfterLast('/'),
+                            item.metadataTitle ?: item.fileName,
                             ToastAction("View file status", "/settings/library/items/${item.mediaLinkId.value}"),
                         ) { client.activity.retryItem(item.mediaLinkId) }
                         onChanged()

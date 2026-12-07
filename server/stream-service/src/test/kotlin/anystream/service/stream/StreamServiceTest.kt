@@ -1325,6 +1325,51 @@ class StreamServiceTest :
             ).forEach { (it.encodeToByteArray().size <= 123) shouldBe true }
         }
 
+        test("a player that never tells its position starts where it asks to, and changes nothing that is stored") {
+            val encoder = FakeEncoder()
+            val service = serviceFor(encoder)
+            val session = service.startPlayback(
+                mediaLinkId = linkId,
+                userId = userId,
+                permissions = setOf(Permission.ViewCollection),
+                request = client,
+                isAtHome = true,
+                startAt = 30.minutes,
+            )
+            session.state.position shouldBe Duration.ZERO
+            val plan = service.getPlan(session).shouldNotBeNull()
+            encoder.runs
+                .single()
+                .job.startSegment shouldBe plan.segmentAt(30.minutes)
+            service.closeSession(session)
+            service.getPlan(session).shouldBeNull()
+            rows.single().position shouldBe savedState.position
+            queries.completed.shouldBeEmpty()
+        }
+
+        test("players without a choice get the best subtitle file") {
+            val dir = tempdir()
+            val storage = FakeQueries(createMediaLink("$dir/movie.mkv"))
+            val names = listOf("movie.en.srt", "movie.de.forced.srt", "movie.de.srt", "movie.de.sub")
+            storage.subtitleLinks += names.mapIndexed { index, name ->
+                dir.resolve(name).writeText("1\n00:00:01,000 --> 00:00:02,000\n$name\n")
+                mockk<MediaLink> {
+                    every { id } returns MediaLinkId("subtitle$index")
+                    every { descriptor } returns Descriptor.SUBTITLE
+                    every { filePath } returns "$dir/$name"
+                }
+            }
+            val service = serviceFor(storage = storage)
+
+            suspend fun find(vararg languages: String) =
+                service.getSubtitleFile(linkId, ContentAccess.All, languages.toList())?.single()?.text
+            find("deu", "eng") shouldBe "movie.de.srt"
+            find("fra", "eng") shouldBe "movie.en.srt"
+            service.getSubtitleFile(linkId, ContentAccess(maxAge = 12), listOf("eng")).shouldBeNull()
+            storage.subtitleLinks.clear()
+            find("eng").shouldBeNull()
+        }
+
         test("subtitles next to the video are offered, and a choice is remembered") {
             val dir = tempdir()
             val storage = FakeQueries(createMediaLink("$dir/movie.mkv"))

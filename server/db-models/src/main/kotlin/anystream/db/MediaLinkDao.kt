@@ -28,6 +28,7 @@ import anystream.db.tables.references.MEDIA_LINK_PROBLEM
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_HISTORY
 import anystream.db.tables.references.PLAYBACK_STATE
+import anystream.db.tables.references.PREPARED_VERSION
 import anystream.db.tables.references.STREAM_ENCODING
 import anystream.db.util.*
 import anystream.di.ServerScope
@@ -1064,8 +1065,29 @@ class MediaLinkDao(
                 .set(DOWNLOADED_SUBTITLE.MEDIA_LINK_ID, new)
                 .where(DOWNLOADED_SUBTITLE.MEDIA_LINK_ID.eq(old))
                 .awaitFirstOrNull()
+            tx.movePreparedVersions(old, new)
             tx.deleteFrom(MEDIA_LINK).where(MEDIA_LINK.ID.eq(old)).awaitFirstOrNull() == 1
         }
+
+    /** Except those that [new] has in the same quality. */
+    private suspend fun DSLContext.movePreparedVersions(
+        old: MediaLinkId,
+        new: MediaLinkId,
+    ) {
+        val existing = PREPARED_VERSION.`as`("existing")
+        update(PREPARED_VERSION)
+            .set(PREPARED_VERSION.MEDIA_LINK_ID, new)
+            .where(
+                PREPARED_VERSION.MEDIA_LINK_ID.eq(old),
+                DSL.notExists(
+                    DSL.selectOne().from(existing).where(
+                        existing.MEDIA_LINK_ID.eq(new),
+                        existing.HEIGHT.eq(PREPARED_VERSION.HEIGHT),
+                        existing.BITRATE.eq(PREPARED_VERSION.BITRATE),
+                    ),
+                ),
+            ).awaitFirstOrNull()
+    }
 
     /**
      * Give the positions and the history of [old] to [new], users with positions in both keep the later one.

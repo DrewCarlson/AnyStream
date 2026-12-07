@@ -22,6 +22,7 @@ import anystream.di.ServerScope
 import anystream.models.Permission
 import anystream.models.api.SettingUpdateRequest
 import anystream.models.api.SettingView
+import anystream.service.dlna.DlnaSettings
 import anystream.util.parseNetwork
 import anystream.util.splitNetworks
 import dev.zacsweers.metro.ContributesIntoSet
@@ -60,6 +61,7 @@ private val settingJson = Json { ignoreUnknownKeys = true }
 @Inject
 class SettingsRoutes(
     private val db: DSLContext,
+    private val dlnaSettings: DlnaSettings,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/settings") {
@@ -111,7 +113,7 @@ class SettingsRoutes(
         val request = call.receive<SettingUpdateRequest>()
         // The user saved what the server shows instead of the secret.
         if (current.value == HIDDEN_SECRET && request.value == HIDDEN_SECRET) return call.respond(current)
-        val rejection = validate(current, request.value)
+        val rejection = validate(current, request.value) ?: dlnaSettings.findRejection(key, request.value)
         if (rejection != null) {
             return call.respond(BadRequest, rejection)
         }

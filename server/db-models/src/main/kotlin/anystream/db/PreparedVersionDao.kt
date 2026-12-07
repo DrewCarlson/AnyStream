@@ -222,6 +222,17 @@ class PreparedVersionDao(
             .await()
             .associate { (id, height, bitrate) -> id!! to VideoQuality(height!!, bitrate!!) }
 
+    /** Those of [mediaLinkIds] with a converted version, which can be outdated. */
+    suspend fun findPrepared(mediaLinkIds: Collection<MediaLinkId>): Set<MediaLinkId> =
+        db
+            .select(PREPARED_VERSION.MEDIA_LINK_ID)
+            .from(PREPARED_VERSION)
+            .where(PREPARED_VERSION.MEDIA_LINK_ID.`in`(mediaLinkIds), PREPARED_VERSION.STATE.eq(PreparedVersionState.READY))
+            .fetchAsync()
+            .await()
+            .map { it.value1()!! }
+            .toSet()
+
     suspend fun fetchUsedBytes(): Long =
         db
             .select(sum(PREPARED_VERSION.SIZE_BYTES))
@@ -298,7 +309,12 @@ class PreparedVersionDao(
         val isOfTitle = titleId?.let {
             val titles = select(METADATA.ID)
                 .from(METADATA)
-                .where(METADATA.ID.eq(titleId).or(METADATA.PARENT_ID.eq(titleId)).or(METADATA.ROOT_ID.eq(titleId)))
+                .where(
+                    METADATA.ID
+                        .eq(titleId)
+                        .or(METADATA.PARENT_ID.eq(titleId))
+                        .or(METADATA.ROOT_ID.eq(titleId)),
+                )
             val files = select(MEDIA_LINK.ID).from(MEDIA_LINK).where(MEDIA_LINK.METADATA_ID.`in`(titles))
             val filesWithOthers = select(MEDIA_LINK_EPISODE.MEDIA_LINK_ID)
                 .from(MEDIA_LINK_EPISODE)

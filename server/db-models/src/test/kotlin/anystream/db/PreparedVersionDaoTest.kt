@@ -94,6 +94,19 @@ class PreparedVersionDaoTest :
             dao.countAll(null, null) shouldBe 1
         }
 
+        test("versions stay with a file that is moved, once for each quality") {
+            val (old, new) = addFiles("old", "new")
+            dao.order(listOf(old), hd)
+            dao.order(listOf(new, old), sd)
+            val ready = dao.findNext(0).shouldNotBeNull().id
+            dao.markReady(ready, "5-7", 100) shouldBe true
+
+            MediaLinkDao(db).mergeInto(old, new, RenamedTitle.KEEP) shouldBe true
+            dao.findReady(new, "5-7") shouldBe mapOf(ready to hd)
+            dao.findNext(0)?.run { mediaLinkId to quality } shouldBe (new to sd)
+            dao.countAll(null, null) shouldBe 2
+        }
+
         test("failed and unneeded versions are tried again when somebody orders them") {
             val (failed, unneeded, ready) = addFiles("failed", "unneeded", "ready")
             dao.order(listOf(failed, unneeded, ready), hd)

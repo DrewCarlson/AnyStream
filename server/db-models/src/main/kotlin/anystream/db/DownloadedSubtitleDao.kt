@@ -62,6 +62,17 @@ class DownloadedSubtitleDao(
                 )
             }
 
+    /** Those of [mediaLinkIds] with a subtitle. */
+    suspend fun findSubtitled(mediaLinkIds: Collection<MediaLinkId>): Set<MediaLinkId> =
+        db
+            .select(DOWNLOADED_SUBTITLE.MEDIA_LINK_ID)
+            .from(DOWNLOADED_SUBTITLE)
+            .where(DOWNLOADED_SUBTITLE.MEDIA_LINK_ID.`in`(mediaLinkIds))
+            .fetchAsync()
+            .await()
+            .map { it.value1()!! }
+            .toSet()
+
     suspend fun findAllIds(): Set<String> =
         db
             .select(DOWNLOADED_SUBTITLE.ID)

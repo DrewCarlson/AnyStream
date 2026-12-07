@@ -37,6 +37,8 @@ import anystream.music.MusicCoverReader
 import anystream.routes.RoutingControllers
 import anystream.service.backup.DatabaseBackups
 import anystream.service.discovery.ServerAnnouncer
+import anystream.service.dlna.DlnaSettings
+import anystream.service.dlna.SsdpServer
 import anystream.service.logs.ServerLogs
 import anystream.service.stats.ServerTrafficMeter
 import anystream.service.stream.KillableFFmpeg
@@ -101,6 +103,8 @@ interface ServerGraph {
     val processRegistry: ProcessRegistry
     val metadataDao: MetadataDao
     val serverAnnouncer: ServerAnnouncer
+    val dlnaSettings: DlnaSettings
+    val ssdpServer: SsdpServer
 
     @SingleIn(ServerScope::class)
     @Provides

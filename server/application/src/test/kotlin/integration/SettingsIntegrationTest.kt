@@ -17,6 +17,7 @@
  */
 package anystream.integration
 
+import anystream.models.UserPublic
 import anystream.models.api.SettingUpdateRequest
 import anystream.models.api.SettingView
 import io.kotest.core.spec.style.FunSpec
@@ -96,6 +97,31 @@ class SettingsIntegrationTest :
                     }
                     response.status shouldBe status
                 }
+            }
+        }
+
+        test("TVs without an app only get something as a user who can watch") {
+            integrationTest {
+                val session = signupAdmin()
+                client.get("/api/dlna/description.xml").status shouldBe HttpStatusCode.NotFound
+
+                suspend fun update(
+                    key: String,
+                    value: String,
+                ) = client
+                    .put("/api/settings/$key") {
+                        withSession(session)
+                        contentType(ContentType.Application.Json)
+                        setBody(SettingUpdateRequest(value))
+                    }.status
+                update("dlna.enabled", "true") shouldBe HttpStatusCode.BadRequest
+                update("dlna.user", "nobody") shouldBe HttpStatusCode.BadRequest
+                val username = client
+                    .get("/api/users") { withSession(session) }
+                    .body<List<UserPublic>>()
+                    .single()
+                    .username
+                update("dlna.user", username) shouldBe HttpStatusCode.OK
             }
         }
 

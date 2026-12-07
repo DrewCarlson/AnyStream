@@ -171,6 +171,7 @@ class StreamService(
      * Start streaming [mediaLinkId] for one player. The session has to be ended with [closeSession].
      *
      * @param isAtHome whether the player is in the home network, others can have less bandwidth.
+     * @param startAt where to start converting for a player that never tells its position, which isn't continued then.
      * @throws StreamStartException when the stream can't be started or exceeds the limits of the user.
      */
     suspend fun startPlayback(
@@ -179,7 +180,8 @@ class StreamService(
         permissions: Set<Permission>,
         request: PlaybackRequest,
         isAtHome: Boolean,
-    ): PlayerSession = startPlayback(mediaLinkId, userId, permissions, request, isAtHome, failed = null)
+        startAt: Duration? = null,
+    ): PlayerSession = startPlayback(mediaLinkId, userId, permissions, request, isAtHome, startAt, failed = null)
 
     /** @param failed the session that couldn't start, which [request] replaces. */
     private suspend fun startPlayback(
@@ -188,6 +190,7 @@ class StreamService(
         permissions: Set<Permission>,
         request: PlaybackRequest,
         isAtHome: Boolean,
+        startAt: Duration?,
         failed: PlayerSession?,
     ): PlayerSession {
         val startNumber = failed?.startNumber ?: startCount.incrementAndGet()
@@ -305,7 +308,7 @@ class StreamService(
                 own
             }
             // What was watched to the end starts over.
-            val initialState = if (state.isComplete) state.copy(position = ZERO) else state
+            val initialState = if (startAt != null || state.isComplete) state.copy(position = ZERO) else state
             PlayerSession(
                 id = PlaybackSessionId(ObjectId.next()),
                 initialState = initialState,
@@ -356,7 +359,7 @@ class StreamService(
                     ).isDirect
                 try {
                     withTimeoutOrNull(if (canPlayOriginal) subtitlesStartTimeout else Duration.INFINITE) {
-                        startConversion(session, plan, sizePlans.ifEmpty { listOf(plan) }) {
+                        startConversion(session, plan, sizePlans.ifEmpty { listOf(plan) }, startAt ?: session.state.position) {
                             createPlan(file, info, request, qualities, subtitle, encoders = emptyList())
                         }
                     } ?: throw StreamStartException("The stream took too long to start")
@@ -364,7 +367,7 @@ class StreamService(
                     if (!canPlayOriginal || !isSessionActive(session)) throw e
                     logger.debug("Playing {} without streamed subtitles: {}", playedFile, e.message)
                     val withoutSubtitles = request.copy(streamsSubtitles = false, replaces = session.token)
-                    return startPlayback(mediaLinkId, userId, permissions, withoutSubtitles, isAtHome, failed = session)
+                    return startPlayback(mediaLinkId, userId, permissions, withoutSubtitles, isAtHome, startAt, failed = session)
                 }
             }
             // A change of the access only ends the sessions that it finds.
@@ -386,6 +389,7 @@ class StreamService(
         session: PlayerSession,
         plan: StreamPlan,
         sizes: List<StreamPlan>,
+        startAt: Duration,
         createH264Plan: suspend () -> StreamPlan?,
     ) {
         suspend fun start(
@@ -397,7 +401,7 @@ class StreamService(
             mediaFile = session.preparedFile ?: session.mediaPath,
             outputDir = transcodePath.resolve(session.state.id.value),
             plan = chosenPlan,
-            startAt = session.state.position,
+            startAt = startAt,
             maxVideoEncodings = queries.fetchMaxVideoEncodings(),
             sizes = chosenSizes,
         )
@@ -647,6 +651,32 @@ class StreamService(
         } else {
             SubtitleCues(subtitleExtractor.readWindow(file, track, position, info.start), isComplete = false)
         }
+    }
+
+    /**
+     * The best text subtitle in a file next to [mediaLinkId], for players that can't choose one. Null without any.
+     *
+     * @param languages the first is preferred most.
+     */
+    suspend fun getSubtitleFile(
+        mediaLinkId: MediaLinkId,
+        access: ContentAccess,
+        languages: List<String>,
+    ): List<SubtitleCue>? {
+        val mediaLink = queries.fetchMediaLink(mediaLinkId, access) ?: return null
+        val video = mediaLink.filePath?.run(fs::getPath) ?: return null
+        val (track, file) = findSubtitleFiles(mediaLink, video, access)
+            .toList()
+            .filter { (track) -> track.codec != "sub" }
+            .minWithOrNull(
+                compareBy<Pair<SubtitleTrack, Path>>(
+                    { (track) -> languages.indexOfFirst { isSameLanguage(it, track.language) }.takeIf { it >= 0 } ?: languages.size },
+                    { (track) -> track.isForced },
+                    { (track) -> track.isCommentary },
+                    { (track) -> track.isHearingImpaired },
+                ),
+            ) ?: return null
+        return subtitleExtractor.readExternal(file, track.language, frameRate = null)
     }
 
     private suspend fun openOriginal(
@@ -960,6 +990,9 @@ class StreamService(
         }
         return writeWebVtt(cues, plan.timestampOffset)
     }
+
+    /** How [session] is converted, null when it plays the original file or has ended. */
+    fun getPlan(session: PlayerSession): StreamPlan? = transcodeSessionManager.getPlan(session.id)
 
     suspend fun getFilePathForSegment(
         mediaLinkId: MediaLinkId,
