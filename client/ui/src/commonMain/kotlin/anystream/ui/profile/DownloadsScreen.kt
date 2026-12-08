@@ -58,7 +58,9 @@ import anystream.client.downloads.DownloadItem
 import anystream.client.downloads.DownloadStatus
 import anystream.presentation.downloads.DownloadsScreenModel
 import anystream.presentation.downloads.canRetry
+import anystream.presentation.downloads.downloadQualityOptions
 import anystream.presentation.downloads.formatBytes
+import anystream.presentation.downloads.keepEpisodesOptions
 import anystream.presentation.downloads.label
 import anystream.presentation.downloads.statusText
 import anystream.ui.components.MediaImage
@@ -67,6 +69,7 @@ import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
 import anystream.ui.components.WatchedProgress
 import anystream.ui.components.navigationBarHeight
+import anystream.ui.settings.ChoiceRow
 import anystream.ui.settings.ToggleRow
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
@@ -101,6 +104,26 @@ internal fun DownloadsScreen(
                             isChecked = model.allowsMobileData,
                             isEnabled = true,
                             onCheckedChange = model.onSetAllowsMobileData,
+                        )
+                    }
+                    item(key = "quality") {
+                        ChoiceRow(
+                            label = "Quality",
+                            description = "Smaller files are converted by the server first.",
+                            options = downloadQualityOptions,
+                            selected = model.quality,
+                            isEnabled = true,
+                            onSelect = model.onSetQuality,
+                        )
+                    }
+                    items(model.keptShows, key = { "show ${it.id.value}" }) { show ->
+                        ChoiceRow(
+                            label = show.name,
+                            description = "Always on this device, until you have watched them.",
+                            options = keepEpisodesOptions(show.count),
+                            selected = show.count,
+                            isEnabled = true,
+                            onSelect = { count -> model.onKeepEpisodes(show, count) },
                         )
                     }
                     item(key = "space") { Message("${formatBytes(model.freeSpace)} free on this device") }

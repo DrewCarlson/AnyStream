@@ -34,6 +34,7 @@ import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.Scheduler
+import anystream.client.downloads.DownloadStatus
 import anystream.di.AndroidAppGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +47,10 @@ private const val TAG = "Downloads"
 private const val NOTIFICATION_ID = 2001
 private const val TRANSFER_JOB_ID = 2001
 private const val SYNC_JOB_ID = 2002
+private const val KEEP_JOB_ID = 2003
 private const val NOTIFICATION_INTERVAL_MS = 2_000L
+private const val KEEP_INTERVAL_MS = 6 * 60 * 60 * 1000L
+private const val KEEP_CHECK_INTERVAL_MS = 5_000L
 
 /** Has to be the application, as the system creates the services. */
 interface AppGraphOwner {
@@ -166,5 +170,58 @@ class SyncJobService : JobService() {
                 .build()
             context.getSystemService(JobScheduler::class.java).schedule(job)
         }
+    }
+}
+
+/**
+ * Looks for the next episodes of shows from time to time, and downloads for as long as the system lets it. The rest follows
+ * the next time, or when the app is opened.
+ */
+@OptIn(UnstableApi::class)
+class KeepEpisodesJobService : JobService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var job: Job? = null
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        val transfers = transfers ?: return false
+        val downloads = appGraph.downloads ?: return false
+        job = scope.launch {
+            downloads.sync()
+            transfers.manager.resumeDownloads()
+            do {
+                delay(KEEP_CHECK_INTERVAL_MS)
+                val isBusy = downloads.items.value
+                    .orEmpty()
+                    .any { it.status.continues && it.status !is DownloadStatus.Failed }
+            } while (isBusy && !transfers.lacksSpace)
+            jobFinished(params, false)
+        }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        job?.cancel()
+        return false
+    }
+
+    companion object {
+        /** The app calls this whenever it starts, which must not begin the interval again. */
+        @Suppress("DEPRECATION")
+        fun schedule(
+            context: Context,
+            allowsMobileData: Boolean,
+        ) {
+            val scheduler = context.getSystemService(JobScheduler::class.java)
+            val networkType = if (allowsMobileData) JobInfo.NETWORK_TYPE_ANY else JobInfo.NETWORK_TYPE_UNMETERED
+            if (scheduler.getPendingJob(KEEP_JOB_ID)?.networkType == networkType) return
+            val job = JobInfo
+                .Builder(KEEP_JOB_ID, ComponentName(context, KeepEpisodesJobService::class.java))
+                .setPeriodic(KEEP_INTERVAL_MS)
+                .setRequiredNetworkType(networkType)
+                .build()
+            scheduler.schedule(job)
+        }
+
+        fun cancel(context: Context) = context.getSystemService(JobScheduler::class.java).cancel(KEEP_JOB_ID)
     }
 }

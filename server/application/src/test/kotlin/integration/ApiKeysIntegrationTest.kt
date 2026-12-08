@@ -141,6 +141,7 @@ class ApiKeysIntegrationTest :
                     HttpMethod.Post to "/api/household/profiles",
                     HttpMethod.Post to "/api/household/switch",
                     HttpMethod.Get to "/api/downloads/unknown/file",
+                    HttpMethod.Get to "/api/downloads/shows/unknown",
                 ).forEach { (method, path) ->
                     withClue("$method $path") {
                         client

@@ -265,8 +265,9 @@ isn't converted. Users who manage the library order these versions:
   later aren't included.
 
 The versions are converted one after the other in the background, and pause while the server converts a video that
-somebody watches. In **Settings > Prepared versions** you see the progress, and cancel, delete or repeat them. There you
-also choose the hours in which the server works on them, and the space they may use, which is 100 GB unless you change it.
+somebody watches or [downloads](#converted-downloads). In **Settings > Prepared versions** you see the progress, and
+cancel, delete or repeat them. There you also choose the hours in which the server works on them, and the space they may
+use, which is 100 GB unless you change it.
 When it is used up, or the disk has hardly any space left, nothing more is converted until you delete some.
 
 The player uses a prepared version by itself when it would otherwise have to convert the video, and the version fits the
@@ -283,6 +284,19 @@ converted again. When it is removed from the library, its versions are deleted.
 
 After a restart, the server starts again with the video that it was converting. On Windows, a conversion that can't be
 paused is stopped and starts again later.
+
+## Converted Downloads
+
+[Downloads](3-clients-and-mobile.md#downloads) are original files, unless the device can't play them or a user wants less
+quality. The server then converts the file to an MP4 with H.264 video up to 1080p and AAC audio before the device gets it.
+Users who [may not convert video](#limit-users) only get originals, and the bitrate limit of a user applies to the
+converted file. A [prepared version](#prepare-versions) in the same quality is used instead of converting the video again.
+Music isn't converted, and DVDs and Blu-rays can't be downloaded.
+
+One file is converted at a time, and only while nobody watches a video that is converted. The files are stored in the folder
+`downloads` of the [data path](installation/configure-server.md#config-file) until the device has them, or for 7 days when it
+doesn't ask for them. All together use up to 50 GB, which **Space for converted downloads** in the settings changes, and
+2 GB of the disk stay free. After a restart, the server starts again with the file that it was converting.
 
 ## Transcode Path
 

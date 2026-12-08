@@ -30,6 +30,10 @@
             android:name="anystream.ui.downloads.SyncJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
+            android:name="anystream.ui.downloads.KeepEpisodesJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <provider
             android:name="anystream.ui.launcher.WatchNextArtwork"
             android:authorities="${applicationId}.watchnext"

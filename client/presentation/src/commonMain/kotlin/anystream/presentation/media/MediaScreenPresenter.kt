@@ -51,6 +51,7 @@ import anystream.presentation.collection.produceCollectionPicker
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.downloads.DownloadActionModel
+import anystream.presentation.downloads.KeepEpisodesModel
 import anystream.presentation.downloads.actionLabel
 import anystream.presentation.downloads.launchDownloadTask
 import anystream.presentation.model.MenuOptionModel
@@ -235,6 +236,7 @@ class MediaScreenPresenter(
             isInWatchlist = response.inWatchlist?.let { changes.watchlistSince(revision)[details.mediaId] ?: it },
             onSetInWatchlist = { changes.submit(MediaCardAction.SetInWatchlist(details.mediaId, it)) },
             download = produceDownloadAction(response, play?.mediaLinkId, props.onDownloadsClicked) { feedback = it },
+            keepEpisodes = produceKeepEpisodes(response) { feedback = it },
             onAddToPlaylist = { isChoosingPlaylist = true },
             playlistPicker = playlistPicker,
             personalRating = response.personalRating?.let { changes.ratingsSince(revision)[details.mediaId] ?: it },
@@ -290,6 +292,25 @@ class MediaScreenPresenter(
                         .launchDownloadTask({ onFeedback(CommandFeedback("Couldn't download", it, FeedbackLevel.Error)) }) {
                             downloads.start(mediaLinkId, title)
                         }.invokeOnCompletion { isStarting = false }
+                }
+            },
+        )
+    }
+
+    @Composable
+    private fun produceKeepEpisodes(
+        response: MediaLookupResponse,
+        onFeedback: (CommandFeedback) -> Unit,
+    ): KeepEpisodesModel? {
+        val downloads = downloads ?: return null
+        val show = (response as? TvShowResponse)?.tvShow ?: return null
+        val shows by remember { downloads.keptShows }.collectAsState(emptyList())
+        val scope = rememberCoroutineScope()
+        return KeepEpisodesModel(
+            count = shows.find { it.id == show.id }?.count ?: 0,
+            onSelect = { count ->
+                scope.launchDownloadTask({ onFeedback(CommandFeedback("Couldn't download", it, FeedbackLevel.Error)) }) {
+                    downloads.keepEpisodes(show.id, show.name, count)
                 }
             },
         )

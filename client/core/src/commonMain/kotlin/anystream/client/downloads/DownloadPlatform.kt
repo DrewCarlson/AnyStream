@@ -72,6 +72,9 @@ interface DownloadTransfers {
     /** Calls [Downloads.sync] once there is a connection, also when the app isn't used anymore. */
     fun requestSync()
 
+    /** Calls [Downloads.sync] from time to time, on systems that allow it while the app isn't used. */
+    fun setKeepsEpisodes(isKeeping: Boolean) = Unit
+
     /** What the player opens for [key]. */
     fun urlOf(key: DownloadKey): String
 }

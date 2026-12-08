@@ -24,14 +24,37 @@ import anystream.ui.util.LocalSystemBarController
 import anystream.ui.util.SystemBarController
 import anystream.ui.util.SystemBarControllerExport
 import dev.zacsweers.metro.createGraphFactory
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
+import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.UIKit.UIViewController
 
-private val appGraph by lazy { createGraphFactory<IosAppGraph.Factory>().create() }
+private val appGraph by lazy {
+    createGraphFactory<IosAppGraph.Factory>().create().also { graph ->
+        // Something can have changed on the server, or there is a connection again.
+        NSNotificationCenter.defaultCenter.addObserverForName(
+            name = UIApplicationWillEnterForegroundNotification,
+            `object` = null,
+            queue = NSOperationQueue.mainQueue,
+        ) { graph.downloads?.syncLater() }
+    }
+}
 
 /** Can be called before there is a view controller, when the link starts the app. */
 @Suppress("Unused") // called from Swift
 fun openLink(url: String) {
     appGraph.deepLinks.open(url)
+}
+
+/** The system starts the app when downloads have finished, and calls this before there is a view controller. */
+@Suppress("Unused") // called from Swift
+fun handleDownloadEvents(
+    sessionId: String,
+    onDone: () -> Unit,
+) {
+    // Also asks the server about the others, as there is some time for it.
+    appGraph.downloads
+    appGraph.transfers.onEvents(sessionId, onDone)
 }
 
 @Suppress("FunctionName", "Unused") // called from Swift

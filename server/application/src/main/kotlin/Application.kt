@@ -181,6 +181,10 @@ fun Application.module(serverGraph: ServerGraph) {
             encoderDetection.join()
             serverGraph.preparedVersionScheduler.run()
         }
+        launch {
+            encoderDetection.join()
+            serverGraph.downloadConversions.run()
+        }
     }
     // Raised before requests have ended. Ctrl+C also ends the ffmpeg of the current video, so the next one would start.
     monitor.subscribe(ApplicationStopPreparing) { backgroundWork.cancel() }

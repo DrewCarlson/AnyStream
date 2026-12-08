@@ -29,6 +29,7 @@ import anystream.models.api.MediaLookupResponse
 import anystream.presentation.collection.CollectionPickerModel
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.downloads.DownloadActionModel
+import anystream.presentation.downloads.KeepEpisodesModel
 import anystream.presentation.model.MenuOptionModel
 import anystream.presentation.newepisodes.FollowModel
 import anystream.presentation.playlist.PlaylistPickerModel
@@ -64,6 +65,8 @@ sealed interface MediaScreenModel : ScreenModel {
         val onSetInWatchlist: (Boolean) -> Unit = {},
         /** Null when it can't be downloaded. */
         val download: DownloadActionModel? = null,
+        /** Only for shows on devices that can download. */
+        val keepEpisodes: KeepEpisodesModel? = null,
         /** To add the title to a playlist, or its episodes. */
         val onAddToPlaylist: () -> Unit = {},
         /** Shown while a playlist is chosen. */

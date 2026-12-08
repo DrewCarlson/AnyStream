@@ -41,16 +41,21 @@ import anystream.models.MetadataId
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.models.UserId
+import anystream.models.api.DOWNLOAD_QUALITIES
 import anystream.models.api.DownloadInfo
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
+import anystream.models.api.NextDownloads
+import anystream.models.api.TvShowResponse
 import anystream.presentation.app.AppUiModel
 import anystream.presentation.app.AppUiProps
 import anystream.presentation.downloads.DownloadsScreenModel
 import anystream.presentation.downloads.DownloadsScreenPresenter
 import anystream.presentation.downloads.DownloadsScreenProps
 import anystream.presentation.downloads.canRetry
+import anystream.presentation.downloads.downloadQualityOptions
 import anystream.presentation.downloads.formatBytes
+import anystream.presentation.downloads.keepEpisodesOptions
 import anystream.presentation.downloads.statusText
 import anystream.presentation.downloads.toMediaItem
 import anystream.presentation.home.HomeScreenModel
@@ -199,7 +204,8 @@ class DownloadsPresenterTest :
                     .download!!
                     .onClick()
                 val refused = models.awaitModel<MediaScreenModel.Loaded> { it.feedback != null && it.download?.label == "Download" }
-                refused.feedback?.detail shouldBe "This device can't play the original file."
+                refused.feedback?.detail shouldBe
+                    "This device can't play the file, and the server can't convert it for you."
 
                 fixture.server.statuses.clear()
                 refused.download!!.onClick()
@@ -253,6 +259,42 @@ class DownloadsPresenterTest :
                 loaded.onRemove(loaded.items!!.single())
                 models.awaitModel<DownloadsScreenModel> { it.items?.isEmpty() == true }
             }
+        }
+
+        test("a smaller quality is remembered on the device and asked for") {
+            val fixture = Fixture()
+            val presenter = DownloadsScreenPresenter(fixture.downloads)
+            present({ presenter.model(DownloadsScreenProps {}) }) { models ->
+                val quality = DOWNLOAD_QUALITIES.last()
+                models.awaitModel<DownloadsScreenModel> { it.items != null }.onSetQuality(quality)
+                models.awaitModel<DownloadsScreenModel> { it.quality == quality }
+            }
+            downloadQualityOptions.map { it.second }.first() shouldBe "Original"
+        }
+
+        test("a show keeps its next episodes on the device") {
+            val fixture = Fixture()
+            val tvShow = show("show")
+            fixture.server.bodies["/api/media/show"] = {
+                json.encodeToString<MediaLookupResponse>(TvShowResponse(tvShow, seasons = emptyList()))
+            }
+            fixture.server.bodies["/api/downloads/shows/${tvShow.id.value}"] = {
+                json.encodeToString(NextDownloads(tvShow, listOf(NextDownloads.File(file, listOf(episode)))))
+            }
+            val presenter = fixture.title()
+            present({ presenter.model(MediaScreenProps(MetadataId("show"), fixture.server.changes())) }) { models ->
+                models.awaitModel<MediaScreenModel.Loaded> { it.keepEpisodes?.count == 0 }.keepEpisodes!!.onSelect(3)
+                models.awaitModel<MediaScreenModel.Loaded> { it.keepEpisodes?.count == 3 }.download.shouldBeNull()
+            }
+            withTimeout(5.seconds) { fixture.downloads.items.first { it?.singleOrNull()?.mediaLinkId == file } }
+
+            val list = DownloadsScreenPresenter(fixture.downloads)
+            present({ list.model(DownloadsScreenProps {}) }) { models ->
+                val model = models.awaitModel<DownloadsScreenModel> { it.keptShows.size == 1 }
+                model.onKeepEpisodes(model.keptShows.single(), 0)
+                models.awaitModel<DownloadsScreenModel> { it.keptShows.isEmpty() }.items?.size shouldBe 1
+            }
+            keepEpisodesOptions(4).map { it.first } shouldBe listOf(0, 1, 3, 4, 5, 10)
         }
 
         test("signing out deletes the files") {
@@ -328,6 +370,9 @@ class DownloadsPresenterTest :
             textOf(DownloadStatus.Complete, isOutdated = true) shouldBe ("1.5 GB · The server has a newer file" to true)
             textOf(DownloadStatus.Running) shouldBe ("Downloading · 34% of 1.5 GB" to false)
             textOf(Waiting(Waiting.Reason.WIFI)) shouldBe ("Waiting for Wi-Fi · 34% of 1.5 GB" to false)
+            textOf(DownloadStatus.Preparing(isRunning = true)) shouldBe ("The server converts it · 34%" to false)
+            textOf(DownloadStatus.Preparing(isRunning = false)) shouldBe ("Waiting for the server to convert it" to false)
+            textOf(Failed(Failed.Reason.CONVERSION)) shouldBe ("The server couldn't convert it: Unknown problem" to true)
             textOf(Failed(Failed.Reason.OTHER)) shouldBe ("The download was interrupted at 34%." to true)
             listOf(999_499_999L, 999_999_999L, 2_960_000_000L).map(::formatBytes) shouldBe listOf("999 MB", "1.0 GB", "3.0 GB")
         }

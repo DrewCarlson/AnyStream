@@ -19,6 +19,7 @@ package anystream.ui.video
 
 import anystream.client.AnyStreamClient
 import anystream.client.LeaveAction
+import anystream.client.downloads.Downloads
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.ui.util.findSupportedLeaveActions
@@ -55,8 +56,9 @@ private val CONFIRMATION_TIMEOUT = 5.seconds
 /** @param isMusic then there is no screen for it, so it always continues without one. */
 class AvPlayerHandle(
     client: AnyStreamClient,
+    downloads: Downloads? = null,
     internal val isMusic: Boolean = false,
-) : BasePlayerHandle(client, Dispatchers.Main) {
+) : BasePlayerHandle(client, Dispatchers.Main, downloads) {
     val player = AVPlayer().apply {
         // Play the default tracks, not those in the language of the device.
         appliesMediaSelectionCriteriaAutomatically = false

@@ -19,19 +19,25 @@ package anystream.client.api
 
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
 import anystream.models.SubtitleCues
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.UserId
+import anystream.models.VideoQuality
 import anystream.models.api.DownloadCheck
 import anystream.models.api.DownloadChecksRequest
+import anystream.models.api.DownloadConversion
 import anystream.models.api.DownloadInfo
 import anystream.models.api.DownloadInfoRequest
 import anystream.models.api.DownloadTracksRequest
+import anystream.models.api.NextDownloads
 import anystream.models.api.PlaybackProgress
 import anystream.models.api.PlaybackProgressRequest
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.put
@@ -47,16 +53,50 @@ import kotlin.time.Clock
 class DownloadsApiClient(
     private val core: AnyStreamApiCore,
 ) {
+    /** @param order see [DownloadInfoRequest.order]. */
     suspend fun getInfo(
         userId: UserId,
         mediaLinkId: MediaLinkId,
         capabilities: ClientCapabilities,
+        quality: VideoQuality?,
+        order: String,
     ): DownloadInfo =
         core.http
             .post("/api/downloads/$mediaLinkId") {
                 contentType(ContentType.Application.Json)
-                setBody(DownloadInfoRequest(userId, capabilities))
+                setBody(DownloadInfoRequest(userId, capabilities, quality, order))
             }.bodyOrThrow()
+
+    /** @return null when the server doesn't know the order anymore. */
+    suspend fun getOrder(
+        mediaLinkId: MediaLinkId,
+        order: String,
+    ): DownloadConversion? {
+        val response = core.http.get("/api/downloads/$mediaLinkId/orders/$order")
+        return if (response.status == HttpStatusCode.NotFound) null else response.bodyOrThrow()
+    }
+
+    /** The server doesn't need to keep the converted file any longer. */
+    suspend fun deleteOrder(
+        mediaLinkId: MediaLinkId,
+        order: String,
+    ) {
+        val response = core.http.delete("/api/downloads/$mediaLinkId/orders/$order")
+        if (response.status != HttpStatusCode.NotFound) response.orThrow()
+    }
+
+    /** @return null when the user can't see the show. */
+    suspend fun getNext(
+        userId: UserId,
+        showId: MetadataId,
+        count: Int,
+    ): NextDownloads? {
+        val response = core.http.get("/api/downloads/shows/$showId") {
+            parameter("user", userId.value)
+            parameter("count", count)
+        }
+        return if (response.status == HttpStatusCode.NotFound) null else response.bodyOrThrow()
+    }
 
     suspend fun check(
         userId: UserId,

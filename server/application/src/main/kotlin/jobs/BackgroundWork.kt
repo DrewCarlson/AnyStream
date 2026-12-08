@@ -51,4 +51,8 @@ class BackgroundWork(
     suspend fun awaitIdleProcessor() {
         while (isProcessorNeeded) delay(pollInterval)
     }
+
+    /** Somebody waits for a converted download, unlike for anything that is prepared in advance. */
+    @Volatile
+    var isConvertingDownload = false
 }

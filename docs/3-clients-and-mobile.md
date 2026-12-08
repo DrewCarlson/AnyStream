@@ -183,10 +183,16 @@ Phones and tablets can keep movies and episodes to watch them without a connecti
 **Download**. The button then shows how far it is, and leads to **Profile > Downloads**, where you play and delete what
 is on the device. When the server can't be reached, **Watch downloads** on the home screen leads there as well.
 
-- You get the original file with all of its audio tracks and text subtitles. Subtitles that are pictures, and files that
-  the device can't play, need the server. So do [DVDs and Blu-rays](2-library-management.md#dvds-and-blu-rays).
+- You get the original file with all of its audio tracks and text subtitles. Subtitles that are pictures need the server.
+  So do [DVDs and Blu-rays](2-library-management.md#dvds-and-blu-rays), which can't be downloaded.
+- Choose a smaller **Quality** in **Profile > Downloads** to save space. The server then
+  [converts the file first](6-streaming.md#converted-downloads), as it does with files that the device can't play. That can
+  take as long as the video. The transfer starts when the file is ready, or the next time that you open the app.
+- **Keep episodes** on the page of a show always has the next 1, 3, 5 or 10 episodes on the device. Those that you have
+  watched are deleted and replaced by the following ones. Episodes that you download yourself stay. Android looks for new
+  ones about every 6 hours, on iPhones and iPads it happens when you open the app. Change it in **Profile > Downloads**.
 - Downloads wait for Wi-Fi, unless you turn on **Download over mobile data**. They continue in the background and where
-  they stopped, one after the other. Android can end them when you close the app from the list of recent apps, they
+  they stopped, one after the other. The system can end them when you close the app from the list of recent apps, they
   continue when you open it again.
 - At least 500 MB of the device stay free. A download that doesn't fit doesn't start.
 - What you watch without a connection reaches the server once there is one again: your position, what you have watched and
@@ -196,7 +202,7 @@ is on the device. When the server can't be reached, **Watch downloads** on the h
 - The app asks the server about its downloads whenever it is opened. It deletes titles that you may no longer see, and
   tells you when the server has a newer file. Downloads of titles that were removed from the server stay.
 
-TVs, the iOS app and the desktop app can't download.
+TVs and the desktop app can't download.
 
 ### Device Pairing
 

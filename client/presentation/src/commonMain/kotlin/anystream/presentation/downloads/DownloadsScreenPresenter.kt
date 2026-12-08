@@ -56,6 +56,8 @@ class DownloadsScreenPresenter(
         val scope = rememberCoroutineScope()
         val items by downloads.items.collectAsState()
         val allowsMobileData by remember { downloads.allowsMobileData }.collectAsState(false)
+        val quality by remember { downloads.quality }.collectAsState(null)
+        val keptShows by remember { downloads.keptShows }.collectAsState(emptyList())
         val freeSpace by produceState(0L) {
             // Files are deleted in the background, and other apps need space as well.
             while (true) {
@@ -69,6 +71,12 @@ class DownloadsScreenPresenter(
             freeSpace = freeSpace,
             allowsMobileData = allowsMobileData,
             onSetAllowsMobileData = downloads::setAllowsMobileData,
+            quality = quality,
+            onSetQuality = { scope.launchDownloadTask({ message = it }) { downloads.setQuality(it) } },
+            keptShows = keptShows,
+            onKeepEpisodes = { show, count ->
+                scope.launchDownloadTask({ message = it }) { downloads.keepEpisodes(show.id, show.name, count) }
+            },
             onPlay = props.onPlay,
             onRemove = { item -> scope.launchDownloadTask({ message = it }) { downloads.remove(item.mediaLinkId) } },
             onRetry = { item -> scope.launchDownloadTask({ message = it }) { downloads.retry(item.mediaLinkId) } },

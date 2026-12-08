@@ -17,20 +17,28 @@
  */
 package anystream.routes
 
+import anystream.data.NextDownloadQueries
 import anystream.data.UserSession
+import anystream.db.DownloadConversionOrder
+import anystream.db.UserAccessDao
 import anystream.di.ServerScope
+import anystream.jobs.DownloadConversions
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.models.SessionId
+import anystream.models.SubtitleTrack
 import anystream.models.api.DownloadChecksRequest
 import anystream.models.api.DownloadInfo
 import anystream.models.api.DownloadInfoRequest
 import anystream.models.api.DownloadTracksRequest
+import anystream.models.api.KEPT_EPISODES
 import anystream.models.api.MAX_DOWNLOAD_ITEMS
 import anystream.service.stream.DownloadProvider
 import anystream.service.stream.DownloadableFile
+import anystream.service.stream.OriginalFile
 import anystream.util.DEVICE_ONLY
 import anystream.util.SqlSessionStorage
 import dev.zacsweers.metro.ContributesIntoSet
@@ -43,6 +51,7 @@ import io.ktor.http.HttpStatusCode.Companion.Accepted
 import io.ktor.http.HttpStatusCode.Companion.Conflict
 import io.ktor.http.HttpStatusCode.Companion.NoContent
 import io.ktor.http.HttpStatusCode.Companion.NotFound
+import io.ktor.http.HttpStatusCode.Companion.TooManyRequests
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.encodeURLPathPart
@@ -53,6 +62,7 @@ import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.RoutingContext
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
@@ -69,8 +79,11 @@ import kotlin.time.Duration.Companion.seconds
 
 private val ACCESS_CHECK_INTERVAL = 10.seconds
 
+private const val CONVERTED_VERSION = "converted-"
+private const val MAX_ORDER_ID_LENGTH = 100
+
 /**
- * Original files for devices that play them without a connection. A download can take days, so every request is
+ * Files for devices that play them without a connection. A download can take days, so every request is
  * authorized by the session of the user instead of a token.
  */
 @SingleIn(ServerScope::class)
@@ -81,6 +94,9 @@ private val ACCESS_CHECK_INTERVAL = 10.seconds
 @Inject
 class DownloadRoutes(
     private val downloads: DownloadProvider,
+    private val conversions: DownloadConversions,
+    private val nextDownloads: NextDownloadQueries,
+    private val accessDao: UserAccessDao,
     private val sessionStorage: SqlSessionStorage,
 ) : RoutingController {
     override fun init(parent: Route) {
@@ -89,11 +105,16 @@ class DownloadRoutes(
             authenticate(DEVICE_ONLY) {
                 withAnyPermission(Permission.ViewCollection) {
                     post("/check") { checkDownloads() }
+                    get("/shows/{showId}") { getNextDownloads() }
                     route("/{mediaLinkId}") {
                         post { getInfo() }
                         get("/file") { getFile() }
                         put("/tracks") { rememberTracks() }
                         get("/subtitles/{trackId}") { getSubtitles() }
+                        route("/orders/{orderId}") {
+                            get { getOrder() }
+                            delete { deleteOrder() }
+                        }
                     }
                 }
             }
@@ -115,11 +136,40 @@ class DownloadRoutes(
         val request = runCatching { call.receive<DownloadInfoRequest>() }.getOrNull()
             ?: return call.respond(UnprocessableEntity)
         if (request.userId != session.userId) return call.respond(Conflict)
-        val download = downloads.describe(mediaLinkId(), session.userId, session.permissions, request.capabilities)
-            ?: return call.respond(NotFound)
-        // Nothing converts it later.
-        if (!download.isPlayable) return call.respond(UnprocessableEntity)
-        call.respond(download.toInfo(mediaLinkId()))
+        val download =
+            downloads.describe(mediaLinkId(), session.userId, session.permissions, request.capabilities, request.quality)
+                ?: return call.respond(NotFound)
+        val conversion = download.conversion
+        val orderId = request.order?.takeIf { it.length <= MAX_ORDER_ID_LENGTH }
+        if (conversion == null || orderId == null) {
+            if (!download.isPlayable) return call.respond(UnprocessableEntity)
+            return call.respond(download.toInfo(mediaLinkId()))
+        }
+        val order = conversions.order(session.userId, orderId, mediaLinkId(), download.file.version, conversion.quality)
+            ?: return call.respond(TooManyRequests)
+        call.respond(download.toConvertedInfo(mediaLinkId(), order, conversion.estimatedSize))
+    }
+
+    /** All that differs from the original is what was converted, the times and the order of the tracks are the same. */
+    private fun DownloadableFile.toConvertedInfo(
+        mediaLinkId: MediaLinkId,
+        order: DownloadConversionOrder,
+        estimatedSize: Long,
+    ): DownloadInfo {
+        val original = toInfo(mediaLinkId)
+        val version = "$CONVERTED_VERSION${order.id}"
+        return original.copy(
+            version = version,
+            size = order.sizeBytes ?: estimatedSize,
+            source = original.source.copy(
+                url = "/api/downloads/$mediaLinkId/file?version=$version",
+                mimeType = ContentType.Video.MP4.toString(),
+                audioTracks = original.source.audioTracks.map { it.copy(codec = "aac") },
+                subtitleTracks = original.source.subtitleTracks.filterNot(SubtitleTrack::isImage),
+            ),
+            convertedFrom = original.version,
+            conversion = conversions.describe(order),
+        )
     }
 
     private fun DownloadableFile.toInfo(mediaLinkId: MediaLinkId): DownloadInfo {
@@ -149,10 +199,8 @@ class DownloadRoutes(
     private suspend fun RoutingContext.getFile() {
         val session = checkNotNull(call.principal<UserSession>())
         val sessionId = SessionId(checkNotNull(call.sessionId<UserSession>()))
-        val file = downloads.findFile(mediaLinkId(), session.userId, session.permissions)
-            ?: return call.respond(NotFound)
-        // Parts of different files must not be mixed.
-        if (call.parameters["version"].let { it != null && it != file.version }) return call.respond(Conflict)
+        val version = call.parameters["version"]
+        val file = findFile(session, version) ?: return
         call.response.header(HttpHeaders.CacheControl, "private, no-store")
         coroutineScope {
             val watch = launch {
@@ -164,6 +212,48 @@ class DownloadRoutes(
             call.respond(OriginalFileContent(file, ContentType.Application.OctetStream, coroutineContext.job))
             watch.cancelAndJoin()
         }
+    }
+
+    /** Null when the call was answered instead. */
+    private suspend fun RoutingContext.findFile(
+        session: UserSession,
+        version: String?,
+    ): OriginalFile? {
+        val conversionId = version?.takeIf { it.startsWith(CONVERTED_VERSION) }?.removePrefix(CONVERTED_VERSION)?.toIntOrNull()
+        val original = downloads.findFile(mediaLinkId(), session.userId, session.permissions)
+        val file = if (conversionId == null) original else conversions.findFile(conversionId, session.userId, mediaLinkId())
+        return when {
+            original == null -> null.also { call.respond(NotFound) }
+
+            // Parts of different files must not be mixed.
+            file == null || (conversionId == null && version != null && version != file.version) -> null.also { call.respond(Conflict) }
+
+            else -> file
+        }
+    }
+
+    private suspend fun RoutingContext.getOrder() {
+        val session = checkNotNull(call.principal<UserSession>())
+        val order = conversions.find(session.userId, orderId())?.takeIf { it.mediaLinkId == mediaLinkId() }
+            ?: return call.respond(NotFound)
+        call.respond(conversions.describe(order))
+    }
+
+    private suspend fun RoutingContext.deleteOrder() {
+        val session = checkNotNull(call.principal<UserSession>())
+        call.respond(if (conversions.delete(session.userId, orderId())) NoContent else NotFound)
+    }
+
+    private suspend fun RoutingContext.getNextDownloads() {
+        val session = checkNotNull(call.principal<UserSession>())
+        // The device removes files by the answer.
+        if (call.parameters["user"] != session.userId.value) return call.respond(Conflict)
+        val count = call.parameters["count"]?.toIntOrNull()?.takeIf { it in 1..KEPT_EPISODES.last() }
+            ?: return call.respond(UnprocessableEntity)
+        val access = accessDao.findAccess(session.userId, session.permissions)
+        val next = nextDownloads.find(MetadataId(call.parameters["showId"]!!), session.userId, access, count)
+            ?: return call.respond(NotFound)
+        call.respond(next)
     }
 
     private suspend fun RoutingContext.rememberTracks() {
@@ -184,6 +274,8 @@ class DownloadRoutes(
             null -> call.respond(NotFound)
         }
     }
+
+    private fun RoutingContext.orderId() = call.parameters["orderId"]!!
 
     private fun RoutingContext.mediaLinkId() = MediaLinkId(call.parameters["mediaLinkId"]!!)
 }

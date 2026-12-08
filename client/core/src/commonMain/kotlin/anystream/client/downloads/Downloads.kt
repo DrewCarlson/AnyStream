@@ -24,6 +24,7 @@ import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
 import anystream.client.json
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
 import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
@@ -31,7 +32,10 @@ import anystream.models.SubtitleCues
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.UserId
+import anystream.models.VideoQuality
 import anystream.models.api.DownloadCheck
+import anystream.models.api.DownloadConversion
+import anystream.models.api.DownloadInfo
 import anystream.models.api.MAX_DOWNLOAD_ITEMS
 import anystream.models.api.PlaybackProgress
 import io.ktor.http.HttpStatusCode
@@ -53,17 +57,20 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
@@ -72,6 +79,7 @@ import kotlin.time.TimeSource
 
 private const val RECORD_FILE = "record.json"
 private const val PROGRESS_FILE = "progress.json"
+private const val SETTINGS_FILE = "settings.json"
 
 /** For other apps and the system. */
 private const val RESERVED_BYTES = 500L * 1024 * 1024
@@ -87,10 +95,14 @@ private val SEND_RETRY_INTERVAL = 30.seconds
 /** The position of another device is worth a moment, but not a long wait without a connection. */
 private val REFRESH_TIMEOUT = 2.seconds
 
+/** How often to ask for a file that the server converts, only while the app runs. */
+private val ORDER_INTERVAL = 5.seconds
+private val ORDER_RETRY_INTERVAL = 30.seconds
+
 private val SAFE_NAME = "[A-Za-z0-9_-]+".toRegex()
 
 /**
- * The original files that the current user keeps on this device. Everything is stored by the id of the user, and nobody
+ * The files that the current user keeps on this device. Everything is stored by the id of the user, and nobody
  * else sees or plays it. Only exists on platforms that can download.
  */
 class Downloads(
@@ -106,9 +118,13 @@ class Downloads(
         val userId: UserId,
         val records: Map<MediaLinkId, DownloadRecord>,
         val progress: OfflineProgress,
+        val settings: DownloadSettings,
     ) {
         val hasUnsent: Boolean get() = progress.unsent.isNotEmpty() || records.values.any(DownloadRecord::hasUnsentTracks)
     }
+
+    /** What has to be done next for a file that the server converts. */
+    private enum class OrderStep { ASK, START, ORDER_AGAIN, RELEASE }
 
     /** Of the current user, null until it was read. */
     private val content = MutableStateFlow<Content?>(null)
@@ -121,14 +137,17 @@ class Downloads(
 
     private val origin = Origin()
 
-    /** The newest is first. Null until it is known, and when nobody is signed in. */
+    /** They are not removed meanwhile, except by the user. */
+    private val playing = MutableStateFlow<Set<MediaLinkId>>(emptySet())
+
+    /** See [inListOrder]. Null until it is known, and when nobody is signed in. */
     val items: StateFlow<List<DownloadItem>?> =
         combine(content, transfers.states) { content, states ->
             if (content == null || states == null) {
                 null
             } else {
                 content.records.values
-                    .sortedByDescending(DownloadRecord::createdAt)
+                    .inListOrder()
                     .map { it.toItem(content, states) }
             }
         }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, null)
@@ -140,7 +159,24 @@ class Downloads(
 
     val allowsMobileData: Flow<Boolean> get() = transfers.allowsMobileData
 
+    /** What the user wants at most, null for the original. */
+    val quality: Flow<VideoQuality?> get() = content.map { it?.settings?.quality }.distinctUntilChanged()
+
+    /** Shows whose next episodes are always on this device. */
+    val keptShows: Flow<List<KeptShow>> get() = content.map { it?.settings?.shows.orEmpty() }.distinctUntilChanged()
+
     init {
+        scope.launch {
+            combine(content, transfers.states) { content, states -> content?.userId to content?.findOrders(states).orEmpty() }
+                .distinctUntilChanged()
+                .collectLatest { (userId, orders) ->
+                    if (userId == null || orders.isEmpty()) return@collectLatest
+                    while (true) {
+                        val isDone = runTask { followOrders(userId) }
+                        delay(if (isDone) ORDER_INTERVAL else ORDER_RETRY_INTERVAL)
+                    }
+                }
+        }
         scope.launch {
             client.user.user.map { it?.id }.distinctUntilChanged().collect { userId ->
                 load(userId)
@@ -158,8 +194,51 @@ class Downloads(
         mediaLinkId: MediaLinkId,
         title: DownloadTitle,
     ) = runTask {
+        val content = awaitContent() ?: throw DownloadException("Sign in to download.")
+        startDownload(content.userId, mediaLinkId, title, content.settings.quality)
+    }
+
+    /** For downloads that are started later. */
+    suspend fun setQuality(quality: VideoQuality?) {
+        val userId = awaitContent()?.userId ?: return
+        change(userId) { it.copy(settings = it.settings.copy(quality = quality)) }
+    }
+
+    /**
+     * Always have the next [count] files of a show that weren't watched, and remove those that were.
+     *
+     * @param count 0 to stop, what is on the device stays then.
+     * @throws DownloadException with a message for the user when they can't be downloaded now. They are tried again later.
+     */
+    suspend fun keepEpisodes(
+        showId: MetadataId,
+        name: String,
+        count: Int,
+    ) = runTask {
         val userId = awaitContent()?.userId ?: throw DownloadException("Sign in to download.")
-        startDownload(userId, mediaLinkId, title)
+        val show = KeptShow(showId, name, count).takeIf { count > 0 }
+        change(userId) { content ->
+            val freed = if (show == null) content.records.values.filter { it.keptFor == showId } else emptyList()
+            val records = freed.map { it.copy(keptFor = null) }
+            records.forEach { writeRecord(userId, it) }
+            content.copy(
+                records = content.records + records.associateBy(DownloadRecord::mediaLinkId),
+                settings = content.settings.copy(shows = content.settings.shows.filterNot { it.id == showId } + listOfNotNull(show)),
+            )
+        }
+        transfers.setKeepsEpisodes(
+            contentOf(userId)
+                ?.settings
+                ?.shows
+                .orEmpty()
+                .isNotEmpty(),
+        )
+        if (show == null) return@runTask
+        try {
+            keepEpisodes(userId, show)
+        } catch (_: AnyStreamClientException) {
+            throw DownloadException("The episodes are downloaded once the server can be reached.")
+        }
     }
 
     /** Continue after a failure, or replace the file by the one that the server has now. */
@@ -167,13 +246,17 @@ class Downloads(
         runTask {
             val content = awaitContent() ?: return@runTask
             val record = content.records[mediaLinkId] ?: return@runTask
-            startDownload(content.userId, mediaLinkId, record.title)
+            startDownload(content.userId, mediaLinkId, record.title, record.quality, record.keptFor)
         }
 
     /** What was played is still sent to the server. */
     suspend fun remove(mediaLinkId: MediaLinkId) =
         runTask {
-            awaitContent()?.let { removeDownload(it.userId, mediaLinkId) }
+            val content = awaitContent() ?: return@runTask
+            content.records[mediaLinkId]?.keptFor?.let { showId ->
+                change(content.userId) { it.copy(settings = it.settings.withoutFile(showId, mediaLinkId)) }
+            }
+            removeDownload(content.userId, mediaLinkId)
         }
 
     /**
@@ -186,14 +269,16 @@ class Downloads(
             ?.id
             ?.takeIf { SAFE_NAME.matches(it.value) } ?: return
         if (awaitContent()?.hasUnsent == true) withTimeoutOrNull(SEND_TIMEOUT) { trySending(userId) { sendPlayed(userId) } }
+        withTimeoutOrNull(REFRESH_TIMEOUT) { contentOf(userId)?.records?.values?.forEach { release(it) } }
         withContext(NonCancellable + background) {
             contentLock.withLock {
                 val current = contentOf(userId)
                 val unsent = (current?.progress ?: readProgress(userId)).onlyUnsent()
                 files.delete(userId.value)
                 if (unsent.entries.isNotEmpty()) writeProgress(userId, unsent)
-                if (current != null) content.value = Content(userId, emptyMap(), unsent)
+                if (current != null) content.value = Content(userId, emptyMap(), unsent, DownloadSettings())
             }
+            transfers.setKeepsEpisodes(false)
             val states = withTimeoutOrNull(REFRESH_TIMEOUT) { transfers.states.filterNotNull().first() }
             states?.keys?.filter { it.userId == userId }?.forEach(transfers::remove)
         }
@@ -260,18 +345,20 @@ class Downloads(
         val closeRequested = CompletableDeferred<Unit>()
         // Outlives the scope so that the last position is stored.
         val job = this.scope.launch {
+            playing.update { it + mediaLinkId }
             launch {
                 closeRequested.await()
                 initialState.cancel()
                 source.cancel()
             }
             try {
-                withTimeoutOrNull(REFRESH_TIMEOUT) { sync() }
+                withTimeoutOrNull(REFRESH_TIMEOUT) { trySending(content.userId) { checkFiles(content.userId) } }
                 if (choice != null) saveTracks(content.userId, mediaLinkId, choice)
                 val position = contentOf(content.userId)?.progress?.positionOf(mediaLinkId) ?: ZERO
                 initialState.complete(record.toPlaybackState(content.userId, position))
                 source.complete(createSource(key, record, choice))
                 record(content.userId, record, position, latestPosition, closeRequested)
+                playing.update { it - mediaLinkId }
                 syncOrRequest()
             } catch (e: CancellationException) {
                 throw e
@@ -280,6 +367,8 @@ class Downloads(
                 failure.value = error
                 initialState.completeExceptionally(error)
                 source.completeExceptionally(error)
+            } finally {
+                playing.update { it - mediaLinkId }
             }
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -398,23 +487,27 @@ class Downloads(
         userId: UserId,
         mediaLinkId: MediaLinkId,
         title: DownloadTitle,
+        quality: VideoQuality?,
+        keptFor: MetadataId? = null,
     ) {
         require(SAFE_NAME.matches(userId.value) && SAFE_NAME.matches(mediaLinkId.value)) { "Not a file name: $mediaLinkId" }
+        val existing = contentOf(userId)?.records?.get(mediaLinkId)
+        val order = existing?.order ?: Random.nextBytes(16).toHexString()
         val info = try {
-            client.downloads.getInfo(userId, mediaLinkId, transfers.capabilities())
+            client.downloads.getInfo(userId, mediaLinkId, transfers.capabilities(), quality, order)
         } catch (e: AnyStreamClientException) {
             throw DownloadException(
                 when (e.response?.status) {
                     null -> "Check your connection and try again."
-                    HttpStatusCode.UnprocessableEntity -> "This device can't play the original file."
+                    HttpStatusCode.UnprocessableEntity -> "This device can't play the file, and the server can't convert it for you."
                     HttpStatusCode.NotFound -> "The server doesn't have the file."
+                    HttpStatusCode.TooManyRequests -> "The server already converts many files for you. Try again later."
                     else -> "The server refused the download."
                 },
             )
         }
         val states = transfers.states.filterNotNull().first()
         val key = DownloadKey(userId, mediaLinkId, info.version)
-        val existing = contentOf(userId)?.records?.get(mediaLinkId)
         // Others that continue on their own were promised space, too. The old version is only gone once the new one can start.
         val missing = contentOf(userId)
             ?.records
@@ -422,17 +515,17 @@ class Downloads(
             .orEmpty()
             .filter { it.mediaLinkId != mediaLinkId }
             .sumOf { record ->
-                val state = states[record.keyOf(userId)]?.takeIf { it.status.continues && !record.isOutdated }
-                if (state == null) 0 else record.info.size - state.receivedBytes
+                val state = record.stateOf(userId, states)
+                if (state.status.continues) record.info.size - state.receivedBytes else 0
             }
         val replaced = existing?.keyOf(userId)?.takeIf { it != key }
         val available = transfers.freeSpace() + (replaced?.let { states[it]?.receivedBytes } ?: 0)
         if (available - missing - RESERVED_BYTES < info.size - (states[key]?.receivedBytes ?: 0)) {
             throw DownloadException("There is not enough free space on this device.")
         }
-        if (existing != null && replaced != null) removeDownload(userId, mediaLinkId)
+        if (existing != null && replaced != null) deleteFiles(userId, existing)
         // Tracks mean the same only in the same file.
-        val same = existing?.takeIf { it.info.version == info.version }
+        val same = existing?.takeIf { it.info.originalVersion == info.originalVersion }
         val record = DownloadRecord(
             mediaLinkId = mediaLinkId,
             title = title,
@@ -440,13 +533,17 @@ class Downloads(
             createdAt = existing?.createdAt ?: clock.now(),
             tracks = same?.tracks ?: TrackChoice(),
             hasUnsentTracks = same?.hasUnsentTracks == true,
+            quality = quality,
+            order = order.takeIf { info.conversion != null },
+            keptFor = keptFor,
         )
         val isStored = change(userId, { writeRecord(userId, record) }) {
             it.copy(records = it.records + (mediaLinkId to record))
         }
         // Another user has signed in.
         if (!isStored) return
-        if (states[key]?.status != DownloadStatus.Complete) transfers.start(key)
+        val isReady = info.conversion?.run { state == DownloadConversion.State.READY } ?: true
+        if (isReady && states[key]?.status != DownloadStatus.Complete) transfers.start(key)
         loadSubtitlesLater(userId, record)
     }
 
@@ -455,9 +552,142 @@ class Downloads(
         mediaLinkId: MediaLinkId,
     ) {
         val record = contentOf(userId)?.records?.get(mediaLinkId) ?: return
-        change(userId, { files.delete("$userId/$mediaLinkId") }) { it.copy(records = it.records - mediaLinkId) }
+        deleteFiles(userId, record)
+        scope.launch { release(record) }
+    }
+
+    private suspend fun deleteFiles(
+        userId: UserId,
+        record: DownloadRecord,
+    ) {
+        change(userId, { files.delete(pathOf(userId, record.mediaLinkId)) }) { it.copy(records = it.records - record.mediaLinkId) }
         transfers.remove(record.keyOf(userId))
     }
+
+    /** The server deletes what nobody asks for after some days, too. */
+    private suspend fun release(record: DownloadRecord): Boolean {
+        val order = record.order ?: return true
+        return attempt("release a converted file") { client.downloads.deleteOrder(record.mediaLinkId, order) }
+    }
+
+    private suspend fun attempt(
+        name: String,
+        block: suspend () -> Unit,
+    ): Boolean =
+        try {
+            block()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            println("[downloads] failed to $name: $e")
+            false
+        }
+
+    private fun Content.findOrders(states: Map<DownloadKey, TransferState>?): Map<MediaLinkId, OrderStep> {
+        if (states == null) return emptyMap()
+        return records.values
+            .mapNotNull { record -> record.findStep(states[record.keyOf(userId)]?.status)?.let { record.mediaLinkId to it } }
+            .toMap()
+    }
+
+    private fun DownloadRecord.findStep(transfer: DownloadStatus?): OrderStep? {
+        val conversion = info.conversion ?: return null
+        return when {
+            transfer == DownloadStatus.Complete -> OrderStep.RELEASE
+
+            isOutdated || conversion.state == DownloadConversion.State.FAILED -> null
+
+            // The server deletes files that weren't downloaded for days, and never replaces them.
+            transfer == DownloadStatus.Failed(DownloadStatus.Failed.Reason.REPLACED) -> OrderStep.ORDER_AGAIN
+
+            conversion.state != DownloadConversion.State.READY -> OrderStep.ASK
+
+            transfer == null -> OrderStep.START
+
+            else -> null
+        }
+    }
+
+    /** Download what the server has converted. @return false when something has to be tried again. */
+    private suspend fun followOrders(userId: UserId): Boolean {
+        val content = contentOf(userId) ?: return true
+        return content
+            .findOrders(transfers.states.value)
+            .map { (id, step) ->
+                attempt("follow a conversion") { proceed(userId, content.records.getValue(id), step) }
+            }.all { it }
+    }
+
+    private suspend fun proceed(
+        userId: UserId,
+        record: DownloadRecord,
+        step: OrderStep,
+    ) {
+        when (step) {
+            OrderStep.ASK -> {
+                val conversion = client.downloads.getOrder(record.mediaLinkId, checkNotNull(record.order))
+                    ?: return proceed(userId, record, OrderStep.ORDER_AGAIN)
+                updateRecord(userId, record.mediaLinkId) { it.copy(info = it.info.with(conversion)) }
+                if (conversion.state == DownloadConversion.State.READY) proceed(userId, record, OrderStep.START)
+            }
+
+            OrderStep.START -> {
+                if (contentOf(userId)
+                        ?.records
+                        ?.get(record.mediaLinkId)
+                        ?.info
+                        ?.version == record.info.version
+                ) {
+                    transfers.start(record.keyOf(userId))
+                }
+            }
+
+            OrderStep.ORDER_AGAIN -> {
+                startDownload(userId, record.mediaLinkId, record.title, record.quality, record.keptFor)
+            }
+
+            OrderStep.RELEASE -> {
+                client.downloads.deleteOrder(record.mediaLinkId, checkNotNull(record.order))
+                updateRecord(userId, record.mediaLinkId) { it.copy(info = it.info.copy(conversion = null), order = null) }
+            }
+        }
+    }
+
+    private fun DownloadInfo.with(conversion: DownloadConversion) = copy(size = conversion.size ?: size, conversion = conversion)
+
+    private suspend fun keepEpisodes(
+        userId: UserId,
+        show: KeptShow,
+    ) {
+        // Nothing is deleted because of a show that can't be found at the moment.
+        val next = client.downloads.getNext(userId, show.id, show.count) ?: return
+        val nextIds = next.files.map { it.mediaLinkId }.toSet()
+        // While a disk of the server is disconnected, there are fewer files.
+        val isFull = nextIds.size == show.count
+        val content = contentOf(userId) ?: return
+        content.records.values
+            .filter { it.keptFor == show.id && it.mediaLinkId !in playing.value }
+            .filter { record ->
+                val isStarted = content.progress.positionOf(record.mediaLinkId) != null
+                record.mediaLinkId in next.watched || (isFull && !isStarted && record.mediaLinkId !in nextIds)
+            }.forEach { removeDownload(userId, it.mediaLinkId) }
+        var failure: DownloadException? = null
+        next.files.filter { it.mediaLinkId !in content.records && it.mediaLinkId !in show.removed }.forEach { file ->
+            try {
+                startDownload(userId, file.mediaLinkId, next.titleOf(file), content.settings.quality, keptFor = show.id)
+            } catch (e: DownloadException) {
+                // The others may still work.
+                if (failure == null) failure = e
+            }
+        }
+        failure?.let { throw it }
+    }
+
+    private fun DownloadSettings.withoutFile(
+        showId: MetadataId,
+        mediaLinkId: MediaLinkId,
+    ) = copy(shows = shows.map { if (it.id == showId) it.copy(removed = it.removed + mediaLinkId) else it })
 
     /** Positions first, then the tracks. */
     private suspend fun sendPlayed(userId: UserId) {
@@ -484,12 +714,23 @@ class Downloads(
             .orEmpty()
             .filter { it.hasUnsentTracks }
         changedTracks.forEach { record ->
-            client.downloads.rememberTracks(userId, record.mediaLinkId, record.info.version, record.tracks)
+            client.downloads.rememberTracks(userId, record.mediaLinkId, record.info.originalVersion, record.tracks)
             updateRecord(userId, record.mediaLinkId) { if (it.tracks == record.tracks) it.copy(hasUnsentTracks = false) else it }
         }
     }
 
     private suspend fun syncNow(userId: UserId) {
+        checkFiles(userId)
+        // A download that is only started in part would never continue.
+        withContext(NonCancellable) {
+            contentOf(userId)?.settings?.shows.orEmpty().forEach { show ->
+                attempt("keep the episodes of a show") { keepEpisodes(userId, show) }
+            }
+            followOrders(userId)
+        }
+    }
+
+    private suspend fun checkFiles(userId: UserId) {
         sendPlayed(userId)
         val records = contentOf(userId)?.records.orEmpty()
         val checks = records.keys.chunked(MAX_DOWNLOAD_ITEMS).flatMap { client.downloads.check(userId, it) }.filter {
@@ -514,7 +755,7 @@ class Downloads(
         check: DownloadCheck,
     ) {
         if (!check.isAllowed) return removeDownload(userId, record.mediaLinkId)
-        val isOutdated = check.version != null && check.version != record.info.version
+        val isOutdated = check.version != null && check.version != record.info.originalVersion
         if (isOutdated != record.isOutdated) updateRecord(userId, record.mediaLinkId) { it.copy(isOutdated = isOutdated) }
         if (isOutdated || check.version == null) return
         val status = transfers.states.value
@@ -633,9 +874,12 @@ class Downloads(
                         .mapNotNull { files.readJson<DownloadRecord>("$userId/$it/$RECORD_FILE") }
                         .associateBy { it.mediaLinkId },
                     progress = readProgress(userId),
-                )
+                    settings = files.readJson<DownloadSettings>(settingsPathOf(userId)) ?: DownloadSettings(),
+                ).also { transfers.setKeepsEpisodes(it.settings.shows.isNotEmpty()) }
             }
         }
+
+    private fun settingsPathOf(userId: UserId) = "$userId/$SETTINGS_FILE"
 
     private fun readProgress(userId: UserId) = files.readJson<OfflineProgress>("$userId/$PROGRESS_FILE") ?: OfflineProgress()
 
@@ -690,6 +934,7 @@ class Downloads(
                 writeFiles()
                 val changed = update(current)
                 if (changed.progress != current.progress) writeProgress(userId, changed.progress)
+                if (changed.settings != current.settings) files.write(settingsPathOf(userId), json.encodeToString(changed.settings))
                 content.value = changed
                 true
             }
@@ -699,14 +944,50 @@ class Downloads(
         content: Content,
         states: Map<DownloadKey, TransferState>,
     ): DownloadItem {
-        // The app can have ended before the transfer was started.
-        val state = states[keyOf(content.userId)] ?: TransferState(DownloadStatus.Failed(DownloadStatus.Failed.Reason.OTHER))
-        val status = if (isOutdated && state.status != DownloadStatus.Complete) {
-            DownloadStatus.Failed(DownloadStatus.Failed.Reason.REPLACED)
-        } else {
-            state.status
+        val state = stateOf(content.userId, states)
+        return DownloadItem(this, state.status, state.progress, content.progress.positionOf(mediaLinkId))
+    }
+
+    private fun DownloadRecord.stateOf(
+        userId: UserId,
+        states: Map<DownloadKey, TransferState>,
+    ): TransferState {
+        val transfer = states[keyOf(userId)]
+        val conversion = info.conversion
+        return when {
+            isOutdated && transfer?.status != DownloadStatus.Complete -> {
+                TransferState(DownloadStatus.Failed(DownloadStatus.Failed.Reason.REPLACED), transfer?.progress ?: 0f)
+            }
+
+            transfer != null -> {
+                transfer
+            }
+
+            // The app can have ended before the transfer was started.
+            conversion == null -> {
+                TransferState(DownloadStatus.Failed(DownloadStatus.Failed.Reason.OTHER))
+            }
+
+            else -> {
+                when (conversion.state) {
+                    DownloadConversion.State.QUEUED -> {
+                        TransferState(DownloadStatus.Preparing(isRunning = false))
+                    }
+
+                    DownloadConversion.State.RUNNING -> {
+                        TransferState(DownloadStatus.Preparing(isRunning = conversion.problem == null), conversion.progress)
+                    }
+
+                    DownloadConversion.State.READY -> {
+                        TransferState(DownloadStatus.Waiting(DownloadStatus.Waiting.Reason.QUEUE))
+                    }
+
+                    DownloadConversion.State.FAILED -> {
+                        TransferState(DownloadStatus.Failed(DownloadStatus.Failed.Reason.CONVERSION))
+                    }
+                }
+            }
         }
-        return DownloadItem(this, status, state.progress, content.progress.positionOf(mediaLinkId))
     }
 
     private fun DownloadRecord.toPlaybackState(

@@ -18,6 +18,10 @@
 package anystream.ui
 
 import anystream.client.AnyStreamClient
+import anystream.client.downloads.Downloads
+import anystream.ui.downloads.StoredDownloadFiles
+import anystream.ui.downloads.UrlSessionTransfers
+import anystream.ui.downloads.downloadDirectory
 import anystream.ui.music.MusicPlayer
 import anystream.ui.video.AvPlayerHandle
 import anystream.ui.video.PlayerHandle
@@ -31,13 +35,28 @@ import dev.zacsweers.metro.SingleIn
 @BindingContainer
 object UiBindings {
     @Provides
-    fun providePlayerHandle(client: AnyStreamClient): PlayerHandle {
+    fun providePlayerHandle(
+        client: AnyStreamClient,
+        downloads: Downloads?,
+    ): PlayerHandle {
         return AvPlayerHandle(
             client = client,
+            downloads = downloads,
         )
     }
 
     @SingleIn(AppScope::class)
     @Provides
     fun provideMusicPlayer(client: AnyStreamClient): MusicPlayer = MusicPlayer(client) { AvPlayerHandle(client, isMusic = true) }
+
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideTransfers(client: AnyStreamClient): UrlSessionTransfers = UrlSessionTransfers(client, "$downloadDirectory/media")
+
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideDownloads(
+        client: AnyStreamClient,
+        transfers: UrlSessionTransfers,
+    ): Downloads? = Downloads(client, StoredDownloadFiles("$downloadDirectory/users"), transfers)
 }

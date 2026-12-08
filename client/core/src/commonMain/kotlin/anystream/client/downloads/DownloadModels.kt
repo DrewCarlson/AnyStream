@@ -23,15 +23,19 @@ import anystream.models.PlaybackSource
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.UserId
+import anystream.models.VideoQuality
+import anystream.models.api.DownloadConversion
 import anystream.models.api.DownloadInfo
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
+import anystream.models.api.NextDownloads
 import anystream.models.findSimilarAudio
 import anystream.models.findSimilarSubtitle
 import kotlinx.serialization.Serializable
 import kotlin.time.Duration
 import kotlin.time.Instant
+import anystream.models.Episode as EpisodeModel
 
 /** What the user sees of a movie or an episode while the server can't be asked. */
 @Serializable
@@ -57,6 +61,15 @@ data class DownloadTitle(
     }
 }
 
+/** The title that was downloaded last is first, with all its episodes in their order. */
+internal fun Collection<DownloadRecord>.inListOrder(): List<DownloadRecord> =
+    groupBy { it.title.rootId }
+        .values
+        .sortedByDescending { records -> records.maxOf(DownloadRecord::createdAt) }
+        .flatMap { records ->
+            records.sortedWith(compareBy({ it.title.episode?.season }, { it.title.episode?.number }, DownloadRecord::createdAt))
+        }
+
 /** Null for titles that have no file of their own. */
 fun MediaLookupResponse.toDownloadTitle(): DownloadTitle? =
     when (this) {
@@ -65,24 +78,52 @@ fun MediaLookupResponse.toDownloadTitle(): DownloadTitle? =
         }
 
         is EpisodeResponse -> {
-            val episodes = fileEpisodes.filter { it.seasonNumber == episode.seasonNumber }.ifEmpty { listOf(episode) }
-            DownloadTitle(
-                mediaId = episode.id,
-                name = show.name,
-                episode = DownloadTitle.Episode(
-                    showId = show.id,
-                    season = episode.seasonNumber,
-                    number = episodes.first().number,
-                    last = episodes.last().number,
-                    name = episodes.joinToString(" / ") { it.name },
-                ),
-            )
+            episode.toDownloadTitle(show.name, fileEpisodes)
         }
 
         else -> {
             null
         }
     }
+
+internal fun NextDownloads.titleOf(file: NextDownloads.File) = file.episodes.first().toDownloadTitle(show.name, file.episodes)
+
+private fun EpisodeModel.toDownloadTitle(
+    showName: String,
+    fileEpisodes: List<EpisodeModel>,
+): DownloadTitle {
+    val episodes = fileEpisodes.filter { it.seasonNumber == seasonNumber }.ifEmpty { listOf(this) }
+    return DownloadTitle(
+        mediaId = id,
+        name = showName,
+        episode = DownloadTitle.Episode(
+            showId = showId,
+            season = seasonNumber,
+            number = episodes.first().number,
+            last = episodes.last().number,
+            name = episodes.joinToString(" / ") { it.name },
+        ),
+    )
+}
+
+/** A show whose next episodes are always on this device. */
+@Serializable
+data class KeptShow(
+    val id: MetadataId,
+    val name: String,
+    /** How many files that weren't watched. */
+    val count: Int,
+    /** The user doesn't want these on the device. */
+    val removed: Set<MediaLinkId> = emptySet(),
+)
+
+/** What a user chose for all downloads on this device. */
+@Serializable
+internal data class DownloadSettings(
+    /** Null for the original. */
+    val quality: VideoQuality? = null,
+    val shows: List<KeptShow> = emptyList(),
+)
 
 /** Stored next to the files of a download. */
 @Serializable
@@ -97,6 +138,12 @@ data class DownloadRecord(
     val hasUnsentTracks: Boolean = false,
     /** The server has another file now. */
     val isOutdated: Boolean = false,
+    /** The most that the user wanted. */
+    val quality: VideoQuality? = null,
+    /** Of a file that the server converts and keeps for this download, see [DownloadInfo.conversion]. */
+    val order: String? = null,
+    /** The show that it was downloaded for, see [KeptShow]. Null when the user wanted this file. */
+    val keptFor: MetadataId? = null,
 )
 
 internal fun TrackChoice.with(newer: TrackChoice) = TrackChoice(newer.audioTrack ?: audioTrack, newer.subtitleTrack ?: subtitleTrack)
@@ -134,7 +181,12 @@ data class DownloadKey(
 
 sealed interface DownloadStatus {
     /** Whether it will still receive the rest without the user. */
-    val continues: Boolean get() = this is Waiting || this == Running || this == Failed(Failed.Reason.OTHER)
+    val continues: Boolean get() = this is Waiting || this is Preparing || this == Running || this == Failed(Failed.Reason.OTHER)
+
+    /** The server converts the file, or has others to convert before. */
+    data class Preparing(
+        val isRunning: Boolean,
+    ) : DownloadStatus
 
     /** It continues on its own. */
     data class Waiting(
@@ -158,6 +210,9 @@ sealed interface DownloadStatus {
             MISSING,
 
             SPACE,
+
+            /** The server can't convert it, [DownloadConversion.problem] says why. */
+            CONVERSION,
 
             /** Something else, trying it again can help. */
             OTHER,

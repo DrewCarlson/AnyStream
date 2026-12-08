@@ -18,14 +18,21 @@
 package anystream.routes
 
 import anystream.configureEngine
+import anystream.data.NextDownloadQueries
 import anystream.data.UserLogin
 import anystream.data.UserSession
+import anystream.db.DownloadConversionOrder
+import anystream.db.MediaLinkDao
+import anystream.db.MetadataDao
 import anystream.db.SessionsDao
 import anystream.db.TestLibrary
 import anystream.db.TitleTracks
+import anystream.db.UserAccessDao
 import anystream.db.UserDao
+import anystream.db.WatchedMediaDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.jobs.DownloadConversions
 import anystream.json
 import anystream.models.AudioFormat
 import anystream.models.AudioTrack
@@ -43,20 +50,26 @@ import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.TrackPreferences
 import anystream.models.UserId
+import anystream.models.UserStreamLimits
+import anystream.models.VideoQuality
 import anystream.models.api.DownloadCheck
 import anystream.models.api.DownloadChecksRequest
+import anystream.models.api.DownloadConversion
 import anystream.models.api.DownloadInfo
 import anystream.models.api.DownloadInfoRequest
 import anystream.models.api.DownloadTracksRequest
+import anystream.models.api.NextDownloads
 import anystream.service.stats.ServerTrafficMeter
 import anystream.service.stats.TrafficMeter
 import anystream.service.stream.DownloadProvider
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
 import anystream.service.stream.PlaybackRecorder
+import anystream.service.stream.StreamLimits
 import anystream.service.stream.StreamService
 import anystream.service.stream.StreamServiceQueries
 import anystream.service.stream.TranscodeSessionManager
+import anystream.service.stream.downloads.DownloadConversionFiles
 import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.util.DEVICE_ONLY
 import anystream.util.SqlSessionStorage
@@ -69,6 +82,7 @@ import io.kotest.matchers.string.shouldStartWith
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -106,6 +120,7 @@ import java.io.RandomAccessFile
 import java.net.Socket
 import java.nio.file.FileSystems
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.io.path.writeText
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientContentNegotiation
@@ -136,6 +151,10 @@ class DownloadRoutesTest :
         ) {
             var access = ContentAccess.All
             var path: String = file.path
+            var limits = UserStreamLimits()
+            var video: MediaInfo.VideoTrack? = null
+            var conversion = DownloadConversion(DownloadConversion.State.QUEUED)
+            val orders = mutableListOf<DownloadConversionOrder>()
             val titleTracks = mutableListOf<TitleTracks>()
 
             suspend fun rememberTracks(
@@ -162,11 +181,13 @@ class DownloadRoutesTest :
             suspend fun requestInfo(
                 capabilities: ClientCapabilities = playsOriginal,
                 user: UserId = this.user,
+                quality: VideoQuality? = null,
+                order: String? = null,
             ): HttpResponse =
                 client.post("http://127.0.0.1:$port/api/downloads/link") {
                     header(UserSession.KEY, session)
                     contentType(ContentType.Application.Json)
-                    setBody(DownloadInfoRequest(user, capabilities))
+                    setBody(DownloadInfoRequest(user, capabilities, quality, order))
                 }
 
             suspend fun check(): DownloadCheck =
@@ -209,22 +230,37 @@ class DownloadRoutesTest :
                 coEvery { fetchMediaLink(any(), any()) } answers { mediaLink.takeUnless { test.access.isLimited } }
                 coEvery { fetchMediaLinksById(any(), any()) } answers { listOf(mediaLink).filterNot { test.access.isLimited } }
                 coEvery { fetchRelatedFiles(any(), any()) } returns listOf(subtitleLink)
+                coEvery { fetchLimits(any(), any()) } answers { StreamLimits(user, test.limits) }
                 coEvery { fetchTrackPreferences(any()) } returns TrackPreferences()
                 coEvery { fetchTitleTracks(any(), any()) } returns TitleTracks()
                 coEvery { saveTitleTracks(user, MetadataId("movie"), any()) } answers { test.titleTracks += thirdArg<TitleTracks>() }
             }
             val audio = MediaInfo.AudioTrack(0, "aac")
             val probe = mockk<MediaFileProbe> {
-                coEvery { probeFile(any(), any()) } returns
+                coEvery { probeFile(any(), any()) } answers {
                     MediaInfo(
                         formats = setOf("matroska"),
                         runtime = 10.minutes,
-                        video = null,
+                        video = test.video,
                         audio = audio,
                         container = "mkv",
                         subtitleTracks = listOf(image),
                         audioTracks = listOf(AudioTrack(0, "aac", language = "deu"), english),
                     )
+                }
+            }
+            val convertedFiles = DownloadConversionFiles(tempdir().toPath())
+            convertedFiles.prepareWork()
+            convertedFiles.find(7).writeText("converted")
+            val conversions = mockk<DownloadConversions> {
+                coEvery { order(any(), any(), any(), any(), any()) } answers {
+                    DownloadConversionOrder(7, user, arg<String>(1), MediaLinkId("link"), arg<String>(3), arg<VideoQuality>(4))
+                        .also { test.orders += it }
+                }
+                coEvery { find(any(), any()) } answers { test.orders.find { it.orderId == secondArg<String>() } }
+                coEvery { delete(any(), any()) } answers { test.orders.removeIf { it.orderId == secondArg<String>() } }
+                coEvery { findFile(7, any(), any()) } answers { if (test.orders.isEmpty()) null else convertedFiles.open(7) }
+                every { describe(any()) } answers { test.conversion }
             }
             val extractor = SubtitleExtractor(tempdir().toPath()) { error("Nothing to extract") }
             val fs = FileSystems.getDefault()
@@ -256,7 +292,10 @@ class DownloadRoutesTest :
                     extract { (it as UserSession).permissions }
                 }
                 val downloads = DownloadProvider(queries, service, probe, extractor, fs)
-                routing { route("/api") { DownloadRoutes(downloads, sessions).init(this) } }
+                val nextDownloads = NextDownloadQueries(MetadataDao(db), MediaLinkDao(db), WatchedMediaDao(db))
+                routing {
+                    route("/api") { DownloadRoutes(downloads, conversions, nextDownloads, UserAccessDao(db), sessions).init(this) }
+                }
             }.start()
             try {
                 val port = server.engine
@@ -298,6 +337,53 @@ class DownloadRoutesTest :
             }
         }
 
+        test("a file that the device can't play or that should be smaller is converted") {
+            withServer {
+                video = MediaInfo.VideoTrack(index = 0, codec = "hevc", width = 1920, height = 1080, hasBFrames = false)
+                requestInfo().status shouldBe HttpStatusCode.UnprocessableEntity
+                val small = VideoQuality(480, 1_500_000)
+                val info = requestInfo(quality = small, order = "order").body<DownloadInfo>()
+                info.convertedFrom shouldBe check().version
+                info.conversion?.state shouldBe DownloadConversion.State.QUEUED
+                info.source.run { listOf(mimeType, audioTracks.size, subtitleTracks.size) } shouldBe listOf("video/mp4", 2, 1)
+                orders.single().run { listOf(orderId, quality) } shouldBe listOf("order", small)
+
+                conversion = DownloadConversion(DownloadConversion.State.READY, progress = 1f, size = 9)
+                get("/api/downloads/link/orders/order").body<DownloadConversion>() shouldBe conversion
+                get(info.source.url, HttpHeaders.Range to "bytes=3-").bodyAsText() shouldBe "verted"
+                access = ContentAccess(maxAge = 6)
+                get(info.source.url).status shouldBe HttpStatusCode.NotFound
+                access = ContentAccess.All
+
+                val url = "http://127.0.0.1:$port/api/downloads/link/orders/order"
+                client.delete(url) { header(UserSession.KEY, session) }.status shouldBe HttpStatusCode.NoContent
+                client.delete(url) { header(UserSession.KEY, session) }.status shouldBe HttpStatusCode.NotFound
+                get(info.source.url).status shouldBe HttpStatusCode.Conflict
+                get("/api/downloads/link/orders/order").status shouldBe HttpStatusCode.NotFound
+
+                requestInfo(order = "large").status shouldBe HttpStatusCode.OK
+                orders.single().quality shouldBe VideoQuality(1080, 8_000_000)
+                limits = UserStreamLimits(maxBitrate = 2_000_000)
+                requestInfo(order = "limited").status shouldBe HttpStatusCode.OK
+                orders.last().quality.bitrate shouldBe 2_000_000
+                limits = UserStreamLimits(allowsEncoding = false)
+                requestInfo(order = "forbidden").status shouldBe HttpStatusCode.UnprocessableEntity
+                orders.size shouldBe 2
+            }
+        }
+
+        test("the next episodes that a device keeps are those after the one watched last") {
+            withServer {
+                val show = library.addShow("show", mapOf(1 to 4))
+                WatchedMediaDao(db).markWatched(user, MetadataId("show-s1e1"))
+                val next = get("/api/downloads/shows/$show?user=$user&count=2").body<NextDownloads>()
+                next.files.map { file -> file.episodes.map { it.number } } shouldBe listOf(listOf(2), listOf(3))
+                get("/api/downloads/shows/$show?user=$user&count=1000").status shouldBe HttpStatusCode.UnprocessableEntity
+                get("/api/downloads/shows/unknown?user=$user&count=2").status shouldBe HttpStatusCode.NotFound
+                get("/api/downloads/shows/$show?user=other&count=2").status shouldBe HttpStatusCode.Conflict
+            }
+        }
+
         test("tracks that were chosen in a download are remembered for the title") {
             withServer {
                 val info = requestInfo().body<DownloadInfo>()
@@ -330,6 +416,9 @@ class DownloadRoutesTest :
         test("the folder of a disc is refused") {
             withServer {
                 path = file.resolveSibling("BDMV").apply { mkdir() }.path
+                video = MediaInfo.VideoTrack(index = 0, codec = "h264", width = 1920, height = 1080, hasBFrames = false)
+                requestInfo(order = "disc").status shouldBe HttpStatusCode.UnprocessableEntity
+                orders.size shouldBe 0
                 get("/api/downloads/link/file").status shouldBe HttpStatusCode.NotFound
             }
         }

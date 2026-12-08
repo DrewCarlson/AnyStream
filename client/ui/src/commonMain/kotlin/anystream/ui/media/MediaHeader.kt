@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Share
@@ -65,6 +66,9 @@ import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.PersonalRating
 import anystream.models.asFriendlyString
+import anystream.presentation.downloads.KeepEpisodesModel
+import anystream.presentation.downloads.keepEpisodesLabel
+import anystream.presentation.downloads.keepEpisodesOptions
 import anystream.presentation.media.FileModel
 import anystream.presentation.media.MediaDetailsModel
 import anystream.presentation.media.MediaScreenModel
@@ -335,6 +339,7 @@ private fun MediaActions(
             model.download?.let {
                 ActionButton(it.label, if (it.isComplete) Icons.Default.DownloadDone else Icons.Default.Download, it.onClick)
             }
+            model.keepEpisodes?.let { KeepEpisodesMenu(it) }
             ActionButton("Add to playlist", Icons.AutoMirrored.Filled.PlaylistAdd, model.onAddToPlaylist)
             model.onAddToCollection?.let { ActionButton("Add to collection", Icons.Outlined.VideoLibrary, it) }
             details.trailerUrl?.let { url ->
@@ -410,6 +415,37 @@ private fun ActionButton(
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
         Text(text = text, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+/** Chooses how many of the next episodes are always on this device. */
+@Composable
+private fun KeepEpisodesMenu(model: KeepEpisodesModel) {
+    var isOpen by remember { mutableStateOf(false) }
+    Box {
+        ActionButton(
+            text = if (model.count == 0) "Keep episodes" else keepEpisodesLabel(model.count),
+            icon = Icons.Default.DownloadForOffline,
+            onClick = { isOpen = true },
+            modifier = Modifier.semantics { stateDescription = "Choose which episodes to keep on this device" },
+        )
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }, containerColor = CardColor) {
+            keepEpisodesOptions(model.count).forEach { (count, label) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .selectable(selected = count == model.count, role = Role.RadioButton) {
+                            isOpen = false
+                            model.onSelect(count)
+                        }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = count == model.count, onClick = null)
+                    Text(label, style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
     }
 }
 

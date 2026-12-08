@@ -172,6 +172,8 @@ class PreparedVersionSchedulerTest :
         suspend fun isReady(name: String) =
             dao.findReady(MediaLinkId(name), fs.getPath("/movies/$name").fileVersion()).keys.any { files.find(it).exists() }
 
+        val work by bindForTest({ BackgroundWork(manager) })
+
         suspend fun runScheduler(block: suspend (PreparedVersionScheduler) -> Unit) =
             coroutineScope {
                 val scheduler = PreparedVersionScheduler(
@@ -179,7 +181,7 @@ class PreparedVersionSchedulerTest :
                     encoder,
                     files,
                     SettingsDao(db),
-                    BackgroundWork(manager),
+                    work,
                     streamService,
                     scanner,
                     fs,
@@ -248,6 +250,17 @@ class PreparedVersionSchedulerTest :
             }
         }
 
+        test("downloads are converted first") {
+            dao.order(listOf(addVideo("a.mkv")), quality)
+            work.isConvertingDownload = true
+            runScheduler { scheduler ->
+                eventually(5.seconds) { scheduler.waitingFor shouldBe "Waits while a download is converted." }
+                converted.shouldBeEmpty()
+                work.isConvertingDownload = false
+                eventually(5.seconds) { isReady("a.mkv") shouldBe true }
+            }
+        }
+
         test("a running conversion is paused for a stream") {
             dao.order(listOf(addVideo("a.mkv")), quality)
             val isPausedOnce = CompletableDeferred<Unit>()
@@ -302,7 +315,7 @@ class PreparedVersionSchedulerTest :
                 states().keys shouldBe setOf("b.mkv")
 
                 val id = idOf("b.mkv")
-                playing += files.find(id)
+                playing.add(files.find(id))
                 scheduler.delete(id) shouldBe true
                 scheduler.delete(id) shouldBe false
                 continually(200.milliseconds) { files.find(id).exists() shouldBe true }
@@ -334,14 +347,18 @@ class PreparedVersionSchedulerTest :
             val ids = listOf("broken.mkv", "gone.mkv", "full.mkv", "good.mkv").map { addVideo(it) }
             onConvert = { name, _ ->
                 when (name) {
-                    "broken.mkv" -> throw PreparedVersionException("broken")
+                    "broken.mkv" -> {
+                        throw PreparedVersionException("broken")
+                    }
 
                     "gone.mkv" -> {
                         fs.getPath("/movies/gone.mkv").deleteExisting()
                         throw PreparedVersionException("No such file")
                     }
 
-                    "full.mkv" -> throw IOException("disk full")
+                    "full.mkv" -> {
+                        throw IOException("disk full")
+                    }
                 }
             }
             runScheduler { scheduler ->

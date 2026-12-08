@@ -18,6 +18,8 @@
 package anystream.di
 
 import anystream.client.CoreBindings
+import anystream.client.downloads.Downloads
+import anystream.ui.downloads.UrlSessionTransfers
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
 
@@ -26,6 +28,9 @@ import dev.zacsweers.metro.DependencyGraph
     bindingContainers = [CoreBindings::class],
 )
 interface IosAppGraph : AppGraph {
+    val downloads: Downloads?
+    val transfers: UrlSessionTransfers
+
     @DependencyGraph.Factory
     fun interface Factory {
         fun create(): IosAppGraph

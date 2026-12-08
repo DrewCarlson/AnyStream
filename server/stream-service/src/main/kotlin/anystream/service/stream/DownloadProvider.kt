@@ -28,8 +28,14 @@ import anystream.models.SubtitleCues
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.UserId
+import anystream.models.VideoLimit
+import anystream.models.VideoQuality
 import anystream.models.api.DownloadCheck
 import anystream.models.isDisc
+import anystream.service.stream.encoding.AudioOutput
+import anystream.service.stream.encoding.SessionQualities
+import anystream.service.stream.encoding.holds
+import anystream.service.stream.encoding.usefulBitrate
 import anystream.service.stream.markers.createMarkers
 import anystream.service.stream.subtitle.SubtitleExtractor
 import dev.zacsweers.metro.Inject
@@ -40,6 +46,10 @@ import java.io.IOException
 import java.nio.file.FileSystem
 import java.nio.file.Path
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.DurationUnit.SECONDS
+
+/** What a device gets that can't play the original, unless the user wants less. */
+private val DEFAULT_QUALITY = VideoQuality(1080, 8_000_000)
 
 /** Clients ask again until all of a large file was read. */
 private val SUBTITLE_TIMEOUT = 5.seconds
@@ -50,14 +60,22 @@ class DownloadableFile internal constructor(
     val size: Long,
     /** Whether the device can play it as it is. */
     val isPlayable: Boolean,
+    /** What to convert the video to, null when the original is wanted or the user may not convert it. */
+    val conversion: Conversion?,
     val info: MediaInfo,
     val subtitles: List<SubtitleTrack>,
     /** The [SubtitleTrack.id] that the user wants to see. */
     val subtitle: String?,
     val markers: List<MediaMarker>,
-)
+) {
+    /** @param estimatedSize in bytes. */
+    class Conversion internal constructor(
+        val quality: VideoQuality,
+        val estimatedSize: Long,
+    )
+}
 
-/** Original files that users keep on their devices. */
+/** Files that users keep on their devices. */
 @SingleIn(ServerScope::class)
 @Inject
 class DownloadProvider(
@@ -67,12 +85,17 @@ class DownloadProvider(
     private val subtitleExtractor: SubtitleExtractor,
     private val fs: FileSystem,
 ) {
-    /** Null when the user can't see the file, or when it can't be read. */
+    /**
+     * Null when the user can't see the file, or when it can't be read.
+     *
+     * @param quality the most that the user wants, null for the original.
+     */
     suspend fun describe(
         mediaLinkId: MediaLinkId,
         userId: UserId,
         permissions: Set<Permission>,
         capabilities: ClientCapabilities,
+        quality: VideoQuality? = null,
     ): DownloadableFile? {
         val access = queries.fetchAccess(userId, permissions)
         val mediaLink = queries.fetchMediaLink(mediaLinkId, access) ?: return null
@@ -97,15 +120,46 @@ class DownloadProvider(
             audio = info.audioTracks.find { it.index == info.audio?.position },
             isVideoEncoded = false,
         )
+        val isDisc = mediaLink.isDisc
+        val isPlayable = !isDisc && info.container != null && choosePlayback(info, capabilities).isDirect
+        // The limit outside the home is for streams, a download may take longer than the video.
+        val limits = queries.fetchLimits(userId, isAtHome = true)
         return DownloadableFile(
             file = file.first,
             size = file.second,
-            isPlayable = info.container != null && choosePlayback(info, capabilities).isDirect,
+            isPlayable = isPlayable,
+            conversion = if (isDisc) null else chooseConversion(info, file.second, quality, isPlayable, limits),
             info = info,
             subtitles = subtitles,
             subtitle = subtitle?.id,
             markers = createMarkers(info.chapters, info.runtime, streamService.findDetectedMarkers(mediaLinkId, path)),
         )
+    }
+
+    private fun chooseConversion(
+        info: MediaInfo,
+        size: Long,
+        wanted: VideoQuality?,
+        isPlayable: Boolean,
+        limits: StreamLimits,
+    ): DownloadableFile.Conversion? {
+        val video = info.video ?: return null
+        if (!limits.allowsEncoding) return null
+        if (wanted == null && isPlayable) return null
+        // Video that every device shows is only repackaged, if it needs no more than this.
+        val isCommon = video.codec == "h264" && DEFAULT_QUALITY.holds(video)
+        val bitrate = info.bitrate?.toInt()
+        val most = wanted ?: DEFAULT_QUALITY.copy(bitrate = maxOf(DEFAULT_QUALITY.bitrate, bitrate?.takeIf { isCommon } ?: 0))
+        val reduced = SessionQualities(info, most, limits.maxBitrate).current
+        if (reduced == null && isPlayable) return null
+        val quality = reduced ?: most.copy(bitrate = minOf(most.bitrate, limits.maxBitrate ?: Int.MAX_VALUE))
+        val estimatedSize = if (isCommon && bitrate != null && bitrate <= quality.bitrate) {
+            size
+        } else {
+            val videoBitrate = minOf(quality.bitrate, usefulBitrate(video, VideoLimit(quality.width, quality.height, frameRate = 60)))
+            ((videoBitrate + info.audioTracks.size * AudioOutput().bitrate) / 8.0 * info.runtime.toDouble(SECONDS)).toLong()
+        }
+        return DownloadableFile.Conversion(quality, estimatedSize)
     }
 
     /** Null when the user can't see the file, or when it can't be read. */

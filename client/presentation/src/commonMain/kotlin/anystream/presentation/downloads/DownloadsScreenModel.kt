@@ -22,9 +22,13 @@ import anystream.client.downloads.DownloadStatus
 import anystream.client.downloads.DownloadStatus.Failed
 import anystream.client.downloads.DownloadStatus.Waiting
 import anystream.client.downloads.DownloadTitle
+import anystream.client.downloads.KeptShow
 import anystream.models.MediaItem
 import anystream.models.MediaLinkId
 import anystream.models.MediaType
+import anystream.models.VideoQuality
+import anystream.models.api.DOWNLOAD_QUALITIES
+import anystream.models.api.KEPT_EPISODES
 import anystream.presentation.core.ScreenModel
 import kotlin.math.roundToInt
 
@@ -35,6 +39,11 @@ data class DownloadsScreenModel(
     val freeSpace: Long = 0,
     val allowsMobileData: Boolean = false,
     val onSetAllowsMobileData: (Boolean) -> Unit = {},
+    /** Of the next downloads, null for the original. */
+    val quality: VideoQuality? = null,
+    val onSetQuality: (VideoQuality?) -> Unit = {},
+    val keptShows: List<KeptShow> = emptyList(),
+    val onKeepEpisodes: (KeptShow, count: Int) -> Unit = { _, _ -> },
     val onPlay: (MediaLinkId) -> Unit = {},
     val onRemove: (DownloadItem) -> Unit = {},
     /** Continue after a failure, or get the file that the server has now. */
@@ -50,6 +59,27 @@ data class DownloadActionModel(
     val onClick: () -> Unit,
 )
 
+/** The next episodes of a show that are always on the device. */
+data class KeepEpisodesModel(
+    /** 0 when there are none. */
+    val count: Int,
+    val onSelect: (count: Int) -> Unit,
+)
+
+val downloadQualityOptions: List<Pair<VideoQuality?, String>> =
+    listOf(null to "Original") + DOWNLOAD_QUALITIES.map { it to it.label }
+
+/** @param count of a show, which an earlier version can have offered. */
+fun keepEpisodesOptions(count: Int): List<Pair<Int, String>> =
+    (KEPT_EPISODES + 0 + count).distinct().sorted().map { it to keepEpisodesLabel(it) }
+
+fun keepEpisodesLabel(count: Int): String =
+    when (count) {
+        0 -> "Off"
+        1 -> "Next episode"
+        else -> "Next $count episodes"
+    }
+
 val DownloadTitle.label: String get() = listOfNotNull(name, episode?.label).joinToString(" · ")
 
 val DownloadItem.percent: Int get() = (progress * 100).toInt()
@@ -62,6 +92,11 @@ val DownloadItem.statusText: String
 
             DownloadStatus.Running -> "Downloading · $percent% of $size"
 
+            is DownloadStatus.Preparing -> when {
+                status.isRunning -> "The server converts it · $percent%"
+                else -> record.info.conversion?.problem ?: "Waiting for the server to convert it"
+            }
+
             is Waiting -> when (status.reason) {
                 Waiting.Reason.QUEUE -> "Waiting to download · $size"
                 Waiting.Reason.NETWORK -> "Waiting for a connection · $percent% of $size"
@@ -73,6 +108,7 @@ val DownloadItem.statusText: String
                 Failed.Reason.REPLACED -> "The server has another file now. Download it again."
                 Failed.Reason.MISSING -> "The server doesn't have this file at the moment."
                 Failed.Reason.SPACE -> "There is not enough free space on this device."
+                Failed.Reason.CONVERSION -> "The server couldn't convert it: ${record.info.conversion?.problem ?: "Unknown problem"}"
                 Failed.Reason.OTHER -> "The download was interrupted at $percent%."
             }
         }
@@ -84,6 +120,7 @@ internal val DownloadItem.actionLabel: String
     get() = when (status) {
         DownloadStatus.Complete -> "Downloaded"
         DownloadStatus.Running -> "Downloading $percent%"
+        is DownloadStatus.Preparing -> "Preparing download"
         is Waiting -> "Waiting to download"
         is Failed -> "Download failed"
     }

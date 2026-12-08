@@ -247,6 +247,7 @@ class PreparedVersionScheduler(
         val end = settings.getInt("prepared.end_hour", 0)
         return when {
             work.isProcessorNeeded -> "Waits while somebody watches a video that is converted."
+            work.isConvertingDownload -> "Waits while a download is converted."
             !isWithinHours(currentHour(), start, end) -> "Waits until $start:00."
             else -> null
         }
@@ -255,13 +256,17 @@ class PreparedVersionScheduler(
     private suspend fun findMissingSpace(neededBytes: Long): String? {
         val maxBytes = fetchMaxBytes()
         return when {
-            maxBytes != null && dao.fetchUsedBytes() + neededBytes > maxBytes ->
+            maxBytes != null && dao.fetchUsedBytes() + neededBytes > maxBytes -> {
                 "The space for prepared versions is used up. The next one needs up to ${neededBytes.toGb()} GB."
+            }
 
-            files.fetchFreeSpace() < neededBytes + MIN_FREE_SPACE ->
+            files.fetchFreeSpace() < neededBytes + MIN_FREE_SPACE -> {
                 "There isn't enough space on the disk. The next version needs up to ${neededBytes.toGb()} GB."
+            }
 
-            else -> null
+            else -> {
+                null
+            }
         }
     }
 
@@ -275,7 +280,8 @@ class PreparedVersionScheduler(
             val (kept, outdated) = dao.findAllReady().partition { it.id in existing && !it.isOutdated() }
             outdated.forEach { dao.requeue(it.id) }
             if (outdated.isNotEmpty()) wakeUps.trySend(Unit)
-            (existing - kept.map(ReadyVersion::id).toSet()).values
+            (existing - kept.map(ReadyVersion::id).toSet())
+                .values
                 // Tried again later.
                 .filterNot(streamService::isPlayingPrepared)
                 .forEach { file ->

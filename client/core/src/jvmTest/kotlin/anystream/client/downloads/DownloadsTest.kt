@@ -24,6 +24,7 @@ import anystream.client.api.InMemoryDataStore
 import anystream.client.json
 import anystream.models.AudioTrack
 import anystream.models.ClientCapabilities
+import anystream.models.Episode
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.PlaybackMethod
@@ -34,13 +35,18 @@ import anystream.models.SubtitleCue
 import anystream.models.SubtitleCues
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
+import anystream.models.TvShow
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.VideoQuality
 import anystream.models.api.DownloadCheck
 import anystream.models.api.DownloadChecksRequest
+import anystream.models.api.DownloadConversion
+import anystream.models.api.DownloadConversion.State
 import anystream.models.api.DownloadInfo
 import anystream.models.api.DownloadInfoRequest
 import anystream.models.api.DownloadTracksRequest
+import anystream.models.api.NextDownloads
 import anystream.models.api.PlaybackProgress
 import anystream.models.api.PlaybackProgressRequest
 import io.kotest.assertions.nondeterministic.eventually
@@ -55,6 +61,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineScope
@@ -109,6 +116,7 @@ private class FakeTransfers : DownloadTransfers {
     var signedIn: UserId? = null
     var free = 100 * GIB
     var syncRequests = 0
+    var isKeepingEpisodes = false
 
     override fun setAllowsMobileData(isAllowed: Boolean) {
         allowsMobileData.value = isAllowed
@@ -136,6 +144,10 @@ private class FakeTransfers : DownloadTransfers {
         syncRequests += 1
     }
 
+    override fun setKeepsEpisodes(isKeeping: Boolean) {
+        isKeepingEpisodes = isKeeping
+    }
+
     override fun urlOf(key: DownloadKey) = "local:$key"
 }
 
@@ -150,6 +162,8 @@ class DownloadsTest :
 
         val german = AudioTrack(0, "aac", language = "deu")
         val spoken = AudioTrack(1, "aac", language = "eng")
+
+        val show = TvShow(MetadataId("show"), "Show", tmdbId = 1, overview = "", firstAirDate = null, createdAt = Clock.System.now())
 
         fun episode(number: Int) =
             DownloadTitle(MetadataId("e$number"), "Show", DownloadTitle.Episode(MetadataId("show"), 1, number, number, "Episode"))
@@ -166,6 +180,15 @@ class DownloadsTest :
 
             /** By path. */
             val audioTracks = ConcurrentHashMap<String, List<AudioTrack>>()
+
+            /** Null for originals. */
+            var conversion: DownloadConversion? = null
+            val requests = CopyOnWriteArrayList<DownloadInfoRequest>()
+
+            /** By their id. */
+            val orders = ConcurrentHashMap<String, Int>()
+            var orderCount = 0
+            var next = NextDownloads(show, emptyList())
 
             var version = "1"
             var isOnline = true
@@ -199,6 +222,19 @@ class DownloadsTest :
                         respond("", HttpStatusCode.NoContent)
                     }
 
+                    "/orders/" in path -> {
+                        val order = path.substringAfterLast('/')
+                        when {
+                            !orders.containsKey(order) -> respond("", HttpStatusCode.NotFound)
+                            request.method == HttpMethod.Delete -> respond("", HttpStatusCode.NoContent).also { orders -= order }
+                            else -> respond(json.encodeToString(conversion), headers = jsonType)
+                        }
+                    }
+
+                    path.startsWith("/api/downloads/shows/") -> {
+                        respond(json.encodeToString(next), headers = jsonType)
+                    }
+
                     path.startsWith("/subtitles") -> {
                         val cues = SubtitleCues(listOf(SubtitleCue(1.seconds, 2.seconds, "Hello")))
                         respond(if (subtitleStatus == HttpStatusCode.OK) json.encodeToString(cues) else "", subtitleStatus, jsonType)
@@ -214,8 +250,16 @@ class DownloadsTest :
                             subtitleTracks = listOf(image, english),
                             subtitleTrack = english.id,
                         )
-                        check(json.decodeFromString<DownloadInfoRequest>(body).userId == user)
-                        respond(json.encodeToString(DownloadInfo(version, GIB, 100.minutes, source)), headers = jsonType)
+                        val wanted = json.decodeFromString<DownloadInfoRequest>(body)
+                        check(wanted.userId == user)
+                        requests += wanted
+                        val info = if (conversion == null) {
+                            DownloadInfo(version, GIB, 100.minutes, source)
+                        } else {
+                            val id = orders.getOrPut(wanted.order!!) { ++orderCount }
+                            DownloadInfo("converted-$id", GIB, 100.minutes, source, convertedFrom = version, conversion = conversion)
+                        }
+                        respond(json.encodeToString(info), headers = jsonType)
                     }
                 }
             }
@@ -565,5 +609,124 @@ class DownloadsTest :
             files.content["adult/other/record.json"] = "{broken"
             open()
             awaitItems { it?.singleOrNull()?.position == 20.minutes }
+        }
+
+        downloadsTest("a file that the server converts is downloaded once it is ready, and released afterwards") {
+            conversion = DownloadConversion(State.RUNNING, progress = 0.5f)
+            downloads.setQuality(VideoQuality(480, 1_500_000))
+            downloads.start(file, title)
+            requests.single().quality shouldBe VideoQuality(480, 1_500_000)
+            awaitItems { it!!.single().run { status == DownloadStatus.Preparing(isRunning = true) && progress == 0.5f } }
+            transfers.started.shouldBeEmpty()
+
+            conversion = DownloadConversion(State.READY, size = GIB / 2)
+            eventually(10.seconds) { transfers.started shouldBe listOf(key(version = "converted-1")) }
+            awaitItems {
+                it!!
+                    .single()
+                    .record.info.size == GIB / 2
+            }
+            transfers.set(key(version = "converted-1"), TransferState(DownloadStatus.Complete, 1f, GIB / 2))
+            eventually(10.seconds) { orders.size shouldBe 0 }
+            awaitItems { it!!.single().run { status == DownloadStatus.Complete && record.order == null } }
+
+            // It is only outdated when the original was replaced.
+            downloads.sync() shouldBe true
+            downloads.items.value!!
+                .single()
+                .record.isOutdated shouldBe false
+            version = "2"
+            downloads.sync()
+            awaitItems { it!!.single().record.isOutdated }
+        }
+
+        downloadsTest("a converted file that the server has forgotten is ordered again") {
+            conversion = DownloadConversion(State.QUEUED)
+            downloads.start(file, title)
+            awaitItems { it!!.single().status == DownloadStatus.Preparing(isRunning = false) }
+            orders.clear()
+            conversion = DownloadConversion(State.READY)
+            downloads.sync()
+            eventually(5.seconds) { transfers.started shouldBe listOf(key(version = "converted-2")) }
+
+            orders.clear()
+            transfers.set(key(version = "converted-2"), TransferState(DownloadStatus.Failed(DownloadStatus.Failed.Reason.REPLACED)))
+            eventually(10.seconds) { transfers.started.last() shouldBe key(version = "converted-3") }
+            transfers.states.value!!.keys shouldBe setOf(key(version = "converted-3"))
+        }
+
+        downloadsTest("a failed conversion can be tried again, and a removed one is cancelled") {
+            conversion = DownloadConversion(State.FAILED, problem = "Broken")
+            downloads.start(file, title)
+            awaitItems { it!!.single().status == DownloadStatus.Failed(DownloadStatus.Failed.Reason.CONVERSION) }
+            orders.clear()
+            conversion = DownloadConversion(State.QUEUED)
+            downloads.retry(file)
+            awaitItems { it!!.single().status == DownloadStatus.Preparing(isRunning = false) }
+            downloads.remove(file)
+            awaitItems { it!!.isEmpty() }
+            eventually(5.seconds) { orders.size shouldBe 0 }
+        }
+
+        downloadsTest("the next episodes of a show replace those that were watched") {
+            fun episodeFile(number: Int): NextDownloads.File {
+                val episode = Episode(
+                    id = MetadataId("e$number"),
+                    showId = MetadataId("show"),
+                    seasonId = MetadataId("season"),
+                    name = "Episode $number",
+                    tmdbId = number,
+                    overview = "",
+                    airDate = null,
+                    number = number,
+                    seasonNumber = 1,
+                    tmdbRating = null,
+                )
+                return NextDownloads.File(MediaLinkId("e$number"), listOf(episode))
+            }
+
+            fun kept() =
+                downloads.items.value!!
+                    .map { it.mediaLinkId.value }
+                    .sorted()
+            downloads.start(MediaLinkId("own"), episode(9))
+            next = next.copy(files = listOf(episodeFile(1), episodeFile(2)))
+            downloads.keepEpisodes(MetadataId("show"), "Show", 2)
+            transfers.isKeepingEpisodes shouldBe true
+            eventually(5.seconds) { kept() shouldBe listOf("e1", "e2", "own") }
+
+            // A disk of the server is disconnected.
+            next = next.copy(files = emptyList())
+            downloads.sync()
+            eventually(5.seconds) { kept() shouldBe listOf("e1", "e2", "own") }
+
+            next = next.copy(files = listOf(episodeFile(2), episodeFile(3)), watched = setOf(MediaLinkId("e1"), MediaLinkId("own")))
+            downloads.sync()
+            eventually(5.seconds) { kept() shouldBe listOf("e2", "e3", "own") }
+
+            // The user doesn't get back what they removed.
+            downloads.remove(MediaLinkId("e3"))
+            downloads.sync()
+            eventually(5.seconds) { kept() shouldBe listOf("e2", "own") }
+
+            downloads.keepEpisodes(MetadataId("show"), "Show", 0)
+            transfers.isKeepingEpisodes shouldBe false
+            next = next.copy(watched = setOf(MediaLinkId("e2")))
+            downloads.sync()
+            eventually(5.seconds) { kept() shouldBe listOf("e2", "own") }
+        }
+
+        test("the episodes of a show are together and in order, below what was downloaded later") {
+            val source = PlaybackSource("/file", "video/mp4", PlaybackMethod.DIRECT)
+            val now = Clock.System.now()
+
+            fun record(
+                title: DownloadTitle,
+                minute: Int,
+            ) = DownloadRecord(MediaLinkId(title.mediaId.value), title, DownloadInfo("1", GIB, 100.minutes, source), now + minute.minutes)
+
+            listOf(record(episode(3), 1), record(episode(1), 2), record(title, 4), record(episode(2), 3))
+                .inListOrder()
+                .map { it.mediaLinkId.value } shouldBe listOf("movie", "e1", "e2", "e3")
         }
     })

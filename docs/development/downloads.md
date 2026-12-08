@@ -4,14 +4,18 @@
 `DownloadFiles` for small files and `DownloadTransfers` for the media. Where a platform can't download, dependency
 injection has no `Downloads`, and the presenters that take it as an optional parameter offer nothing.
 
-Only Android implements it so far, with the `DownloadManager` of Media3 in `MediaTransfers`.
+Android implements it with the `DownloadManager` of Media3 in `MediaTransfers`, iOS with background sessions of
+`NSURLSession` in `UrlSessionTransfers`.
 
-**Requests**
+## Requests
 
 | Route | |
 |---|---|
 | `POST /api/downloads/{id}` | What is needed to play the file: tracks, size, and a version that changes when it is replaced |
-| `GET /api/downloads/{id}/file?version=` | The original file with ranges, `409` when it was replaced |
+| `GET /api/downloads/{id}/file?version=` | The original or converted file with ranges, `409` when it was replaced or is gone |
+| `GET /api/downloads/{id}/orders/{order}` | How far a [converted file](#converted-files) is, `404` when the server has forgotten it |
+| `DELETE /api/downloads/{id}/orders/{order}` | The device has the file or doesn't want it anymore |
+| `GET /api/downloads/shows/{id}?user=&count=` | The next files of a show that weren't watched, for [kept episodes](#kept-episodes) |
 | `GET /api/downloads/{id}/subtitles/{trackId}` | The cues, `202` while they are still extracted |
 | `PUT /api/downloads/{id}/tracks` | The audio and subtitles that were chosen in a download, for other files of the title |
 | `POST /api/downloads/check` | Whether files are still allowed and the same, with the latest positions |
@@ -20,16 +24,53 @@ Only Android implements it so far, with the `DownloadManager` of Media3 in `Medi
 Unlike the addresses of a stream, these need the header of a session. A download lasts longer than a session of the
 player, so its access is checked for every request, and again while a file is sent.
 
-**Storage**
+## Storage
 
 - Everything is stored by the id of the user: `{user}/{media link}/record.json`, its subtitles, and `{user}/progress.json`.
   A new version of a file has another key, so its bytes are never mixed with those before.
 - Neither the address of the server nor a session is stored. `MediaTransfers.authorize` adds them to each request, and
   refuses it when somebody else is signed in.
-- Bodies contain the id of the user they are meant for. The server answers `409` when the session belongs to someone
+- Requests contain the id of the user they are meant for. The server answers `409` when the session belongs to someone
   else, as another user can sign in while a request is prepared.
+- `{user}/settings.json` has the quality of new downloads and the shows whose episodes are kept.
 
-**Positions**
+## Converted files
+
+`POST /api/downloads/{id}` decides: the original is sent when the device can play it and the wanted `quality` doesn't
+reduce it. Otherwise the server converts it, if the user may convert video, and the answer has a `conversion`. The bitrate
+limit of the user applies to the converted file. The one for connections outside of the home doesn't, as a download may take
+longer than the video. Video that everything plays (H.264 up to 1080p) is only repackaged.
+
+- Each file is converted for one download. The device makes up the id of the `order`, so asking again doesn't convert the
+  file twice. `download_conversion` is the queue: without a size and a problem an order is waiting.
+- The version of the file is `converted-{id of the row}`. Ids are never used again, so parts of different files can't be
+  mixed. `convertedFrom` has the version of the original, which `POST /check` and the tracks refer to.
+- `DownloadConversions` converts one file at a time. It pauses while a player needs the processor. Files are in `downloads`
+  of the data path, the one in progress in `downloads/work`, which is deleted when the server starts.
+- A file is deleted when the device has it, when the download is removed, or when the device hasn't asked for 7 days. It
+  orders the file again then. `downloads.max_gb` limits all of them together, and 2 GB of the disk stay free. An
+  order that lacks space stays in the queue, and others that fit are converted meanwhile.
+- The app asks every 5 seconds while it runs, and starts the transfer once the file is ready. When the app isn't running,
+  the transfer starts the next time that it is.
+
+Prepared versions use the same `PreparedVersionEncoder`, with its pausing, priority and check of the result. Their queue,
+files and loop are separate: those belong to the library and stay, these belong to one device and don't.
+`BackgroundWork.isConvertingDownload` keeps prepared versions waiting meanwhile, since nobody waits for them. An order
+copies the file of a prepared version that has its height and at least its bitrate, when that isn't larger than the
+converted file could be.
+
+## Kept episodes
+
+`Downloads.sync` asks for the next files of every kept show. It downloads those that are missing, and removes the ones that
+were watched. Only downloads with `keptFor` are touched, never those that the user has started. A file also goes when the
+server has enough others that come next, but not while a disk of the server is disconnected. Episodes that the user removes
+don't come back. The network is the same as for all downloads.
+
+On Android, `KeepEpisodesJobService` syncs every 6 hours, also when the app isn't used, and downloads for as long as the
+system lets it, which is some minutes. The job ends with a restart of the device until the app is opened. On iOS it only
+happens when the app is opened.
+
+## Positions
 
 An entry of `/api/stream/progress` is one time that something was played. It is identified by the user, the media link and
 `startedAt`, and grows until the player is closed. While there is a connection it is sent every few seconds.
@@ -40,9 +81,22 @@ An entry of `/api/stream/progress` is one time that something was played. It is 
 - `offline_playback` remembers which entries were received, so that sending one again changes nothing and a longer one
   extends its entry of the history. Rows are needed because the history can be deleted by the user.
 
+## Platforms
+
 **Android**
 
 - From Android 14 a user-initiated job (`TransferJobService`) downloads, before that a foreground service
   (`TransferService`). Both may only be started while the app is visible. `MainActivity` does it again in `onStart`.
 - `SyncJobService` sends positions once there is a network, also when the app isn't running.
 - Media3 refers to files by `anystream-download://` addresses, which `createMediaSource` only reads from the cache.
+
+**iOS**
+
+- The system downloads while the app is suspended, and starts it when everything is done, which `handleDownloadEvents`
+  receives. Closing the app in the app switcher ends all transfers, they continue when it is opened.
+- A session can't change its networks, so there is one for Wi-Fi and one for all. Changing the setting moves the transfers.
+- The header of the session is part of the request that the system stores. When it is refused, the next attempt starts
+  with a new request.
+- Files are `media/{user}/{media link}/{version}.mp4` or `.mov` in the application support directory, without a backup.
+  AVPlayer believes the extension, so it is chosen by the content. What was received of an interrupted file is in `.resume`.
+- Nothing can wait for a connection. Positions are sent when the app is opened.

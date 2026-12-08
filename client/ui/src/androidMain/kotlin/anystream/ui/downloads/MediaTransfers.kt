@@ -166,6 +166,7 @@ class MediaTransfers(
     private var currentUser: UserId? = null
     private var isUserKnown = false
     private var progressJob: Job? = null
+    private var keepsEpisodes = false
 
     /** Whether [hasWork] is known in a new process. */
     internal val isReady: Boolean get() = states.value != null && (isUserKnown || client.user.authedUser() == null)
@@ -231,6 +232,7 @@ class MediaTransfers(
         scope.launch {
             manager.requirements = createRequirements()
             run(isChanged = true)
+            if (keepsEpisodes) KeepEpisodesJobService.schedule(context, isAllowed)
         }
     }
 
@@ -268,6 +270,13 @@ class MediaTransfers(
     }
 
     override fun requestSync() = SyncJobService.schedule(context)
+
+    override fun setKeepsEpisodes(isKeeping: Boolean) {
+        scope.launch {
+            keepsEpisodes = isKeeping
+            if (isKeeping) KeepEpisodesJobService.schedule(context, allowsMobileData.value) else KeepEpisodesJobService.cancel(context)
+        }
+    }
 
     override fun urlOf(key: DownloadKey): String = key.toUri().toString()
 

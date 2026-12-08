@@ -25,6 +25,7 @@ import anystream.db.createDataSource
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
 import anystream.di.TRANSCODE_PATH
+import anystream.jobs.DownloadConversions
 import anystream.jobs.MarkerScheduler
 import anystream.jobs.PreparedVersionScheduler
 import anystream.jobs.PreviewScheduler
@@ -45,6 +46,7 @@ import anystream.service.stream.KillableFFmpeg
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.ProcessRegistry
 import anystream.service.stream.StreamService
+import anystream.service.stream.downloads.DownloadRemuxer
 import anystream.service.stream.encoding.EncoderDetector
 import anystream.service.stream.markers.MarkerDetector
 import anystream.service.stream.prepared.PreparedVersionEncoder
@@ -92,6 +94,7 @@ interface ServerGraph {
     val previewScheduler: PreviewScheduler
     val markerScheduler: MarkerScheduler
     val preparedVersionScheduler: PreparedVersionScheduler
+    val downloadConversions: DownloadConversions
     val sessionStorage: SqlSessionStorage
     val apiKeys: ApiKeys
     val webhookEvents: WebhookEvents
@@ -180,6 +183,14 @@ interface ServerGraph {
         encoderDetector: EncoderDetector,
         processRegistry: ProcessRegistry,
     ): PreparedVersionEncoder = PreparedVersionEncoder(config.paths.ffmpeg.resolve("ffmpeg"), probe, encoderDetector, processRegistry)
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideDownloadRemuxer(
+        config: AnyStreamConfig,
+        probe: MediaFileProbe,
+        processRegistry: ProcessRegistry,
+    ): DownloadRemuxer = DownloadRemuxer(config.paths.ffmpeg.resolve("ffmpeg"), probe, processRegistry)
 
     @Named(DATA_PATH)
     @Provides
