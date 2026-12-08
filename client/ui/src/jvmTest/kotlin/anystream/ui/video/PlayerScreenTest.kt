@@ -121,7 +121,7 @@ internal class PlayerScreenFixture(
     }
     val scene = ImageComposeScene(width, height, density, coroutineContext = StandardTestDispatcher(scheduler)) {
         CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner) {
-            AppTheme {
+            AppTheme(isTelevision) {
                 PlayerScreen(
                     playerHandle = player,
                     mediaLinkId = PLAYED_LINK,

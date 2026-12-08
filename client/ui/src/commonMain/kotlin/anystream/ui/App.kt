@@ -106,8 +106,10 @@ import anystream.ui.together.PlayOffer
 import anystream.ui.together.RemotePlayerBar
 import anystream.ui.together.TogetherMessages
 import anystream.ui.together.TogetherSheet
+import anystream.ui.util.FocusRings
 import anystream.ui.util.KeyNavigation
 import anystream.ui.util.LocalImageProvider
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.RememberFocus
 import anystream.ui.util.RevalidatingCacheStrategy
 import anystream.ui.util.TV_MARGIN
@@ -116,6 +118,7 @@ import anystream.ui.util.asImageInterceptor
 import anystream.ui.util.asImageProvider
 import anystream.ui.util.hasSideTabs
 import anystream.ui.util.isTelevision
+import anystream.ui.util.pausesWithKey
 import anystream.ui.video.VideoPlayer
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
@@ -192,7 +195,11 @@ fun App(
         AppTheme {
             // The style takes its tint from the theme.
             val blurStyle = HazeMaterials.ultraThin()
-            KeyNavigation(isEnabled = appUiModel.screen !is VideoPlayerModel, modifier = modifier.fillMaxSize()) {
+            val pauseMusic = appGraph.musicPlayer::togglePlaying.takeIf { isTelevision && shownMusic?.isPlaying == true }
+            KeyNavigation(
+                isEnabled = appUiModel.screen !is VideoPlayerModel,
+                modifier = modifier.fillMaxSize().pausesWithKey(pauseMusic),
+            ) {
                 if (hasNavigationRail) {
                     SideNavigation(
                         selectedRoute = appUiModel.selectedRoute,
@@ -321,7 +328,8 @@ fun App(
                     }
                 }
                 appUiModel.linkPrompt?.let { LinkPromptDialog(it) }
-                InvitationDialog(client.together)
+                // It can also appear over the player, which has no rings.
+                FocusRings(isShown = LocalKeyFocus.current.isShown) { InvitationDialog(client.together) }
                 if (isTogetherOpen) TogetherSheet(client, offer = offer, onDismiss = { isTogetherOpen = false })
             }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { TogetherMessages(client.together) }

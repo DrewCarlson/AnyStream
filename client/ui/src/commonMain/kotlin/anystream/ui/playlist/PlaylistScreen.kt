@@ -81,6 +81,7 @@ import anystream.ui.util.arrowKeys
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.focusInside
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.playsWithKey
 import anystream.ui.util.takesFocus
 import org.jetbrains.compose.resources.painterResource
 
@@ -179,6 +180,7 @@ private fun PlaylistRow(
         modifier = modifier
             .keepsFocus(isFirst)
             .focusInside()
+            .playsWithKey(onClick.takeIf { hasFile })
             .combinedClickable(
                 onClickLabel = if (hasFile) "Play" else "Open details",
                 role = Role.Button,
@@ -237,6 +239,7 @@ private fun PlaylistOptions(model: PlaylistScreenModel.Loaded) {
                     isOpen = false
                     isRenaming = true
                 },
+                modifier = Modifier.takesFocus(),
             )
             DropdownMenuItem(
                 text = { Text("Delete") },

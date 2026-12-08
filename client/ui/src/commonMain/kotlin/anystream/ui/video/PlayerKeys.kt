@@ -49,8 +49,10 @@ internal enum class PlayerAction {
     PREVIOUS_EPISODE,
     NEXT_EPISODE,
     SHOW_CONTROLS,
+    SHOW_OPTIONS,
     TOGGLE_FULLSCREEN,
     BACK,
+    CLOSE,
 }
 
 /** What the keys of a keyboard or remote control act on. */
@@ -115,6 +117,8 @@ internal fun playerAction(
         Key.MediaFastForward, Key.MediaSkipForward, Key.MediaStepForward -> PlayerAction.FORWARD.takeIf { focus != PlayerFocus.PANEL }
         Key.MediaPrevious -> PlayerAction.PREVIOUS_EPISODE
         Key.MediaNext -> PlayerAction.NEXT_EPISODE
+        Key.MediaStop -> PlayerAction.CLOSE
+        Key.Captions, Key.MediaAudioTrack, Key.Menu, Key.Settings -> PlayerAction.SHOW_OPTIONS.takeIf { focus != PlayerFocus.PANEL }
         Key.F -> PlayerAction.TOGGLE_FULLSCREEN
         Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Spacebar -> PlayerAction.TOGGLE_PLAYING.takeIf { focus.isPicture }
         Key.DirectionLeft -> PlayerAction.BACKWARD.takeIf { focus.isPicture || focus == PlayerFocus.SKIP_BUTTON }

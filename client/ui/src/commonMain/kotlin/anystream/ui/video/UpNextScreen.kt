@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -80,6 +81,8 @@ import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.NEXT_EPISODE_COUNTDOWN
 import anystream.presentation.player.PlayNext
 import anystream.ui.components.WatchingCard
+import anystream.ui.util.FocusRings
+import anystream.ui.util.FocusedInPlace
 import kotlin.math.roundToInt
 
 internal const val KEEP_WATCHING = "Keep watching"
@@ -169,17 +172,22 @@ internal fun UpNextScreen(
                 if (isNarrow) {
                     UpNextDetails(next, secondsLeft, startsNext, firstFocus, onPlayNext, Modifier.padding(horizontal = 16.dp))
                 }
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    items(cards, key = { it.metadataId.value }) { card ->
-                        WatchingCard(
-                            card = card,
-                            onPlayClick = { onPlay(card) },
-                            onMenuClick = null,
-                            width = if (isLow) 170.dp else 240.dp,
-                        )
+                FocusRings(isShown = takesFocus) {
+                    FocusedInPlace {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            modifier = Modifier.focusRestorer(),
+                        ) {
+                            items(cards, key = { it.metadataId.value }) { card ->
+                                WatchingCard(
+                                    card = card,
+                                    onPlayClick = { onPlay(card) },
+                                    onMenuClick = null,
+                                    width = if (isLow) 170.dp else 240.dp,
+                                )
+                            }
+                        }
                     }
                 }
             }

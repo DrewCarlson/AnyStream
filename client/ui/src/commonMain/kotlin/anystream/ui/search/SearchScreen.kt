@@ -104,6 +104,7 @@ import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.focusInside
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.playsWithKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
@@ -354,7 +355,7 @@ private fun LazyGridScope.musicResults(
     if (music.tracks.isNotEmpty()) {
         sectionTitle("Tracks")
         items(music.tracks, key = { it.id.value }) {
-            MusicRow(it.title, "${it.artist} · ${it.album}", it.coverId, "Play") { onPlayTrackClick(it) }
+            MusicRow(it.title, "${it.artist} · ${it.album}", it.coverId, "Play", isPlayable = true) { onPlayTrackClick(it) }
         }
     }
 }
@@ -365,12 +366,14 @@ private fun MusicRow(
     subtitle: String,
     coverId: MetadataId?,
     clickLabel: String,
+    isPlayable: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .keepsFocus()
+            .playsWithKey(onClick.takeIf { isPlayable })
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClickLabel = clickLabel, role = Role.Button, onClick = onClick)
             .padding(8.dp),
@@ -457,6 +460,7 @@ private fun ResultRow(
             .fillMaxWidth()
             .keepsFocus()
             .focusInside()
+            .playsWithKey(onPlayClick)
             .clip(RoundedCornerShape(8.dp))
             .combinedClickable(
                 onClickLabel = "Open details",

@@ -300,7 +300,8 @@ class TelevisionTest :
                 screen.press(Key.DirectionCenter)
                 screen.names shouldContain "Standard"
                 screen.names shouldContain "Extended Cut"
-                screen.press(Key.DirectionDown, times = 2)
+                // The menu starts at the one that is selected.
+                screen.press(Key.DirectionDown)
                 screen.press(Key.DirectionCenter)
                 selected shouldBe MediaLinkId("small")
                 screen.focused shouldStartWith "4K file"

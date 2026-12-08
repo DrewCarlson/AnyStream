@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +53,7 @@ import anystream.ui.components.RefreshBox
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.components.StatusScreen
+import anystream.ui.components.navigationBarHeight
 
 @Composable
 fun LibraryScreen(
@@ -153,7 +153,7 @@ private fun LibraryContent(
             MessageBar(
                 message = model.message,
                 onDismiss = model.onMessageShown,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()),
             )
         }
     }

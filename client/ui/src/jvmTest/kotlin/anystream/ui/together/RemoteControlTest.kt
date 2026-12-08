@@ -17,6 +17,7 @@
  */
 package anystream.ui.together
 
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import anystream.models.AudioTrack
 import anystream.models.MediaLinkId
@@ -59,6 +60,19 @@ class RemoteControlTest :
                 }
             }
             commands shouldBe listOf(PlayerCommand.Play, PlayerCommand.Seek(10.minutes + 10.seconds), PlayerCommand.Stop)
+        }
+
+        test("the arrows get past the sliders to the tracks") {
+            val commands = mutableListOf<PlayerCommand>()
+            val tracks = listOf(AudioTrack(0, "aac", language = "eng"), AudioTrack(1, "aac", language = "ger"))
+            control(player.copy(volume = 0.5f, audioTracks = tracks, audioTrack = 1), commands).use { screen ->
+                screen.focused shouldBe "Play"
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Volume"
+                screen.press(Key.DirectionDown)
+                screen.press(Key.DirectionCenter)
+            }
+            commands shouldBe listOf(PlayerCommand.SelectAudio(0))
         }
 
         test("only what the device can do is offered") {

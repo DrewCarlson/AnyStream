@@ -80,6 +80,8 @@ import anystream.ui.problem.ProblemDialog
 import anystream.ui.together.PlayOffer
 import anystream.ui.together.TogetherSheet
 import anystream.ui.util.EnableFullscreen
+import anystream.ui.util.FocusRings
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.PLAYER_CONTROLS_VISIBILITY
 import anystream.ui.util.asImageProvider
 import anystream.ui.util.isScreenReaderOn
@@ -145,7 +147,10 @@ private fun VideoPlayerContent(
     }
 
     var problem by remember { mutableStateOf<ProblemTarget?>(null) }
-    produceProblemForm(appGraph.client, problem, onDismiss = { problem = null })?.let { ProblemDialog(it) }
+    val showsRings = LocalKeyFocus.current.isShown
+    produceProblemForm(appGraph.client, problem, onDismiss = { problem = null })?.let {
+        FocusRings(showsRings) { ProblemDialog(it) }
+    }
 
     val media = playerViewModel.media
     var isTogetherOpen by remember { mutableStateOf(false) }
@@ -180,16 +185,18 @@ private fun VideoPlayerContent(
         PlatformVideoPlayer(playerHandle = playerHandle, modifier = Modifier.fillMaxSize())
     }
     if (isTogetherOpen) {
-        TogetherSheet(
-            client = appGraph.client,
-            offer = PlayOffer(
-                mediaLinkId = model.mediaLinkId,
-                // Until the duration is known, the player hasn't been told where to start.
-                position = { playerHandle.position.takeIf { playerHandle.durationFlow.value > ZERO } },
-                onMoved = model.onClose,
-            ),
-            onDismiss = { isTogetherOpen = false },
-        )
+        FocusRings(showsRings) {
+            TogetherSheet(
+                client = appGraph.client,
+                offer = PlayOffer(
+                    mediaLinkId = model.mediaLinkId,
+                    // Until the duration is known, the player hasn't been told where to start.
+                    position = { playerHandle.position.takeIf { playerHandle.durationFlow.value > ZERO } },
+                    onMoved = model.onClose,
+                ),
+                onDismiss = { isTogetherOpen = false },
+            )
+        }
     }
 }
 
@@ -306,7 +313,8 @@ internal fun PlayerScreen(
 
     fun closeOptions() {
         isChoosingTracks = false
-        isPlayFocusRequested = usesKeys
+        // A key can open them while the controls are hidden.
+        isPlayFocusRequested = usesKeys && requestedControls == Controls.ALL
     }
 
     // A swipe on a phone or a click means to leave the player, keys go back step by step.
@@ -370,12 +378,21 @@ internal fun PlayerScreen(
                 isPlayFocusRequested = true
             }
 
+            PlayerAction.SHOW_OPTIONS -> {
+                usesKeys = true
+                isChoosingTracks = true
+            }
+
             PlayerAction.TOGGLE_FULLSCREEN -> {
                 isFullscreen = !isFullscreen
             }
 
             PlayerAction.BACK -> {
                 goBack()
+            }
+
+            PlayerAction.CLOSE -> {
+                onClose()
             }
         }
     }

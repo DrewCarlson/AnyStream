@@ -64,8 +64,11 @@ import anystream.presentation.media.summary
 import anystream.ui.collection.CollectionCard
 import anystream.ui.components.PersonImage
 import anystream.ui.components.PosterCard
+import anystream.ui.util.FocusedInPlace
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.keepsFocusInside
+import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.windowSize
@@ -96,12 +99,14 @@ private fun <T> SectionRow(
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle(title)
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = screenEndMargin),
-            modifier = Modifier.focusRestorer(),
-        ) {
-            items(items, key = key) { buildItem(it) }
+        FocusedInPlace {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = screenEndMargin),
+                modifier = Modifier.keepsFocusInside().focusRestorer(),
+            ) {
+                items(items, key = key) { buildItem(it) }
+            }
         }
     }
 }
@@ -154,6 +159,7 @@ internal fun ExtrasRow(
             modifier = Modifier
                 .focusHighlight()
                 .clip(RoundedCornerShape(8.dp))
+                .playsWithKey { onPlayClick(extra.mediaLinkId) }
                 .clickable(onClickLabel = "Play", role = Role.Button) { onPlayClick(extra.mediaLinkId) }
                 .background(CardColor)
                 .padding(12.dp)

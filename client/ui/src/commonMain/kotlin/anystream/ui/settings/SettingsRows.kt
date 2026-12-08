@@ -45,9 +45,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.takesFocus
@@ -66,7 +68,11 @@ internal fun SettingsHeading(
     )
 }
 
-/** Shows the name of [selected] and opens a dialog with all [options]. */
+/**
+ * Shows the name of [selected] and opens a dialog with all [options].
+ *
+ * @param isEnabled a remote control can still select it otherwise, or the focus would jump away while a change is saved.
+ */
 @Composable
 internal fun <T> ChoiceRow(
     label: String,
@@ -84,12 +90,14 @@ internal fun <T> ChoiceRow(
         label = label,
         description = description,
         isEnabled = isEnabled,
-        modifier = modifier.keepsFocus(isFirst).clickable(
-            enabled = isEnabled,
-            onClickLabel = "Change",
-            role = Role.Button,
-            onClick = { isChoosing = true },
-        ),
+        modifier = modifier
+            .keepsFocus(isFirst)
+            .clickable(
+                enabled = isEnabled || LocalKeyFocus.current.isShown,
+                onClickLabel = "Change",
+                role = Role.Button,
+                onClick = { if (isEnabled) isChoosing = true },
+            ).semantics { if (!isEnabled) disabled() },
     ) {
         Text(
             text = options.getOrNull(selectedIndex)?.second.orEmpty(),
@@ -146,10 +154,11 @@ internal fun ToggleRow(
             .keepsFocus()
             .toggleable(
                 value = isChecked,
-                enabled = isEnabled,
+                enabled = isEnabled || LocalKeyFocus.current.isShown,
                 role = Role.Switch,
-                onValueChange = onCheckedChange,
-            ).padding(end = 16.dp),
+                onValueChange = { if (isEnabled) onCheckedChange(it) },
+            ).semantics { if (!isEnabled) disabled() }
+            .padding(end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SettingsRow(label, description, isEnabled, Modifier.weight(1f))

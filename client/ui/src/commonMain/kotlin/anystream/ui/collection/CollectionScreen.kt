@@ -203,6 +203,7 @@ private fun CollectionOptions(model: CollectionScreenModel.Loaded) {
                     isOpen = false
                     isEditing = true
                 },
+                modifier = Modifier.takesFocus(),
             )
             DropdownMenuItem(
                 text = { Text("Delete") },

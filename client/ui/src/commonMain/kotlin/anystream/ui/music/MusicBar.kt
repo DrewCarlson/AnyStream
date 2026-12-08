@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -75,8 +76,10 @@ import anystream.ui.components.BottomSheet
 import anystream.ui.components.MediaImage
 import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.util.LocalImageProvider
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.WindowSize
 import anystream.ui.util.isShortWindow
+import anystream.ui.util.leavesUpAndDown
 import anystream.ui.util.takesFocus
 import anystream.ui.util.windowSize
 import anystream.util.formatted
@@ -236,7 +239,7 @@ private fun SeekBar(
                 dragged = null
             },
             enabled = progress.duration > Duration.ZERO,
-            modifier = Modifier.semantics {
+            modifier = Modifier.leavesUpAndDown().semantics {
                 contentDescription = "Position"
                 stateDescription = "${position.formatted()} of ${progress.duration.formatted()}"
             },
@@ -315,9 +318,13 @@ private fun ControlButton(
     status: String? = null,
 ) {
     IconButton(
-        onClick = onClick,
-        enabled = isEnabled,
-        modifier = Modifier.semantics { if (status != null) stateDescription = status },
+        onClick = { if (isEnabled) onClick() },
+        // A remote control would lose its place at the last track.
+        enabled = isEnabled || LocalKeyFocus.current.isShown,
+        modifier = Modifier.semantics {
+            if (status != null) stateDescription = status
+            if (!isEnabled) disabled()
+        },
     ) {
         Icon(
             imageVector = icon,

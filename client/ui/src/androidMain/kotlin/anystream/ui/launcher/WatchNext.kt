@@ -38,6 +38,8 @@ internal data class WatchNextEntry(
     val episode: Episode? = null,
     /** Null when it is the next episode of a show. */
     val position: Position? = null,
+    /** Null when an older server doesn't tell it. */
+    val watchedAt: Instant? = position?.updatedAt,
 ) {
     data class Position(
         val position: Duration,
@@ -50,27 +52,22 @@ internal data class WatchNextEntry(
 internal fun HomeResponse.toWatchNext(): List<WatchNextEntry> {
     val watching = currentlyWatching.playbackStates.mapNotNull { state ->
         val position = WatchNextEntry.Position(state.position, state.runtime, state.updatedAt)
-        currentlyWatching.movies[state.id]?.let {
-            state.updatedAt to
-                WatchNextEntry(it.id, it.title, it.overview, it.id, position = position)
-        }
+        currentlyWatching.movies[state.id]?.let { WatchNextEntry(it.id, it.title, it.overview, it.id, position = position) }
             ?: currentlyWatching.tvShows[state.id]?.let { (episode, show) ->
-                state.updatedAt to WatchNextEntry(episode.id, show.name, episode.overview, show.id, episode, position)
+                WatchNextEntry(episode.id, show.name, episode.overview, show.id, episode, position)
             }
     }
     val next = nextUp.map {
         val episode = it.upNext.episode
-        (it.watchedAt ?: Instant.DISTANT_PAST) to WatchNextEntry(episode.id, it.show.name, episode.overview, it.show.id, episode)
+        WatchNextEntry(episode.id, it.show.name, episode.overview, it.show.id, episode, watchedAt = it.watchedAt)
     }
     return (watching + next)
-        .sortedByDescending { (watchedAt, _) ->
-            watchedAt
-        }.map { (_, entry) -> entry }
+        .sortedByDescending { it.watchedAt ?: Instant.DISTANT_PAST }
         .distinctBy(WatchNextEntry::id)
         .take(MAX_ENTRIES)
 }
 
-/** An entry that the launcher has. */
+/** An entry that the launcher has, in its own row or in the channel of the app. */
 internal data class WatchNextRow(
     val rowId: Long,
     val id: String?,
@@ -102,7 +99,7 @@ internal fun findWatchNextChanges(
         when {
             row == null -> added += entry
             row.isVisible -> updated[row.rowId] = entry
-            entry.position != null && entry.position.updatedAt.isAfter(row.engagedAt) -> added += entry
+            entry.watchedAt != null && entry.watchedAt.isAfter(row.engagedAt) -> added += entry
             else -> kept += row.rowId
         }
     }

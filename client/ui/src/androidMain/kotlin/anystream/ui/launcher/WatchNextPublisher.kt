@@ -19,10 +19,7 @@ package anystream.ui.launcher
 
 import android.content.ContentUris
 import android.content.Context
-import android.content.Intent
 import android.os.Build
-import androidx.core.net.toUri
-import androidx.tvprovider.media.tv.TvContractCompat.PreviewPrograms
 import androidx.tvprovider.media.tv.TvContractCompat.WatchNextPrograms
 import androidx.tvprovider.media.tv.WatchNextProgram
 import anystream.client.AnyStreamClient
@@ -64,6 +61,7 @@ class WatchNextPublisher(
     private val client: AnyStreamClient,
     private val dataStore: SessionDataStore,
 ) {
+    private val channel = ContinueWatchingChannel(context, client)
     private val refreshes = MutableStateFlow(0)
     private val job = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch(start = CoroutineStart.LAZY) {
         val userIds = client.user.user
@@ -72,14 +70,15 @@ class WatchNextPublisher(
         combine(userIds, refreshes) { userId, _ -> userId }.collectLatest { userId ->
             try {
                 // Not only once the next one is loaded, or without the server the wrong ones would stay.
-                if (isOfSomeoneElse(dataStore.read(PUBLISHED_FOR_KEY), userId)) publish(emptyList())
+                val isOwn = !isOfSomeoneElse(dataStore.read(PUBLISHED_FOR_KEY), userId) || publish(emptyList())
                 if (userId == null) return@collectLatest
-                dataStore.write(PUBLISHED_FOR_KEY, userId.value)
+                // Otherwise the next refresh empties them again.
+                if (isOwn) dataStore.write(PUBLISHED_FOR_KEY, userId.value)
                 publish(client.library.getHomeData().toWatchNext())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Without the server everything stays as it is, and some TVs have no such row.
+                // Without the server everything stays as it is.
                 println("[launcher] failed to update watch next: $e")
             }
         }
@@ -92,18 +91,33 @@ class WatchNextPublisher(
         job.start()
     }
 
-    private suspend fun publish(entries: List<WatchNextEntry>) {
+    /** @return false when the row or the channel can still have other titles. */
+    private suspend fun publish(entries: List<WatchNextEntry>): Boolean {
         loadArtwork(entries.map(WatchNextEntry::artworkId).toSet())
+        // Some TVs have only one of them, which must not depend on the other.
+        return listOf(this::publishRow, channel::publish)
+            .map { publishTo ->
+                try {
+                    publishTo(entries)
+                    true
+                } catch (e: Exception) {
+                    println("[launcher] failed to update a row: $e")
+                    false
+                }
+            }.all { it }
+    }
+
+    private fun publishRow(entries: List<WatchNextEntry>) {
         val changes = findWatchNextChanges(findRows(), entries)
         val now = Clock.System.now()
         val resolver = context.contentResolver
         changes.removed.forEach { resolver.delete(uriOf(it), null, null) }
         changes.updated.forEach { (rowId, entry) ->
-            resolver.update(uriOf(rowId), createProgram(entry, entry.position?.updatedAt).toContentValues(), null, null)
+            resolver.update(uriOf(rowId), createProgram(entry, entry.watchedAt).toContentValues(), null, null)
         }
         changes.added.forEachIndexed { index, entry ->
-            // The server doesn't tell when the show was watched, but the last one comes first.
-            val engagedAt = entry.position?.updatedAt ?: (now - index.seconds)
+            // Older servers don't tell when a show was watched, but the last one comes first.
+            val engagedAt = entry.watchedAt ?: (now - index.seconds)
             resolver.insert(WatchNextPrograms.CONTENT_URI, createProgram(entry, engagedAt).toContentValues())
         }
     }
@@ -151,29 +165,13 @@ class WatchNextPublisher(
         entry: WatchNextEntry,
         engagedAt: Instant?,
     ): WatchNextProgram {
-        val position = entry.position
+        val isNext = entry.position == null
         val builder = WatchNextProgram
             .Builder()
-            .setType(if (entry.episode == null) PreviewPrograms.TYPE_MOVIE else PreviewPrograms.TYPE_TV_EPISODE)
-            .setWatchNextType(if (position == null) WatchNextPrograms.WATCH_NEXT_TYPE_NEXT else WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
-            .setInternalProviderId(entry.id.value)
-            .setTitle(entry.title)
-            .setDescription(entry.overview)
-            .setLastPlaybackPositionMillis(position?.position?.inWholeMilliseconds?.toInt() ?: 0)
-            .setDurationMillis(position?.runtime?.inWholeMilliseconds?.toInt() ?: 0)
-            .setPosterArtAspectRatio(PreviewPrograms.ASPECT_RATIO_16_9)
-            .setIntent(createIntent(entry.id))
-        WatchNextArtwork.find(context, entry.artworkId)?.let(builder::setPosterArtUri)
+            .setWatchNextType(if (isNext) WatchNextPrograms.WATCH_NEXT_TYPE_NEXT else WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
+        builder.describe(entry, context, client.core.serverUrl)
         engagedAt?.let { builder.setLastEngagementTimeUtcMillis(it.toEpochMilliseconds()) }
-        entry.episode?.let { builder.setSeasonNumber(it.seasonNumber).setEpisodeNumber(it.number).setEpisodeTitle(it.name) }
         return builder.build()
-    }
-
-    /** Names the activity, so links in web pages can't have the same [ACTION_RESUME]. */
-    private fun createIntent(id: MetadataId): Intent {
-        val link = createResumeLink(id, client.core.serverUrl)
-        val launcher = context.packageManager.getLeanbackLaunchIntentForPackage(context.packageName)
-        return Intent(ACTION_RESUME, link.toUrl().toUri()).setComponent(launcher?.component)
     }
 
     companion object {

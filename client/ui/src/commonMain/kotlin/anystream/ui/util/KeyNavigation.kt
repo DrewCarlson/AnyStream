@@ -40,7 +40,7 @@ import androidx.compose.runtime.currentCompositeKeyHashCode
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -97,6 +97,7 @@ internal val LocalKeyFocus = staticCompositionLocalOf { KeyFocus(isTelevision = 
 @Stable
 internal class ScreenFocus(
     private var last: Long? = null,
+    private var lastRow: Long? = null,
 ) {
     /** Where the focus starts. */
     var first: FocusRequester? by mutableStateOf(null)
@@ -125,11 +126,22 @@ internal class ScreenFocus(
         last = id
     }
 
-    /** @return whether something has the focus now. */
-    fun restore(): Boolean = listOfNotNull(elements[last], first).any { it.requestFocus(FocusDirection.Enter) }
+    fun onRowFocused(id: Long) {
+        lastRow = id
+    }
+
+    /**
+     * What had the focus can be gone, then its row is the closest.
+     *
+     * @return whether something has the focus now.
+     */
+    fun restore(): Boolean = listOfNotNull(elements[last], elements[lastRow], first).any { it.requestFocus(FocusDirection.Enter) }
 
     companion object {
-        val Saver = Saver<ScreenFocus, Long>(save = { it.last }, restore = ::ScreenFocus)
+        val Saver = listSaver<ScreenFocus, Long?>(
+            save = { listOf(it.last, it.lastRow) },
+            restore = { (last, lastRow) -> ScreenFocus(last, lastRow) },
+        )
     }
 }
 
@@ -149,6 +161,18 @@ internal fun RememberFocus(content: @Composable () -> Unit) {
 
 private val FocusRing = RippleConfiguration(
     focus = RippleConfiguration.Focus.InsetRing(outerStrokeColor = Color.White, innerStrokeColor = Color.Black),
+)
+
+/** Everything inside marks what has the focus with a ring, while [isShown]. */
+@Composable
+internal fun FocusRings(
+    isShown: Boolean,
+    content: @Composable () -> Unit,
+) = CompositionLocalProvider(
+    LocalRippleConfiguration provides if (isShown) FocusRing else RippleConfiguration(),
+    LocalRippleThemeConfiguration provides
+        if (isShown) RippleDefaults.InsetFocusRingThemeConfiguration else RippleDefaults.OpacityFocusThemeConfiguration,
+    content = content,
 )
 
 /** What is around the focused element stays in sight, like the title of its row. */
@@ -180,34 +204,50 @@ internal fun KeyNavigation(
     }
     val margin = with(LocalDensity.current) { FOCUS_MARGIN.toPx() }
     val scrolling = remember(keyFocus, margin) { KeepSurroundingsVisible(keyFocus, margin) }
-    val showsRing = isEnabled && keyFocus.isShown
     CompositionLocalProvider(
         LocalKeyFocus provides keyFocus,
         LocalBringIntoViewSpec provides scrolling,
-        LocalRippleConfiguration provides if (showsRing) FocusRing else RippleConfiguration(),
-        LocalRippleThemeConfiguration provides
-            if (showsRing) RippleDefaults.InsetFocusRingThemeConfiguration else RippleDefaults.OpacityFocusThemeConfiguration,
     ) {
-        Row(
-            modifier = modifier
-                .pointerInput(keyFocus) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) keyFocus.isShown = false
+        FocusRings(isShown = isEnabled && keyFocus.isShown) {
+            Row(
+                modifier = modifier
+                    .pointerInput(keyFocus) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) keyFocus.isShown = false
+                            }
                         }
-                    }
-                }.onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown && event.key.movesFocus) keyFocus.isShown = true
-                    if (event.key.isOk) keyFocus.onOk(event.type, event.isCanceled)
-                    false
-                }.onKeyEvent { event -> isEnabled && focusManager.moveFocus(event) }
-                .focusRequester(root)
-                .onFocusChanged { isUnfocused = !it.hasFocus || it.isFocused }
-                // Back would move the focus here instead of leaving the screen.
-                .focusProperties { canFocus = isUnfocused }
-                .focusTarget(),
-            content = content,
-        )
+                    }.onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown && event.key.movesFocus) keyFocus.isShown = true
+                        if (event.key.isOk) keyFocus.onOk(event.type, event.isCanceled)
+                        false
+                    }.onKeyEvent { event ->
+                        when {
+                            !isEnabled -> {
+                                false
+                            }
+
+                            focusManager.moveFocus(event) -> {
+                                true
+                            }
+
+                            // Nothing is next to the whole row, which has the focus on screens where nothing takes it first.
+                            isUnfocused && event.type == KeyEventType.KeyDown && event.key.movesFocus -> {
+                                keyFocus.screen?.restore() == true || focusManager.moveFocus(FocusDirection.Enter)
+                            }
+
+                            else -> {
+                                false
+                            }
+                        }
+                    }.focusRequester(root)
+                    .onFocusChanged { isUnfocused = !it.hasFocus || it.isFocused }
+                    // Back would move the focus here instead of leaving the screen.
+                    .focusProperties { canFocus = isUnfocused }
+                    .focusTarget(),
+                content = content,
+            )
+        }
     }
 }
 
@@ -234,6 +274,27 @@ private class KeepSurroundingsVisible(
     }
 }
 
+/** Where the focused card of a row stays on TVs, compared to the width of the row. */
+private const val ROW_PIVOT = 0.3f
+
+/** On TVs a row moves below the focused card, which only leaves its place at the ends of the row. */
+@Composable
+internal fun FocusedInPlace(content: @Composable () -> Unit) {
+    val spec = if (LocalKeyFocus.current.isTelevision) KeepInPlace else LocalBringIntoViewSpec.current
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}
+
+private object KeepInPlace : BringIntoViewSpec {
+    override fun calculateScrollDistance(
+        offset: Float,
+        size: Float,
+        containerSize: Float,
+    ): Float {
+        val place = minOf(containerSize * ROW_PIVOT, containerSize - size).coerceAtLeast(0f)
+        return offset - place
+    }
+}
+
 /** Gives the focus back to this element when the user returns to the screen. Has to be in front of what makes it focusable. */
 @Composable
 internal fun Modifier.keepsFocus(isFirst: Boolean = false): Modifier {
@@ -245,6 +306,19 @@ internal fun Modifier.keepsFocus(isFirst: Boolean = false): Modifier {
         onDispose { screen.remove(id, element) }
     }
     return focusRequester(element).onFocusChanged { if (it.isFocused) screen.onFocused(id) }
+}
+
+/** Gives the focus to something else in this row or grid once the element that had it is gone. Has to be in front of the list. */
+@Composable
+internal fun Modifier.keepsFocusInside(): Modifier {
+    val screen = LocalScreenFocus.current ?: return this
+    val id = currentCompositeKeyHashCode
+    val row = remember { FocusRequester() }
+    DisposableEffect(screen, id) {
+        screen.add(id, row, isFirst = false)
+        onDispose { screen.remove(id, row) }
+    }
+    return focusRequester(row).onFocusChanged { if (it.hasFocus) screen.onRowFocused(id) }
 }
 
 /** Lifts the focused element, its indication draws the ring. Has to be in front of what makes it focusable. */
@@ -270,6 +344,39 @@ internal fun Modifier.scrollsWithKeys(isFirst: Boolean = false): Modifier {
     if (!LocalKeyFocus.current.isShown) return this
     val interactions = remember { MutableInteractionSource() }
     return keepsFocus(isFirst).focusable(interactionSource = interactions).indication(interactions, ripple())
+}
+
+/** The play key of a remote control plays what has the focus, without opening it first. Elsewhere it belongs to what plays music. */
+@Composable
+internal fun Modifier.playsWithKey(onPlay: (() -> Unit)?): Modifier {
+    if (onPlay == null || !LocalKeyFocus.current.isTelevision) return this
+    return onKeyEvent { event ->
+        val isPlayKey = event.key == Key.MediaPlay || event.key == Key.MediaPlayPause
+        // The player that opens would get the repeats of a key that is still held.
+        if (isPlayKey && event.type == KeyEventType.KeyUp && !event.isCanceled) onPlay()
+        isPlayKey
+    }
+}
+
+/** The key that also pauses belongs to music while it plays. Only then it starts what has the focus. */
+internal fun Modifier.pausesWithKey(onPause: (() -> Unit)?): Modifier {
+    if (onPause == null) return this
+    return onPreviewKeyEvent { event ->
+        val isPauseKey = event.key == Key.MediaPlayPause
+        if (isPauseKey && event.type == KeyEventType.KeyUp && !event.isCanceled) onPause()
+        isPauseKey
+    }
+}
+
+/** Up and Down leave a slider instead of changing its value. A remote control couldn't get past it. */
+@Composable
+internal fun Modifier.leavesUpAndDown(): Modifier {
+    val focusManager = LocalFocusManager.current
+    return onPreviewKeyEvent { event ->
+        val isVertical = event.key == Key.DirectionUp || event.key == Key.DirectionDown
+        if (isVertical) focusManager.moveFocus(event)
+        isVertical
+    }
 }
 
 /** Moves the focus of a remote control or keyboard here when a menu opens. */

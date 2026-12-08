@@ -66,6 +66,9 @@ abstract class BasePlayerHandle(
     @Volatile
     private var attempts = PlaybackAttempts()
 
+    /** The server has to stream the current media, although it is on this device. */
+    private var skipsDownload = false
+
     private val tracks = PlayerTracks(client.stream, scope, client.playbackPreferences.subtitles.delays)
 
     private val _mediaLinkIdFlow = MutableStateFlow<MediaLinkId?>(null)
@@ -181,6 +184,7 @@ abstract class BasePlayerHandle(
             endSession()
             lastToken = null
             attempts = PlaybackAttempts()
+            skipsDownload = false
             tracks.reset()
             _qualitiesFlow.value = PlayerHandle.Qualities()
             _nightModeFlow.value = initialNightMode()
@@ -198,6 +202,8 @@ abstract class BasePlayerHandle(
         scope.launch {
             val mediaLinkId = _mediaLinkIdFlow.value ?: return@launch
             emitPlayWhenReady(true)
+            // The connection can be gone.
+            skipsDownload = false
             restartSession(mediaLinkId, PlaybackAttempts())
         }
     }
@@ -325,7 +331,7 @@ abstract class BasePlayerHandle(
         val streamsSubtitles = isOnOtherDevice.value
         // The server can convert a file that couldn't be played.
         val offlineSession = downloads
-            ?.takeIf { attempts.failedMethod == null }
+            ?.takeIf { attempts.failedMethod == null && !skipsDownload }
             ?.playbackSession(scope, mediaLinkId, tracks.choice)
         val newSession = offlineSession ?: client.stream.playbackSession(
             scope = scope,
@@ -377,10 +383,15 @@ abstract class BasePlayerHandle(
                 }
                 launch {
                     // Older servers and some videos can't have it in the stream.
-                    val missing = source.subtitleTrack.takeIf { streamsSubtitles }
+                    val missing = source.subtitleTrack.takeIf { streamsSubtitles && offlineSession == null }
                     // Those that are added later aren't part of the stream.
                     val streamed = source.subtitleTracks.takeIf { source.method != PlaybackMethod.DIRECT }.orEmpty()
                     awaitStreamedSubtitle(except = streamed.map { it.id } + listOfNotNull(missing))
+                    if (offlineSession != null) {
+                        // Only the server can put them into the stream.
+                        if (!newSession.origin.isReachable(source)) return@launch
+                        skipsDownload = true
+                    }
                     restartSession(mediaLinkId, attempts.forNewVideo())
                 }
                 openMedia(source, startPosition)

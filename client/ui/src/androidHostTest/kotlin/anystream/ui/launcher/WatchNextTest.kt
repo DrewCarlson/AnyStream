@@ -101,7 +101,7 @@ class WatchNextTest {
         assertEquals(
             listOf(
                 // The show was watched after both.
-                WatchNextEntry(MetadataId("e2"), "Show", "", show.id, episode(2)),
+                WatchNextEntry(MetadataId("e2"), "Show", "", show.id, episode(2), watchedAt = now + 1.minutes),
                 WatchNextEntry(MetadataId("e1"), "Show", "", show.id, episode(1), position),
                 WatchNextEntry(movie.id, "Movie", "", movie.id, position = position),
             ),
@@ -131,6 +131,15 @@ class WatchNextTest {
         assertEquals(nothing, findWatchNextChanges(rows, listOf(entry("same", now), entry("next"))))
         val watched = entry("same", now + 1.minutes)
         assertEquals(WatchNextChanges(listOf(1L), listOf(watched), emptyMap()), findWatchNextChanges(rows, listOf(watched, entry("next"))))
+    }
+
+    @Test
+    fun `a next episode that was removed returns after its show was watched again`() {
+        val rows = listOf(row(1, "next", isVisible = false, engagedAt = now))
+        val next = entry("next").copy(watchedAt = now)
+        assertEquals(WatchNextChanges(emptyList(), emptyList(), emptyMap()), findWatchNextChanges(rows, listOf(next)))
+        val watched = next.copy(watchedAt = now + 1.minutes)
+        assertEquals(WatchNextChanges(listOf(1L), listOf(watched), emptyMap()), findWatchNextChanges(rows, listOf(watched)))
     }
 
     @Test

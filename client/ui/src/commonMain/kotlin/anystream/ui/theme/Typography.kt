@@ -31,8 +31,9 @@ import anystream.ui.generated.resources.urbanist_regular
 import anystream.ui.generated.resources.urbanist_semibold
 import org.jetbrains.compose.resources.Font
 
+/** @param isTelevision everything small is larger there, it is read from across the room. */
 @Composable
-fun getTypography(): Typography {
+internal fun getTypography(isTelevision: Boolean): Typography {
     val urbanist = FontFamily(
         Font(Res.font.urbanist_regular, FontWeight.Normal, FontStyle.Normal),
         Font(Res.font.urbanist_bold, FontWeight.Bold, FontStyle.Normal),
@@ -80,20 +81,20 @@ fun getTypography(): Typography {
         titleLarge = TextStyle(
             fontFamily = urbanist,
             fontWeight = FontWeight.Bold,
-            fontSize = 16.sp,
-            lineHeight = 21.6.sp,
+            fontSize = if (isTelevision) 18.sp else 16.sp,
+            lineHeight = if (isTelevision) 24.sp else 21.6.sp,
         ),
         titleMedium = TextStyle(
             fontFamily = urbanist,
             fontWeight = FontWeight.Medium,
-            fontSize = 14.sp,
+            fontSize = if (isTelevision) 16.sp else 14.sp,
             lineHeight = 24.sp,
         ),
         titleSmall = TextStyle(
             fontFamily = urbanist,
             fontWeight = FontWeight.Normal,
-            fontSize = 14.sp,
-            lineHeight = 14.4.sp,
+            fontSize = if (isTelevision) 16.sp else 14.sp,
+            lineHeight = if (isTelevision) 18.sp else 14.4.sp,
         ),
         bodyLarge = TextStyle(
             fontFamily = urbanist,
@@ -104,14 +105,14 @@ fun getTypography(): Typography {
         bodyMedium = TextStyle(
             fontFamily = urbanist,
             fontWeight = FontWeight.Normal,
-            fontSize = 14.sp,
-            lineHeight = 19.6.sp,
+            fontSize = if (isTelevision) 16.sp else 14.sp,
+            lineHeight = if (isTelevision) 22.4.sp else 19.6.sp,
         ),
         bodySmall = TextStyle(
             fontFamily = urbanist,
             fontWeight = FontWeight.Normal,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
+            fontSize = if (isTelevision) 14.sp else 12.sp,
+            lineHeight = if (isTelevision) 18.sp else 16.sp,
         ),
         labelLarge = TextStyle(
             fontFamily = urbanist,
@@ -122,8 +123,8 @@ fun getTypography(): Typography {
         labelMedium = TextStyle(
             fontFamily = urbanist,
             fontWeight = FontWeight.W500,
-            fontSize = 12.sp,
-            lineHeight = 16.0.sp,
+            fontSize = if (isTelevision) 14.sp else 12.sp,
+            lineHeight = if (isTelevision) 18.sp else 16.0.sp,
             letterSpacing = 0.5.sp,
         ),
     )

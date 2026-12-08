@@ -21,13 +21,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import anystream.ui.util.isTelevision
 
 @Composable
-internal fun AppTheme(content: @Composable () -> Unit) {
+internal fun AppTheme(
+    isTelevision: Boolean = isTelevision(),
+    content: @Composable () -> Unit,
+) {
     MaterialTheme(
         colorScheme = colors,
         content = content,
-        typography = getTypography(),
+        typography = getTypography(isTelevision),
     )
 }
 

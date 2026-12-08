@@ -128,14 +128,26 @@ private class FakeDownloadPlatform :
     DownloadFiles,
     DownloadTransfers {
     private val userId = UserId("user")
-    private val source = PlaybackSource("/media", "video/mp4", PlaybackMethod.DIRECT, audioTrack = 0, audioTracks = AUDIO_TRACKS)
+    private val source = PlaybackSource(
+        url = "/media",
+        mimeType = "video/mp4",
+        method = PlaybackMethod.DIRECT,
+        audioTrack = 0,
+        audioTracks = AUDIO_TRACKS,
+        subtitleTracks = SUBTITLES.filterNot(SubtitleTrack::isImage),
+    )
     private val record = DownloadRecord(
         mediaLinkId = MediaLinkId("link"),
         title = DownloadTitle(MetadataId("movie"), "Movie"),
         info = DownloadInfo("1", 1, 1.hours, source),
         createdAt = Clock.System.now(),
     )
-    private val content = ConcurrentHashMap(mapOf("user/link/record.json" to json.encodeToString(record)))
+    private val content = ConcurrentHashMap(
+        mapOf(
+            "user/link/record.json" to json.encodeToString(record),
+            "user/link/subtitles-0.json" to json.encodeToString(SubtitleCues(listOf(SubtitleCue(ZERO, 1.hours, "text")))),
+        ),
+    )
 
     override fun list(directory: String) = content.keys.map { it.removePrefix("$directory/").substringBefore('/') }.distinct()
 
@@ -904,6 +916,45 @@ class BasePlayerHandleTest :
                 player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
                 delay(300.milliseconds)
                 requests.tryReceive().isFailure shouldBe true
+                player.cuesFlow.first { it.isNotEmpty() }
+            }
+        }
+
+        test("a download with text subtitles is streamed by the server for another device") {
+            withPlayer(isDownloaded = true) {
+                player.seekTo(6.minutes)
+                player.selectSubtitleTrack("text")
+                player.cuesFlow.first { it.isNotEmpty() }
+                requests.tryReceive().isFailure shouldBe true
+                player.moveToOtherDevice()
+                requests.receive().run {
+                    streamsSubtitles shouldBe true
+                    tracks shouldBe TrackChoice(subtitleTrack = "text")
+                    failedMethod shouldBe null
+                }
+                player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to 6.minutes)
+
+                // The download is tried first again, now with the subtitles from the start.
+                player.retry()
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to 6.minutes)
+                requests.receive().streamsSubtitles shouldBe true
+                player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to 6.minutes)
+            }
+        }
+
+        test("a download goes on when the server can't stream its subtitles for another device") {
+            withPlayer(isDownloaded = true) {
+                val isChecked = CompletableDeferred<Unit>()
+                onReachableCheck {
+                    isChecked.complete(Unit)
+                    false
+                }
+                player.selectSubtitleTrack("text")
+                player.moveToOtherDevice()
+                isChecked.await()
+                delay(300.milliseconds)
+                requests.tryReceive().isFailure shouldBe true
+                player.opened.tryReceive().isFailure shouldBe true
                 player.cuesFlow.first { it.isNotEmpty() }
             }
         }

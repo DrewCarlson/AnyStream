@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -73,6 +72,7 @@ import anystream.ui.components.RefreshBox
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.components.StatusScreen
+import anystream.ui.components.navigationBarHeight
 import anystream.ui.media.ChoiceChip
 import anystream.ui.media.ChoiceGroup
 import anystream.ui.media.OptionalChoiceGroup
@@ -149,7 +149,7 @@ private fun MusicLibrary(
             MessageBar(
                 message = model.message,
                 onDismiss = model.onMessageShown,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()),
             )
         }
     }

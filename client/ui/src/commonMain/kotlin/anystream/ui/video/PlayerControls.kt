@@ -47,6 +47,8 @@ import anystream.ui.generated.resources.ic_backward
 import anystream.ui.generated.resources.ic_forward
 import anystream.ui.generated.resources.ic_pause
 import anystream.ui.generated.resources.ic_play
+import anystream.ui.util.TV_MARGIN
+import anystream.ui.util.TV_SIDE_MARGIN
 import anystream.util.formatted
 import org.jetbrains.compose.resources.painterResource
 import kotlin.time.Duration
@@ -57,17 +59,16 @@ internal const val REPORT_PROBLEM = "Report a problem"
 
 private val CONTROLS_BACKGROUND = Color(0xFF181A20).copy(alpha = 0.6f)
 
-/** The edges of a TV picture can be cut off. */
-private val TV_MARGIN = 24.dp
-
 /** Leaves room for a notch, rounded corners, the bars of the system and the margin of a TV. */
 @Composable
 internal fun Modifier.playerPadding(
     sides: WindowInsetsSides,
     isTelevision: Boolean,
 ): Modifier {
+    // The controls keep 16 dp to the sides by themselves.
+    val side = if (isTelevision) TV_SIDE_MARGIN - 16.dp else 0.dp
     val margin = if (isTelevision) TV_MARGIN else 0.dp
-    val insets = WindowInsets.safeDrawing.add(WindowInsets(margin, margin, margin, margin))
+    val insets = WindowInsets.safeDrawing.add(WindowInsets(side, margin, side, margin))
     return padding(insets.only(sides).asPaddingValues())
 }
 

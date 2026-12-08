@@ -46,6 +46,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -64,6 +66,7 @@ import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
 import anystream.ui.login.OutlineTextField
 import anystream.ui.media.SecondaryTextColor
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
@@ -93,15 +96,16 @@ fun ProfilesScreen(
 
 @Composable
 private fun ProfileList(model: ProfilesScreenModel.Loaded) {
+    val hasCurrent = model.profiles.any { it.user.id == model.currentUserId }
     Column(Modifier.verticalScroll(rememberScrollState()).listWidth().padding(bottom = 24.dp)) {
         Column(Modifier.selectableGroup()) {
-            model.profiles.forEach { profile ->
+            model.profiles.forEachIndexed { index, profile ->
                 val isCurrent = profile.user.id == model.currentUserId
                 ProfileRow(
                     profile = profile,
                     isCurrent = isCurrent,
                     onClick = { model.onSelect(profile) },
-                    modifier = Modifier.keepsFocus(isFirst = isCurrent),
+                    modifier = Modifier.keepsFocus(isFirst = isCurrent || (!hasCurrent && index == 0)),
                 )
             }
         }
@@ -152,7 +156,14 @@ private fun PinDialog(
     isLocked: Boolean,
 ) {
     var pin by remember { mutableStateOf(TextFieldValue()) }
-    LaunchedEffect(prompt.error) { if (prompt.error != null) pin = TextFieldValue() }
+    val field = remember { FocusRequester() }
+    val keyFocus = LocalKeyFocus.current
+    LaunchedEffect(prompt.error, isLocked) {
+        if (prompt.error == null || isLocked) return@LaunchedEffect
+        pin = TextFieldValue()
+        // The button that had the focus is disabled now.
+        if (keyFocus.isShown) field.requestFocus()
+    }
     val canConfirm = isValidPin(pin.text) && !isLocked
 
     fun confirm() {
@@ -174,7 +185,7 @@ private fun PinDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { confirm() }),
                     visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.takesFocus(),
+                    modifier = Modifier.takesFocus().focusRequester(field),
                 )
                 prompt.error?.let { Message(it, isError = true) }
             }

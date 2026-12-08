@@ -62,7 +62,7 @@ internal fun LinkPromptDialog(prompt: LinkPrompt) {
                         },
                     )
                 }
-                TextButton(onClick = prompt.onDismiss, modifier = Modifier.takesFocus(), enabled = isEnabled) { Text("Cancel") }
+                TextButton(onClick = prompt.onDismiss, modifier = Modifier.takesFocus(isEnabled), enabled = isEnabled) { Text("Cancel") }
             }
         },
     )

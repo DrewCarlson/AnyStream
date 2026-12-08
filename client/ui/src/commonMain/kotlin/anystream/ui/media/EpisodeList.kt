@@ -46,6 +46,7 @@ import anystream.ui.generated.resources.ic_play
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.focusInside
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
 import coil3.compose.AsyncImage
 import org.jetbrains.compose.resources.painterResource
@@ -67,6 +68,7 @@ internal fun EpisodeRow(
         modifier = modifier
             .keepsFocus()
             .focusInside()
+            .playsWithKey(item.mediaLinkId?.let { { onPlayClick(it) } })
             .clickable(onClickLabel = "Open details", onClick = onClick)
             .padding(start = 16.dp, top = 6.dp, end = screenEndMargin, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),

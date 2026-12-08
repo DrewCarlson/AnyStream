@@ -66,6 +66,7 @@ import anystream.ui.theme.AppTheme
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.focusHighlight
+import anystream.ui.util.playsWithKey
 import anystream.ui.util.windowSize
 
 internal const val POSTER_ASPECT_RATIO = .664f
@@ -107,6 +108,7 @@ internal fun PosterCard(
                 .then(if (onClick == null) Modifier else Modifier.focusHighlight(isFirst))
                 .shadow(elevation = 8.dp, cardShape)
                 .clip(cardShape)
+                .playsWithKey(onPlayClick)
                 .cardClickable(title, subtitle, state, onClick, onClickLabel, onMenuClick)
                 .hoverable(hovers),
             contentAlignment = Alignment.Center,
@@ -155,6 +157,7 @@ internal fun WatchingCard(
     modifier: Modifier = Modifier,
     isFirst: Boolean = false,
 ) {
+    val onPlay = card.mediaLinkId?.let { { onPlayClick(it) } }
     val remaining = card.remaining
         ?.asFriendlyString()
         ?.takeIf(String::isNotBlank)
@@ -170,11 +173,12 @@ internal fun WatchingCard(
                 .focusHighlight(isFirst)
                 .shadow(elevation = 8.dp, cardShape)
                 .clip(cardShape)
+                .playsWithKey(onPlay)
                 .cardClickable(
                     title = card.title,
                     subtitle = listOfNotNull(card.subtitle, remaining).joinToString().ifEmpty { null },
                     state = card.state,
-                    onClick = card.mediaLinkId?.let { { onPlayClick(it) } },
+                    onClick = onPlay,
                     onClickLabel = if (card.state?.progress == null) "Play" else "Resume",
                     onMenuClick = onMenuClick,
                 ),

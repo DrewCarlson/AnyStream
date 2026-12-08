@@ -470,6 +470,9 @@ part of the stream, so a file that was played directly continues as Direct Strea
 subtitles. Without subtitles the original file is played. Text subtitles are not visible with profile 5 of Dolby Vision,
 and when the video would have to be converted for them but the server can't do that, for example because of its limit.
 
+A [download](3-clients-and-mobile.md#downloads) continues as a stream of the server when the TV has to show text
+subtitles. Without a connection to the server the download goes on, and its subtitles stay on the device.
+
 When a file with embedded subtitles is played for the first time, the server has to read it completely. Until it has done
 so, the TV can stop for some seconds after seeking or turning on subtitles.
 

@@ -67,6 +67,7 @@ import anystream.models.api.PlayerCommand
 import anystream.models.api.RemoteDevice
 import anystream.models.api.RemotePlayer
 import anystream.ui.components.SecondaryLabelColor
+import anystream.ui.util.leavesUpAndDown
 import anystream.ui.util.takesFocus
 import anystream.util.formatted
 import kotlinx.coroutines.delay
@@ -155,7 +156,7 @@ private fun Position(
                 isDragging = false
                 chosen?.let { onSeek(duration * it.toDouble()) }
             },
-            modifier = Modifier.semantics {
+            modifier = Modifier.leavesUpAndDown().semantics {
                 contentDescription = "Position"
                 stateDescription = "${shown.formatted()} of ${duration.formatted()}"
             },
@@ -184,7 +185,7 @@ private fun Volume(
             value = chosen ?: volume,
             onValueChange = { chosen = it },
             onValueChangeFinished = { chosen?.let(onChange) },
-            modifier = Modifier.semantics { contentDescription = "Volume" },
+            modifier = Modifier.leavesUpAndDown().semantics { contentDescription = "Volume" },
         )
     }
 }

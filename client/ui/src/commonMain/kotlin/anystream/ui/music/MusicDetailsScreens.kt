@@ -79,6 +79,7 @@ import anystream.ui.media.contentWidth
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.playsWithKey
 import anystream.util.formatted
 import kotlin.time.Duration
 
@@ -171,7 +172,9 @@ private fun AlbumHeader(
     val album = content.album
     val images = LocalImageProvider.current
     FlowRow(
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        modifier = Modifier
+            .playsWithKey({ onPlay(content.tracks, 0) }.takeIf { content.tracks.isNotEmpty() })
+            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
@@ -187,7 +190,11 @@ private fun AlbumHeader(
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.semantics { heading() },
             )
-            TextButton(onClick = { onArtistClick(album.artistId) }, contentPadding = PaddingValues(0.dp)) {
+            TextButton(
+                onClick = { onArtistClick(album.artistId) },
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.keepsFocus(),
+            ) {
                 Text(album.artist, style = MaterialTheme.typography.titleMedium)
             }
             Text(content.summary(), color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium)
@@ -240,6 +247,7 @@ private fun TrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .keepsFocus()
+            .playsWithKey(onClick)
             .clickable(onClickLabel = "Play", role = Role.Button, onClick = onClick)
             .semantics { selected = isPlaying }
             .heightIn(min = 48.dp)

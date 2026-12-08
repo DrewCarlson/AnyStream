@@ -85,7 +85,9 @@ import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.isShortWindow
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
+import anystream.ui.util.takesFocus
 import anystream.ui.util.windowSize
 import coil3.compose.AsyncImage
 import org.jetbrains.compose.resources.painterResource
@@ -283,7 +285,12 @@ private fun MediaActions(
 ) {
     val details = model.details
     val play = model.play
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val isWatched = model.isWatched
+    val onSetWatched = model.onSetWatched
+    val hasPlay = play != null || model.onStartOver != null
+    val canSetWatched = isWatched != null && onSetWatched != null
+    val onPlayKey = play?.let { { onPlayClick(it.mediaLinkId) } }
+    Column(modifier.playsWithKey(onPlayKey), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             play != null -> {
                 PlayButton(play, onPlayClick, if (isWide) Modifier.width(280.dp) else Modifier.fillMaxWidth())
@@ -301,14 +308,12 @@ private fun MediaActions(
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             model.onStartOver?.let { ActionButton("Start over", Icons.Default.Replay, it, isFirst = play == null) }
-            val isWatched = model.isWatched
-            val onSetWatched = model.onSetWatched
             if (isWatched != null && onSetWatched != null) {
                 ActionButton(
                     text = if (isWatched) "Watched" else "Mark as watched",
                     icon = if (isWatched) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
                     onClick = { onSetWatched(details.mediaId, !isWatched) },
-                    isFirst = play == null && model.onStartOver == null,
+                    isFirst = !hasPlay,
                     modifier = Modifier.semantics {
                         if (isWatched) stateDescription = "Activate to mark as unwatched"
                     },
@@ -319,7 +324,7 @@ private fun MediaActions(
                     text = if (isListed) "In watchlist" else "Add to watchlist",
                     icon = if (isListed) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                     onClick = { model.onSetInWatchlist(!isListed) },
-                    isFirst = play == null && model.onStartOver == null && isWatched == null,
+                    isFirst = !hasPlay && !canSetWatched,
                     modifier = Modifier.semantics {
                         if (isListed) stateDescription = "Activate to remove"
                     },
@@ -340,7 +345,12 @@ private fun MediaActions(
                 ActionButton(it.label, if (it.isComplete) Icons.Default.DownloadDone else Icons.Default.Download, it.onClick)
             }
             model.keepEpisodes?.let { KeepEpisodesMenu(it) }
-            ActionButton("Add to playlist", Icons.AutoMirrored.Filled.PlaylistAdd, model.onAddToPlaylist)
+            ActionButton(
+                text = "Add to playlist",
+                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                onClick = model.onAddToPlaylist,
+                isFirst = !hasPlay && !canSetWatched && model.isInWatchlist == null,
+            )
             model.onAddToCollection?.let { ActionButton("Add to collection", Icons.Outlined.VideoLibrary, it) }
             details.trailerUrl?.let { url ->
                 ActionButton("Trailer", Icons.Outlined.Movie, onClick = { onTrailerClick(url) })
@@ -434,6 +444,7 @@ private fun KeepEpisodesMenu(model: KeepEpisodesModel) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .takesFocus(count == model.count)
                         .selectable(selected = count == model.count, role = Role.RadioButton) {
                             isOpen = false
                             model.onSelect(count)
@@ -503,6 +514,7 @@ private fun FileOption(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .takesFocus(isSelected)
             .selectable(selected = isSelected, role = Role.RadioButton, onClick = onSelect)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

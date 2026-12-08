@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRestorer
@@ -43,10 +44,12 @@ import anystream.ui.components.*
 import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.media.CardColor
 import anystream.ui.music.AlbumCard
+import anystream.ui.util.FocusedInPlace
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.WindowSize
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.isScreenReaderOn
+import anystream.ui.util.keepsFocusInside
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.windowSize
 import kotlinx.coroutines.flow.Flow
@@ -227,53 +230,66 @@ private fun CardSection(
     )
     val listState = rememberLazyListState()
     val firstId = section.cards.firstOrNull()?.metadataId ?: section.albums.firstOrNull()?.id
-    var shownFirstId by remember { mutableStateOf(firstId) }
+    // Saved, because a card moves to the start while it is watched in the player.
+    var shownFirstId by rememberSaveable { mutableStateOf(firstId?.value) }
+    var focusedId by rememberSaveable { mutableStateOf<String?>(null) }
     SideEffect {
         // The row follows the card at its start, which would leave a new first card out of sight.
-        if (shownFirstId != firstId && listState.firstVisibleItemIndex == 0) listState.requestScrollToItem(0)
-        shownFirstId = firstId
+        if (shownFirstId != firstId?.value && (listState.firstVisibleItemIndex == 0 || focusedId == firstId?.value)) {
+            listState.requestScrollToItem(0)
+        }
+        shownFirstId = firstId?.value
     }
-    LazyRow(
-        modifier = Modifier.focusRestorer(),
-        state = listState,
-        horizontalArrangement = Arrangement.spacedBy(size.cardSpacing),
-        contentPadding = PaddingValues(start = 16.dp, end = screenEndMargin),
-    ) {
-        itemsIndexed(section.cards, key = { _, card -> card.metadataId.value }) { index, card ->
-            if (section.isWatching) {
-                WatchingCard(
-                    card = card,
-                    onPlayClick = onPlayClick,
-                    onMenuClick = { onMenuClick(card) },
-                    width = size.stillWidth,
+    FocusedInPlace {
+        LazyRow(
+            modifier = Modifier.keepsFocusInside().focusRestorer(),
+            state = listState,
+            horizontalArrangement = Arrangement.spacedBy(size.cardSpacing),
+            contentPadding = PaddingValues(start = 16.dp, end = screenEndMargin),
+        ) {
+            itemsIndexed(section.cards, key = { _, card -> card.metadataId.value }) { index, card ->
+                val cardModifier = Modifier.animateItem().onFocusChanged { if (it.hasFocus) focusedId = card.metadataId.value }
+                if (section.isWatching) {
+                    WatchingCard(
+                        card = card,
+                        onPlayClick = onPlayClick,
+                        onMenuClick = { onMenuClick(card) },
+                        width = size.stillWidth,
+                        isFirst = isFirst && index == 0,
+                        modifier = cardModifier,
+                    )
+                } else {
+                    PosterCard(
+                        title = card.title,
+                        mediaId = card.metadataId,
+                        onClick = { onMetadataClick(card.metadataId) },
+                        onPlayClick = card.mediaLinkId?.let { { onPlayClick(it) } },
+                        isFirst = isFirst && index == 0,
+                        subtitle = card.subtitle,
+                        state = card.state,
+                        onMenuClick = { onMenuClick(card) }.takeIf { card.actions.isNotEmpty() },
+                        modifier = cardModifier,
+                    )
+                }
+            }
+            itemsIndexed(section.albums, key = { _, album -> album.id.value }) { index, album ->
+                AlbumCard(
+                    album = album,
+                    onAlbumClick = onAlbumClick,
+                    modifier = Modifier.animateItem().onFocusChanged { if (it.hasFocus) focusedId = album.id.value },
+                    width = size.posterWidth,
                     isFirst = isFirst && index == 0,
-                    modifier = Modifier.animateItem(),
-                )
-            } else {
-                PosterCard(
-                    title = card.title,
-                    mediaId = card.metadataId,
-                    onClick = { onMetadataClick(card.metadataId) },
-                    onPlayClick = card.mediaLinkId?.let { { onPlayClick(it) } },
-                    isFirst = isFirst && index == 0,
-                    subtitle = card.subtitle,
-                    state = card.state,
-                    onMenuClick = { onMenuClick(card) }.takeIf { card.actions.isNotEmpty() },
-                    modifier = Modifier.animateItem(),
                 )
             }
-        }
-        itemsIndexed(section.albums, key = { _, album -> album.id.value }) { index, album ->
-            AlbumCard(album, onAlbumClick, Modifier.animateItem(), width = size.posterWidth, isFirst = isFirst && index == 0)
-        }
-        if (isTelevision && onLibraryClick != null) {
-            item(key = "library") {
-                LibraryCard(
-                    label = libraryLabel,
-                    onClick = onLibraryClick,
-                    aspectRatio = if (section.albums.isEmpty()) POSTER_ASPECT_RATIO else 1f,
-                    modifier = Modifier.width(size.posterWidth),
-                )
+            if (isTelevision && onLibraryClick != null) {
+                item(key = "library") {
+                    LibraryCard(
+                        label = libraryLabel,
+                        onClick = onLibraryClick,
+                        aspectRatio = if (section.albums.isEmpty()) POSTER_ASPECT_RATIO else 1f,
+                        modifier = Modifier.width(size.posterWidth),
+                    )
+                }
             }
         }
     }

@@ -24,12 +24,14 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import anystream.ui.video.PlayerAction.BACK
 import anystream.ui.video.PlayerAction.BACKWARD
+import anystream.ui.video.PlayerAction.CLOSE
 import anystream.ui.video.PlayerAction.FORWARD
 import anystream.ui.video.PlayerAction.NEXT_EPISODE
 import anystream.ui.video.PlayerAction.PAUSE
 import anystream.ui.video.PlayerAction.PLAY
 import anystream.ui.video.PlayerAction.PREVIOUS_EPISODE
 import anystream.ui.video.PlayerAction.SHOW_CONTROLS
+import anystream.ui.video.PlayerAction.SHOW_OPTIONS
 import anystream.ui.video.PlayerAction.TOGGLE_FULLSCREEN
 import anystream.ui.video.PlayerAction.TOGGLE_PLAYING
 import io.kotest.assertions.withClue
@@ -77,6 +79,10 @@ class PlayerKeysTest :
                 Key.MediaPause to List(5) { PAUSE },
                 Key.MediaPrevious to List(5) { PREVIOUS_EPISODE },
                 Key.MediaNext to List(5) { NEXT_EPISODE },
+                Key.MediaStop to List(5) { CLOSE },
+                Key.Captions to List(4) { SHOW_OPTIONS } + null,
+                Key.MediaAudioTrack to List(4) { SHOW_OPTIONS } + null,
+                Key.Menu to List(4) { SHOW_OPTIONS } + null,
                 Key.F to List(5) { TOGGLE_FULLSCREEN },
                 Key.Escape to List(5) { BACK },
                 Key.Back to List(5) { BACK },

@@ -106,7 +106,7 @@ internal class ScreenFixture(
     }
     private val scene = ImageComposeScene(width, height, density, coroutineContext = StandardTestDispatcher(scheduler)) {
         CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner, LocalImageProvider provides images) {
-            AppTheme {
+            AppTheme(isTelevision) {
                 Surface {
                     KeyNavigation(isEnabled = true, modifier = Modifier.fillMaxSize(), isTelevision = isTelevision) {
                         keyFocus = LocalKeyFocus.current

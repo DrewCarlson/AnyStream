@@ -63,6 +63,7 @@ import anystream.ui.util.hasWideDetails
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.rememberLinkSharing
 import anystream.ui.util.screenEndMargin
+import anystream.ui.util.takesFocus
 import anystream.ui.util.windowSize
 import kotlinx.coroutines.launch
 
@@ -252,7 +253,7 @@ private fun MediaDetails(
                 .padding(end = screenEndMargin - 16.dp)
                 .then(background),
         )
-        SnackbarHost(snackbarState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        SnackbarHost(snackbarState, Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()))
     }
 }
 
@@ -366,13 +367,14 @@ private fun OptionsMenu(
             Icon(Icons.Default.MoreVert, contentDescription = "More options")
         }
         DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }, containerColor = CardColor) {
-            options.forEach { option ->
+            options.forEachIndexed { index, option ->
                 DropdownMenuItem(
                     text = { Text(option.label) },
                     onClick = {
                         isOpen = false
                         option.onClick()
                     },
+                    modifier = Modifier.takesFocus(index == 0),
                 )
             }
         }

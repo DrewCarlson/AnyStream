@@ -163,9 +163,11 @@ An Android client is available that provides a native experience for phones, tab
 The app starts from the row of apps on your TV and is used with the arrows and **OK** of the remote control. The selected
 title is slightly larger and has a border. Hold **OK** on a title for more options, such as marking it as watched.
 **Right** leads to the buttons of an episode or a search result, and **Left** back to it. Text fields only open the
-keyboard when you press **OK**.
+keyboard when you press **OK**. The play key plays the selected title without opening it.
+While music plays, the key for play and pause pauses the music first.
 
-When you go back, the title you came from is still selected.
+When you go back, the title you came from is still selected, also when it has moved to the start of its row because you
+have watched it.
 
 #### Continue watching from the launcher
 
@@ -176,6 +178,10 @@ or leave the app, so something watched on another device appears after the next 
 A title that you remove from the row only returns after you have watched it again. The row belongs to the user who is
 signed in, everyone who uses the TV can see it, and signing out or switching to another profile empties it. What you had
 removed can then return. It needs Android 8 or newer, and not every TV has such a row.
+
+AnyStream also adds a channel called **Continue watching** with the same titles in the same order, once there is
+something to continue. Signing out or switching to another profile empties it, too. You can move or hide it in the
+settings of your home screen. What you remove from the row stays in the channel, and the other way round.
 
 ### Downloads
 
@@ -235,7 +241,8 @@ The Android, iOS and desktop apps share one player, which works with a finger, a
 | **Up**, **Down**, **Tab**    | Show the controls and select a button or the seek bar                                 |
 | **Back**, **Esc**            | Close the options, then the full screen, then the controls, then the player           |
 | **F**                        | Full screen in the desktop app                                                        |
-| Media keys                   | Play, pause, seek, and switch to the previous or next episode                         |
+| Media keys                   | Play, pause, seek, stop, and switch to the previous or next episode                   |
+| Captions, audio, menu        | Open the playback options                                                             |
 
 The video continues at the new position shortly after the last key, press **OK** to go there at once. While you seek,
 the player shows the time and the chapter, with a picture if the server has created them. Lines on the seek bar mark
