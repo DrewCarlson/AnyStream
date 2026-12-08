@@ -55,6 +55,7 @@ import anystream.client.downloads.Downloads
 import anystream.models.ClientCapabilities
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
+import anystream.presentation.music.fade
 import anystream.ui.downloads.MediaTransfers
 import anystream.ui.util.findSupportedLeaveActions
 import kotlinx.coroutines.CancellationException
@@ -71,6 +72,7 @@ import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private const val TAG = "PlayerHandle"
 
@@ -120,6 +122,9 @@ private const val SYSTEM_SKIP_MS = 10_000L
 /** For the next video while the screen is off. */
 private const val MAX_LOADING_MS = 60_000L
 
+/** An error this close to the end belongs to the next track, which is loaded then. */
+private val MAX_NEXT_ERROR_DISTANCE = 3.seconds
+
 /** @param isMusic then there is no screen for it, so it always continues without one. */
 @OptIn(UnstableApi::class)
 class Media3PlayerHandle(
@@ -127,25 +132,30 @@ class Media3PlayerHandle(
     client: AnyStreamClient,
     downloads: Downloads? = null,
     private val transfers: MediaTransfers? = null,
-    isMusic: Boolean = false,
+    private val isMusic: Boolean = false,
 ) : BasePlayerHandle(client, Dispatchers.Main, downloads) {
     /** The settings can't be opened while the player exists. */
     private val refreshRateMode = client.playbackPreferences.refreshRateMode
     internal val refreshRate = RefreshRateMatcher(context, refreshRateMode)
 
-    val player = ExoPlayer
-        .Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
-        .setTrackSelector(DefaultTrackSelector(context, trackSelectionParameters))
-        .setAudioAttributes(audioAttributes(isMusic), true)
-        .setHandleAudioBecomingNoisy(true)
-        // Only the sound plays while the screen is off.
-        .setWakeMode(C.WAKE_MODE_NETWORK)
-        .setSeekBackIncrementMs(SYSTEM_SKIP_MS)
-        .setSeekForwardIncrementMs(SYSTEM_SKIP_MS)
-        .setVideoChangeFrameRateStrategy(refreshRateMode.strategy)
-        // A long call is no error.
-        .setStuckSuppressedDetectionTimeoutMs(Int.MAX_VALUE)
-        .build()
+    /** Another one after two tracks were heard together. */
+    var player: ExoPlayer = createPlayer(pausesOthers = true)
+        private set
+
+    private fun createPlayer(pausesOthers: Boolean): ExoPlayer =
+        ExoPlayer
+            .Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+            .setTrackSelector(DefaultTrackSelector(context, trackSelectionParameters))
+            .setAudioAttributes(audioAttributes(isMusic), pausesOthers)
+            .setHandleAudioBecomingNoisy(true)
+            // Only the sound plays while the screen is off.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setSeekBackIncrementMs(SYSTEM_SKIP_MS)
+            .setSeekForwardIncrementMs(SYSTEM_SKIP_MS)
+            .setVideoChangeFrameRateStrategy(refreshRateMode.strategy)
+            // A long call is no error.
+            .setStuckSuppressedDetectionTimeoutMs(Int.MAX_VALUE)
+            .build()
 
     /** The settings can't be opened while the player exists. */
     internal val leaveAction = if (isMusic) {
@@ -160,7 +170,7 @@ class Media3PlayerHandle(
     internal var metadata: MediaMetadata = MediaMetadata.EMPTY
         private set
 
-    private val sessionPlayer = SessionPlayer(this)
+    private var sessionPlayer = SessionPlayer(this)
 
     // The IDs of all sessions in the process have to differ, and two players can exist for a moment.
     private val mediaSession = MediaSession
@@ -186,8 +196,18 @@ class Media3PlayerHandle(
     private var playsExpectedTracks = false
     private var hasRenderedFrame = false
 
+    /** Waits behind the current media in [player], or in [nextPlayer]. */
+    private var nextSource: PlaybackSource? = null
+
+    /** Only for a crossfade. */
+    private var nextPlayer: ExoPlayer? = null
+    private var fadingPlayer: ExoPlayer? = null
+    private var fadeJob: Job? = null
+
+    private val listener = PlayerListener()
+
     init {
-        player.addListener(PlayerListener())
+        player.addListener(listener)
         isLoadingInBackground
             .onEach { if (it) loadingLock.acquire(MAX_LOADING_MS) else loadingLock.release() }
             .launchIn(scope)
@@ -222,6 +242,8 @@ class Media3PlayerHandle(
             playWhenReady: Boolean,
             reason: Int,
         ) {
+            // The system only pauses the player that has the sound.
+            if (!playWhenReady) endFade()
             emitPlayWhenReady(playWhenReady)
         }
 
@@ -231,13 +253,28 @@ class Media3PlayerHandle(
         }
 
         override fun onPlaybackSuppressionReasonChanged(reason: Int) {
-            emitInterrupted(reason != Player.PLAYBACK_SUPPRESSION_REASON_NONE)
+            val isInterrupted = reason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
+            if (isInterrupted) endFade()
+            emitInterrupted(isInterrupted)
         }
 
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "Playback failed: ${error.errorCodeName}", error)
+            if (nextSource != null && durationFlow.value - player.currentPosition.milliseconds < MAX_NEXT_ERROR_DISTANCE) {
+                // Loading it again tells what is wrong.
+                prepareNext(null)
+                scope.launch { emitState(PlayerHandle.State.ENDED) }
+                return
+            }
             // The server can have what is missing or broken on this device.
             fail(isUnplayable = error.isUnplayable || isOffline)
+        }
+
+        override fun onMediaItemTransition(
+            mediaItem: MediaItem?,
+            reason: Int,
+        ) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) startQueuedMedia()
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -303,6 +340,7 @@ class Media3PlayerHandle(
     }
 
     override fun pause() {
+        endFade()
         emitPlayWhenReady(false)
         player.playWhenReady = false
     }
@@ -318,6 +356,7 @@ class Media3PlayerHandle(
     }
 
     override fun seekTo(position: Duration) {
+        endFade()
         player.seekTo(position.inWholeMilliseconds)
         emitProgress(position)
     }
@@ -367,7 +406,7 @@ class Media3PlayerHandle(
         sessionPlayer.nowPlaying = nowPlaying
         val mediaItem = player.currentMediaItem ?: return
         if (mediaItem.mediaMetadata != metadata) {
-            player.replaceMediaItem(0, mediaItem.buildUpon().setMediaMetadata(metadata).build())
+            player.replaceMediaItem(player.currentMediaItemIndex, mediaItem.buildUpon().setMediaMetadata(metadata).build())
         }
     }
 
@@ -389,18 +428,9 @@ class Media3PlayerHandle(
         source: PlaybackSource,
         startPosition: Duration,
     ) {
-        this.source = source
-        playsExpectedTracks = false
-        hasRenderedFrame = false
+        beginSource(source)
         refreshRate.match(source.frameRate.takeIf { source.hasVideo })
-        // Media3 only knows one of the names for HLS.
-        val mimeType = if (source.method == PlaybackMethod.DIRECT) source.mimeType else MimeTypes.APPLICATION_M3U8
-        val mediaItem = MediaItem
-            .Builder()
-            .setUri(source.url)
-            .setMimeType(mimeType)
-            .setMediaMetadata(metadata)
-            .build()
+        val mediaItem = createMediaItem(source)
         val offlineSource = transfers?.createMediaSource(source.url, mediaItem)
         isOffline = offlineSource != null
         // The user can have moved on while the display was switching.
@@ -414,7 +444,115 @@ class Media3PlayerHandle(
         player.prepare()
     }
 
+    private fun beginSource(source: PlaybackSource) {
+        this.source = source
+        playsExpectedTracks = false
+        hasRenderedFrame = false
+    }
+
+    private fun createMediaItem(source: PlaybackSource): MediaItem {
+        // Media3 only knows one of the names for HLS.
+        val mimeType = if (source.method == PlaybackMethod.DIRECT) source.mimeType else MimeTypes.APPLICATION_M3U8
+        return MediaItem
+            .Builder()
+            .setUri(source.url)
+            .setMimeType(mimeType)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    override val canPrepareNext: Boolean get() = isMusic
+
+    override fun applyLoudness(loudness: Float) {
+        if (fadingPlayer == null) player.volume = loudness
+    }
+
+    override suspend fun prepareNextMedia(
+        source: PlaybackSource,
+        crossfade: Duration,
+    ): Boolean {
+        nextSource = source
+        val mediaItem = createMediaItem(source)
+        if (crossfade > ZERO) {
+            nextPlayer = createPlayer(pausesOthers = false).apply {
+                setPlaybackSpeed(appliedSpeed)
+                setMediaItem(mediaItem)
+                prepare()
+            }
+        } else {
+            player.addMediaItem(mediaItem)
+        }
+        return true
+    }
+
+    /** The player has already gone on to it. */
+    private fun startQueuedMedia() {
+        val source = nextSource ?: return
+        nextSource = null
+        player.removeMediaItem(0)
+        beginSource(source)
+        advanceToNext()
+        checkTracks(player.currentTracks)
+    }
+
+    override fun startNextMedia(crossfade: Duration) {
+        val source = nextSource ?: return
+        val newPlayer = nextPlayer ?: return
+        // It is loaded again at the end, which tells what is wrong.
+        if (newPlayer.playerError != null) return prepareNext(null)
+        endFade()
+        nextSource = null
+        nextPlayer = null
+        val oldPlayer = player
+        val oldLoudness = loudness
+        oldPlayer.removeListener(listener)
+        fadingPlayer = oldPlayer
+        player = newPlayer
+        beginSource(source)
+        advanceToNext()
+        newPlayer.volume = 0f
+        newPlayer.addListener(listener)
+        // Only one of them may ask for the sound, or it would pause the other one.
+        oldPlayer.setAudioAttributes(audioAttributes(isMusic), false)
+        newPlayer.setAudioAttributes(audioAttributes(isMusic), true)
+        newPlayer.playWhenReady = true
+        val oldSessionPlayer = sessionPlayer
+        sessionPlayer = SessionPlayer(this).apply {
+            nowPlaying = oldSessionPlayer.nowPlaying
+            isEnabled = oldSessionPlayer.isEnabled
+        }
+        mediaSession.player = sessionPlayer
+        listener.onPlaybackStateChanged(newPlayer.playbackState)
+        checkTracks(newPlayer.currentTracks)
+        // The sound can belong to another app, which has ended it already.
+        if (fadingPlayer == null) return
+        fadeJob = scope.launch {
+            fade(crossfade) { outgoing, incoming ->
+                oldPlayer.volume = oldLoudness * outgoing
+                newPlayer.volume = loudness * incoming
+            }
+            endFade()
+        }
+    }
+
+    /** Only the current track is heard from now on. */
+    private fun endFade() {
+        val oldPlayer = fadingPlayer ?: return
+        fadingPlayer = null
+        oldPlayer.release()
+        player.volume = loudness
+        fadeJob?.cancel()
+    }
+
+    override fun dropNextMedia() {
+        if (nextPlayer == null && nextSource != null) player.removeMediaItems(player.currentMediaItemIndex + 1, player.mediaItemCount)
+        nextSource = null
+        nextPlayer?.release()
+        nextPlayer = null
+    }
+
     override fun stopMedia() {
+        endFade()
         updateStateJob?.cancel()
         source = null
         player.stop()
@@ -426,6 +564,8 @@ class Media3PlayerHandle(
         super.dispose()
         serviceConnection?.let { PlaybackService.disconnect(mediaSession, it) }
         mediaSession.release()
+        endFade()
+        nextPlayer?.release()
         player.release()
         loadingLock.release()
     }

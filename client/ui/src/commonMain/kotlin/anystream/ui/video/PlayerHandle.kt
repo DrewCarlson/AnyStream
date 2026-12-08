@@ -63,7 +63,16 @@ interface PlayerHandle {
         val onNext: (() -> Unit)? = null,
     )
 
-    /** What the other values belong to. It changes a moment after [loadMediaLink]. */
+    /** What plays after the current media, without the user noticing that it is another file. */
+    data class Next(
+        val mediaLinkId: MediaLinkId,
+        /** See [setLoudness]. */
+        val loudness: Float = 1f,
+        /** How long both are heard together, zero to play one directly after the other. */
+        val crossfade: Duration = Duration.ZERO,
+    )
+
+    /** What the other values belong to. It changes a moment after [loadMediaLink], or when what was prepared starts. */
     val mediaLinkIdFlow: StateFlow<MediaLinkId?>
     val progressFlow: StateFlow<Duration>
     val durationFlow: StateFlow<Duration>
@@ -187,6 +196,15 @@ interface PlayerHandle {
     val volume: Float? get() = null
 
     fun changeVolume(volume: Float) = Unit
+
+    /** Play the sound with this part of its samples, from 0 to 1. Unlike [volume] it isn't shown to the user. */
+    fun setLoudness(loudness: Float) = Unit
+
+    /**
+     * Continue with [next] at the end of the current media, null for nothing. When that isn't possible in time
+     * the player ends as usual. It has to be called again for every media.
+     */
+    fun prepareNext(next: Next?) = Unit
 
     fun togglePlaying() {
         if (playWhenReadyFlow.value) {

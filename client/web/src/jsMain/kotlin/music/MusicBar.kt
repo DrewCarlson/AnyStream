@@ -45,11 +45,13 @@ internal fun MusicBar(player: MusicPlayer) {
     val video by playerMediaLinkId.collectAsState()
     if (video != null) return
     val track = queue.current
+    var showsLyrics by remember { mutableStateOf(false) }
     Div({
         classes("as-music-bar")
         attr("role", "region")
         attr("aria-label", "Music player")
     }) {
+        if (showsLyrics) LyricsPanel(player)
         SeekInput(player)
         Div({ classes("as-music-controls") }) {
             Div({ classes("as-music-track") }) {
@@ -81,6 +83,7 @@ internal fun MusicBar(player: MusicPlayer) {
             }
             val icon = if (queue.repeat == RepeatMode.ONE) "bi-repeat-1" else "bi-repeat"
             ControlButton(icon, repeat, isPressed = queue.repeat != RepeatMode.OFF) { player.setRepeat(queue.repeat.next()) }
+            ControlButton("bi-card-text", "Lyrics", isPressed = showsLyrics) { showsLyrics = !showsLyrics }
             Span({ classes("as-music-time") }) { Text("${player.position.formatted()} / ${player.duration.formatted()}") }
             ControlButton("bi-x-lg", "Stop the music") { player.stop() }
         }

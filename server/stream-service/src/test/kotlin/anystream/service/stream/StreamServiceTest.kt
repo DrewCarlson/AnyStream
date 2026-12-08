@@ -1151,6 +1151,30 @@ class StreamServiceTest :
             service.stopAll()
         }
 
+        test("the next track of a player is no second stream while the current one plays") {
+            currentKind = MediaKind.MUSIC
+            queries.limits = UserStreamLimits(maxStreams = 1)
+            val service = serviceFor()
+            val current = service.start()
+            val next = service.start(PlaybackRequest(follows = current.token))
+            service.isSessionActive(current) shouldBe true
+            // Neither another one after the same track nor one after the next.
+            shouldThrow<StreamStartException> { service.start(PlaybackRequest(follows = current.token)) }
+            shouldThrow<StreamStartException> { service.start(PlaybackRequest(follows = next.token)) }
+
+            service.closeSession(current)
+            shouldThrow<StreamStartException> { service.start() }
+            val last = service.start(PlaybackRequest(follows = next.token))
+            service.closeSession(next)
+            service.closeSession(last)
+
+            // Videos and other users can't do it.
+            currentKind = MediaKind.MOVIE
+            val movie = service.start()
+            shouldThrow<StreamStartException> { service.start(PlaybackRequest(follows = movie.token)) }
+            service.stopAll()
+        }
+
         test("a new stream waits for the one that is just closing") {
             queries.limits = UserStreamLimits(maxStreams = 1)
             val service = serviceFor().apply { freeStreamTimeout = 5.seconds }

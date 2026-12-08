@@ -80,6 +80,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.Buffer
 import kotlinx.io.readByteArray
@@ -205,6 +206,29 @@ private class FakePlayerHandle(
     }
 
     override fun stopMedia() = Unit
+
+    override val canPrepareNext = true
+
+    /** The crossfade of everything that was prepared. */
+    val prepared = Channel<Duration>(Channel.UNLIMITED)
+    val appliedLoudness = Channel<Float>(Channel.UNLIMITED)
+
+    override suspend fun prepareNextMedia(
+        source: PlaybackSource,
+        crossfade: Duration,
+    ): Boolean {
+        prepared.send(crossfade)
+        return true
+    }
+
+    override fun startNextMedia(crossfade: Duration) = advanceToNext()
+
+    override fun applyLoudness(loudness: Float) {
+        appliedLoudness.trySend(loudness)
+    }
+
+    /** Like a player that reached the end of the current media. */
+    fun advance() = scope.launch { advanceToNext() }
 
     override fun play() = emitPlayWhenReady(true)
 
@@ -423,6 +447,62 @@ class BasePlayerHandleTest :
                 player.failWith(isUnplayable = true)
                 requests.receive().failedMethod shouldBe PlaybackMethod.DIRECT
                 player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to 30.minutes)
+            }
+        }
+
+        test("the next media is only prepared near the end, and replaces the current one without opening it") {
+            withPlayer {
+                player.confirm()
+                player.prepareNext(PlayerHandle.Next(MediaLinkId("next"), loudness = 0.5f))
+                player.start()
+                player.seekTo(50.minutes)
+                delay(200.milliseconds)
+                requests.tryReceive().isSuccess shouldBe false
+
+                player.seekTo(59.minutes + 40.seconds)
+                requests.receive().run {
+                    follows shouldBe "token-DIRECT"
+                    replaces shouldBe null
+                    tracks shouldBe null
+                }
+                player.prepared.receive() shouldBe ZERO
+                player.mediaLinkIdFlow.value shouldBe MediaLinkId("link")
+
+                player.advance()
+                ended.receive().first shouldBe "link"
+                player.mediaLinkIdFlow.first { it == MediaLinkId("next") }
+                player.durationFlow.value shouldBe 1.hours
+                player.appliedLoudness.receive() shouldBe 0.5f
+                player.opened.tryReceive().isSuccess shouldBe false
+                player.errorMessageFlow.value shouldBe null
+            }
+        }
+
+        test("a crossfade starts the next media before the end") {
+            withPlayer {
+                player.confirm()
+                player.prepareNext(PlayerHandle.Next(MediaLinkId("next"), crossfade = 4.seconds))
+                player.start()
+                player.seekTo(59.minutes + 50.seconds)
+                player.prepared.receive() shouldBe 4.seconds
+                delay(200.milliseconds)
+                player.mediaLinkIdFlow.value shouldBe MediaLinkId("link")
+                player.seekTo(59.minutes + 57.seconds)
+                player.mediaLinkIdFlow.first { it == MediaLinkId("next") }
+            }
+        }
+
+        test("what was prepared is dropped when something else comes next") {
+            withPlayer {
+                player.confirm()
+                player.prepareNext(PlayerHandle.Next(MediaLinkId("next")))
+                player.start()
+                player.seekTo(59.minutes + 50.seconds)
+                player.prepared.receive()
+                player.prepareNext(null)
+                ended.receive().first shouldBe "next"
+                player.advance().join()
+                player.mediaLinkIdFlow.value shouldBe MediaLinkId("link")
             }
         }
 

@@ -35,13 +35,18 @@ import anystream.models.PlaybackMethod
 import anystream.models.api.MusicTrack
 import anystream.playerMediaLinkId
 import anystream.presentation.music.MusicQueue
+import anystream.presentation.music.NEXT_TRACK_LEAD
 import anystream.presentation.music.RepeatMode
+import anystream.presentation.music.fade
+import anystream.presentation.music.findCrossfade
 import anystream.screens.ERROR_DECODE
 import anystream.screens.ERROR_NOT_SUPPORTED
 import anystream.screens.restoreVolume
 import anystream.util.BrowserMediaSession
 import anystream.util.videoJsCapabilities
 import kotlinx.browser.document
+import kotlinx.browser.window
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -54,10 +59,12 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import org.w3c.dom.HTMLAudioElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLVideoElement
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
 
@@ -70,6 +77,52 @@ private val RESTART_POSITION = 3.seconds
 
 /** After this time the browser can play the file. */
 private val CONFIRMATION_TIME = 2.seconds
+
+/** About what browsers need until a prepared track is heard. */
+private val START_DELAY = 30.milliseconds
+
+/** Browsers report the position too rarely for less. */
+private val START_TIMER_LEAD = 1.seconds
+
+/** A part of the page that plays one track, two of them are needed to play tracks without a gap. */
+private class Deck(
+    val container: HTMLElement,
+    val element: HTMLVideoElement,
+    val player: VjsPlayer,
+) {
+    fun clearListeners() =
+        element.run {
+            onloadedmetadata = null
+            oncanplay = null
+            ondurationchange = null
+            ontimeupdate = null
+            onended = null
+            onpause = null
+            onplay = null
+            onwaiting = null
+            onplaying = null
+        }
+
+    fun dispose() {
+        player.dispose()
+        container.remove()
+    }
+}
+
+/** What plays after the current track, on its own [deck]. */
+private class NextTrack(
+    val queue: MusicQueue,
+    val deck: Deck,
+    val crossfade: Duration,
+) {
+    val attempts = PlaybackAttempts()
+    var session: PlaybackSessionHandle? = null
+    var job: Job? = null
+
+    /** The browser has enough to start it at any moment. */
+    var isReady = false
+    var isStarting = false
+}
 
 internal val LocalMusicPlayer = staticCompositionLocalOf<MusicPlayer> { error("No music player provided") }
 
@@ -99,9 +152,28 @@ internal class MusicPlayer(
     var errorMessage by mutableStateOf<String?>(null)
         private set
 
-    private var container: HTMLElement? = null
-    private var element: HTMLVideoElement? = null
-    private var player: VjsPlayer? = null
+    private var deck: Deck? = null
+    private val player: VjsPlayer? get() = deck?.player
+
+    /** Isn't heard, or fades out. */
+    private var spareDeck: Deck? = null
+    private var fadeJob: Job? = null
+    private var next: NextTrack? = null
+    private var nextTimer: Int? = null
+
+    /** What couldn't be prepared, it is loaded once its turn has come. */
+    private var failedNext: MusicQueue? = null
+
+    /** Some browsers only let the user start a player. */
+    private var canStartNext = true
+
+    /** iPhones and iPads leave it to their buttons. */
+    private val canChangeVolume by lazy {
+        val audio = document.createElement("audio").unsafeCast<HTMLAudioElement>()
+        audio.volume = 0.5
+        audio.volume == 0.5
+    }
+
     private var session: PlaybackSessionHandle? = null
     private var sessionJob: Job? = null
     private var attempts = PlaybackAttempts()
@@ -116,6 +188,11 @@ internal class MusicPlayer(
             .launchIn(scope)
         // Both can't be heard at the same time, the user can continue here later.
         playerMediaLinkId.onEach { if (it != null) release() }.launchIn(scope)
+        client.music.preferences
+            .onEach {
+                dropNext()
+                if (fadeJob == null) applyLoudness()
+            }.launchIn(scope)
     }
 
     private val repeat: RepeatMode get() = queue?.repeat ?: RepeatMode.OFF
@@ -143,6 +220,29 @@ internal class MusicPlayer(
         attempts = PlaybackAttempts()
         duration = newQueue.current.duration
         open(startAt, replaces = null)
+        updatePreferences()
+    }
+
+    /** They can have been changed on another device. */
+    private fun updatePreferences() {
+        scope.launch {
+            try {
+                client.music.getPreferences()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Older servers don't have any.
+            }
+        }
+    }
+
+    private fun loudnessOf(track: MusicTrack): Float =
+        client.music.preferences.value.loudness
+            .volumeOf(track.loudness)
+
+    private fun applyLoudness() {
+        val track = queue?.current ?: return
+        player?.restoreVolume(loudnessOf(track))
     }
 
     private fun open(
@@ -151,24 +251,20 @@ internal class MusicPlayer(
     ) {
         endSession()
         val track = queue?.current ?: return
-        val player = player ?: createPlayer()
-        val element = element ?: return
+        val deck = deck ?: createDeck().also {
+            deck = it
+            addMediaButtons()
+        }
+        val element = deck.element
+        val player = deck.player
+        applyLoudness()
         position = startAt
         errorMessage = null
         isPlaying = true
         isLoading = true
-        element.onloadedmetadata = null
         player.pause()
         sessionJob = scope.launch {
-            val newSession = client.stream.playbackSession(
-                scope = this,
-                mediaLinkId = track.mediaLinkId,
-                capabilities = ::videoJsCapabilities,
-                replaces = replaces,
-                failedMethod = attempts.failedMethod,
-                quality = client.playbackPreferences.maxQuality,
-                audioMode = AudioMode.NIGHT.takeIf { client.playbackPreferences.isNightModeOn },
-            )
+            val newSession = openSession(track, attempts, replaces = replaces)
             session = newSession
             launch {
                 val failure = newSession.failure.filterNotNull().first()
@@ -191,6 +287,162 @@ internal class MusicPlayer(
         }
     }
 
+    private fun CoroutineScope.openSession(
+        track: MusicTrack,
+        attempts: PlaybackAttempts,
+        replaces: String? = null,
+        follows: String? = null,
+    ): PlaybackSessionHandle =
+        client.stream.playbackSession(
+            scope = this,
+            mediaLinkId = track.mediaLinkId,
+            capabilities = ::videoJsCapabilities,
+            replaces = replaces,
+            failedMethod = attempts.failedMethod,
+            quality = client.playbackPreferences.maxQuality,
+            audioMode = AudioMode.NIGHT.takeIf { client.playbackPreferences.isNightModeOn },
+            follows = follows,
+        )
+
+    /** Has to be called regularly, loads the next track shortly before the end of the current one. */
+    private fun prepareNext() {
+        val queue = queue ?: return
+        val following = queue.following
+        if (next?.queue != following) dropNext()
+        if (next != null || following == null || following == failedNext || !canStartNext) return
+        // A short track is still faded in, and the other player is needed for that.
+        if (fadeJob != null) return
+        // The same track starts again without loading it.
+        if (following.current == queue.current || duration <= ZERO) return
+        val chosenCrossfade = client.music.preferences.value.crossfade
+            .takeIf { canChangeVolume } ?: ZERO
+        val crossfade = queue.findCrossfade(following, chosenCrossfade)
+        if (duration - position > NEXT_TRACK_LEAD + crossfade) return
+        val token = session?.token ?: return
+        endFade()
+        val newNext = NextTrack(following, spareDeck ?: createDeck(), crossfade)
+        spareDeck = null
+        next = newNext
+        newNext.job = scope.launch {
+            val newSession = openSession(following.current, newNext.attempts, follows = token)
+            newNext.session = newSession
+            launch {
+                val failure = newSession.failure.filterNotNull().first()
+                if (next === newNext) failNext() else fail(failure.message ?: PLAYBACK_FAILED)
+            }
+            try {
+                val source = newSession.source.await()
+                newNext.attempts.begin(source, ZERO)
+                newNext.deck.element.oncanplay = {
+                    newNext.isReady = true
+                    true
+                }
+                newNext.deck.player.src(source.toVjsSource())
+            } catch (_: PlaybackSessionException) {
+                // Reported by the failure flow
+            }
+            awaitCancellation()
+        }
+    }
+
+    private fun failNext() {
+        failedNext = next?.queue
+        dropNext()
+    }
+
+    private fun dropNext() {
+        nextTimer?.let { window.clearTimeout(it) }
+        nextTimer = null
+        val oldNext = next ?: return
+        next = null
+        oldNext.session?.close()
+        oldNext.job?.cancel()
+        oldNext.deck.clearListeners()
+        oldNext.deck.player.pause()
+        spareDeck = oldNext.deck
+    }
+
+    /** Start the next track at the right moment, once that is near. */
+    private fun scheduleNext() {
+        val next = next?.takeIf { it.isReady && !it.isStarting } ?: return
+        val element = deck?.element ?: return
+        if (!isPlaying || nextTimer != null) return
+        val remaining = duration - element.currentTime.seconds
+        val wait = remaining - maxOf(next.crossfade, START_DELAY)
+        when {
+            wait <= ZERO -> {
+                startNext(next)
+            }
+
+            wait < START_TIMER_LEAD -> {
+                nextTimer = window.setTimeout(
+                    {
+                        nextTimer = null
+                        scheduleNext()
+                    },
+                    wait.inWholeMilliseconds.toInt() + 1,
+                )
+            }
+        }
+    }
+
+    private fun startNext(newNext: NextTrack) {
+        newNext.isStarting = true
+        val loudness = loudnessOf(newNext.queue.current)
+        newNext.deck.player.restoreVolume(if (newNext.crossfade > ZERO) 0f else loudness)
+        newNext.deck.element.play().then(
+            onFulfilled = { if (next === newNext) advanceTo(newNext) },
+            onRejected = {
+                // Also happens when it was dropped meanwhile.
+                if (next === newNext) {
+                    canStartNext = false
+                    dropNext()
+                    if (deck?.element?.ended == true) start(newNext.queue)
+                }
+            },
+        )
+    }
+
+    /** It is heard already, together with the end of the current track. */
+    private fun advanceTo(newNext: NextTrack) {
+        val oldDeck = deck ?: return
+        val oldLoudness = queue?.current?.let(::loudnessOf) ?: 1f
+        val remaining = duration - oldDeck.element.currentTime.seconds
+        val element = newNext.deck.element
+        next = null
+        endSession()
+        deck = newNext.deck
+        spareDeck = oldDeck
+        session = newNext.session
+        sessionJob = newNext.job
+        attempts = newNext.attempts
+        errorMessage = null
+        isLoading = false
+        isPlaying = true
+        position = element.currentTime.seconds
+        duration = element.duration.takeIf(Double::isFinite)?.seconds ?: newNext.queue.current.duration
+        show(newNext.queue)
+        newNext.session?.let { listen(element, it) }
+        tellProgress()
+        if (newNext.crossfade <= ZERO) return
+        fadeJob = scope.launch {
+            fade(minOf(newNext.crossfade, remaining)) { outgoing, incoming ->
+                oldDeck.player.restoreVolume(oldLoudness * outgoing)
+                newNext.deck.player.restoreVolume(loudnessOf(newNext.queue.current) * incoming)
+            }
+            endFade()
+        }
+    }
+
+    /** Only the current track is heard from now on. */
+    private fun endFade() {
+        spareDeck?.player?.pause()
+        val job = fadeJob ?: return
+        fadeJob = null
+        applyLoudness()
+        job.cancel()
+    }
+
     /** Only now the element reports what belongs to this track. */
     private fun listen(
         element: HTMLVideoElement,
@@ -206,16 +458,27 @@ internal class MusicPlayer(
             if (element.played.length > 0 && element.played.end(0) - element.played.start(0) >= CONFIRMATION_TIME.toDouble(SECONDS)) {
                 attempts.confirm()
             }
+            prepareNext()
+            scheduleNext()
             tellProgress()
             true
         }
         element.onended = {
             val following = queue?.following
-            if (following == null) {
-                isPlaying = false
-                tellProgress()
-            } else {
-                start(following)
+            val prepared = next?.takeIf { it.isReady && it.queue == following }
+            when {
+                following == null -> {
+                    isPlaying = false
+                    tellProgress()
+                }
+
+                prepared == null -> {
+                    start(following)
+                }
+
+                !prepared.isStarting -> {
+                    startNext(prepared)
+                }
             }
             true
         }
@@ -240,30 +503,39 @@ internal class MusicPlayer(
         }
     }
 
-    private fun createPlayer(): VjsPlayer {
+    private fun createDeck(): Deck {
         // Outside of the page, where nothing removes it.
         val newContainer = document.createElement("div") as HTMLElement
         val audio = document.createElement("audio").unsafeCast<HTMLVideoElement>()
         newContainer.hidden = true
         newContainer.appendChild(audio)
         document.body?.appendChild(newContainer)
-        val newPlayer = VideoJs.default(audio, VjsOptions { errorDisplay = false })
-        newPlayer.restoreVolume()
+        val newPlayer = VideoJs.default(
+            audio,
+            VjsOptions {
+                errorDisplay = false
+                preload = "auto"
+            },
+        )
+        val newDeck = Deck(newContainer, audio, newPlayer)
         newPlayer.on("error") {
             val code = newPlayer.error()?.code
             println("[music] error $code: ${newPlayer.error()?.message}")
-            onPlayerError(isUnplayable = code == ERROR_DECODE || code == ERROR_NOT_SUPPORTED)
+            when (newDeck) {
+                deck -> onPlayerError(isUnplayable = code == ERROR_DECODE || code == ERROR_NOT_SUPPORTED)
+                next?.deck -> failNext()
+            }
         }
-        container = newContainer
-        element = audio
-        player = newPlayer
+        return newDeck
+    }
+
+    private fun addMediaButtons() {
         mediaSession.setHandler("play") { if (!isPlaying) togglePlaying() }
         mediaSession.setHandler("pause") { if (isPlaying) togglePlaying() }
         mediaSession.setHandler("stop") { stop() }
         mediaSession.setHandler("previoustrack") { previous() }
         mediaSession.setHandler("seekto") { details -> (details.seekTime as? Double)?.let { seekTo(it.seconds) } }
         queue?.let(::show)
-        return newPlayer
     }
 
     /** Gives the server a moment to report why the stream ended, then tries another method. */
@@ -291,16 +563,9 @@ internal class MusicPlayer(
     }
 
     private fun endSession() {
-        element?.apply {
-            onloadedmetadata = null
-            ondurationchange = null
-            ontimeupdate = null
-            onended = null
-            onpause = null
-            onplay = null
-            onwaiting = null
-            onplaying = null
-        }
+        dropNext()
+        endFade()
+        deck?.clearListeners()
         session?.close()
         session = null
         sessionJob?.cancel()
@@ -330,12 +595,15 @@ internal class MusicPlayer(
                 open(position, replaces = null)
             }
 
-            element?.ended == true -> {
+            deck?.element?.ended == true -> {
                 start(queue.restarted())
             }
 
             isPlaying -> {
                 isPlaying = false
+                // It would be heard after the pause.
+                if (next?.isStarting == true) dropNext()
+                endFade()
                 player?.pause()
             }
 
@@ -358,6 +626,7 @@ internal class MusicPlayer(
     fun seekTo(newPosition: Duration) {
         position = newPosition
         attempts.seekTo(newPosition)
+        endFade()
         if (sessionJob != null) player?.currentTime(newPosition.toDouble(SECONDS))
     }
 
@@ -371,13 +640,13 @@ internal class MusicPlayer(
 
     /** The queue stays, so the user can continue later. */
     private fun release() {
-        val oldPlayer = player ?: return
+        val oldDeck = deck ?: return
         endSession()
-        oldPlayer.dispose()
-        container?.remove()
-        container = null
-        player = null
-        element = null
+        oldDeck.dispose()
+        spareDeck?.dispose()
+        deck = null
+        spareDeck = null
+        failedNext = null
         isPlaying = false
         isLoading = false
         mediaSession.clear()

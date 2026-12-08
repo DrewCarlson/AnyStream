@@ -69,7 +69,8 @@ has to use it, otherwise a list plays another file than the page of the title.
 
 Artists, albums and tracks are linked by their parent like shows, seasons and episodes. What only music has is in
 `music_title`: its `key` finds the title again when another file of the same album is read. `music_file` keeps the tags
-of each file, because the other files of an album decide whether it is a compilation. All titles belong to one library.
+of each file, because the other files of an album decide whether it is a compilation. `music_loudness` has what
+`LoudnessScheduler` found out about the version of a file. All titles belong to one library.
 `MusicLibrary` is the only one that changes them, one file at a time.
 
 ## Migrations

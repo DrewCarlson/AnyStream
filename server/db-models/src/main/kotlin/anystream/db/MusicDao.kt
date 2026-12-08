@@ -244,8 +244,10 @@ class MusicDao(
             .fetchAsync()
             .await()
         val albums = findAlbumsById(tracks.map { it.value4()!! }.distinct()).associateBy(MusicAlbum::id)
+        val loudness = db.findLoudness(albums.keys)
         return tracks.mapNotNull { (id, title, artist, albumId, disc, number, duration) ->
             val album = albums[albumId] ?: return@mapNotNull null
+            val mediaLinkId = files[id] ?: return@mapNotNull null
             MusicTrack(
                 id = id!!,
                 title = title.orEmpty(),
@@ -255,8 +257,9 @@ class MusicDao(
                 disc = disc,
                 number = number,
                 duration = duration ?: Duration.ZERO,
-                mediaLinkId = files[id] ?: return@mapNotNull null,
+                mediaLinkId = mediaLinkId,
                 coverId = album.coverId,
+                loudness = loudness[mediaLinkId],
             )
         }
     }

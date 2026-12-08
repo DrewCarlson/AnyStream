@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import anystream.models.KNOWN_LANGUAGES
 import anystream.models.SubtitleMode
+import anystream.presentation.music.MusicSettings
 import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
@@ -48,12 +49,16 @@ private val subtitleModes = listOf(
     SubtitleMode.ALWAYS to "Always",
 )
 
-/** [deviceSettings] are stored on this device, so they don't depend on the server like the languages. */
+/**
+ * [deviceSettings] are stored on this device, so they don't depend on the server like the languages. There are no
+ * [musicSettings] on older servers.
+ */
 @Composable
 internal fun PlaybackSettingsScreen(
     model: PlaybackSettingsScreenModel,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    musicSettings: MusicSettings? = null,
     deviceSettings: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -68,6 +73,7 @@ internal fun PlaybackSettingsScreen(
                 SettingsHeading("This device")
                 deviceSettings()
             }
+            musicSettings?.let { MusicSettingsRows(it) }
             SettingsHeading("Languages")
             when (model) {
                 PlaybackSettingsScreenModel.Loading -> {

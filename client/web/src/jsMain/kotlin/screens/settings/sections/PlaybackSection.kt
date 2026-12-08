@@ -18,6 +18,7 @@
 package anystream.screens.settings.sections
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -32,8 +33,12 @@ import anystream.client.maxQualityOptions
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.models.KNOWN_LANGUAGES
+import anystream.models.LoudnessMode
 import anystream.models.SubtitleMode
 import anystream.models.TrackPreferences
+import anystream.presentation.music.CROSSFADE_OPTIONS
+import anystream.presentation.music.crossfadeLabel
+import anystream.presentation.music.rememberMusicSettings
 import anystream.screens.settings.SettingsSection
 import anystream.screens.settings.SettingsToggleRow
 import kotlinx.coroutines.CancellationException
@@ -86,6 +91,7 @@ fun PlaybackSection() {
         SkipModeRow()
         ThemeMusicRow()
         SubtitleStyleRows()
+        MusicRows()
         val preferences = saved
         if (preferences == null) {
             Div({ classes("mt-3") }) { Text(if (hasFailed) "Your settings could not be loaded." else "Loading…") }
@@ -175,6 +181,34 @@ private fun SkipModeRow() {
     ) {
         preferences.skipMode = it
         skipMode = it
+    }
+}
+
+/** They apply to every device, like the languages. */
+@Composable
+private fun MusicRows() {
+    val settings = rememberMusicSettings(LocalAnyStreamClient.current.music) ?: return
+    val preferences = settings.preferences
+    val toaster = LocalToaster.current
+    LaunchedEffect(settings.hasFailedToSave) {
+        if (settings.hasFailedToSave) toaster.show("Your music settings could not be saved", ToastLevel.Error)
+    }
+    // The browser keeps showing the choice that could not be saved.
+    key(settings.hasFailedToSave) {
+        SelectRow(
+            label = "Same loudness for music",
+            description = "Louder tracks are played quieter, on all your devices",
+            options = remember { LoudnessMode.entries.map { it to it.label } },
+            selected = preferences.loudness,
+            isEnabled = !settings.isSaving,
+        ) { settings.onPreferencesChanged(preferences.copy(loudness = it)) }
+        SelectRow(
+            label = "Crossfade between tracks",
+            description = "Tracks of an album always follow each other without a gap",
+            options = remember { CROSSFADE_OPTIONS.map { it to it.crossfadeLabel } },
+            selected = preferences.crossfade,
+            isEnabled = !settings.isSaving,
+        ) { settings.onPreferencesChanged(preferences.copy(crossfade = it)) }
     }
 }
 

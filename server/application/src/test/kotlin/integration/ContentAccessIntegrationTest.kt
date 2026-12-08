@@ -123,6 +123,7 @@ class ContentAccessIntegrationTest :
                         "/api/playlists/{playlistId}",
                         "/api/music/albums/{albumId}",
                         "/api/music/artists/{artistId}",
+                        "/api/music/tracks/{mediaLinkId}/lyrics",
                         "/api/music/library/{libraryId}/albums",
                         "/api/music/library/{libraryId}/artists",
                         "/api/admin/backups/{name}",

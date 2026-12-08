@@ -198,6 +198,13 @@ artist directory containing album subdirectories:
   album artist in one folder have the same album but different artists. Set the album artist when that is wrong.
 - **Changed tags** are noticed by the next scan, and a file then moves to its new album or artist. Albums and artists
   without files disappear.
+- **Lyrics** come from a file next to the track with the same name, `01 - Track Title.lrc` or `01 - Track Title.txt`, or
+  from the tags of the track. Those with a time for every line are preferred. They are read when somebody opens them, so
+  new files don't need a scan. Times in the `SYLT` frame of MP3 files are not supported. Nothing is looked up on the
+  internet.
+- **Loudness** comes from the ReplayGain or R128 tags of a file. Without them the server listens to the whole file once in
+  the background, one file after the other, and waits while it transcodes video for a player. Turn off **Measure the
+  loudness of music** in the server settings to stop it after the current file, what was already found is still used.
 
 ### Subtitle Files
 
@@ -285,6 +292,9 @@ limited to a genre or a decade. The search finds artists, albums and tracks.
 An album plays as a queue with next, previous, shuffle and repeat. The music goes on while you browse, and in the apps for
 Android and iOS also in the background and with the buttons of the lock screen, headphones and cars. A bar shows what is
 playing. Starting a video pauses the music, which can be continued afterwards.
+
+The bar also shows the **lyrics** of the track. When they have times, the current line is highlighted, and choosing
+another one continues there. How music sounds is explained under [Music](6-streaming.md#music).
 
 Music isn't listed under "Continue watching", has no watched state and can't be added to playlists.
 

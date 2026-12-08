@@ -33,7 +33,9 @@ import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.models.SubtitleCue
 import anystream.models.SubtitleTrack
+import anystream.models.TrackChoice
 import anystream.models.VideoQuality
+import anystream.presentation.music.NEXT_TRACK_LEAD
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.*
@@ -42,6 +44,15 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+
+/** What the player has loaded besides the current media. */
+private class PreparedMedia(
+    val next: PlayerHandle.Next,
+    val session: PlaybackSessionHandle,
+    val attempts: PlaybackAttempts,
+    val source: PlaybackSource,
+    val duration: Duration,
+)
 
 @Suppress("MemberVisibilityCanBePrivate")
 abstract class BasePlayerHandle(
@@ -59,6 +70,15 @@ abstract class BasePlayerHandle(
     private var session: PlaybackSessionHandle? = null
     private var sessionJob: Job? = null
     private var previewsJob: Job? = null
+
+    private var next: PlayerHandle.Next? = null
+
+    /** Prepares [next], and starts it when it is faded in. */
+    private var nextJob: Job? = null
+    private var nextSession: PlaybackSessionHandle? = null
+
+    /** Null until the player has [next]. */
+    private var preparedMedia: PreparedMedia? = null
 
     /** Of the last session for the current media that was started. */
     private var lastToken: String? = null
@@ -175,6 +195,32 @@ abstract class BasePlayerHandle(
     /** Stop playing and drop the current media, the player must stay usable. */
     protected abstract fun stopMedia()
 
+    /** Only known for music, 1 plays it as it is. */
+    protected var loudness = 1f
+        private set
+
+    protected open fun applyLoudness(loudness: Float) = Unit
+
+    /** Whether [prepareNextMedia] and the functions after it are implemented. */
+    protected open val canPrepareNext: Boolean get() = false
+
+    /**
+     * Load [source] while the current media still plays. Without a [crossfade] the player then starts it by itself at
+     * the end, and has to call [advanceToNext]. Otherwise it waits for [startNextMedia].
+     *
+     * @return false when it isn't possible.
+     */
+    protected open suspend fun prepareNextMedia(
+        source: PlaybackSource,
+        crossfade: Duration,
+    ): Boolean = false
+
+    /** Play what was prepared while the current media fades out, and call [advanceToNext]. */
+    protected open fun startNextMedia(crossfade: Duration) = Unit
+
+    /** Forget what was prepared, if there is anything. */
+    protected open fun dropNextMedia() = Unit
+
     final override fun loadMediaLink(
         mediaLinkId: MediaLinkId,
         startAt: Duration?,
@@ -182,19 +228,118 @@ abstract class BasePlayerHandle(
         scope.launch {
             if (mediaLinkId == _mediaLinkIdFlow.value) return@launch
             endSession()
-            lastToken = null
+            next = null
+            forgetMedia()
             attempts = PlaybackAttempts()
-            skipsDownload = false
-            tracks.reset()
-            _qualitiesFlow.value = PlayerHandle.Qualities()
-            _nightModeFlow.value = initialNightMode()
-            _markersFlow.value = emptyList()
-            previewsJob?.cancel()
-            _previewsFlow.value = null
             emitDuration(ZERO)
             emitPlayWhenReady(true)
             startSession(mediaLinkId, resumeAt = startAt)
             _mediaLinkIdFlow.value = mediaLinkId
+        }
+    }
+
+    private fun forgetMedia() {
+        lastToken = null
+        skipsDownload = false
+        tracks.reset()
+        _qualitiesFlow.value = PlayerHandle.Qualities()
+        _nightModeFlow.value = initialNightMode()
+        _markersFlow.value = emptyList()
+        previewsJob?.cancel()
+        _previewsFlow.value = null
+    }
+
+    final override fun setLoudness(loudness: Float) {
+        scope.launch {
+            this@BasePlayerHandle.loudness = loudness
+            applyLoudness(loudness)
+        }
+    }
+
+    final override fun prepareNext(next: PlayerHandle.Next?) {
+        scope.launch {
+            if (next == this@BasePlayerHandle.next) return@launch
+            dropNext()
+            this@BasePlayerHandle.next = next
+            scheduleNext()
+        }
+    }
+
+    /** The server only has to convert two tracks for a short time, and the user can still choose another one. */
+    private fun scheduleNext() {
+        val next = next?.takeIf { canPrepareNext } ?: return
+        nextJob = scope.launch {
+            combine(stateFlow, progressFlow, durationFlow) { state, progress, duration ->
+                state == PlayerHandle.State.READY && duration > ZERO && duration - progress <= NEXT_TRACK_LEAD + next.crossfade
+            }.first { it }
+            val token = tracks.token ?: return@launch
+            val attempts = PlaybackAttempts()
+            val newSession = createSession(next.mediaLinkId, attempts, choice = null, follows = token)
+            nextSession = newSession
+            launch {
+                newSession.failure.filterNotNull().first()
+                dropNext()
+            }
+            try {
+                val state = newSession.initialPlaybackState.await()
+                val source = newSession.source.await()
+                attempts.begin(source, ZERO)
+                if (!prepareNextMedia(source, next.crossfade)) return@launch dropNext()
+                preparedMedia = PreparedMedia(next, newSession, attempts, source, state.runtime)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                println("[player] failed to prepare the next media: $e")
+                return@launch dropNext()
+            }
+            if (next.crossfade > ZERO) startNextMedia(awaitCrossfade(next.crossfade))
+        }
+    }
+
+    /** Returns the remaining time once it isn't longer than [crossfade], a seek can make it shorter. */
+    private suspend fun awaitCrossfade(crossfade: Duration): Duration {
+        while (true) {
+            combine(canAdvanceFlow, stateFlow) { canAdvance, state -> canAdvance && state == PlayerHandle.State.READY }.first { it }
+            val remaining = durationFlow.value - position
+            if (remaining <= crossfade) return remaining.coerceAtLeast(ZERO)
+            delay((remaining - crossfade).coerceAtMost(PLAYER_STATE_UPDATE_INTERVAL.milliseconds))
+        }
+    }
+
+    private fun dropNext() {
+        val wasRequested = nextSession != null
+        nextSession?.close()
+        nextSession = null
+        preparedMedia = null
+        if (wasRequested) dropNextMedia()
+        nextJob?.cancel()
+    }
+
+    /** Has to be called when the player has started what it prepared, it is the current media from then on. */
+    protected fun advanceToNext() {
+        val prepared = preparedMedia ?: return
+        nextJob?.cancel()
+        nextSession = null
+        preparedMedia = null
+        next = null
+        sessionJob?.cancel()
+        session?.close()
+        tracks.end()
+        forgetMedia()
+        loudness = prepared.next.loudness
+        applyLoudness(loudness)
+        attempts = prepared.attempts
+        session = prepared.session
+        emitDuration(prepared.duration)
+        emitProgress(ZERO)
+        emitBufferProgress(ZERO)
+        val mediaLinkId = prepared.next.mediaLinkId
+        _mediaLinkIdFlow.value = mediaLinkId
+        sessionJob = scope.launch {
+            launch { failWith(prepared.session) }
+            showSource(prepared.source)
+            watchSource(mediaLinkId, prepared.session, prepared.source, streamsSubtitles = false)
+            reportPosition(prepared.session)
         }
     }
 
@@ -329,71 +474,26 @@ abstract class BasePlayerHandle(
         emitBufferProgress(ZERO)
 
         val streamsSubtitles = isOnOtherDevice.value
-        // The server can convert a file that couldn't be played.
-        val offlineSession = downloads
-            ?.takeIf { attempts.failedMethod == null && !skipsDownload }
-            ?.playbackSession(scope, mediaLinkId, tracks.choice)
-        val newSession = offlineSession ?: client.stream.playbackSession(
-            scope = scope,
+        val newSession = createSession(
             mediaLinkId = mediaLinkId,
-            capabilities = ::capabilities,
+            attempts = attempts,
+            choice = tracks.choice,
             replaces = lastToken,
-            failedMethod = attempts.failedMethod,
-            tracks = tracks.choice,
-            quality = client.playbackPreferences.maxQuality,
-            audioMode = AudioMode.NIGHT.takeIf { client.playbackPreferences.isNightModeOn },
             streamsSubtitles = streamsSubtitles,
-            adaptsQuality = client.playbackPreferences.isQualityAutomatic,
-            bandwidth = findBandwidth(),
+            skipsDownload = skipsDownload,
         )
         session = newSession
         sessionJob = scope.launch {
-            launch {
-                fail(
-                    newSession.failure
-                        .filterNotNull()
-                        .first()
-                        .message,
-                )
-            }
+            launch { failWith(newSession) }
             try {
                 val state = newSession.initialPlaybackState.await()
                 val startPosition = resumeAt ?: state.position
                 emitDuration(state.runtime)
                 emitProgress(startPosition)
                 val source = newSession.source.await()
-                _qualitiesFlow.value = PlayerHandle.Qualities(
-                    options = source.qualities,
-                    selected = source.quality,
-                    original = source.originalQuality,
-                    limits = source.limits,
-                    automatic = source.automaticQuality,
-                )
-                _nightModeFlow.value = source.isNightModeOn
-                _markersFlow.value = source.markers
-                source.previewsUrl?.let(::showPreviews)
+                showSource(source)
                 if (!attempts.begin(source, startPosition)) return@launch fail(PLAYBACK_FAILED)
-                tracks.begin(mediaLinkId, newSession.token, source, newSession.origin) { progressFlow.value }
-                launch {
-                    // At the end nothing plays until the user starts it again.
-                    attempts.awaitStartTimeout(
-                        combine(canAdvanceFlow, stateFlow) { canAdvance, state -> canAdvance && state != PlayerHandle.State.ENDED },
-                    )
-                    endAttempt(isUnplayable = true, isTimeout = true)
-                }
-                launch {
-                    // Older servers and some videos can't have it in the stream.
-                    val missing = source.subtitleTrack.takeIf { streamsSubtitles && offlineSession == null }
-                    // Those that are added later aren't part of the stream.
-                    val streamed = source.subtitleTracks.takeIf { source.method != PlaybackMethod.DIRECT }.orEmpty()
-                    awaitStreamedSubtitle(except = streamed.map { it.id } + listOfNotNull(missing))
-                    if (offlineSession != null) {
-                        // Only the server can put them into the stream.
-                        if (!newSession.origin.isReachable(source)) return@launch
-                        skipsDownload = true
-                    }
-                    restartSession(mediaLinkId, attempts.forNewVideo())
-                }
+                watchSource(mediaLinkId, newSession, source, streamsSubtitles)
                 openMedia(source, startPosition)
             } catch (e: CancellationException) {
                 throw e
@@ -405,9 +505,97 @@ abstract class BasePlayerHandle(
                 fail(PLAYBACK_FAILED)
                 return@launch
             }
-            launch { canAdvanceFlow.collect { newSession.updatePaused(!it) } }
-            progressFlow.collect(newSession::updatePosition)
+            reportPosition(newSession)
         }
+        scheduleNext()
+    }
+
+    private fun createSession(
+        mediaLinkId: MediaLinkId,
+        attempts: PlaybackAttempts,
+        choice: TrackChoice?,
+        replaces: String? = null,
+        follows: String? = null,
+        streamsSubtitles: Boolean = false,
+        skipsDownload: Boolean = false,
+    ): PlaybackSessionHandle {
+        // The server can convert a file that couldn't be played.
+        val offlineSession = downloads
+            ?.takeIf { attempts.failedMethod == null && !skipsDownload }
+            ?.playbackSession(scope, mediaLinkId, choice)
+        return offlineSession ?: client.stream.playbackSession(
+            scope = scope,
+            mediaLinkId = mediaLinkId,
+            capabilities = ::capabilities,
+            replaces = replaces,
+            failedMethod = attempts.failedMethod,
+            tracks = choice,
+            quality = client.playbackPreferences.maxQuality,
+            audioMode = AudioMode.NIGHT.takeIf { client.playbackPreferences.isNightModeOn },
+            streamsSubtitles = streamsSubtitles,
+            adaptsQuality = client.playbackPreferences.isQualityAutomatic,
+            bandwidth = findBandwidth(),
+            follows = follows,
+        )
+    }
+
+    private suspend fun failWith(session: PlaybackSessionHandle) {
+        fail(
+            session.failure
+                .filterNotNull()
+                .first()
+                .message,
+        )
+    }
+
+    private fun showSource(source: PlaybackSource) {
+        _qualitiesFlow.value = PlayerHandle.Qualities(
+            options = source.qualities,
+            selected = source.quality,
+            original = source.originalQuality,
+            limits = source.limits,
+            automatic = source.automaticQuality,
+        )
+        _nightModeFlow.value = source.isNightModeOn
+        _markersFlow.value = source.markers
+        source.previewsUrl?.let(::showPreviews)
+    }
+
+    /** Continue with another session when [source] can't be used any longer. */
+    private fun CoroutineScope.watchSource(
+        mediaLinkId: MediaLinkId,
+        session: PlaybackSessionHandle,
+        source: PlaybackSource,
+        streamsSubtitles: Boolean,
+    ) {
+        // The server is the origin of everything else.
+        val isDownload = session.origin !== client.stream
+        tracks.begin(mediaLinkId, session.token, source, session.origin) { progressFlow.value }
+        launch {
+            // At the end nothing plays until the user starts it again.
+            attempts.awaitStartTimeout(
+                combine(canAdvanceFlow, stateFlow) { canAdvance, state -> canAdvance && state != PlayerHandle.State.ENDED },
+            )
+            endAttempt(isUnplayable = true, isTimeout = true)
+        }
+        launch {
+            // Older servers and some videos can't have it in the stream.
+            val missing = source.subtitleTrack.takeIf { streamsSubtitles && !isDownload }
+            // Those that are added later aren't part of the stream.
+            val streamed = source.subtitleTracks.takeIf { source.method != PlaybackMethod.DIRECT }.orEmpty()
+            awaitStreamedSubtitle(except = streamed.map { it.id } + listOfNotNull(missing))
+            if (isDownload) {
+                // Only the server can put them into the stream.
+                if (!session.origin.isReachable(source)) return@launch
+                skipsDownload = true
+            }
+            restartSession(mediaLinkId, attempts.forNewVideo())
+        }
+    }
+
+    private suspend fun CoroutineScope.reportPosition(session: PlaybackSessionHandle) {
+        launch { canAdvanceFlow.collect { session.updatePaused(!it) } }
+        progressFlow.collect(session::updatePosition)
     }
 
     /** Returns when another device has to show a text subtitle that isn't one of [except]. */
@@ -425,6 +613,7 @@ abstract class BasePlayerHandle(
     }
 
     private fun endSession() {
+        dropNext()
         sessionJob?.cancel()
         session?.close()
         lastToken = session?.token ?: lastToken

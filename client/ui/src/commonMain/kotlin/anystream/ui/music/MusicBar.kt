@@ -72,6 +72,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.models.MetadataId
 import anystream.presentation.music.RepeatMode
+import anystream.presentation.music.rememberLyrics
+import anystream.ui.LocalAppGraph
 import anystream.ui.components.BottomSheet
 import anystream.ui.components.MediaImage
 import anystream.ui.components.SecondaryLabelColor
@@ -80,6 +82,7 @@ import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.WindowSize
 import anystream.ui.util.isShortWindow
 import anystream.ui.util.leavesUpAndDown
+import anystream.ui.util.listWidth
 import anystream.ui.util.takesFocus
 import anystream.ui.util.windowSize
 import anystream.util.formatted
@@ -184,11 +187,22 @@ private fun NowPlaying(
     onAlbumClick: (MetadataId) -> Unit,
 ) {
     val track = state.queue.current
+    var showsLyrics by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Cover(track.coverId, if (isShortWindow) 140.dp else 220.dp)
+        if (showsLyrics) {
+            val progress by player.progress.collectAsState()
+            LyricsView(
+                state = rememberLyrics(LocalAppGraph.current.client.music, track.mediaLinkId),
+                progress = { progress.position },
+                onSeek = player::seekTo,
+                modifier = Modifier.listWidth().height(if (isShortWindow) 180.dp else 360.dp),
+            )
+        } else {
+            Cover(track.coverId, if (isShortWindow) 140.dp else 220.dp)
+        }
         Text(
             text = track.title,
             style = MaterialTheme.typography.headlineSmall,
@@ -216,6 +230,7 @@ private fun NowPlaying(
             ControlButton(Icons.Default.SkipNext, "Next track", isEnabled = state.queue.next != null, onClick = player::next)
             RepeatButton(player, state)
         }
+        TextButton(onClick = { showsLyrics = !showsLyrics }) { Text(if (showsLyrics) "Hide lyrics" else "Show lyrics") }
         TextButton(onClick = player::stop) { Text("Stop the music") }
     }
 }

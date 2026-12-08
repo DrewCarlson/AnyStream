@@ -28,6 +28,11 @@ data class PlaybackRequest(
     val capabilities: ClientCapabilities? = null,
     /** The token of the previous session of this player, which the server ends first. */
     val replaces: String? = null,
+    /**
+     * The token of the session after which this one plays, for music without a gap. Both count as one stream,
+     * older servers ignore it.
+     */
+    val follows: String? = null,
     /** What the player couldn't play, only later methods are chosen. */
     @Serializable(with = PlaybackMethodSerializer::class)
     val failedMethod: PlaybackMethod? = null,

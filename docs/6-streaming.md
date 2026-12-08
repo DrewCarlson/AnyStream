@@ -71,6 +71,30 @@ quality is playing right now. It is off until you choose it, and remembered on t
 Music plays unchanged when the device supports the format of the file, such as MP3, FLAC or AAC. Everything else is
 transcoded to AAC, for example WMA, or ALAC in most browsers.
 
+Choose under **Settings > Playback** or **Profile > Playback** how your music sounds, on all of your devices:
+
+- **Same loudness** plays every track or every album equally loud, or leaves them as they are. With albums, quiet tracks
+  stay quieter than the others of their album. Tracks are only made quieter and never louder, so nothing is distorted,
+  but very quiet recordings stay a bit quieter than the rest. A new track plays as it is until the server knows
+  [how loud it is](2-library-management.md#music).
+- **Crossfade** mixes the end of a track with the start of the next one, for 2 to 12 seconds. Tracks of the same album are
+  never mixed, unless they are shuffled.
+
+The next track is loaded 30 seconds before it starts, so tracks follow each other without a gap:
+
+| App         | Same loudness | Without a gap | Crossfade |
+|-------------|---------------|---------------|-----------|
+| Android     | Yes           | Yes           | Yes       |
+| iOS         | Yes           | Yes           | Yes       |
+| Web         | Yes           | Nearly        | Yes       |
+| Desktop     | Yes           | No            | No        |
+
+Browsers have no exact way to start one file after another, so a very short gap can be heard. Some only let you start
+music yourself, then the next track is loaded after the end of the current one. Browsers on iPhones and iPads can't change
+the volume, so loudness and crossfade do nothing there. Files whose format adds silence at their start and end, like some
+MP3 files, can have a gap everywhere. While two tracks are loaded, they count as one stream for the
+[limit of a user](#limit-users).
+
 ## Audio and Subtitles
 
 Choose another audio track or subtitles in the options of the player. Your choice is remembered for the movie or the

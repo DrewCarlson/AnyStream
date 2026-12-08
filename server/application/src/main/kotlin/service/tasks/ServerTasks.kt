@@ -19,6 +19,7 @@ package anystream.service.tasks
 
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
+import anystream.jobs.LoudnessScheduler
 import anystream.jobs.MarkerScheduler
 import anystream.jobs.PreviewActivityTracker
 import anystream.library.LibraryMaintenance
@@ -62,6 +63,7 @@ class ServerTasks(
     private val refreshScheduler: RefreshScheduler,
     private val previewActivity: PreviewActivityTracker,
     private val markerScheduler: MarkerScheduler,
+    private val loudnessScheduler: LoudnessScheduler,
     private val subtitleDownloader: SubtitleDownloader,
 ) {
     private val start = TimeSource.Monotonic.markNow()
@@ -110,7 +112,7 @@ class ServerTasks(
 
     suspend fun run() = coroutineScope { tasks.forEach { launch { it.run() } } }
 
-    suspend fun get(): List<ServerTask> = tasks.map { it.toView() } + listOf(findMarkerTask(), findPreviewTask())
+    suspend fun get(): List<ServerTask> = tasks.map { it.toView() } + listOf(findMarkerTask(), findPreviewTask(), findLoudnessTask())
 
     /** Returns false when there is no such task. One that is already running isn't started again. */
     fun start(id: String): Boolean = tasks.firstOrNull { it.id == id }?.apply { request() } != null
@@ -137,6 +139,19 @@ class ServerTasks(
             isRunning = current.isNotEmpty(),
             canStart = false,
             detail = current.firstOrNull()?.fileName,
+            lastStartedAt = null,
+        )
+    }
+
+    private fun findLoudnessTask(): ServerTask {
+        val file = loudnessScheduler.currentFile
+        return ServerTask(
+            id = "loudness",
+            name = "Measure the loudness of music",
+            description = "Works on one track after the other when no stream needs the processor.",
+            isRunning = file != null,
+            canStart = false,
+            detail = file?.let { File(it).name },
             lastStartedAt = null,
         )
     }

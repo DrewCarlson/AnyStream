@@ -23,7 +23,9 @@ import anystream.models.MediaLinkId
 import anystream.models.api.MusicTrack
 import anystream.presentation.music.MusicQueue
 import anystream.presentation.music.RepeatMode
+import anystream.presentation.music.findCrossfade
 import anystream.ui.video.PlayerHandle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +44,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.seconds
@@ -91,6 +94,9 @@ class MusicPlayer(
     /** What [player] was asked to play, it reports the previous track for a moment. */
     private var loadedId: MediaLinkId? = null
 
+    /** What [player] continues with by itself. */
+    private var preparedQueue: MusicQueue? = null
+
     init {
         // The next user of this device must not hear or see it.
         client.user.user
@@ -99,6 +105,11 @@ class MusicPlayer(
             .drop(1)
             .onEach { stop() }
             .launchIn(scope)
+        client.music.preferences
+            .onEach {
+                applyLoudness()
+                prepareNext()
+            }.launchIn(scope)
     }
 
     fun play(
@@ -127,7 +138,55 @@ class MusicPlayer(
             loadedId = mediaLinkId
             _progress.value = MusicProgress(startAt, queue.current.duration)
             player.loadMediaLink(mediaLinkId, startAt)
+            applyLoudness()
+            updatePreferences()
         }
+        prepareNext()
+    }
+
+    /** They can have been changed on another device. */
+    private fun updatePreferences() {
+        scope.launch {
+            try {
+                client.music.getPreferences()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Older servers don't have any.
+            }
+        }
+    }
+
+    private fun applyLoudness() {
+        val queue = _state.value?.queue ?: return
+        player?.setLoudness(findLoudness(queue.current))
+    }
+
+    private fun findLoudness(track: MusicTrack): Float =
+        client.music.preferences.value.loudness
+            .volumeOf(track.loudness)
+
+    /** Has to be called when something changes about the track after the current one. */
+    private fun prepareNext() {
+        val queue = _state.value?.queue ?: return
+        // The same track starts again without loading it.
+        preparedQueue = queue.following?.takeIf { it.current.mediaLinkId != loadedId }
+        val next = preparedQueue?.let {
+            PlayerHandle.Next(
+                mediaLinkId = it.current.mediaLinkId,
+                loudness = findLoudness(it.current),
+                crossfade = queue.findCrossfade(it, client.music.preferences.value.crossfade),
+            )
+        }
+        player?.prepareNext(next)
+    }
+
+    /** The player went on without being asked. */
+    private fun onAdvanced(queue: MusicQueue) {
+        loadedId = queue.current.mediaLinkId
+        _progress.value = MusicProgress(duration = queue.current.duration)
+        show(queue)
+        prepareNext()
     }
 
     private fun show(queue: MusicQueue) {
@@ -164,6 +223,9 @@ class MusicPlayer(
         combine(newPlayer.mediaLinkIdFlow, newPlayer.progressFlow, newPlayer.durationFlow) { mediaLinkId, position, duration ->
             if (mediaLinkId == loadedId && duration > ZERO) _progress.value = MusicProgress(position, duration)
         }.launchIn(newScope)
+        newPlayer.mediaLinkIdFlow
+            .onEach { id -> preparedQueue?.takeIf { id != loadedId && it.current.mediaLinkId == id }?.let(::onAdvanced) }
+            .launchIn(newScope)
         combine(newPlayer.stateFlow, newPlayer.mediaLinkIdFlow) { state, mediaLinkId ->
             state == PlayerHandle.State.ENDED && mediaLinkId == loadedId
         }.distinctUntilChanged()
@@ -205,10 +267,12 @@ class MusicPlayer(
 
     fun setShuffled(isShuffled: Boolean) {
         _state.value?.queue?.let { show(it.withShuffle(isShuffled)) }
+        prepareNext()
     }
 
     fun setRepeat(repeat: RepeatMode) {
         _state.value?.queue?.let { show(it.copy(repeat = repeat)) }
+        prepareNext()
     }
 
     /** Another player needs the sound and the controls of the system. The user can continue here later. */
@@ -217,6 +281,7 @@ class MusicPlayer(
         playerScope?.cancel()
         player = null
         loadedId = null
+        preparedQueue = null
         oldPlayer.dispose()
         _state.update { it?.copy(isPlaying = false, isLoading = false, errorMessage = null) }
     }

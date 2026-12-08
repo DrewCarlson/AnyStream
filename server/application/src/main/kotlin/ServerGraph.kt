@@ -26,6 +26,7 @@ import anystream.di.DATA_PATH
 import anystream.di.ServerScope
 import anystream.di.TRANSCODE_PATH
 import anystream.jobs.DownloadConversions
+import anystream.jobs.LoudnessScheduler
 import anystream.jobs.MarkerScheduler
 import anystream.jobs.PreparedVersionScheduler
 import anystream.jobs.PreviewScheduler
@@ -49,6 +50,8 @@ import anystream.service.stream.StreamService
 import anystream.service.stream.downloads.DownloadRemuxer
 import anystream.service.stream.encoding.EncoderDetector
 import anystream.service.stream.markers.MarkerDetector
+import anystream.service.stream.music.LoudnessMeter
+import anystream.service.stream.music.LyricsReader
 import anystream.service.stream.prepared.PreparedVersionEncoder
 import anystream.service.stream.preview.PreviewGenerator
 import anystream.service.stream.subtitle.SubtitleExtractor
@@ -93,6 +96,7 @@ interface ServerGraph {
     val serverLogs: ServerLogs
     val previewScheduler: PreviewScheduler
     val markerScheduler: MarkerScheduler
+    val loudnessScheduler: LoudnessScheduler
     val preparedVersionScheduler: PreparedVersionScheduler
     val downloadConversions: DownloadConversions
     val sessionStorage: SqlSessionStorage
@@ -163,6 +167,14 @@ interface ServerGraph {
         config: AnyStreamConfig,
         probe: MediaFileProbe,
     ): MarkerDetector = MarkerDetector(config.paths.ffmpeg.resolve("ffmpeg"), probe)
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideLoudnessMeter(config: AnyStreamConfig): LoudnessMeter = LoudnessMeter(config.paths.ffmpeg.resolve("ffmpeg"))
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideLyricsReader(config: AnyStreamConfig): LyricsReader = LyricsReader(config.paths.ffmpeg.resolve("ffmpeg"))
 
     @SingleIn(ServerScope::class)
     @Provides

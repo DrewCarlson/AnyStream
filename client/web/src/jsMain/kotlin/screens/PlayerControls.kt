@@ -262,9 +262,9 @@ private fun PlayerEvents(
     }
 }
 
-/** Continue with the volume that was used last. */
-fun VjsPlayer.restoreVolume() {
-    localStorage.getItem(VOLUME_KEY)?.toFloatOrNull()?.let(::volume)
+/** Continue with the volume that was used last, of which only the part [loudness] is heard. */
+fun VjsPlayer.restoreVolume(loudness: Float = 1f) {
+    volume((localStorage.getItem(VOLUME_KEY)?.toFloatOrNull() ?: 1f) * loudness)
     localStorage.getItem(MUTED_KEY)?.toBoolean()?.let(::muted)
 }
 

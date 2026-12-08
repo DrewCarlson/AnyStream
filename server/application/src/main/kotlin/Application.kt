@@ -176,6 +176,7 @@ fun Application.module(serverGraph: ServerGraph) {
     val backgroundWork = applicationScope.launch(Dispatchers.IO) {
         launch { serverGraph.markerScheduler.run() }
         launch { serverGraph.previewScheduler.run() }
+        launch { serverGraph.loudnessScheduler.run() }
         launch {
             // It would slow down the encoders while their speed is measured.
             encoderDetection.join()

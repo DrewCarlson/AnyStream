@@ -19,18 +19,53 @@ package anystream.client.api
 
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
+import anystream.models.Lyrics
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.MusicPreferences
 import anystream.models.api.MusicAlbumResponse
 import anystream.models.api.MusicAlbumsResponse
 import anystream.models.api.MusicArtistResponse
 import anystream.models.api.MusicArtistsResponse
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Older servers answer all of this with the web client. */
 class MusicApiClient(
     private val core: AnyStreamApiCore,
 ) {
+    private val _preferences = MutableStateFlow(MusicPreferences())
+
+    /** The last ones that the server told, which players follow. */
+    val preferences: StateFlow<MusicPreferences> = _preferences.asStateFlow()
+
+    suspend fun getPreferences(): MusicPreferences {
+        val previous = _preferences.value
+        return core.http
+            .get("/api/music/preferences")
+            .bodyOrThrow<MusicPreferences>()
+            // The user can have changed them since the request was sent.
+            .also { _preferences.compareAndSet(previous, it) }
+    }
+
+    suspend fun updatePreferences(preferences: MusicPreferences): MusicPreferences =
+        core.http
+            .put("/api/music/preferences") {
+                contentType(ContentType.Application.Json)
+                setBody(preferences)
+            }.bodyOrThrow<MusicPreferences>()
+            .also { _preferences.value = it }
+
+    /** Without any line when the track has none. */
+    suspend fun getLyrics(mediaLinkId: MediaLinkId): Lyrics = core.http.get("/api/music/tracks/${mediaLinkId.value}/lyrics").bodyOrThrow()
+
     suspend fun getAlbums(
         libraryId: LibraryId,
         offset: Int,

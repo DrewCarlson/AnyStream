@@ -22,6 +22,7 @@ import anystream.client.SessionDataStore
 import anystream.client.SessionManager
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.TrackLoudness
 import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.MusicTrack
@@ -30,6 +31,7 @@ import anystream.ui.video.PlayerHandle
 import anystream.ui.video.StubPlayerHandle
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.floats.plusOrMinus
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.ktor.client.HttpClient
@@ -117,6 +119,37 @@ class MusicPlayerTest :
                 // Chosen for the player and not only for these tracks.
                 player.play(tracks, startIndex = 2)
                 state?.queue?.repeat shouldBe RepeatMode.ONE
+            }
+        }
+
+        test("the player can go on with the next track by itself") {
+            Fixture().run {
+                player.play(tracks)
+                handle.next?.mediaLinkId shouldBe MediaLinkId("b")
+                handle.mediaLinkIdFlow.value = MediaLinkId("b")
+                state?.queue?.current?.title shouldBe "b"
+                handle.nowPlaying?.title shouldBe "b"
+                handle.next?.mediaLinkId shouldBe MediaLinkId("c")
+                handle.calls shouldContainExactly listOf("load a")
+
+                // It starts again without loading it.
+                player.setRepeat(RepeatMode.ONE)
+                handle.next shouldBe null
+                player.setRepeat(RepeatMode.ALL)
+                player.next()
+                handle.next?.mediaLinkId shouldBe MediaLinkId("a")
+                player.setRepeat(RepeatMode.OFF)
+                handle.next shouldBe null
+            }
+        }
+
+        test("loud tracks are played quieter") {
+            Fixture().run {
+                player.play(listOf(tracks[0].copy(loudness = TrackLoudness(trackGain = -6.0)), tracks[1]))
+                handle.loudness shouldBe (0.501f plusOrMinus 0.001f)
+                handle.next?.loudness shouldBe 1f
+                player.next()
+                handle.loudness shouldBe 1f
             }
         }
 

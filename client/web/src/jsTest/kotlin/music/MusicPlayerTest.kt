@@ -28,13 +28,17 @@ import anystream.answerLikeSafari
 import anystream.client.json
 import anystream.models.Library
 import anystream.models.LibraryId
+import anystream.models.Lyrics
+import anystream.models.LyricsLine
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.MusicPreferences
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
+import anystream.models.TrackLoudness
 import anystream.models.UserId
 import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicAlbumResponse
@@ -46,9 +50,11 @@ import anystream.presentation.music.MusicState
 import anystream.presentation.music.RepeatMode
 import anystream.screens.AlbumScreen
 import anystream.screens.MusicLibraryScreen
+import anystream.settle
 import anystream.waitUntil
 import io.ktor.websocket.Frame
 import kotlinx.browser.document
+import kotlinx.browser.localStorage
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
@@ -68,6 +74,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class MusicPlayerTest {
@@ -75,7 +82,11 @@ class MusicPlayerTest {
     private val server = FakeServer()
     private val mediaPrototype = js("HTMLMediaElement.prototype")
     private val originalPlay = mediaPrototype.play
+    private val originalSource = js("Object").getOwnPropertyDescriptor(mediaPrototype, "src")
     private var plays = 0
+
+    /** The browser refuses all of them from this one on. */
+    private var refusedPlay = Int.MAX_VALUE
     private var composition: Composition? = null
     private val player = MusicPlayer(server.client)
 
@@ -98,7 +109,7 @@ class MusicPlayerTest {
         answerLikeSafari()
         mediaPrototype.play = {
             plays += 1
-            Promise.resolve(Unit)
+            if (plays >= refusedPlay) Promise.reject(Throwable("NotAllowedError")) else Promise.resolve(Unit)
         }
         server.onPlayback = {
             val state = PlaybackState(
@@ -122,6 +133,7 @@ class MusicPlayerTest {
         player.stop()
         composition?.dispose()
         mediaPrototype.play = originalPlay
+        js("Object").defineProperty(mediaPrototype, "src", originalSource)
         root.remove()
         playerMediaLinkId.value = null
     }
@@ -143,6 +155,32 @@ class MusicPlayerTest {
         audio.dispatchEvent(Event("loadedmetadata"))
     }
 
+    private val decks get() = document.body!!.all("audio").map { it as HTMLMediaElement }
+
+    /** Nothing is loaded, so that a second player doesn't fail because of the missing file. */
+    private fun ignoreSources() {
+        val ignored = js("({ configurable: true, get: function() { return '' }, set: function() {} })")
+        js("Object").defineProperty(mediaPrototype, "src", ignored)
+    }
+
+    private fun HTMLMediaElement.playTo(seconds: Double) {
+        js("Object").defineProperty(this, "currentTime", js("({ value: seconds, writable: true, configurable: true })"))
+        dispatchEvent(Event("timeupdate"))
+    }
+
+    /** Plays the first track until the second one is ready on another player. */
+    private suspend fun prepareSecondTrack() {
+        ignoreSources()
+        player.play(tracks)
+        awaitPlay(1)
+        audio.playTo(100.0)
+        assertEquals(1, decks.size)
+        audio.playTo(155.0)
+        waitUntil { decks.size == 2 && decks[1].oncanplay != null }
+        assertEquals(2, decks.size)
+        decks[1].dispatchEvent(Event("canplay"))
+    }
+
     private fun button(label: String) = root.all("button").single { it.getAttribute("aria-label") == label }
 
     @Test
@@ -157,6 +195,92 @@ class MusicPlayerTest {
             audio.dispatchEvent(Event("ended"))
             assertFalse(player.isPlaying)
             assertEquals("Song c", player.queue?.current?.title)
+        }
+
+    @Test
+    fun theNextTrackStartsOnASecondPlayerRightAtTheEnd() =
+        runTest {
+            prepareSecondTrack()
+            assertEquals("Song a", player.queue?.current?.title)
+            assertEquals(1, plays)
+            audio.playTo(179.99)
+            waitUntil { player.queue?.current?.title == "Song b" }
+            assertEquals("Song b", player.queue?.current?.title)
+            assertEquals(2, plays)
+            assertTrue(player.isPlaying)
+            // The end of the first player changes nothing any more.
+            decks[0].dispatchEvent(Event("ended"))
+            assertEquals("Song b", player.queue?.current?.title)
+        }
+
+    @Test
+    fun aShortTrackIsFadedInCompletely() =
+        runTest {
+            localStorage.clear()
+            server.bodies["/api/music/preferences"] = json.encodeToString(MusicPreferences(crossfade = 12.seconds))
+            ignoreSources()
+            player.play(tracks.map { it.copy(albumId = MetadataId("album-${it.id.value}"), duration = 36.seconds) })
+            awaitPlay(1)
+            waitUntil { server.client.music.preferences.value.crossfade == 12.seconds }
+            audio.playTo(1.0)
+            waitUntil { decks.size == 2 && decks[1].oncanplay != null }
+            decks[1].dispatchEvent(Event("canplay"))
+            audio.playTo(24.0)
+            waitUntil { player.queue?.current?.title == "Song b" }
+            // The one after it could be loaded already.
+            decks[1].playTo(0.5)
+            settle()
+            assertTrue(decks[1].volume < 0.9)
+            assertTrue(decks[0].volume > 0.1)
+        }
+
+    @Test
+    fun theNextTrackIsLoadedWhenTheBrowserRefusesASecondPlayer() =
+        runTest {
+            refusedPlay = 2
+            prepareSecondTrack()
+            audio.playTo(179.99)
+            waitUntil { plays == 2 }
+            settle()
+            assertEquals("Song a", player.queue?.current?.title)
+            refusedPlay = Int.MAX_VALUE
+            audio.dispatchEvent(Event("ended"))
+            assertEquals("Song b", player.queue?.current?.title)
+            awaitPlay(3)
+        }
+
+    @Test
+    fun loudTracksArePlayedQuieter() =
+        runTest {
+            // The volume that other tests have chosen.
+            localStorage.clear()
+            player.play(listOf(tracks[0].copy(loudness = TrackLoudness(trackGain = -20.0))))
+            awaitPlay(1)
+            assertEquals(0.1, audio.volume, absoluteTolerance = 0.001)
+        }
+
+    @Test
+    fun lyricsFollowTheMusicAndJumpToALine() =
+        runTest {
+            val lyrics = Lyrics(listOf(LyricsLine("One", 10.seconds), LyricsLine("Two", 20.seconds)))
+            server.bodies["/api/music/tracks/link-a/lyrics"] = json.encodeToString(lyrics)
+            server.bodies["/api/music/tracks/link-b/lyrics"] = json.encodeToString(Lyrics(listOf(LyricsLine("Three"))))
+            show {}
+            player.play(tracks)
+            awaitPlay(1)
+            waitUntil { root.all(".as-music-bar").isNotEmpty() }
+            button("Lyrics").click()
+            waitUntil { root.all(".as-music-line").size == 2 }
+            assertTrue(root.all("[aria-current]").isEmpty())
+            root.all(".as-music-line")[1].click()
+            assertEquals(20.seconds, player.position)
+            waitUntil { root.all("[aria-current]").isNotEmpty() }
+            assertEquals("Two", root.all("[aria-current]").single().textContent)
+
+            player.next()
+            waitUntil { "Three" in root.querySelector(".as-music-lyrics")?.textContent.orEmpty() }
+            assertEquals("Three", root.querySelector(".as-music-lyrics")?.textContent)
+            assertTrue(root.all(".as-music-line").isEmpty())
         }
 
     @Test

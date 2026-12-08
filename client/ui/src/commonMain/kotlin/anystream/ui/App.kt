@@ -51,6 +51,7 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
 import anystream.presentation.music.MusicLibraryScreenModel
+import anystream.presentation.music.rememberMusicSettings
 import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.person.PersonScreenModel
@@ -532,6 +533,7 @@ private fun DisplayScreenModel(
                     .padding(padding)
                     .consumeWindowInsets(padding),
                 onBackClick = { appUiModel.goBack() },
+                musicSettings = rememberMusicSettings(LocalAppGraph.current.client.music),
                 deviceSettings = {
                     MaxQualityRow()
                     AutomaticQualityRow()

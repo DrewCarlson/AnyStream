@@ -22,6 +22,7 @@ import anystream.client.LeaveAction
 import anystream.client.downloads.Downloads
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
+import anystream.presentation.music.fade
 import anystream.ui.util.findSupportedLeaveActions
 import kotlinx.cinterop.readValue
 import kotlinx.cinterop.useContents
@@ -59,10 +60,18 @@ class AvPlayerHandle(
     downloads: Downloads? = null,
     internal val isMusic: Boolean = false,
 ) : BasePlayerHandle(client, Dispatchers.Main, downloads) {
-    val player = AVPlayer().apply {
-        // Play the default tracks, not those in the language of the device.
-        appliesMediaSelectionCriteriaAutomatically = false
-    }
+    /** Another one after two tracks were heard together. */
+    var player: AVPlayer = createPlayer()
+        private set
+
+    /** Only a queue can play tracks without a gap. */
+    private fun createPlayer(): AVPlayer =
+        (if (isMusic) AVQueuePlayer(items = emptyList<AVPlayerItem>()) else AVPlayer()).apply {
+            // Play the default tracks, not those in the language of the device.
+            appliesMediaSelectionCriteriaAutomatically = false
+            // A queue would drop the last item.
+            actionAtItemEnd = AVPlayerActionAtItemEndPause
+        }
 
     /** Shows the picture, it is moved into the view that is on the screen. */
     val playerLayer: AVPlayerLayer = AVPlayerLayer.playerLayerWithPlayer(player)
@@ -88,6 +97,15 @@ class AvPlayerHandle(
 
     private val end = EndDetector()
 
+    /** Waits behind the current item in [player], or in [nextPlayer]. */
+    private var nextItem: AVPlayerItem? = null
+    private var nextSource: PlaybackSource? = null
+
+    /** Only for a crossfade. */
+    private var nextPlayer: AVPlayer? = null
+    private var fadingPlayer: AVPlayer? = null
+    private var fadeJob: Job? = null
+
     /** What was measured while the last stream was loaded. */
     private var measuredBandwidth: Double? = null
 
@@ -110,6 +128,7 @@ class AvPlayerHandle(
     /** The system tells when it can continue. */
     internal fun pauseForInterruption() {
         emitPlayWhenReady(false)
+        endFade()
         player.pause()
     }
 
@@ -133,6 +152,7 @@ class AvPlayerHandle(
     ) {
         // The player wouldn't report the end a second time.
         if (end.staysAtEnd(position, durationFlow.value)) return
+        endFade()
         val seek = Any()
         pendingSeek = seek
         end.reset()
@@ -180,12 +200,21 @@ class AvPlayerHandle(
                 println("[player] the file has tracks that can't be played")
                 return fail(isUnplayable = true)
             }
-            source.findExtraAudio(item.playerTracks()).forEach { index ->
-                (item.tracks[index] as AVPlayerItemTrack).enabled = false
-            }
+            item.disableExtraAudio(source)
             if (source.method == PlaybackMethod.DIRECT) item.hideEmbeddedSubtitles()
             if (startPosition > ZERO) item.seekToStart(startPosition)
         }
+        startItem(source, item)
+    }
+
+    private fun AVPlayerItem.disableExtraAudio(source: PlaybackSource) {
+        source.findExtraAudio(playerTracks()).forEach { index -> (tracks[index] as AVPlayerItemTrack).enabled = false }
+    }
+
+    private fun startItem(
+        source: PlaybackSource,
+        item: AVPlayerItem,
+    ) {
         canStart = true
         if (playWhenReadyFlow.value) startPlayer()
         updateStateJob = scope.launch {
@@ -194,7 +223,10 @@ class AvPlayerHandle(
                 name = AVPlayerItemDidPlayToEndTimeNotification,
                 `object` = item,
                 queue = NSOperationQueue.mainQueue,
-            ) { end.onEnd(isSeeking = pendingSeek != null) }
+            ) {
+                val isQueued = nextItem != null && nextPlayer == null
+                if (isQueued && pendingSeek == null) startQueuedItem() else end.onEnd(isSeeking = pendingSeek != null)
+            }
             val failureObserver = center.addObserverForName(
                 name = AVPlayerItemFailedToPlayToEndTimeNotification,
                 `object` = item,
@@ -227,14 +259,115 @@ class AvPlayerHandle(
         url: String,
         source: PlaybackSource,
     ): AVPlayerItem {
-        val item = AVPlayerItem.playerItemWithURL(checkNotNull(NSURL.URLWithString(url)))
+        val item = createItem(url)
         // The server lists the quality first that it has prepared.
         if (source.adaptsQuality) item.startsOnFirstEligibleVariant = true
         player.replaceCurrentItemWithPlayerItem(item)
-        while (item.status == AVPlayerItemStatusUnknown) {
+        item.awaitStatus()
+        return item
+    }
+
+    private fun createItem(url: String) = AVPlayerItem.playerItemWithURL(checkNotNull(NSURL.URLWithString(url)))
+
+    private suspend fun AVPlayerItem.awaitStatus() {
+        while (status == AVPlayerItemStatusUnknown) {
             delay(PLAYER_STATE_UPDATE_INTERVAL)
         }
-        return item
+    }
+
+    override val canPrepareNext: Boolean get() = isMusic
+
+    override fun applyLoudness(loudness: Float) {
+        if (fadingPlayer == null) player.volume = loudness
+    }
+
+    override suspend fun prepareNextMedia(
+        source: PlaybackSource,
+        crossfade: Duration,
+    ): Boolean {
+        val item = createItem(source.url)
+        nextSource = source
+        nextItem = item
+        if (crossfade > ZERO) {
+            nextPlayer = createPlayer().apply { replaceCurrentItemWithPlayerItem(item) }
+            item.awaitStatus()
+            return item.status == AVPlayerItemStatusReadyToPlay
+        }
+        val queue = player as? AVQueuePlayer ?: return false
+        if (!queue.canInsertItem(item, afterItem = null)) return false
+        queue.insertItem(item, afterItem = null)
+        queue.actionAtItemEnd = AVPlayerActionAtItemEndAdvance
+        return true
+    }
+
+    /** The player goes on to it by itself. */
+    private fun startQueuedItem() {
+        val source = nextSource ?: return
+        val item = nextItem ?: return
+        advanceTo(source, item)
+    }
+
+    private fun advanceTo(
+        source: PlaybackSource,
+        item: AVPlayerItem,
+    ) {
+        updateStateJob?.cancel()
+        nextSource = null
+        nextItem = null
+        pendingSeek = null
+        end.reset()
+        advanceToNext()
+        if (item.status == AVPlayerItemStatusReadyToPlay) item.disableExtraAudio(source)
+        startItem(source, item)
+    }
+
+    override fun startNextMedia(crossfade: Duration) {
+        val source = nextSource ?: return
+        val item = nextItem ?: return
+        val newPlayer = nextPlayer ?: return
+        endFade()
+        nextPlayer = null
+        val oldPlayer = player
+        val oldLoudness = loudness
+        fadingPlayer = oldPlayer
+        player = newPlayer
+        newPlayer.volume = 0f
+        advanceTo(source, item)
+        fadeJob = scope.launch {
+            fade(crossfade) { outgoing, incoming ->
+                oldPlayer.volume = oldLoudness * outgoing
+                newPlayer.volume = loudness * incoming
+            }
+            endFade()
+        }
+    }
+
+    /** Only the current track is heard from now on. */
+    private fun endFade() {
+        val oldPlayer = fadingPlayer ?: return
+        fadingPlayer = null
+        oldPlayer.stop()
+        player.volume = loudness
+        fadeJob?.cancel()
+    }
+
+    private fun AVPlayer.stop() {
+        pause()
+        replaceCurrentItemWithPlayerItem(null)
+    }
+
+    override fun dropNextMedia() {
+        val item = nextItem ?: return
+        nextItem = null
+        nextSource = null
+        nextPlayer?.stop()
+        if (nextPlayer == null) {
+            player.actionAtItemEnd = AVPlayerActionAtItemEndPause
+            // An empty queue would wait instead of telling that it has ended.
+            if (player.currentItem == item) player.pause()
+            (player as? AVQueuePlayer)?.removeItem(item)
+        }
+        nextPlayer = null
     }
 
     /** They are drawn over the picture, like those of HLS streams. */
@@ -325,6 +458,10 @@ class AvPlayerHandle(
     private suspend fun updateState(item: AVPlayerItem) {
         val systemPause = SystemPauseDetector()
         while (true) {
+            // The end of the old item isn't always reported after a seek.
+            if (nextPlayer == null && nextItem != null && player.currentItem == nextItem) return startQueuedItem()
+            // Not earlier, or the queue could stop before it goes on to this item.
+            if (nextItem == null && player.currentItem == item) player.actionAtItemEnd = AVPlayerActionAtItemEndPause
             isOnOtherDevice.value = player.externalPlaybackActive
             if (item.status == AVPlayerItemStatusFailed) {
                 println("[player] playback failed: ${item.error}")
@@ -376,12 +513,13 @@ class AvPlayerHandle(
             ?.lastOrNull() as? AVPlayerItemAccessLogEvent
         lastEvent?.observedBitrate?.takeIf { it > 0 }?.let { measuredBandwidth = it }
         canStart = false
-        player.pause()
-        player.replaceCurrentItemWithPlayerItem(null)
+        endFade()
+        player.stop()
     }
 
     override fun dispose() {
         super.dispose()
+        dropNextMedia()
         stopMedia()
         system.release()
     }

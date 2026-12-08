@@ -21,6 +21,7 @@ import anystream.models.Genre
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.TrackLoudness
 import kotlinx.serialization.Serializable
 import kotlin.time.Duration
 
@@ -58,6 +59,8 @@ data class MusicTrack(
     /** The file to play. */
     val mediaLinkId: MediaLinkId,
     val coverId: MetadataId? = null,
+    /** Null until it was measured. */
+    val loudness: TrackLoudness? = null,
 )
 
 @Serializable

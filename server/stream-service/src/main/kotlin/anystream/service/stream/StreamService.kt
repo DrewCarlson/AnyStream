@@ -267,7 +267,7 @@ class StreamService(
         val method = plan?.method ?: PlaybackMethod.DIRECT
         val reasons = prepared?.reasons ?: plan?.reasons.orEmpty()
         logger.debug("Playing {} as {}, reasons: {}", playedFile, method, reasons)
-        if (limits.maxStreams != null) awaitFreeStream(userId, request, limits)
+        if (limits.maxStreams != null) awaitFreeStream(userId, request, limits, isRemembered)
         val previousSessions: List<PlayerSession>
         val session = stateLock.withLock {
             previousSessions = findPreviousSessions(userId, request)
@@ -276,7 +276,8 @@ class StreamService(
             // Preparing this one can have taken longer than a later request of the same player.
             if (previousSessions.any { it.startNumber > startNumber }) throw StreamStartException("The player started another stream")
             // Another device can have started in the meantime.
-            if (!hasFreeStream(limits, previousSessions)) throw StreamStartException(limits.streamsMessage)
+            val followed = if (isRemembered) null else findFollowedSession(userId, request)
+            if (!hasFreeStream(limits, previousSessions, followed)) throw StreamStartException(limits.streamsMessage)
             // Every session of a user and file has the same state id, so only one row is stored.
             val replaced = previousSessions.firstOrNull { it.state.mediaLinkId == mediaLinkId }
             val stored = when {
@@ -327,6 +328,7 @@ class StreamService(
                 limits = limits,
                 // The player never heard of the failed one.
                 replaces = failed?.replaces ?: request.replaces,
+                follows = followed?.token,
                 startNumber = startNumber,
                 mediaFile = MediaFile(file, info, titleId, detectedMarkers, isExtra),
                 recording = recorder.start(
@@ -435,9 +437,26 @@ class StreamService(
     private fun hasFreeStream(
         limits: StreamLimits,
         previousSessions: List<PlayerSession>,
+        followed: PlayerSession?,
     ): Boolean {
-        if (limits.maxStreams == null || previousSessions.isNotEmpty()) return true
-        return activeSessions().count { it.limits.accountId == limits.accountId } < limits.maxStreams
+        if (limits.maxStreams == null || previousSessions.isNotEmpty() || followed != null) return true
+        val active = activeSessions()
+        return active.count { it.limits.accountId == limits.accountId && !it.isPrepared(active) } < limits.maxStreams
+    }
+
+    /** Whether it only waits for the end of another one, which it counts together with. */
+    private fun PlayerSession.isPrepared(active: List<PlayerSession>): Boolean = follows != null && active.any { it.token == follows }
+
+    /** The music after which [request] plays the next track. There can only be one, so that it isn't a way to have more streams. */
+    private fun findFollowedSession(
+        userId: UserId,
+        request: PlaybackRequest,
+    ): PlayerSession? {
+        val token = request.follows ?: return null
+        val active = activeSessions()
+        return active
+            .find { it.token == token && it.state.userId == userId && !it.isRemembered && !it.isPrepared(active) }
+            ?.takeIf { active.none { other -> other.follows == token } }
     }
 
     /** A player that was just closed can need a moment until its session ends. */
@@ -445,9 +464,18 @@ class StreamService(
         userId: UserId,
         request: PlaybackRequest,
         limits: StreamLimits,
+        isRemembered: Boolean,
     ) {
         withTimeoutOrNull(freeStreamTimeout) {
-            while (!hasFreeStream(limits, findPreviousSessions(userId, request))) delay(FREE_STREAM_INTERVAL)
+            while (
+                !hasFreeStream(
+                    limits = limits,
+                    previousSessions = findPreviousSessions(userId, request),
+                    followed = if (isRemembered) null else findFollowedSession(userId, request),
+                )
+            ) {
+                delay(FREE_STREAM_INTERVAL)
+            }
         }
     }
 

@@ -110,6 +110,20 @@ internal class StubPlayerHandle(
         this.nowPlaying = nowPlaying
     }
 
+    var loudness = 1f
+        private set
+
+    override fun setLoudness(loudness: Float) {
+        this.loudness = loudness
+    }
+
+    var next: PlayerHandle.Next? = null
+        private set
+
+    override fun prepareNext(next: PlayerHandle.Next?) {
+        this.next = next
+    }
+
     override fun loadMediaLink(
         mediaLinkId: MediaLinkId,
         startAt: Duration?,

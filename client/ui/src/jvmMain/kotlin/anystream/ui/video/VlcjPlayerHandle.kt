@@ -33,6 +33,7 @@ import uk.co.caprica.vlcj.media.MediaRef
 import uk.co.caprica.vlcj.media.TrackType
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventListener
+import kotlin.math.cbrt
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
@@ -137,6 +138,16 @@ class VlcjPlayerHandle(
         mediaPlayer.audio().setVolume((volume * 100).roundToInt())
     }
 
+    /** Only music has one, and VLC keeps the volume of everything else. */
+    @Volatile
+    private var hasLoudness = false
+
+    override fun applyLoudness(loudness: Float) {
+        hasLoudness = true
+        // The volume of VLC follows the hearing, not the samples.
+        mediaPlayer.audio().setVolume((cbrt(loudness) * 100).roundToInt())
+    }
+
     override fun applySpeed(speed: Float) {
         mediaPlayer.controls().setRate(speed)
     }
@@ -235,6 +246,8 @@ class VlcjPlayerHandle(
             emitState(PlayerHandle.State.READY)
             emitPlayWhenReady(true)
             if (audioDelayFlow.value != ZERO) applyAudioDelay()
+            // It can't be changed before.
+            if (hasLoudness) scope.launch { applyLoudness(loudness) }
         }
 
         override fun paused(mediaPlayer: MediaPlayer?) {

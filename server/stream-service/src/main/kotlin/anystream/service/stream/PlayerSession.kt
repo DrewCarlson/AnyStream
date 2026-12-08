@@ -65,6 +65,8 @@ class PlayerSession internal constructor(
     internal val limits: StreamLimits,
     /** The token of the previous session of the same player. */
     internal val replaces: String?,
+    /** The token of the session that still plays before this one. */
+    internal val follows: String?,
     /** Higher for what was requested later. */
     internal val startNumber: Long,
     internal val mediaFile: MediaFile,
