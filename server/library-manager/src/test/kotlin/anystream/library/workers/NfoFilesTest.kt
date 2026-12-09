@@ -171,6 +171,7 @@ class NfoFilesTest :
                 scanner = MediaFileScanner(mediaLinkDao, libraryDao, metadataDao, fs, testMediaChangeNotifier()),
                 music = mockk(),
                 audiobooks = mockk(),
+                books = mockk(),
             )
         })
 
@@ -374,7 +375,11 @@ class NfoFilesTest :
 
             addFile(root, "/movies/Alien (1979)/VIDEO_TS", alien)
             exporter.write(alien)
-            fs.getPath("/movies/Alien (1979)").listDirectoryEntries().map { it.name }.toSet() shouldBe setOf("VIDEO_TS", "movie.nfo")
+            fs
+                .getPath("/movies/Alien (1979)")
+                .listDirectoryEntries()
+                .map { it.name }
+                .toSet() shouldBe setOf("VIDEO_TS", "movie.nfo")
             fs.getPath("/movies/Alien (1979)/VIDEO_TS").listDirectoryEntries() shouldBe emptyList()
         }
 
@@ -496,7 +501,13 @@ class NfoFilesTest :
             movies.forEach { exporter.write(it) }
             scan(root)
             movies.forEach { exporter.write(it) }
-            names.map { name -> fs.getPath("/movies/$name").listDirectoryEntries().map { it.name }.toSet() } shouldBe listOf(
+            names.map { name ->
+                fs
+                    .getPath("/movies/$name")
+                    .listDirectoryEntries()
+                    .map { it.name }
+                    .toSet()
+            } shouldBe listOf(
                 setOf("A.mkv", "A.nfo"),
                 setOf("B.mkv", "b.NFO"),
                 setOf("C.mkv", "movie.nfo"),
@@ -536,7 +547,14 @@ class NfoFilesTest :
             scan(root)
             val files = listOf("tvshow.nfo", "Season 1/season.nfo", "Season 1/Dark S01E01.nfo").map { fs.getPath("/tv/Dark/$it") }
 
-            fun written() = files.map { file -> parseNfo(file.readBytes())?.entries?.single()?.title?.title }
+            fun written() =
+                files.map { file ->
+                    parseNfo(file.readBytes())
+                        ?.entries
+                        ?.single()
+                        ?.title
+                        ?.title
+                }
             written() shouldBe listOf("Dark", "Dark-s1", "Dark-s1e1")
 
             db.execute("UPDATE metadata SET title = title || '!'")

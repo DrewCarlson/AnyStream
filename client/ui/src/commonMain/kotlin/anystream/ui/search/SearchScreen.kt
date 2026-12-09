@@ -87,6 +87,7 @@ import anystream.models.api.MusicResults
 import anystream.models.api.MusicTrack
 import anystream.presentation.audiobook.authorNames
 import anystream.presentation.audiobook.seriesLabel
+import anystream.presentation.books.seriesLabel
 import anystream.presentation.collection.sizeLabel
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.description
@@ -123,6 +124,7 @@ internal fun SearchScreen(
     onAudiobookClick: (bookId: MetadataId) -> Unit = {},
     onArtistClick: (metadataId: MetadataId) -> Unit = {},
     onPlayTrackClick: (MusicTrack) -> Unit = {},
+    onBookClick: (metadataId: MetadataId) -> Unit = {},
 ) {
     var menuCard by remember { mutableStateOf<MediaCardModel?>(null) }
     val focusManager = LocalFocusManager.current
@@ -162,7 +164,7 @@ internal fun SearchScreen(
 
         when (val state = model.state) {
             SearchScreenModel.State.Idle -> {
-                StatusScreen(message = "Find movies, shows, episodes, music and people in your library.")
+                StatusScreen(message = "Find movies, shows, episodes, music, books and people in your library.")
             }
 
             SearchScreenModel.State.Loading -> {
@@ -182,6 +184,7 @@ internal fun SearchScreen(
                         onAudiobookClick = onAudiobookClick,
                         onArtistClick = onArtistClick,
                         onPlayTrackClick = onPlayTrackClick,
+                        onBookClick = onBookClick,
                         scrollToTopRequests = scrollToTopRequests,
                     )
                     MessageBar(
@@ -281,6 +284,7 @@ private fun SearchResults(
     onAudiobookClick: (bookId: MetadataId) -> Unit,
     onArtistClick: (metadataId: MetadataId) -> Unit,
     onPlayTrackClick: (MusicTrack) -> Unit,
+    onBookClick: (metadataId: MetadataId) -> Unit,
     scrollToTopRequests: Flow<Unit>,
 ) {
     // Without the key, new results above the visible ones stay out of sight.
@@ -289,7 +293,8 @@ private fun SearchResults(
     val collections = state.results.collections
     val music = state.results.music
     val audiobooks = state.results.audiobooks
-    val gridState = key(titles, people, collections, music, audiobooks) { rememberLazyGridState() }
+    val books = state.results.books
+    val gridState = key(titles, people, collections, music, audiobooks, books) { rememberLazyGridState() }
     LaunchedEffect(gridState, scrollToTopRequests) {
         scrollToTopRequests.collect { launch { gridState.animateScrollToItem(0) } }
     }
@@ -328,6 +333,13 @@ private fun SearchResults(
                     coverId = book.coverId,
                     clickLabel = "Open audiobook",
                 ) { onAudiobookClick(book.id) }
+            }
+        }
+        if (books.isNotEmpty()) {
+            sectionTitle("Books")
+            items(books, key = { it.id.value }) {
+                val subtitle = listOfNotNull(it.author, it.seriesLabel).joinToString(" · ")
+                MusicRow(it.title, subtitle, it.coverId, "Open book") { onBookClick(it.id) }
             }
         }
         if (people.isNotEmpty()) {

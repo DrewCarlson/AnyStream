@@ -36,6 +36,15 @@ import anystream.presentation.auth.AuthScreenProps
 import anystream.presentation.auth.AuthScreenType
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.books.BookLibraryScreenPresenter
+import anystream.presentation.books.BookLibraryScreenProps
+import anystream.presentation.books.BookLibrarySessions
+import anystream.presentation.books.BookReaderScreenPresenter
+import anystream.presentation.books.BookReaderScreenProps
+import anystream.presentation.books.BookScreenPresenter
+import anystream.presentation.books.BookScreenProps
+import anystream.presentation.books.BookSeriesScreenPresenter
+import anystream.presentation.books.BookSeriesScreenProps
 import anystream.presentation.collection.CollectionScreenPresenter
 import anystream.presentation.collection.CollectionScreenProps
 import anystream.presentation.collection.CollectionsScreenPresenter
@@ -119,6 +128,10 @@ class AppUiPresenter(
     private val artistScreenPresenter: ArtistScreenPresenter,
     private val audiobookScreenPresenter: AudiobookScreenPresenter,
     private val audiobookLibraryScreenPresenter: AudiobookLibraryScreenPresenter,
+    private val bookLibraryScreenPresenter: BookLibraryScreenPresenter,
+    private val bookReaderScreenPresenter: BookReaderScreenPresenter,
+    private val bookScreenPresenter: BookScreenPresenter,
+    private val bookSeriesScreenPresenter: BookSeriesScreenPresenter,
     private val historyScreenPresenter: HistoryScreenPresenter,
     private val homeScreenPresenter: HomeScreenPresenter,
     private val libraryScreenPresenter: LibraryScreenPresenter,
@@ -174,6 +187,7 @@ class AppUiPresenter(
         val librarySessions = remember(userId) { LibrarySessions() }
         val musicSessions = remember(userId) { MusicLibrarySessions() }
         val audiobookSessions = remember(userId) { AudiobookSessions() }
+        val bookSessions = remember(userId) { BookLibrarySessions() }
         val scope = rememberCoroutineScope()
         val changes = remember(userId) { WatchedChanges(client, scope) }
         // A player tells its last position after the screen below it is back.
@@ -198,6 +212,7 @@ class AppUiPresenter(
                 librarySessions = librarySessions,
                 musicSessions = musicSessions,
                 audiobookSessions = audiobookSessions,
+                bookSessions = bookSessions,
                 changes = changes,
                 lastLoaded = lastLoaded.getOrPut(screenKeys.last(), ::LastLoaded),
             )
@@ -251,6 +266,7 @@ class AppUiPresenter(
             showBottomNavigation = currentRoute in TABS,
             showNavigationRail = !Routes.isOnboardingRoute(currentRoute) &&
                 currentRoute !is Routes.Player &&
+                currentRoute !is Routes.ReadBook &&
                 currentRoute != Routes.PairingScanner,
             selectedRoute = routes.lastOrNull { it in TABS } ?: currentRoute,
             screenKeys = screenKeys,
@@ -326,6 +342,7 @@ class AppUiPresenter(
         librarySessions: LibrarySessions,
         musicSessions: MusicLibrarySessions,
         audiobookSessions: AudiobookSessions,
+        bookSessions: BookLibrarySessions,
         changes: WatchedChanges,
         lastLoaded: LastLoaded,
     ): ScreenModel {
@@ -389,6 +406,18 @@ class AppUiPresenter(
                 )
             }
 
+            is Routes.Book -> {
+                bookScreenPresenter.model(BookScreenProps(route.bookId, lastLoaded))
+            }
+
+            is Routes.BookSeries -> {
+                bookSeriesScreenPresenter.model(BookSeriesScreenProps(route.libraryId, route.name, lastLoaded))
+            }
+
+            is Routes.ReadBook -> {
+                bookReaderScreenPresenter.model(BookReaderScreenProps(route.bookId, route.mediaLinkId))
+            }
+
             is Routes.Library -> {
                 val libraries by client.library.libraries.collectAsState()
                 val library = libraries.firstOrNull { it.id == route.libraryId }
@@ -399,6 +428,10 @@ class AppUiPresenter(
 
                     MediaKind.AUDIOBOOK -> audiobookLibraryScreenPresenter.model(
                         AudiobookLibraryScreenProps(library.id, sessions = audiobookSessions, lastLoaded = lastLoaded),
+                    )
+
+                    MediaKind.BOOK -> bookLibraryScreenPresenter.model(
+                        BookLibraryScreenProps(library, bookSessions[library.id], lastLoaded),
                     )
 
                     else -> libraryScreenPresenter.model(

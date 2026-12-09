@@ -49,6 +49,8 @@ import anystream.presentation.app.AppProps
 import anystream.presentation.audiobook.AudiobookScreenModel
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.books.BookReaderScreenModel
+import anystream.presentation.books.BookScreenModel
 import anystream.presentation.collection.CollectionScreenModel
 import anystream.presentation.collection.CollectionsScreenModel
 import anystream.presentation.home.HomeScreenModel
@@ -328,6 +330,19 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                     ProblemsScreen()
                 }
             }
+            route("book") {
+                isWebExclusiveRoute = false
+                string { id -> currentRoute = Routes.Book(MetadataId(id)) }
+                noMatch { redirect("/home") }
+            }
+            route("read") {
+                isWebExclusiveRoute = false
+                string { id ->
+                    string { file -> currentRoute = Routes.ReadBook(MetadataId(id), MediaLinkId(file)) }
+                    noMatch { currentRoute = Routes.ReadBook(MetadataId(id)) }
+                }
+                noMatch { redirect("/home") }
+            }
             route("person") {
                 string { id ->
                     isWebExclusiveRoute = true
@@ -387,6 +402,14 @@ private fun ContentContainer(appGraph: JsAppGraph) {
 
                     is AudiobookScreenModel -> {
                         AudiobookScreen(screenModel)
+                    }
+
+                    is BookScreenModel -> {
+                        BookScreen(screenModel)
+                    }
+
+                    is BookReaderScreenModel -> {
+                        BookReaderScreen(screenModel)
                     }
 
                     is PlaylistsScreenModel -> {

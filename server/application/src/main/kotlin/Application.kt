@@ -156,6 +156,7 @@ fun Application.module(serverGraph: ServerGraph) {
                 put(MediaKind.MOVIE, config.libraries.movies.directories)
                 put(MediaKind.MUSIC, config.libraries.music.directories)
                 put(MediaKind.AUDIOBOOK, config.libraries.audiobooks.directories)
+                put(MediaKind.BOOK, config.libraries.books.directories)
             },
         )
         serverGraph.streamService.completeInterrupted()
@@ -223,6 +224,9 @@ fun Application.module(serverGraph: ServerGraph) {
             ContentType.Video.Any,
             ContentType.Audio.Any,
             ContentType.Application.OctetStream,
+            ContentType.Application.Pdf,
+            ContentType("application", "epub+zip"),
+            ContentType("application", "vnd.comicbook+zip"),
             ContentType.Image.JPEG,
             ContentType.Image.PNG,
             ContentType.Image.WEBP,
@@ -283,6 +287,7 @@ private fun Application.logConfiguration(config: AnyStreamConfig) {
     val movieDirs = libs.movies.directories
     val tvDirs = libs.tv.directories
     val musicDirs = libs.music.directories
+    val bookDirs = libs.books.directories
 
     if (config.qbittorrent == null) {
         log.info("qBittorrent: not configured")
@@ -294,8 +299,11 @@ private fun Application.logConfiguration(config: AnyStreamConfig) {
     } else {
         log.info("OIDC: disabled")
     }
-    log.info("Libraries: movies=${movieDirs.size} dirs, tv=${tvDirs.size} dirs, music=${musicDirs.size} dirs")
+    log.info(
+        "Libraries: movies=${movieDirs.size} dirs, tv=${tvDirs.size} dirs, music=${musicDirs.size} dirs, books=${bookDirs.size} dirs",
+    )
     if (movieDirs.isNotEmpty()) log.info("  Movies: ${movieDirs.joinToString()}")
     if (tvDirs.isNotEmpty()) log.info("  TV: ${tvDirs.joinToString()}")
     if (musicDirs.isNotEmpty()) log.info("  Music: ${musicDirs.joinToString()}")
+    if (bookDirs.isNotEmpty()) log.info("  Books: ${bookDirs.joinToString()}")
 }

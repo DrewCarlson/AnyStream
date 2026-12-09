@@ -67,7 +67,7 @@ class LibraryDaoTest :
             dao.insertDefaultLibraries()
 
             val libraries = dao.all()
-            libraries.size shouldBeEqual 4
+            libraries.size shouldBeEqual 5
 
             libraries[0].id.value should ObjectId::isValid
             libraries[0].name shouldBeEqual "Movies"
@@ -84,6 +84,10 @@ class LibraryDaoTest :
             libraries[3].id.value should ObjectId::isValid
             libraries[3].name shouldBeEqual "Audiobooks"
             libraries[3].mediaKind shouldBeEqual MediaKind.AUDIOBOOK
+
+            libraries[4].id.value should ObjectId::isValid
+            libraries[4].name shouldBeEqual "Books"
+            libraries[4].mediaKind shouldBeEqual MediaKind.BOOK
         }
 
         test("insert multiple of same MediaKind") {

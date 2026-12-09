@@ -74,9 +74,8 @@ class RefreshScheduler(
             .where(
                 METADATA.NEXT_REFRESH_AT.le(nowEpochMillis),
                 METADATA.ROOT_ID.isNull,
-                METADATA.MEDIA_KIND.notIn(MediaKind.MUSIC, MediaKind.AUDIOBOOK),
-            )
-            .orderBy(METADATA.NEXT_REFRESH_AT)
+                METADATA.MEDIA_KIND.notIn(MediaKind.MUSIC, MediaKind.AUDIOBOOK, MediaKind.BOOK),
+            ).orderBy(METADATA.NEXT_REFRESH_AT)
             .limit(batchSize)
             .fetchAsync()
             .await()

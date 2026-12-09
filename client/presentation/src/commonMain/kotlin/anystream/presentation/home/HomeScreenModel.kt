@@ -20,6 +20,7 @@ package anystream.presentation.home
 import anystream.models.Library
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
+import anystream.models.api.Book
 import anystream.models.api.DiscoveryRow
 import anystream.models.api.HomeRow
 import anystream.models.api.MusicAlbum
@@ -73,6 +74,8 @@ data class HomeSection(
     val library: Library? = null,
     /** Shown instead of [cards]. */
     val albums: List<MusicAlbum> = emptyList(),
+    /** Shown instead of [cards]. */
+    val books: List<Book> = emptyList(),
     /** The [HomeRow.id], null for those that are always shown at the end. */
     val rowId: String? = null,
 )

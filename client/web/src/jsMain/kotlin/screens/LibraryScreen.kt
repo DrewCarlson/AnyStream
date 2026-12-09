@@ -73,6 +73,10 @@ fun LibraryScreen(libraryId: LibraryId) {
         key(libraryId) { AudiobookLibraryScreen(library) }
         return
     }
+    if (library.mediaKind == MediaKind.BOOK) {
+        key(libraryId) { BookLibraryScreen(library) }
+        return
+    }
     val address by Router.current.getPath("/")
     val query = remember(address) { parseLibraryQuery(address) }
     val titlesKey = TitlesKey(client.user.authedUser()?.id, libraryId, query)
@@ -418,6 +422,21 @@ private fun configFor(mediaKind: MediaKind): LibraryEmptyConfig =
                 "M4B and MP3",
                 "Authors & series",
                 "Chapters & speed",
+            ),
+        )
+
+        MediaKind.BOOK -> LibraryEmptyConfig(
+            kind = EmptyStateKind.BOOKS,
+            headerSubtitle = "0 books",
+            title = "No books in your library yet.",
+            body = "Point AnyStream at a folder of books and comics and we'll organize them by author and " +
+                "series, with the covers and details of your files, and remember where everybody stopped " +
+                "reading.",
+            primaryLabel = "Add books library",
+            features = listOf(
+                "EPUB, PDF, CBZ",
+                "Series & reading order",
+                "Continue on any device",
             ),
         )
 

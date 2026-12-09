@@ -31,6 +31,7 @@ enum class EmptyStateKind(
     MOVIES("bi-film", "#ff6b3d"),
     SERIES("bi-tv", "#5ec8ff"),
     MUSIC("bi-music-note-beamed", "#a78bfa"),
+    BOOKS("bi-book", "#f27cb4"),
     REQUESTS("bi-cloud-arrow-down", "#f27cb4"),
 }
 

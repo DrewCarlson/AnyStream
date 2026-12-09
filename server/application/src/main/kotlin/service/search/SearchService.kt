@@ -20,6 +20,7 @@ package anystream.service.search
 import anystream.data.CollectionQueries
 import anystream.data.UserMediaStateQueries
 import anystream.db.AudiobookDao
+import anystream.db.BookDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.MusicDao
@@ -42,6 +43,7 @@ class SearchService(
     private val collectionQueries: CollectionQueries,
     private val musicDao: MusicDao,
     private val audiobookDao: AudiobookDao,
+    private val bookDao: BookDao,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -121,6 +123,7 @@ class SearchService(
                     access,
                     userId,
                 ),
+                books = bookDao.findBooksById(searchableContentDao.search(query, MediaType.BOOK, limit, access), userId),
             )
         } catch (e: Throwable) {
             logger.error("Search query failed", e)

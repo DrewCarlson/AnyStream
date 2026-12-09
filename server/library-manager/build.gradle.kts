@@ -18,6 +18,7 @@ dependencies {
 
     implementation(libsServer.jaffree)
 
+    implementation(libsServer.pdfbox)
     implementation(libsServer.qbittorrent.client)
     implementation(libsServer.torrentSearch)
     testImplementation(projects.server.dbModels.testing)

@@ -62,8 +62,10 @@ class HomeRowsTest {
     private val root = document.createElement("div").also { document.body!!.appendChild(it) }
     private val server = FakeServer()
 
-    /** Without music, so that the two rows with content are next to each other. */
-    private val usualRows = (HomeRowType.entries - HomeRowType.RECENTLY_ADDED_MUSIC).map { HomeRow(it.id, it.title) }
+    /** Without those between the two that have titles. */
+    private val usualRows = HomeRowType.entries
+        .filterNot { it.ordinal in HomeRowType.RECENTLY_ADDED_TV.ordinal + 1..<HomeRowType.BECAUSE_YOU_WATCHED.ordinal }
+        .map { HomeRow(it.id, it.title) }
     private var composition: Composition? = null
 
     @AfterTest

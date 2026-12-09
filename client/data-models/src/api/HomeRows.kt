@@ -32,6 +32,8 @@ enum class HomeRowType(
     RECENTLY_ADDED_MOVIES("recently-added-movies", "Recently Added Movies"),
     RECENTLY_ADDED_TV("recently-added-tv", "Recently Added TV"),
     RECENTLY_ADDED_MUSIC("recently-added-music", "Recently Added Music"),
+    CONTINUE_READING("continue-reading", "Continue Reading"),
+    RECENTLY_ADDED_BOOKS("recently-added-books", "Recently Added Books"),
     BECAUSE_YOU_WATCHED("because-you-watched", "Because You Watched"),
     GENRE_FAVORITES("genre-favorites", "Favorites of Your Genres"),
     UNFINISHED_SHOWS("unfinished-shows", "Unfinished Shows"),

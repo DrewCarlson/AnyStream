@@ -21,6 +21,7 @@ import anystream.data.MetadataDbQueries
 import anystream.data.UserMediaStateQueries
 import anystream.data.WatchingQueries
 import anystream.db.AudiobookDao
+import anystream.db.BookDao
 import anystream.db.HomeLayoutDao
 import anystream.db.MusicDao
 import anystream.db.UserAccessDao
@@ -68,6 +69,7 @@ class HomeRoutes(
     private val discoveryService: DiscoveryService,
     private val libraryReader: LibraryReader,
     private val audiobookDao: AudiobookDao,
+    private val bookDao: BookDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/home") {
@@ -97,6 +99,10 @@ class HomeRoutes(
         val recentlyAddedTvShows =
             if (HomeRowType.RECENTLY_ADDED_TV in visible) queries.findRecentlyAddedTv(20, access) else emptyList()
         val recentAlbums = if (HomeRowType.RECENTLY_ADDED_MUSIC in visible) musicDao.findRecentAlbums(20, access) else emptyList()
+        val currentlyReading =
+            if (HomeRowType.CONTINUE_READING in visible) bookDao.findCurrentlyReading(20, access, userId) else emptyList()
+        val recentBooks =
+            if (HomeRowType.RECENTLY_ADDED_BOOKS in visible) bookDao.findRecentBooks(20, access, userId) else emptyList()
         val watchlist = if (HomeRowType.WATCHLIST in visible) queries.findWatchlist(userId, access) else emptyList()
         val continuedShows = currentlyWatching.tvShows.values.map { (_, show) -> show } + watching.nextUp.map(NextUp::show)
         val discovery = discoveryService.findRows(userId, access, visible, continuedShows.mapTo(mutableSetOf(), TvShow::id))
@@ -138,6 +144,8 @@ class HomeRoutes(
                 layout = layout,
                 discovery = discovery,
                 audiobooks = audiobookDao.findInProgress(userId, access, CURRENTLY_WATCHING_ITEM_LIMIT),
+                currentlyReading = currentlyReading,
+                recentBooks = recentBooks,
             ),
         )
     }

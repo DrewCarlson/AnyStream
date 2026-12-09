@@ -18,9 +18,6 @@
 package anystream.presentation.music
 
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import anystream.models.Library
 import anystream.models.LibraryFilters
 import anystream.models.LibraryId
@@ -29,6 +26,7 @@ import anystream.models.LibrarySort
 import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicArtist
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.library.PagedSession
 import anystream.presentation.library.Paging
 
 /** What of a library is listed. */
@@ -81,12 +79,7 @@ fun MusicLibraryScreenModel.Loaded.countLabel(): String =
 
 /** How the user browses music, kept while other screens are open. */
 @Stable
-class MusicLibrarySession {
-    internal var selection by mutableStateOf(MusicSelection())
-
-    /** Coming back needs all of them to find the place where the user left. */
-    internal var itemCount = 0
-}
+class MusicLibrarySession : PagedSession<MusicSelection>(MusicSelection())
 
 @Stable
 class MusicLibrarySessions {

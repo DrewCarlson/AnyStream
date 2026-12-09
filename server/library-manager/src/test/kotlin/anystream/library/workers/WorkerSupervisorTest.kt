@@ -190,6 +190,7 @@ class WorkerSupervisorTest :
                     lifecycle = publisher,
                     music = mockk(),
                     audiobooks = mockk(),
+                    books = mockk(),
                     scanner = scanner,
                 )
                 val analyzer = Analyzer(analyzerImpl, mediaLinkDao, queue, publisher)

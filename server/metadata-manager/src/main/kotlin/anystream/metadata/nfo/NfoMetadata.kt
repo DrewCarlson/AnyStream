@@ -177,10 +177,19 @@ class NfoMetadata(
             val row = db.fetchOne(METADATA, METADATA.ID.eq(id)) ?: return@withContext null
             val kind = when (row.mediaType) {
                 MediaType.MOVIE -> NfoKind.MOVIE
+
                 MediaType.TV_SHOW -> NfoKind.SHOW
+
                 MediaType.TV_SEASON -> NfoKind.SEASON
+
                 MediaType.TV_EPISODE -> NfoKind.EPISODE
-                MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK -> return@withContext null
+
+                MediaType.MUSIC_ARTIST,
+                MediaType.MUSIC_ALBUM,
+                MediaType.MUSIC_TRACK,
+                MediaType.AUDIOBOOK,
+                MediaType.BOOK,
+                -> return@withContext null
             }
             val percent = row.tmdbRating?.takeIf { it > 0 }
             val ratings = db
@@ -199,7 +208,10 @@ class NfoMetadata(
                     releaseDate = row.firstAvailableAt?.toLocalDateTime(TimeZone.UTC)?.date,
                     contentRating = row.contentRating,
                     contentRatingCountry = row.contentRatingCountry,
-                    runtimeMinutes = row.runtime?.inWholeMinutes?.toInt()?.takeIf { it > 0 },
+                    runtimeMinutes = row.runtime
+                        ?.inWholeMinutes
+                        ?.toInt()
+                        ?.takeIf { it > 0 },
                     trailerId = row.trailerId,
                     genres = findTags(METADATA_GENRE, METADATA_GENRE.METADATA_ID, METADATA_GENRE.GENRE_ID, id),
                     companies = if (kind == NfoKind.SHOW) {

@@ -30,6 +30,7 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_HISTORY
 import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.tables.references.PREPARED_VERSION
+import anystream.db.tables.references.READING_STATE
 import anystream.db.tables.references.STREAM_ENCODING
 import anystream.db.util.*
 import anystream.di.ServerScope
@@ -162,7 +163,7 @@ class MediaLinkDao(
             MEDIA_LINK.DIRECTORY_ID
                 .`in`(directoryIds)
                 .and(isPresent())
-                .and(MEDIA_LINK.DESCRIPTOR.`in`(Descriptor.VIDEO, Descriptor.AUDIO))
+                .and(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS))
                 .and(MEDIA_LINK.METADATA_ID.isNull)
                 .and(MEDIA_LINK.ROOT_METADATA_ID.isNull),
         )
@@ -1077,6 +1078,11 @@ class MediaLinkDao(
                 .update(DOWNLOADED_SUBTITLE)
                 .set(DOWNLOADED_SUBTITLE.MEDIA_LINK_ID, new)
                 .where(DOWNLOADED_SUBTITLE.MEDIA_LINK_ID.eq(old))
+                .awaitFirstOrNull()
+            tx
+                .update(READING_STATE)
+                .set(READING_STATE.MEDIA_LINK_ID, new)
+                .where(READING_STATE.MEDIA_LINK_ID.eq(old))
                 .awaitFirstOrNull()
             tx.movePreparedVersions(old, new)
             tx.deleteFrom(MEDIA_LINK).where(MEDIA_LINK.ID.eq(old)).awaitFirstOrNull() == 1

@@ -38,7 +38,7 @@ class LibraryTitle(
     val rating: Int?,
     val contentRating: String?,
     val userRating: Int?,
-    /** Only of albums. */
+    /** Only of albums and books. */
     artist: String? = null,
 ) {
     val sortTitle: String = title.toSortText()

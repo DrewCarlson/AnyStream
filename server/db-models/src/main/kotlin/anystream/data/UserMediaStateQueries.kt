@@ -186,7 +186,7 @@ class UserMediaStateQueries(
         val parent = when (type) {
             MediaType.TV_SHOW -> METADATA.ROOT_ID.eq(metadataId)
             MediaType.TV_SEASON -> METADATA.PARENT_ID.eq(metadataId)
-            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK -> return null
+            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK, MediaType.BOOK -> return null
             else -> return MarkableTitles(type, listOf(metadataId))
         }
         val conditions = listOfNotNull(

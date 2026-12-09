@@ -136,10 +136,13 @@ class DlnaLibrary(
         val parent = findTitle(id, viewer) ?: return null
         val children = when (parent.mediaType) {
             MediaType.TV_SHOW -> findSeasons(parent.id, viewer)
+
             MediaType.TV_SEASON -> findEpisodes(parent.id, viewer)
+
             MediaType.MOVIE, MediaType.TV_EPISODE -> return null
+
             // TVs only get videos.
-            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK -> return null
+            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK, MediaType.BOOK -> return null
         }
         return children.page(offset, limit) { createObjects(it, id, viewer) }
     }
@@ -207,8 +210,7 @@ class DlnaLibrary(
     private suspend fun findEpisodes(
         seasonId: MetadataId,
         viewer: DlnaViewer,
-    ): List<Metadata> =
-        playable(metadataDao.findAllByParentIdAndType(seasonId, MediaType.TV_EPISODE), viewer).sortedBy { it.index }
+    ): List<Metadata> = playable(metadataDao.findAllByParentIdAndType(seasonId, MediaType.TV_EPISODE), viewer).sortedBy { it.index }
 
     private suspend fun playable(
         episodes: List<Metadata>,
@@ -267,7 +269,7 @@ class DlnaLibrary(
                     }
                 }
 
-                MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK -> {
+                MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK, MediaType.BOOK -> {
                     null
                 }
             }

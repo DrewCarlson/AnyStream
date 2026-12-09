@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.components.*
 import anystream.models.*
+import anystream.models.api.Book
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
 import anystream.models.api.WatchlistItem
@@ -123,6 +124,14 @@ private fun HomeRowShelves(
             MediaShelf("Recently added music", model.sections.flatMap(HomeSection::albums), key = { it.id.value }) { AlbumCard(it, menu) }
         }
 
+        HomeRowType.CONTINUE_READING.id -> {
+            MediaShelf("Continue reading", model.booksOf(id), key = { it.id.value }) { BookCard(it, menu) }
+        }
+
+        HomeRowType.RECENTLY_ADDED_BOOKS.id -> {
+            MediaShelf("Recently added books", model.booksOf(id), key = { it.id.value }) { BookCard(it, menu) }
+        }
+
         else -> {
             model.discovery.filter { it.id == id }.forEach { row ->
                 MediaShelf(row.title, row.items, key = { it.metadataId.toString() }) { item ->
@@ -133,6 +142,8 @@ private fun HomeRowShelves(
         }
     }
 }
+
+private fun HomeScreenModel.Loaded.booksOf(rowId: String): List<Book> = sections.filter { it.rowId == rowId }.flatMap(HomeSection::books)
 
 /** What was watched last comes first, with the next episodes of shows. */
 @Composable
@@ -284,7 +295,7 @@ private fun HomeEmpty() {
                 eyebrow = "Welcome to AnyStream",
                 title = "Your home library is empty.",
                 body = if (canConfigure) {
-                    "Get started by pointing AnyStream at a folder of movies, shows, or music. " +
+                    "Get started by pointing AnyStream at a folder of movies, shows, music, or books. " +
                         "We'll match titles, fetch artwork, and make everything streamable in seconds."
                 } else {
                     "Ask your server administrator to add a library. Once media appears here, " +

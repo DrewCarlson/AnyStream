@@ -142,6 +142,7 @@ class SearchScreenPresenter(
                 collections = results.collections,
                 music = results.music,
                 audiobooks = results.audiobooks,
+                books = results.books,
             ),
         )
     }

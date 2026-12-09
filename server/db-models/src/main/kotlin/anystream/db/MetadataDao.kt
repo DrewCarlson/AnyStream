@@ -66,7 +66,7 @@ import kotlin.time.Instant
 
 internal val PLAYABLE_DESCRIPTORS = Descriptor.entries.filter { it.isMediaFileLink() }
 
-/** Movies, episodes and tracks with a file to play that the user can see. */
+/** Movies, episodes, tracks and books with a file to play that the user can see. */
 internal fun playableIds(access: ContentAccess): Select<Record1<MetadataId?>> =
     select(MEDIA_LINK.METADATA_ID)
         .from(MEDIA_LINK)
@@ -79,7 +79,7 @@ internal fun playableIds(access: ContentAccess): Select<Record1<MetadataId?>> =
                 .where(isPresent(), access.allowsFile()),
         )
 
-/** Movies, shows and albums with a file to play that the user can see, in [libraryId] or in any library. */
+/** Movies, shows, albums and books with a file to play that the user can see, in [libraryId] or in any library. */
 internal fun playableTitleIds(
     access: ContentAccess,
     libraryId: LibraryId? = null,
@@ -313,7 +313,7 @@ class MetadataDao(
             .fetchAsync()
             .await()
             .map { (id, title, releasedAt, addedAt, runtime, rating, contentRating, userRating, originalTitle) ->
-                val artist = originalTitle.takeIf { type == MediaType.MUSIC_ALBUM }
+                val artist = originalTitle.takeIf { type == MediaType.MUSIC_ALBUM || type == MediaType.BOOK }
                 LibraryTitle(id!!, title.orEmpty(), releasedAt, addedAt!!, runtime, rating, contentRating, userRating, artist)
             }.sortedWith(query.comparator())
     }
@@ -392,7 +392,7 @@ class MetadataDao(
             minRatings = MIN_RATINGS.filter { rating -> titles.any { it.rating != null && it.rating >= rating } },
             resolutions = db.findResolutions(libraryId, access),
             addedWithin = ADDED_WITHIN.filter { days -> titles.any { it.addedAt >= now - days.days } },
-            hasCollections = type != MediaType.MUSIC_ALBUM,
+            hasCollections = type != MediaType.MUSIC_ALBUM && type != MediaType.BOOK,
         )
     }
 

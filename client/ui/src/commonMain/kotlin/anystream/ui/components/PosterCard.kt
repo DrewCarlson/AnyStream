@@ -93,6 +93,7 @@ internal fun PosterCard(
     state: UserMediaState? = null,
     onMenuClick: (() -> Unit)? = null,
     isFirst: Boolean = false,
+    stateDescription: String? = state?.description,
 ) {
     val hovers = remember { MutableInteractionSource() }
     val isHovered by hovers.collectIsHoveredAsState()
@@ -109,7 +110,7 @@ internal fun PosterCard(
                 .shadow(elevation = 8.dp, cardShape)
                 .clip(cardShape)
                 .playsWithKey(onPlayClick)
-                .cardClickable(title, subtitle, state, onClick, onClickLabel, onMenuClick)
+                .cardClickable(title, subtitle, state, onClick, onClickLabel, onMenuClick, stateDescription)
                 .hoverable(hovers),
             contentAlignment = Alignment.Center,
         ) {
@@ -230,6 +231,7 @@ private fun Modifier.cardClickable(
     onClick: (() -> Unit)?,
     onClickLabel: String,
     onMenuClick: (() -> Unit)?,
+    description: String? = state?.description,
 ): Modifier {
     if (onClick == null) return this
     val secondaryClick = if (onMenuClick == null) {
@@ -254,7 +256,7 @@ private fun Modifier.cardClickable(
         onClick = onClick,
     ).then(secondaryClick).semantics {
         if (title != null) contentDescription = listOfNotNull(title, subtitle).joinToString()
-        state?.description?.let { stateDescription = it }
+        description?.let { stateDescription = it }
     }
 }
 

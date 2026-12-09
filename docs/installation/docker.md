@@ -117,7 +117,7 @@ The following environment variables can be set on the AnyStream container:
 | Container Path   | Description                                                   |
 |------------------|---------------------------------------------------------------|
 | `/app/storage`   | Persistent data directory (database, config, images).         |
-| `/app/media`     | Your media library (mount your movies, TV shows, music, audiobooks here). |
+| `/app/media`     | Your media library (mount your movies, TV shows, music, audiobooks, books here). |
 | `/app/downloads` | Download directory (shared with qBittorrent if used).         |
 
 ### Health

@@ -20,6 +20,7 @@ package anystream.client
 import anystream.client.api.ActivityApiClient
 import anystream.client.api.AdminApiClient
 import anystream.client.api.AnyStreamApiCore
+import anystream.client.api.BookApiClient
 import anystream.client.api.CollectionsApiClient
 import anystream.client.api.DownloadsApiClient
 import anystream.client.api.HouseholdApiClient
@@ -87,6 +88,7 @@ class AnyStreamClient(
     val library = LibraryApiClient(core = core, dataStore = dataStore)
     val music = MusicApiClient(core = core)
     val audiobooks = AudiobooksApiClient(core = core)
+    val books = BookApiClient(core = core, dataStore = dataStore)
     val together = TogetherClient(core = core)
     val playlists = PlaylistsApiClient(core = core)
     val mediaEdit = MediaEditApiClient(core = core)

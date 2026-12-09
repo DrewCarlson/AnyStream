@@ -63,8 +63,15 @@ class SearchableContentDao(
                 SEARCHABLE_CONTENT.MEDIA_TYPE.eq(type),
                 SEARCHABLE_CONTENT.ID.coerce(METADATA.ID).`in`(
                     when (type) {
-                        MediaType.MOVIE, MediaType.TV_SHOW, MediaType.MUSIC_ALBUM, MediaType.AUDIOBOOK -> playableTitleIds(access)
+                        MediaType.MOVIE,
+                        MediaType.TV_SHOW,
+                        MediaType.MUSIC_ALBUM,
+                        MediaType.AUDIOBOOK,
+                        MediaType.BOOK,
+                        -> playableTitleIds(access)
+
                         MediaType.MUSIC_ARTIST -> playableArtistIds(access)
+
                         else -> playableIds(access)
                     },
                 ),

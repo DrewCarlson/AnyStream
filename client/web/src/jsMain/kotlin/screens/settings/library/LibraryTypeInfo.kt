@@ -37,8 +37,7 @@ val LIBRARY_TYPES: List<LibraryTypeInfo> = listOf(
     LibraryTypeInfo(MediaKind.MUSIC, "Music", "bi-music-note-beamed", "#a78bfa", supported = true),
     LibraryTypeInfo(MediaKind.PHOTO, "Photos", "bi-images", "#7cf2a0", supported = false),
     LibraryTypeInfo(MediaKind.AUDIOBOOK, "Audiobooks", "bi-headphones", "#ffb347", supported = true),
-    LibraryTypeInfo(MediaKind.COMIC, "Comics", "bi-file-earmark-image", "#f27cb4", supported = false),
-    LibraryTypeInfo(MediaKind.BOOK, "Books", "bi-book", "#f27cb4", supported = false),
+    LibraryTypeInfo(MediaKind.BOOK, "Books & Comics", "bi-book", "#f27cb4", supported = true),
     LibraryTypeInfo(MediaKind.PROGRAM, "Software", "bi-window", "#f27cb4", supported = false),
     LibraryTypeInfo(MediaKind.GAME, "Games", "bi-controller", "#f27cb4", supported = false),
 )

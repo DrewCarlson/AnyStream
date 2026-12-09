@@ -17,6 +17,7 @@
  */
 package anystream.util
 
+import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
 import anystream.models.TagId
@@ -60,6 +61,18 @@ internal fun parseLibraryQuery(address: String): LibraryQuery {
 internal fun showsArtists(address: String): Boolean = parseQueryString(address.substringAfter('?', ""))["view"] == ARTISTS
 
 internal const val ARTISTS = "artists"
+
+/** Books can also be listed by series, or only those of one. */
+internal fun showsSeries(address: String): Boolean = parseQueryString(address.substringAfter('?', ""))["view"] == SERIES
+
+internal fun seriesName(address: String): String? = parseQueryString(address.substringAfter('?', ""))["series"]?.takeIf(String::isNotBlank)
+
+internal fun seriesUrl(
+    libraryId: LibraryId,
+    name: String,
+): String = "/library/$libraryId?" + listOf("series" to name).formUrlEncode()
+
+internal const val SERIES = "series"
 
 internal val LibraryQuery.isFiltered: Boolean
     get() = this != withoutFilters()

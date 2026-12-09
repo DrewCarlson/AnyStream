@@ -27,7 +27,7 @@ import anystream.models.Directory
 import anystream.models.MediaLink
 import anystream.models.MetadataId
 import anystream.music.CoverImages
-import anystream.music.foldersOf
+import anystream.music.findFolderNames
 import anystream.music.normalize
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -69,7 +69,7 @@ class AudiobookLibrary(
     suspend fun add(link: MediaLink): AudiobookFileResult {
         val path = link.filePath?.let(fs::getPath) ?: return AudiobookFileResult.Unreadable
         val directory = libraryDao.fetchDirectory(link.directoryId) ?: return AudiobookFileResult.Outdated
-        val tags = reader.read(path, libraryDao.foldersOf(path, directory)) ?: return AudiobookFileResult.Unreadable
+        val tags = reader.read(path, libraryDao.findFolderNames(path, directory)) ?: return AudiobookFileResult.Unreadable
         val bookId = lock.withLock {
             // A part of it would leave a book without files behind.
             withContext(NonCancellable) { place(link, AudiobookFile(link.id, path.toString(), tags)) }

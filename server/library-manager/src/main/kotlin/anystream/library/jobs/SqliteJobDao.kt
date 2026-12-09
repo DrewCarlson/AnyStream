@@ -199,7 +199,7 @@ class SqliteJobDao(
                                 .or(MEDIA_LINK.ROOT_METADATA_ID.eq(metadataId))
                                 .or(MEDIA_LINK.METADATA_ID.`in`(children))
                                 .or(MEDIA_LINK.ID.`in`(withOtherEpisodes)),
-                        ).and(MEDIA_LINK.DESCRIPTOR.`in`(Descriptor.VIDEO, Descriptor.AUDIO))
+                        ).and(MEDIA_LINK.DESCRIPTOR.`in`(Descriptor.VIDEO, Descriptor.AUDIO, Descriptor.BOOK))
                         .fetchAsync()
                         .await()
                         .map { it.value1()!! }

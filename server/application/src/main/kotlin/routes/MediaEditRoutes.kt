@@ -172,7 +172,7 @@ class MediaEditRoutes(
         val title = metadataDao
             .find(MetadataId(call.parameters["metadataId"]!!), contentAccess(userAccessDao))
             // They get everything from their files.
-            ?.takeIf { it.mediaKind != MediaKind.MUSIC && it.mediaKind != MediaKind.AUDIOBOOK }
+            ?.takeIf { it.mediaKind !in listOf(MediaKind.MUSIC, MediaKind.AUDIOBOOK, MediaKind.BOOK) }
         if (title == null) call.respond(NotFound)
         return title
     }

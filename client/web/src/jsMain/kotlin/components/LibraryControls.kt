@@ -25,6 +25,7 @@ import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
 import anystream.models.MediaKind
 import anystream.models.TagId
+import anystream.presentation.books.bookLabel
 import anystream.presentation.library.addedWithinLabel
 import anystream.presentation.music.ALBUM_SORTS
 import anystream.util.isDescending
@@ -49,7 +50,7 @@ internal fun LibraryControls(
             label = "Sort by",
             options = LibrarySort.entries
                 .filter { it.fits(mediaKind, filters) || it == query.sort }
-                .map { it to it.label },
+                .map { it to if (mediaKind == MediaKind.BOOK) it.bookLabel else it.label },
             selected = query.sort,
             onSelect = { onChange(query.copy(sort = it, descending = null)) },
         )
@@ -65,7 +66,7 @@ internal fun LibraryControls(
                 onChange(if (usual.isDescending == flipped.isDescending) usual else flipped)
             }
         }) { BiIcon(if (query.isDescending) "bi-sort-down" else "bi-sort-up") }
-        if (mediaKind != MediaKind.MUSIC) {
+        if (mediaKind != MediaKind.MUSIC && mediaKind != MediaKind.BOOK) {
             ControlSelect(
                 label = "Watched",
                 options = listOf(null to "All", false to "Unwatched", true to "Watched"),
@@ -110,7 +111,7 @@ private fun LibrarySort.fits(
     filters: LibraryFilters,
 ): Boolean =
     when {
-        mediaKind == MediaKind.MUSIC -> this in ALBUM_SORTS
+        mediaKind == MediaKind.MUSIC || mediaKind == MediaKind.BOOK -> this in ALBUM_SORTS
         this == LibrarySort.RUNTIME -> mediaKind == MediaKind.MOVIE
         this == LibrarySort.MY_RATING -> filters.hasCollections
         else -> this != LibrarySort.ARTIST

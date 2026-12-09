@@ -129,7 +129,7 @@ fun Library.countLabel(count: Int): String {
     val kind = when (mediaKind) {
         MediaKind.MOVIE -> "movie"
         MediaKind.TV -> "show"
-        MediaKind.AUDIOBOOK -> "book"
+        MediaKind.AUDIOBOOK, MediaKind.BOOK -> "book"
         else -> "title"
     }
     val number = count

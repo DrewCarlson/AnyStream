@@ -58,14 +58,12 @@ internal fun PosterCard(
     isWide: Boolean = false,
     isSquare: Boolean = false,
     isCurrent: Boolean = false,
+    icon: String = if (isSquare) "bi-music-note-beamed" else "bi-film",
+    /** Describes [state] and [progress]. */
+    status: String? = watchedStatus(state, progress),
     onPlay: (() -> Unit)? = null,
     menuItems: List<ContextMenuItem> = emptyList(),
 ) {
-    val status = when {
-        progress != null -> "${(progress * 100).toInt()}% watched"
-        state?.isWatched == true -> "watched"
-        else -> state?.unwatchedCount?.let { if (it == 1) "1 unwatched episode" else "$it unwatched episodes" }
-    }
     Article({
         classes("as-poster-card")
         if (isWide) classes("as-poster-wide")
@@ -77,9 +75,9 @@ internal fun PosterCard(
                 if (isCurrent) attr("aria-current", "page")
                 attr("aria-label", listOfNotNull(title, subtitle, detail, status).joinToString(", "))
             }) {
-                PosterImage(images, title, if (isWide) 480 else 300, icon = if (isSquare) "bi-music-note-beamed" else "bi-film")
+                PosterImage(images, title, if (isWide) 480 else 300, icon = icon)
             }
-            WatchedOverlay(state, progress)
+            WatchedOverlay(state, progress, status)
             val processing by LocalAnyStreamClient.current.notifications.processing
                 .collectAsState()
             if (images.any { it.id in processing }) {
@@ -116,6 +114,16 @@ internal fun PosterCard(
         }
     }
 }
+
+private fun watchedStatus(
+    state: UserMediaState?,
+    progress: Float?,
+): String? =
+    when {
+        progress != null -> "${(progress * 100).toInt()}% watched"
+        state?.isWatched == true -> "Watched"
+        else -> state?.unwatchedCount?.let { if (it == 1) "1 unwatched episode" else "$it unwatched episodes" }
+    }
 
 @Composable
 internal fun CardLink(
@@ -162,6 +170,7 @@ private fun CardMenuButton(
 internal fun WatchedOverlay(
     state: UserMediaState?,
     progress: Float? = state?.progress,
+    status: String? = "Watched",
 ) {
     val unwatched = state?.unwatchedCount ?: 0
     when {
@@ -177,7 +186,7 @@ internal fun WatchedOverlay(
         state?.isWatched == true -> {
             Div({
                 classes("as-poster-badge", "watched")
-                attr("title", "Watched")
+                status?.let { attr("title", it) }
                 attr("aria-hidden", "true")
             }) { BiIcon("bi-check-lg") }
         }

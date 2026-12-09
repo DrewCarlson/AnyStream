@@ -129,13 +129,17 @@ class ContentAccessIntegrationTest :
                         "/api/music/library/{libraryId}/artists",
                         "/api/audiobooks/library/{libraryId}",
                         "/api/audiobooks/{bookId}",
+                        "/api/books/{bookId}",
+                        "/api/books/library/{libraryId}",
+                        "/api/books/library/{libraryId}/series",
                         "/api/admin/backups/{name}",
                         "/api/admin/logs",
                         "/api/admin/playback-stats",
                     ),
                 )
 
-                val libraryIds = setOf(content.visibleLibrary, content.showLibrary, content.musicLibrary, content.bookLibrary)
+                val libraryIds = setOf(content.visibleLibrary, content.showLibrary, content.musicLibrary) +
+                    setOf(content.audiobookLibrary, content.bookLibrary)
                 val restricted = signupInvited(admin, "restricted", ContentAccess(libraryIds, maxAge = 12))
                 val unlimited = signupInvited(admin, "unlimited", ContentAccess.All)
                 val (restrictedPlaylist, unlimitedPlaylist) = listOf(restricted, unlimited).map { content.addHistory(currentUserId(it)) }
@@ -353,6 +357,7 @@ private class Content(
     val visibleLibrary: LibraryId,
     val showLibrary: LibraryId,
     val musicLibrary: LibraryId,
+    val audiobookLibrary: LibraryId,
     val bookLibrary: LibraryId,
     val visibleFile: MediaLinkId,
     val hiddenFile: MediaLinkId,
@@ -390,7 +395,7 @@ private class Content(
             watchlist.add(user, MetadataId(it), ContentAccess.All)
         }
         val files = MediaLinkDao(db)
-        listOf("visible-book", "hidden-book", "hidden-other-book").forEach { id ->
+        listOf("visible-audiobook", "hidden-audiobook", "hidden-other-audiobook").forEach { id ->
             val file = files.findByMetadataId(MetadataId(id), ContentAccess.All).first().id
             AudiobookDao(db, TagsDao(db), files).savePosition(user, file, 20.minutes, startsBook = true)
         }
@@ -420,11 +425,14 @@ private suspend fun IntegrationTestScope.addContent(): Content {
     library.addAlbum("visible-album", minAge = 6)
     library.addAlbum("hidden-album", minAge = 18)
     library.addAlbum("hidden-other-album", artist = "visible-album-artist", minAge = 6, directory = library.addDirectory(MediaKind.MUSIC))
-    library.addAudiobook("visible-book", minAge = 6)
-    library.addAudiobook("hidden-book", minAge = 18)
-    library.addAudiobook("hidden-other-book", minAge = 6, directory = library.addDirectory(MediaKind.AUDIOBOOK))
+    library.addAudiobook("visible-audiobook", minAge = 6)
+    library.addAudiobook("hidden-audiobook", minAge = 18)
+    library.addAudiobook("hidden-other-audiobook", minAge = 6, directory = library.addDirectory(MediaKind.AUDIOBOOK))
+    library.addBook("visible-book", series = "visible-series", minAge = 6)
+    library.addBook("hidden-book", series = "hidden-series", minAge = 18)
     val otherLibrary = library.addDirectory(MediaKind.MOVIE)
-    val visibleFiles = files("visible", "visible-show-s1e1", "visible-show-s1e2", "visible-show-s1e3", "visible-album-1", "visible-book")
+    val visibleFiles = files("visible", "visible-show-s1e1", "visible-show-s1e2", "visible-show-s1e3") +
+        files("visible-album-1", "visible-audiobook", "visible-book")
     val byLibrary = library.addMovie("hidden-by-library", hasFile = false, minAge = 0)
     val hiddenCopies = listOf(byLibrary, visible).map { library.addFile(it, directory = otherLibrary) }
     val double = library.addFile(listOf(MetadataId("hidden-show-s1e1"), MetadataId("hidden-show-s1e2")), hiddenShow)
@@ -432,7 +440,7 @@ private suspend fun IntegrationTestScope.addContent(): Content {
     val hiddenExtras = listOf(byAge, hiddenShow).map { library.addExtra(it) }
     val hiddenFiles = hiddenCopies + double + hiddenExtras +
         files("hidden-by-age", "hidden-unrated", "hidden-show-s1e2", "hidden-show-s1e3", "hidden-album-1", "hidden-other-album-1") +
-        files("hidden-book", "hidden-other-book")
+        files("hidden-audiobook", "hidden-other-audiobook", "hidden-book")
 
     listOf("visible", "hidden-by-age", "hidden-by-library", "visible-show", "hidden-show", "visible-album", "hidden-album").forEach { id ->
         images.save(MetadataId(id), ImageType.POSTER, ProviderImageBytes(byteArrayOf(1), "image/jpeg"), ProviderId("wire"), null)
@@ -499,11 +507,12 @@ private suspend fun IntegrationTestScope.addContent(): Content {
     )
     val showLibrary = library.libraryId(MediaKind.TV)
     val musicLibrary = library.libraryId(MediaKind.MUSIC)
-    val bookLibrary = library.libraryId(MediaKind.AUDIOBOOK)
+    val audiobookLibrary = library.libraryId(MediaKind.AUDIOBOOK)
+    val bookLibrary = library.libraryId(MediaKind.BOOK)
     val hiddenTitles = listOf("hidden-by-age", "hidden-unrated", "hidden-by-library", "hidden-show", "hidden-show-s1") +
         (1..3).map { "hidden-show-s1e$it" } +
         listOf("hidden-album", "hidden-album-1", "hidden-album-artist", "hidden-other-album", "hidden-other-album-1") +
-        listOf("hidden-book", "hidden-other-book") +
+        listOf("hidden-audiobook", "hidden-other-audiobook", "hidden-book") +
         // Only the history knows it.
         "hidden-gone"
     return Content(
@@ -515,6 +524,7 @@ private suspend fun IntegrationTestScope.addContent(): Content {
         visibleLibrary = visibleLibrary,
         showLibrary = showLibrary,
         musicLibrary = musicLibrary,
+        audiobookLibrary = audiobookLibrary,
         bookLibrary = bookLibrary,
         visibleFile = visibleFiles.first(),
         hiddenFile = hiddenFiles.first(),
@@ -534,7 +544,9 @@ private suspend fun IntegrationTestScope.addContent(): Content {
                 visibleLibrary.value,
                 showLibrary.value,
                 musicLibrary.value,
+                audiobookLibrary.value,
                 bookLibrary.value,
+                "visible-audiobook",
                 "visible-book",
                 person.value,
             ) +

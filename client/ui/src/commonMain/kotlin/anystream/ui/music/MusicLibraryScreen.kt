@@ -28,23 +28,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,13 +49,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import anystream.models.LibraryQuery
 import anystream.models.MetadataId
-import anystream.presentation.library.Paging
 import anystream.presentation.library.directionLabel
 import anystream.presentation.library.filterCount
 import anystream.presentation.library.isDescending
 import anystream.presentation.library.label
 import anystream.presentation.library.withoutFilters
-import anystream.presentation.music.ALBUM_SORTS
 import anystream.presentation.music.MusicLibraryScreenModel
 import anystream.presentation.music.countLabel
 import anystream.ui.components.BottomSheet
@@ -74,12 +64,6 @@ import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.components.StatusScreen
 import anystream.ui.components.navigationBarHeight
 import anystream.ui.media.ChoiceChip
-import anystream.ui.media.ChoiceGroup
-import anystream.ui.media.OptionalChoiceGroup
-import anystream.ui.media.RemovableChip
-
-/** More are loaded before this many covers are left to scroll to. */
-private const val PREFETCH_DISTANCE = 40
 
 @Composable
 internal fun MusicLibraryScreen(
@@ -127,6 +111,7 @@ private fun MusicLibrary(
     onArtistClick: (MetadataId) -> Unit,
 ) {
     val query = model.loadedSelection.query
+    val shownCount = model.albums.size + model.artists.size
     Column {
         MusicControls(model)
         Box(Modifier.fillMaxWidth().height(2.dp)) {
@@ -136,12 +121,15 @@ private fun MusicLibrary(
         }
         RefreshBox(isRefreshing = model.isRefreshing, onRefresh = model.onRefresh) {
             when {
-                model.albums.isNotEmpty() || model.artists.isNotEmpty() -> Covers(model, onAlbumClick, onArtistClick)
+                shownCount > 0 -> PagedCovers(model.loadedSelection, shownCount, model.paging, model.onLoadMore) {
+                    albumItems(model.albums, onAlbumClick)
+                    artistItems(model.artists, onArtistClick)
+                }
 
                 !model.loadedSelection.showsArtists && query.filterCount > 0 -> StatusScreen(
                     message = "Nothing matches these filters.",
                     actionLabel = "Clear filters",
-                    onRetry = { model.changeQuery { withoutFilters() } },
+                    onRetry = { model.changeQuery(model.selection.query.withoutFilters()) },
                 )
 
                 else -> StatusScreen(message = "This library is empty.")
@@ -155,43 +143,7 @@ private fun MusicLibrary(
     }
 }
 
-private fun MusicLibraryScreenModel.Loaded.changeQuery(change: LibraryQuery.() -> LibraryQuery) =
-    onSelectionChange(selection.copy(query = selection.query.change()))
-
-@Composable
-private fun Covers(
-    model: MusicLibraryScreenModel.Loaded,
-    onAlbumClick: (MetadataId) -> Unit,
-    onArtistClick: (MetadataId) -> Unit,
-) {
-    // Another selection starts at the top.
-    val gridState = key(model.loadedSelection) { rememberLazyGridState() }
-    val isNearEnd by remember(gridState) {
-        derivedStateOf {
-            val layout = gridState.layoutInfo
-            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
-            lastVisible >= layout.totalItemsCount - PREFETCH_DISTANCE
-        }
-    }
-    LaunchedEffect(isNearEnd, model.paging, model.albums.size, model.artists.size) {
-        if (isNearEnd && model.paging == Paging.READY) model.onLoadMore()
-    }
-    CoverGrid(state = gridState) {
-        albumItems(model.albums, onAlbumClick)
-        artistItems(model.artists, onArtistClick)
-        if (model.paging != Paging.COMPLETE) {
-            item(key = "paging", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                    if (model.paging == Paging.FAILED) {
-                        TextButton(onClick = model.onLoadMore) { Text("Couldn't load more. Retry") }
-                    } else {
-                        CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading more titles" })
-                    }
-                }
-            }
-        }
-    }
-}
+private fun MusicLibraryScreenModel.Loaded.changeQuery(query: LibraryQuery) = onSelectionChange(selection.copy(query = query))
 
 /** Shows how the library is sorted and filtered, and opens a sheet to change it. */
 @Composable
@@ -232,62 +184,18 @@ private fun MusicControls(model: MusicLibraryScreenModel.Loaded) {
             },
         )
         if (!selection.showsArtists) {
-            query.genre?.let { id ->
-                RemovableChip(
-                    model.filters.genres
-                        .firstOrNull { it.id == id }
-                        ?.name ?: "Genre",
-                ) { model.changeQuery { copy(genre = null) } }
-            }
-            query.decade?.let { decade -> RemovableChip("${decade}s") { model.changeQuery { copy(decade = null) } } }
+            FilterChips(query, model.filters, onQueryChange = model::changeQuery)
         }
     }
     if (isSheetOpen) {
-        BottomSheet(onDismiss = { isSheetOpen = false }) { MusicSheet(model, onDone = { isSheetOpen = false }) }
-    }
-}
-
-/** Every choice is applied at once, the button only leads back to the result. */
-@Composable
-private fun MusicSheet(
-    model: MusicLibraryScreenModel.Loaded,
-    onDone: () -> Unit,
-) {
-    val query = model.selection.query
-    val isUsuallyDescending = LibraryQuery(query.sort).isDescending
-    Column(
-        modifier = Modifier.padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        ChoiceGroup(
-            title = "Sort by",
-            options = ALBUM_SORTS.map { it to it.label },
-            selected = query.sort,
-            takesFocus = true,
-            onSelect = { model.changeQuery { copy(sort = it, descending = null) } },
-        )
-        ChoiceGroup(
-            title = "Order",
-            options = listOf(isUsuallyDescending, !isUsuallyDescending).map { it to query.sort.directionLabel(it) },
-            selected = query.isDescending,
-            onSelect = { model.changeQuery { copy(descending = it) } },
-        )
-        OptionalChoiceGroup(
-            title = "Genre",
-            options = model.filters.genres.map { it.id to it.name },
-            selected = query.genre,
-            onSelect = { model.changeQuery { copy(genre = it) } },
-        )
-        OptionalChoiceGroup(
-            title = "Decade",
-            options = model.filters.decades
-                .sortedDescending()
-                .map { it to "${it}s" },
-            selected = query.decade,
-            onSelect = { model.changeQuery { copy(decade = it) } },
-        )
-        TextButton(onClick = onDone, modifier = Modifier.align(Alignment.End)) {
-            Text(if (model.selection == model.loadedSelection) "Show ${model.countLabel()}" else "Show")
+        BottomSheet(onDismiss = { isSheetOpen = false }) {
+            QuerySheet(
+                query = query,
+                filters = model.filters,
+                onQueryChange = model::changeQuery,
+                doneLabel = if (selection == model.loadedSelection) "Show ${model.countLabel()}" else "Show",
+                onDone = { isSheetOpen = false },
+            )
         }
     }
 }

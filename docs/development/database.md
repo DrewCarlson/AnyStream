@@ -78,6 +78,8 @@ An audiobook is a single title that all of its files are linked to. `audiobook_t
 `audiobook_state` has the speed and the position of a user, as the file that was played last and the position in it, so
 it stays right when files are added in front. `playback_state` and the history have nothing about books.
 
+Books are described in [Books](books.md).
+
 ## Migrations
 
 See [Flyway > Migrations](https://documentation.red-gate.com/flyway/flyway-concepts/migrations)

@@ -42,6 +42,10 @@ class HomeResponse(
     val discovery: List<DiscoveryRow> = emptyList(),
     /** What the user listens to, last played first. It belongs to what they watch. */
     val audiobooks: List<Audiobook> = emptyList(),
+    /** Last read first. */
+    val currentlyReading: List<Book> = emptyList(),
+    /** Newest first. */
+    val recentBooks: List<Book> = emptyList(),
 )
 
 @Serializable

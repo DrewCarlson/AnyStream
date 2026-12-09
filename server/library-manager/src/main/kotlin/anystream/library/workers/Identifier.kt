@@ -19,6 +19,8 @@ package anystream.library.workers
 
 import anystream.audiobook.AudiobookFileResult
 import anystream.audiobook.AudiobookLibrary
+import anystream.books.BookFileResult
+import anystream.books.BookLibrary
 import anystream.commands.CommandAcceptance
 import anystream.commands.JobId
 import anystream.commands.LibraryCommand
@@ -58,7 +60,6 @@ import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.models.ContentAccess
-import anystream.models.Descriptor
 import anystream.models.DirectoryId
 import anystream.models.ItemChangeKind
 import anystream.models.LifecycleState
@@ -107,6 +108,7 @@ class Identifier(
     private val scanner: MediaFileScanner,
     private val music: MusicLibrary,
     private val audiobooks: AudiobookLibrary,
+    private val books: BookLibrary,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val movieParser = MovieFileNameParser()
@@ -148,7 +150,7 @@ class Identifier(
     ): WorkerOutcome<JobResult> {
         val link = mediaLinkDao.findById(linkId)
             ?: return WorkerOutcome.Failure.NoLibraryForTarget
-        if (link.descriptor != Descriptor.VIDEO && link.descriptor != Descriptor.AUDIO) {
+        if (!link.descriptor.isMediaFileLink()) {
             return WorkerOutcome.Success(JobResult.None)
         }
 
@@ -185,8 +187,8 @@ class Identifier(
         }
 
         if (link.mediaKind == MediaKind.MUSIC) return identifyTrack(link, rootJobId, scope, trigger)
-
         if (link.mediaKind == MediaKind.AUDIOBOOK) return identifyAudiobook(link, rootJobId, scope, trigger)
+        if (link.mediaKind == MediaKind.BOOK) return identifyBook(link, rootJobId, scope, trigger)
 
         if (jobRow.payload.decodeJobPayload<JobPayload.NfoMatch>() != null) {
             val isReplaceable = link.metadataId != null && link.extraType == null
@@ -288,7 +290,7 @@ class Identifier(
         if (link.isIdentified) return WorkerOutcome.Success(JobResult.None)
         return when (val result = music.add(link)) {
             is MusicFileResult.Added -> {
-                finishAudio(link, result.place.trackId, result.place.albumId, rootJobId, scope, trigger)
+                finishByFile(link, result.place.trackId, result.place.albumId, rootJobId, scope, trigger)
             }
 
             MusicFileResult.Outdated -> {
@@ -310,7 +312,7 @@ class Identifier(
         if (link.isIdentified) return WorkerOutcome.Success(JobResult.None)
         return when (val result = audiobooks.add(link)) {
             is AudiobookFileResult.Added -> {
-                finishAudio(link, result.bookId, result.bookId, rootJobId, scope, trigger)
+                finishByFile(link, result.bookId, result.bookId, rootJobId, scope, trigger)
             }
 
             AudiobookFileResult.Outdated -> {
@@ -323,11 +325,29 @@ class Identifier(
         }
     }
 
+    private suspend fun identifyBook(
+        link: MediaLink,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ): WorkerOutcome<JobResult> {
+        if (link.isIdentified) return WorkerOutcome.Success(JobResult.None)
+        return when (val result = books.add(link)) {
+            is BookFileResult.Added -> finishByFile(link, result.bookId, result.bookId, rootJobId, scope, trigger)
+            BookFileResult.Outdated -> WorkerOutcome.Success(JobResult.None)
+            is BookFileResult.Unreadable -> matchFailed(link, ProblemCode.PROBE_FAILED, result.reason)
+        }
+    }
+
     private val MediaLink.isIdentified: Boolean
         get() = metadataId != null && renamedAt == null && lifecycleState in IDENTIFIED_LIFECYCLE_STATES
 
-    /** @param rootId of the album or book. */
-    private suspend fun finishAudio(
+    /**
+     * After a file told itself what it is, unlike videos that are looked up.
+     *
+     * @param rootId of the album or book.
+     */
+    private suspend fun finishByFile(
         link: MediaLink,
         metadataId: MetadataId,
         rootId: MetadataId,

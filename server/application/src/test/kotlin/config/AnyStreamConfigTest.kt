@@ -479,6 +479,7 @@ class AnyStreamConfigTest {
                 movies = AnyStreamConfig.LibraryConfig(listOf(Path("/media/Movies"))),
                 music = AnyStreamConfig.LibraryConfig(listOf(Path("/media/Music"))),
                 audiobooks = AnyStreamConfig.LibraryConfig(listOf(Path("/media/Audiobooks"))),
+                books = AnyStreamConfig.LibraryConfig(listOf(Path("/media/Books"))),
             ),
         )
 
@@ -504,6 +505,7 @@ class AnyStreamConfigTest {
         assertEquals(original.libraries.tv.directories, decoded.libraries.tv.directories)
         assertEquals(original.libraries.movies.directories, decoded.libraries.movies.directories)
         assertEquals(original.libraries.music.directories, decoded.libraries.music.directories)
+        assertEquals(original.libraries.books.directories, decoded.libraries.books.directories)
     }
 
     @Test

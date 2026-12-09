@@ -114,9 +114,10 @@ class HomeScreenPresenter(
         val saving = remember { Mutex() }
         val scope = rememberCoroutineScope()
         val randomPlayer = rememberRandomPlayer(client.library, props.onPlay, onMessage = { message = it })
+        val booksRevision by client.books.revision.collectAsState()
         val state by produceState<LoadState>(
             props.lastLoaded.content as? LoadState.Loaded ?: LoadState.Loading,
-            refetchTick,
+            refetchTick + booksRevision,
             changes.settledRevision,
         ) {
             val loaded = load(changes.revision)
@@ -216,6 +217,8 @@ class HomeScreenPresenter(
             recentlyAdded.movies.isEmpty() &&
             recentlyAdded.tvShows.isEmpty() &&
             recentAlbums.isEmpty() &&
+            currentlyReading.isEmpty() &&
+            recentBooks.isEmpty() &&
             popular.movies.isEmpty() &&
             popular.tvShows.isEmpty()
 }

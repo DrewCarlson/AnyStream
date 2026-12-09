@@ -37,6 +37,12 @@ import anystream.models.api.AudiobookChapter
 import anystream.models.api.AudiobookPart
 import anystream.models.api.AudiobookResponse
 import anystream.models.api.AudiobooksResponse
+import anystream.models.api.Book
+import anystream.models.api.BookFile
+import anystream.models.api.BookFormat
+import anystream.models.api.BookResponse
+import anystream.models.api.BookSeries
+import anystream.models.api.BooksResponse
 import anystream.models.api.HistoryEntry
 import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicAlbumResponse
@@ -44,8 +50,10 @@ import anystream.models.api.MusicArtist
 import anystream.models.api.MusicArtistResponse
 import anystream.models.api.MusicTrack
 import anystream.models.api.NewEpisode
+import anystream.models.api.OpenBookResponse
 import anystream.models.api.Playlist
 import anystream.models.api.ProblemReport
+import anystream.models.api.ReadingProgress
 import anystream.models.api.SearchResponse
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
@@ -53,6 +61,12 @@ import anystream.presentation.audiobook.AudiobookLibraryScreenModel
 import anystream.presentation.audiobook.AudiobookScreenModel
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.books.BookLibraryScreenModel
+import anystream.presentation.books.BookReaderScreenModel
+import anystream.presentation.books.BookScreenModel
+import anystream.presentation.books.BookSelection
+import anystream.presentation.books.BookSeriesScreenModel
+import anystream.presentation.books.ReadingPosition
 import anystream.presentation.collection.CollectionScreenModel
 import anystream.presentation.collection.CollectionsScreenModel
 import anystream.presentation.history.HistoryScreenModel
@@ -72,6 +86,10 @@ import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.welcome.WelcomeScreenModel
 import anystream.ui.audiobook.AudiobookLibraryScreen
 import anystream.ui.audiobook.AudiobookScreen
+import anystream.ui.books.BookLibraryScreen
+import anystream.ui.books.BookReaderScreen
+import anystream.ui.books.BookScreen
+import anystream.ui.books.BookSeriesScreen
 import anystream.ui.collection.CollectionScreen
 import anystream.ui.collection.CollectionsScreen
 import anystream.ui.home.HomeScreen
@@ -129,6 +147,10 @@ private val audiobook = Audiobook(
     duration = 60.minutes,
     addedAt = epoch,
 )
+
+private val comic = Book(MetadataId("comic"), "Comic", "Author", "Series", "1", progress = ReadingProgress(1, progress = 0.5f))
+
+private val comicFile = BookFile(MediaLinkId("file"), BookFormat.COMIC, "comic.cbz", sizeBytes = 1_000, length = 4)
 
 private val screens = mapOf<String, @Composable () -> Unit>(
     "home" to { HomeScreen(homeModel, {}, {}, {}, emptyFlow()) },
@@ -208,6 +230,27 @@ private val screens = mapOf<String, @Composable () -> Unit>(
             ),
         )
         AudiobookScreen(AudiobookScreenModel(MusicState.Loaded(content)), false, null, { _, _ -> }, {}, {})
+    },
+    "book library" to {
+        BookLibraryScreen(BookLibraryScreenModel.Loaded(libraryModel.library, books = listOf(comic)), {}, { _, _ -> }, {})
+    },
+    "book library with series" to {
+        val series = listOf(BookSeries("Series", "Author", 2))
+        val model = BookLibraryScreenModel.Loaded(libraryModel.library, BookSelection(showsSeries = true), series = series)
+        BookLibraryScreen(model, {}, { _, _ -> }, {})
+    },
+    "book series" to {
+        BookSeriesScreen(BookSeriesScreenModel("Series", MusicState.Loaded(BooksResponse(listOf(comic), 1))), {}, {})
+    },
+    "book" to {
+        val files = listOf(comicFile, BookFile(MediaLinkId("pdf"), BookFormat.PDF, "comic.pdf"))
+        val series = listOf(comic, comic.copy(id = MetadataId("2")))
+        val content = BookResponse(comic, files, "About it", libraryId = LibraryId("books"), series = series)
+        BookScreen(BookScreenModel(MusicState.Loaded(content)), { _, _ -> }, { _, _ -> }, {}, {})
+    },
+    "book reader" to {
+        val opened = OpenBookResponse(comic, comicFile, "file:///missing", pageUrl = "file:///missing/")
+        BookReaderScreen(BookReaderScreenModel.Loaded(opened, ReadingPosition(1)), {})
     },
 )
 

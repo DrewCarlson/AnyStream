@@ -138,6 +138,7 @@ class RenamedFilesTest :
                 scanner = scanner,
                 music = mockk(),
                 audiobooks = mockk(),
+                books = mockk(),
             )
         })
 

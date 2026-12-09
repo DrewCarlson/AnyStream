@@ -190,7 +190,7 @@ private const val INDENT_WIDTH = 4
  *
  * A segment wrapped in `[brackets]` marks its resolved absolute path as a library root.
  * The media kind is determined by a case-insensitive prefix of the folder name:
- * `movie*` → MOVIE, `tv*` → TV, `music*` → MUSIC, `audiobook*` → AUDIOBOOK. The brackets are stripped from the
+ * `movie*` → MOVIE, `tv*` → TV, `music*` → MUSIC, `audiobook*` → AUDIOBOOK, `book*` → BOOK. The brackets are stripped from the
  * actual directory name so `[Movies]` creates a directory called `Movies`.
  */
 private fun seedTree(
@@ -258,10 +258,11 @@ private fun seedTree(
         tv = AnyStreamConfig.LibraryConfig(paths("tv")),
         music = AnyStreamConfig.LibraryConfig(paths("music")),
         audiobooks = AnyStreamConfig.LibraryConfig(paths("audiobook")),
+        books = AnyStreamConfig.LibraryConfig(paths("book")),
     )
 }
 
-private val LIBRARY_KIND_PREFIXES = listOf("movie", "tv", "music", "audiobook")
+private val LIBRARY_KIND_PREFIXES = listOf("movie", "tv", "music", "audiobook", "book")
 
 class IntegrationTestScope(
     val app: ApplicationTestBuilder,

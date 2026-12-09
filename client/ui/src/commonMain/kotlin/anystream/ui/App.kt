@@ -43,6 +43,10 @@ import anystream.presentation.audiobook.AudiobookLibraryScreenModel
 import anystream.presentation.audiobook.AudiobookScreenModel
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.books.BookLibraryScreenModel
+import anystream.presentation.books.BookReaderScreenModel
+import anystream.presentation.books.BookScreenModel
+import anystream.presentation.books.BookSeriesScreenModel
 import anystream.presentation.collection.CollectionScreenModel
 import anystream.presentation.collection.CollectionsScreenModel
 import anystream.presentation.downloads.DownloadsScreenModel
@@ -71,6 +75,10 @@ import anystream.routing.Routes
 import anystream.ui.audiobook.AudiobookLibraryScreen
 import anystream.ui.audiobook.AudiobookScreen
 import anystream.ui.audiobook.playingChapter
+import anystream.ui.books.BookLibraryScreen
+import anystream.ui.books.BookReaderScreen
+import anystream.ui.books.BookScreen
+import anystream.ui.books.BookSeriesScreen
 import anystream.ui.collection.CollectionScreen
 import anystream.ui.collection.CollectionsScreen
 import anystream.ui.components.BottomNavigation
@@ -438,6 +446,7 @@ private fun DisplayScreenModel(
                     // Its page tells what is wrong.
                     musicPlayer.continueBook(bookId, onFailure = { appUiModel.navigate(Routes.Audiobook(bookId)) })
                 },
+                onBookClick = { appUiModel.navigate(Routes.Book(it)) },
                 scrollToTopRequests = scrollToTopRequests,
             )
         }
@@ -709,6 +718,18 @@ private fun DisplayScreenModel(
             )
         }
 
+        is BookLibraryScreenModel -> {
+            BookLibraryScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onBookClick = { appUiModel.navigate(Routes.Book(it)) },
+                onSeriesClick = { libraryId, name -> appUiModel.navigate(Routes.BookSeries(libraryId, name)) },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
         is AudiobookScreenModel -> {
             val music by musicPlayer.state.collectAsState()
             val shownId = (screenModel.state as? MusicState.Loaded)?.content?.book?.id
@@ -732,6 +753,40 @@ private fun DisplayScreenModel(
             )
         }
 
+        is BookSeriesScreenModel -> {
+            BookSeriesScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onBookClick = { appUiModel.navigate(Routes.Book(it)) },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is BookScreenModel -> {
+            BookScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onReadClick = { bookId, mediaLinkId -> appUiModel.navigate(Routes.ReadBook(bookId, mediaLinkId)) },
+                onSeriesClick = { libraryId, name -> appUiModel.navigate(Routes.BookSeries(libraryId, name)) },
+                onBookClick = { appUiModel.navigate(Routes.Book(it)) },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is BookReaderScreenModel -> {
+            BookReaderScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(padding)
+                    .consumeWindowInsets(padding),
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
         is SearchScreenModel -> {
             SearchScreen(
                 model = screenModel,
@@ -751,6 +806,7 @@ private fun DisplayScreenModel(
                 onArtistClick = { appUiModel.navigate(Routes.Artist(it)) },
                 onAudiobookClick = { appUiModel.navigate(Routes.Audiobook(it)) },
                 onPlayTrackClick = { musicPlayer.play(listOf(it)) },
+                onBookClick = { appUiModel.navigate(Routes.Book(it)) },
                 scrollToTopRequests = scrollToTopRequests,
             )
         }

@@ -29,7 +29,6 @@ import anystream.library.jobs.TargetKind
 import anystream.library.observability.MediaChangeNotifier
 import anystream.media.processor.SupplementaryFileLinker
 import anystream.models.ContentAccess
-import anystream.models.Descriptor
 import anystream.models.DirectoryId
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
@@ -80,7 +79,7 @@ class Enricher(
         val video = mediaLinkDao.findById(videoId)
             ?: return WorkerOutcome.Failure.NoLibraryForTarget
 
-        if (video.descriptor != Descriptor.VIDEO && video.descriptor != Descriptor.AUDIO) {
+        if (!video.descriptor.isMediaFileLink()) {
             // Non-primary descriptors are paired by the video's enrichment
             // run; nothing to do here.
             return WorkerOutcome.Success(JobResult.None)
@@ -89,8 +88,8 @@ class Enricher(
         val rootMetadataId = video.rootMetadataId ?: video.metadataId
 
         return try {
-            // Music and audiobooks have no files that belong to a single one, and folders with many.
-            if (rootMetadataId != null && video.mediaKind != MediaKind.MUSIC && video.mediaKind != MediaKind.AUDIOBOOK) {
+            // Music, audiobooks and books have no files that belong to a single one, and folders with many.
+            if (rootMetadataId != null && video.mediaKind !in listOf(MediaKind.MUSIC, MediaKind.AUDIOBOOK, MediaKind.BOOK)) {
                 SupplementaryFileLinker.linkDirectory(libraryDao, mediaLinkDao, video.directoryId)
                 localArtwork.update(listOf(video))
                 nfoFiles.update(listOf(video), job.rootJobIdForChildren, job.row.trigger, isLinked = true)

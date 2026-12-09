@@ -17,6 +17,7 @@
  */
 package anystream.util
 
+import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
 import anystream.models.TagId
@@ -24,6 +25,7 @@ import anystream.models.VideoResolution
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LibraryAddressTest {
@@ -53,6 +55,15 @@ class LibraryAddressTest {
     fun ignoresWhatItDoesNotKnow() {
         val address = "/library/a?sort=smell&decade=old&watched=maybe&genre=&descending=1&other=2&minRating=a&resolution=b"
         assertEquals(LibraryQuery(), parseLibraryQuery(address))
+    }
+
+    @Test
+    fun theNameOfASeriesCanContainAnything() {
+        val url = seriesUrl(LibraryId("a"), "Tom & Jerry = 100% + ä")
+        assertEquals("Tom & Jerry = 100% + ä", seriesName(url))
+        assertFalse(showsSeries(url))
+        assertNull(seriesName("/library/a?view=series"))
+        assertTrue(showsSeries("/library/a?view=series"))
     }
 
     @Test

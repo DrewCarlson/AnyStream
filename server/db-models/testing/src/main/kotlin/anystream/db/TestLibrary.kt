@@ -18,6 +18,7 @@
 package anystream.db
 
 import anystream.models.*
+import anystream.models.api.BookFormat
 import anystream.util.ObjectId
 import org.jooq.DSLContext
 import kotlin.time.Clock
@@ -155,6 +156,44 @@ class TestLibrary(
         added.forEach { dao.save(it) }
         dao.update(bookId, added)
         return bookId
+    }
+
+    /** The title is the [id]. */
+    suspend fun addBook(
+        id: String,
+        author: String? = "$id-author",
+        series: String? = null,
+        number: String? = null,
+        format: BookFormat = BookFormat.EPUB,
+        length: Int = 10,
+        minAge: Int? = null,
+    ): MetadataId {
+        val now = Clock.System.now()
+        metadataDao.insertMetadata(
+            Metadata(
+                id = MetadataId(id),
+                title = id,
+                originalTitle = author,
+                minAge = minAge,
+                createdAt = now,
+                updatedAt = now,
+                mediaKind = MediaKind.BOOK,
+                mediaType = MediaType.BOOK,
+            ),
+        )
+        db.execute("INSERT INTO book_title (metadata_id, key, series, series_number) VALUES (?, ?, ?, ?)", id, id, series, number)
+        addBookFile(MetadataId(id), format, length)
+        return MetadataId(id)
+    }
+
+    suspend fun addBookFile(
+        bookId: MetadataId,
+        format: BookFormat,
+        length: Int = 10,
+    ): MediaLinkId {
+        val file = addFile(bookId, descriptor = Descriptor.BOOK, kind = MediaKind.BOOK)
+        BookFileDao(db).save(file, BookInfo(format, bookId.value, length = length))
+        return file
     }
 
     private suspend fun directory(kind: MediaKind): Directory =

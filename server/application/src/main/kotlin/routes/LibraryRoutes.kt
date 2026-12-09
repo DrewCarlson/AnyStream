@@ -145,6 +145,7 @@ class LibraryRoutes(
             MediaKind.MOVIE -> queries.metadataDao.findLibraryFilters(MediaType.MOVIE, libraryId, access)
             MediaKind.TV -> queries.metadataDao.findLibraryFilters(MediaType.TV_SHOW, libraryId, access)
             MediaKind.MUSIC -> queries.metadataDao.findLibraryFilters(MediaType.MUSIC_ALBUM, libraryId, access)
+            MediaKind.BOOK -> queries.metadataDao.findLibraryFilters(MediaType.BOOK, libraryId, access)
             else -> LibraryFilters()
         }
         call.respond(filters)

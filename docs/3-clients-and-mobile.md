@@ -39,6 +39,22 @@ the names of its chapters, if the server has them. Media keys, headphones and th
 
 `Space` presses a button instead when one has the focus. In the small player the keys only work while it has the focus.
 
+### Reading
+
+Books and comics open with **Read** and continue where you stopped, also when that was on another device.
+
+- **EPUB** books show one chapter after the other. The size of the text and the colors are remembered by the browser, and
+  the contents lead to a chapter. Links to websites don't work, and nothing in a book can run or load anything else.
+- **Comics** show one page at a time. Turn them with the arrow keys, `Page Up` and `Page Down`, the space bar, or at the
+  edges of the page. **Right to left** changes the direction for manga, which is remembered for each comic, and
+  **Fit to the width** makes tall pages larger.
+- **PDF** files use the viewer of the browser. It doesn't tell AnyStream which page it shows, so enter the page at the top
+  before you close the book to continue there.
+
+The apps have the same reader for comics, where two fingers or a double tap zoom in. They open EPUB and PDF files in the
+browser or another app, which doesn't tell where you stopped. The address of an open book works without a login for a day,
+so don't share it.
+
 ### Installing the web app
 
 Browsers can install AnyStream like an app, with its own window and icon: use **Install** in the address bar of Chrome or

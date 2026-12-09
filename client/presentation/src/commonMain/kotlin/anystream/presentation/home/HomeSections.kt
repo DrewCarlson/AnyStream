@@ -60,6 +60,14 @@ internal fun HomeResponse.toSections(
             albums = recentAlbums,
             rowId = HomeRowType.RECENTLY_ADDED_MUSIC.id,
         ),
+        HomeSection("Continue Reading", cards = emptyList(), books = currentlyReading, rowId = HomeRowType.CONTINUE_READING.id),
+        HomeSection(
+            title = "Recently Added Books",
+            cards = emptyList(),
+            library = library(MediaKind.BOOK),
+            books = recentBooks,
+            rowId = HomeRowType.RECENTLY_ADDED_BOOKS.id,
+        ),
     ) + discovery.map { row -> HomeSection(row.title, row.items.mapNotNull(cards::suggestion), rowId = row.id) }
     val places = layout.withIndex().associate { (index, row) -> row.id to index }
     val hiddenIds = layout.filter(HomeRow::isHidden).map(HomeRow::id)
@@ -68,7 +76,7 @@ internal fun HomeResponse.toSections(
         HomeSection("Popular TV", popular.tvShows.map { cards.show(it) }),
     )
     return (sections.filterNot { it.rowId in hiddenIds }.sortedBy { places[it.rowId] ?: layout.size } + popularSections)
-        .filter { it.cards.isNotEmpty() || it.albums.isNotEmpty() }
+        .filter { it.cards.isNotEmpty() || it.albums.isNotEmpty() || it.books.isNotEmpty() }
 }
 
 /** What was started, also books, and the next episodes of shows, what was watched last comes first. */
@@ -115,8 +123,23 @@ internal fun HomeResponse.without(
         layout = layout,
         audiobooks = audiobooks,
         discovery = discovery.map { row -> DiscoveryRow(row.id, row.title, row.items.filterNot { it.metadataId in ids }) },
+        currentlyReading = currentlyReading,
+        recentBooks = recentBooks,
     )
 }
 
 internal fun HomeResponse.withLayout(rows: List<HomeRow>): HomeResponse =
-    HomeResponse(currentlyWatching, recentlyAdded, popular, nextUp, userStates, watchlist, recentAlbums, rows, discovery, audiobooks)
+    HomeResponse(
+        currentlyWatching = currentlyWatching,
+        recentlyAdded = recentlyAdded,
+        popular = popular,
+        nextUp = nextUp,
+        userStates = userStates,
+        watchlist = watchlist,
+        recentAlbums = recentAlbums,
+        layout = rows,
+        discovery = discovery,
+        audiobooks = audiobooks,
+        currentlyReading = currentlyReading,
+        recentBooks = recentBooks,
+    )

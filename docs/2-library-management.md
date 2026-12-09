@@ -22,6 +22,7 @@ There are two common requirements for proper scanning of your media library that
         /../media/Movies/
         /../media/Music/
         /../media/Audiobooks/
+        /../media/Books/
 
 2. Media files are not located directly within the content directory, i.e. `../videos/TV` and `../videos/Movies` only
    contain other directories for specific shows and movies.
@@ -226,6 +227,32 @@ and genre come from the tags. Nothing is looked up on the internet. Whatever the
 - **Covers** are found like those of music. An image in a folder with several books is not used.
 - **The same book in two formats** is listed twice.
 
+### Books and Comics
+
+Both are in one kind of library. AnyStream reads EPUB, PDF and CBZ files, and nothing is looked up on the internet:
+
+- **EPUB** files tell their title, author, series, year, genres and description, also those from Calibre.
+- **Comics** (`.cbz`) are read with their `ComicInfo.xml` when they have one.
+- **PDF** files rarely have more than a title and an author. The cover is a picture of the first page.
+
+Whatever a file doesn't tell comes from its name and folders:
+
+      /../Books/Author/Title.epub
+      /../Books/Author/Series/02 - Title.epub
+      /../Books/Author - Title (1999).pdf
+      /../Books/Saga/Saga 003 (2012).cbz
+      /../Books/Batman (2011)/Batman 001.cbz
+      /../Books/Saga/004 - Title.cbz
+
+Comics that start again with number 1 need the year, or both runs become one title.
+
+- **Several formats** of one book are shown as one, when they have the same author, series and title, or when only the
+  extension of their files differs, like `Title.epub` and `Title.pdf`.
+- **CBR** files are only read when they are ZIP archives with a wrong extension, which is common. Convert others, which
+  are listed with the files that need attention, to CBZ.
+- **Protected books** from shops can't be read, and PDF files with a password neither.
+- **Changed files** are read again by the next scan. What users have read stays when only the title or author changes.
+
 ### Subtitle Files
 
 Subtitle files should be placed alongside their corresponding video file using the same base filename.
@@ -334,6 +361,16 @@ in the background like music, and the lock screen and headphones skip 30 seconds
 
 Audiobooks can't be downloaded or added to playlists, and don't show up in the history.
 
+### Books and Comics
+
+These libraries list their books or series. Books can be sorted by title, author, date added and release date, and limited
+to a genre or a decade. The search finds them by title, author and series. A series has its books in the order of their
+numbers, and every book shows the others of its series.
+
+The server remembers for every user and profile where they stopped, on all devices. Books that were begun are on the home
+screen under "Continue Reading" until their last page, or the end of the last chapter. **Mark as read** and
+**Mark as unread** change that. See [Reading](3-clients-and-mobile.md#reading) for the readers.
+
 ### NFO Files
 
 NFO files next to the media describe it, in the format of Kodi that Jellyfin, Emby and others write too:
@@ -346,7 +383,7 @@ NFO files next to the media describe it, in the format of Kodi that Jellyfin, Em
 
 A `movie.nfo` counts when the folder belongs to one movie only, and `tvshow.nfo` and `season.nfo` in the folder of the
 show or season. The NFO file of an episode can have several `episodedetails`, one for each episode in the file. A DVD or
-Blu-ray folder is described by the `movie.nfo` next to it. NFO files of music and audiobooks are not read.
+Blu-ray folder is described by the `movie.nfo` next to it. NFO files of music, audiobooks and books are not read.
 
 The ids of TMDB, IMDb and TheTVDB in a `uniqueid`, or in a link to TMDB or IMDb, decide which movie or show it is,
 whatever the files are called. A file that only has a link is enough for that. Without an id, the title and year are looked
@@ -470,8 +507,8 @@ Problem reports** in the apps. Reports stay when their title or file is removed.
 
 Administrators choose what a user can see in the web client under **Settings > Account & users**, or before they create
 an invite: some of the libraries, and titles up to an age. The age comes from the rating of a title in its country.
-Titles without a known rating are hidden from users with an age limit, unless you allow them. Music and audiobooks never
-have one.
+Titles without a known rating are hidden from users with an age limit, unless you allow them. Music, audiobooks and books
+never have one.
 
 A change applies at once and ends what is playing if it is no longer allowed. Users who manage libraries or the server
 always see everything. Older versions of the apps load pictures without telling who is signed in, so they only show those

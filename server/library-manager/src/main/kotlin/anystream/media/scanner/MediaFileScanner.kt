@@ -35,6 +35,7 @@ import anystream.library.observability.MediaChangeNotifier
 import anystream.library.workers.ExtraLocator
 import anystream.library.workers.ShowLocator
 import anystream.media.AUDIO_EXTENSIONS
+import anystream.media.BOOK_EXTENSIONS
 import anystream.media.SUBTITLE_EXTENSIONS
 import anystream.media.VIDEO_EXTENSIONS
 import anystream.media.file.ExtraClassifier
@@ -92,6 +93,9 @@ class MediaFileScanner(
         )
         private val AUDIOBOOK_MUSIC_DESCRIPTOR_EXTENSION_MAP = mapOf(
             AUDIO_EXTENSIONS to Descriptor.AUDIO,
+        )
+        private val BOOK_DESCRIPTOR_EXTENSION_MAP = mapOf(
+            BOOK_EXTENSIONS to Descriptor.BOOK,
         )
 
         /** What the names of themes end with, not every device plays all of them. */
@@ -762,8 +766,8 @@ class MediaFileScanner(
         new: MediaLink,
     ): RenamedTitle =
         when {
-            // Folders are a part of what is known about music and audiobooks, and tags can be changed at the same time.
-            old.mediaKind in listOf(MediaKind.MUSIC, MediaKind.AUDIOBOOK) && old.metadataId != null -> RenamedTitle.CHECK
+            // Folders are a part of what is known about them, and tags can be changed at the same time.
+            old.mediaKind in listOf(MediaKind.MUSIC, MediaKind.AUDIOBOOK, MediaKind.BOOK) && old.metadataId != null -> RenamedTitle.CHECK
 
             old.metadataId == null || becomesExtra(old, new) || isOtherEpisode(old, new) -> RenamedTitle.FORGET
 
@@ -836,6 +840,10 @@ class MediaFileScanner(
 
             MediaKind.AUDIOBOOK, MediaKind.MUSIC -> {
                 AUDIOBOOK_MUSIC_DESCRIPTOR_EXTENSION_MAP
+            }
+
+            MediaKind.BOOK -> {
+                BOOK_DESCRIPTOR_EXTENSION_MAP
             }
 
             else -> {

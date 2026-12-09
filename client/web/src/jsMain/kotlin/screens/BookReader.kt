@@ -1,0 +1,382 @@
+/*
+ * AnyStream
+ * Copyright (C) 2024 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.screens
+
+import androidx.compose.runtime.*
+import anystream.components.activity.BiIcon
+import anystream.components.media.MediaPageError
+import anystream.components.media.MediaPageLoading
+import anystream.models.api.BookFormat
+import anystream.presentation.books.BookReaderScreenModel
+import anystream.presentation.books.ReadingPosition
+import anystream.util.EpubFrame
+import anystream.util.ReaderStyle
+import anystream.util.ReaderTheme
+import app.softwork.routingcompose.Router
+import kotlinx.browser.document
+import kotlinx.browser.window
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import org.jetbrains.compose.web.attributes.ATarget
+import org.jetbrains.compose.web.attributes.InputType
+import org.jetbrains.compose.web.attributes.disabled
+import org.jetbrains.compose.web.attributes.target
+import org.jetbrains.compose.web.dom.*
+import org.w3c.dom.Element
+import org.w3c.dom.Image
+import org.w3c.dom.events.Event
+import org.w3c.dom.events.KeyboardEvent
+
+private const val POSITION_INTERVAL_MS = 500L
+
+/** Pages that are loaded before they are needed. */
+private const val PRELOADED_PAGES = 3
+
+@Composable
+internal fun BookReaderScreen(model: BookReaderScreenModel) {
+    when (model) {
+        BookReaderScreenModel.Loading -> MediaPageLoading("Opening the book")
+        is BookReaderScreenModel.LoadingFailed -> MediaPageError("Couldn't open this book", model.message, model.onRetry)
+        is BookReaderScreenModel.Loaded -> key(model.opened) { BookReader(model) }
+    }
+}
+
+@Composable
+private fun BookReader(model: BookReaderScreenModel.Loaded) {
+    // Everything else is hidden meanwhile, see _books.scss.
+    Div({
+        classes("as-reader")
+        attr("role", "dialog")
+        attr("aria-modal", "true")
+        attr("aria-label", model.opened.book.title)
+        tabIndex(-1)
+        ref {
+            it.focus()
+            onDispose { }
+        }
+    }) {
+        when (model.opened.file.format) {
+            BookFormat.EPUB -> EpubReader(model)
+            BookFormat.COMIC -> ComicReader(model)
+            BookFormat.PDF -> PdfReader(model)
+        }
+    }
+}
+
+@Composable
+private fun ReaderBar(
+    model: BookReaderScreenModel.Loaded,
+    isInHistory: () -> Boolean = { true },
+    controls: @Composable () -> Unit,
+) {
+    val router = Router.current
+    Header({ classes("as-reader-bar") }) {
+        ReaderButton("Close the book", "bi-chevron-left") {
+            if (isInHistory() && window.history.length > 1) {
+                window.history.back()
+            } else {
+                router.navigate("/book/${model.opened.book.id}", replace = true)
+            }
+        }
+        H1 { Text(model.opened.book.title) }
+        Div({ classes("as-reader-controls") }) { controls() }
+    }
+}
+
+@Composable
+private fun ReaderButton(
+    label: String,
+    icon: String,
+    isEnabled: Boolean = true,
+    isPressed: Boolean? = null,
+    onClick: () -> Unit,
+) {
+    Button({
+        classes("as-iconbtn")
+        attr("type", "button")
+        attr("aria-label", label)
+        attr("title", label)
+        if (isPressed != null) attr("aria-pressed", isPressed.toString())
+        if (!isEnabled) disabled()
+        onClick { onClick() }
+    }) { BiIcon(icon) }
+}
+
+@Composable
+private fun EpubReader(model: BookReaderScreenModel.Loaded) {
+    val opened = model.opened
+    val frame = remember { EpubFrame(opened.chapters.map { it.url }, model.start) }
+    var look by remember { mutableStateOf(ReaderStyle.load()) }
+    var showsContents by remember { mutableStateOf(false) }
+    val currentModel by rememberUpdatedState(model)
+    LaunchedEffect(frame) {
+        // A document without scripts doesn't tell the page around it that it was scrolled, not in every browser.
+        while (isActive) {
+            delay(POSITION_INTERVAL_MS)
+            frame.findPosition()?.let { currentModel.onPositionChange(it) }
+        }
+    }
+    LaunchedEffect(look) {
+        look.save()
+        frame.setStyle(look.css)
+    }
+    ReaderBar(model, isInHistory = { !frame.hasFollowedLinks }) {
+        if (opened.contents.isNotEmpty()) {
+            ReaderButton("Contents", "bi-list-ul", isPressed = showsContents) { showsContents = !showsContents }
+        }
+        ReaderButton("Smaller text", "bi-dash-lg", look.canShrink) { look = look.resized(-1) }
+        ReaderButton("Larger text", "bi-plus-lg", look.canGrow) { look = look.resized(1) }
+        Select({
+            classes("as-reader-select")
+            attr("aria-label", "Colors")
+            onChange { event -> event.value?.let { look = look.copy(theme = ReaderTheme.valueOf(it)) } }
+        }) {
+            ReaderTheme.entries.forEach { theme ->
+                Option(theme.name, { if (theme == look.theme) attr("selected", "") }) { Text(theme.label) }
+            }
+        }
+    }
+    Div({ classes("as-reader-content") }) {
+        if (showsContents) {
+            Nav({
+                classes("as-reader-contents")
+                attr("aria-label", "Contents")
+            }) {
+                opened.contents.forEach { entry ->
+                    Button({
+                        attr("type", "button")
+                        style { property("--level", entry.level.toString()) }
+                        if (entry.chapter == frame.chapter) attr("aria-current", "true")
+                        onClick {
+                            frame.open(entry.chapter, anchor = entry.anchor)
+                            showsContents = false
+                        }
+                    }) { Text(entry.title) }
+                }
+            }
+        }
+        // Without scripts, and only this page can look into it.
+        Iframe({
+            classes("as-reader-frame")
+            attr("sandbox", "allow-same-origin")
+            attr("referrerpolicy", "no-referrer")
+            ref { element ->
+                frame.attach(element)
+                onDispose { frame.detach() }
+            }
+        }) {
+            val title = opened.chapters.getOrNull(frame.chapter)?.title ?: "Chapter ${frame.chapter + 1}"
+            // Not in the attributes above: a change of them removes all others first, also the address of the page.
+            DisposableEffect(title) {
+                scopeElement.title = title
+                onDispose { }
+            }
+        }
+        if (frame.hasFailed) ReaderError("Couldn't load this chapter.") { window.location.reload() }
+    }
+    Footer({ classes("as-reader-bar") }) {
+        ReaderButton("Previous chapter", "bi-chevron-left", frame.chapter > 0) { frame.open(frame.chapter - 1) }
+        Span({
+            classes("as-reader-place")
+            attr("role", "status")
+        }) { Text("Chapter ${frame.chapter + 1} of ${opened.chapters.size}") }
+        ReaderButton("Next chapter", "bi-chevron-right", frame.chapter < opened.chapters.lastIndex) { frame.open(frame.chapter + 1) }
+    }
+}
+
+@Composable
+private fun ComicReader(model: BookReaderScreenModel.Loaded) {
+    val pageCount = model.opened.file.length
+        .coerceAtLeast(1)
+    var page by remember { mutableStateOf(model.start.position.coerceIn(0, pageCount - 1)) }
+    var fitsWidth by remember { mutableStateOf(false) }
+    val isRightToLeft = model.isRightToLeft
+
+    fun show(newPage: Int) {
+        if (newPage == page || newPage !in 0 until pageCount) return
+        page = newPage
+        model.onPositionChange(ReadingPosition(newPage))
+    }
+
+    fun url(number: Int) = "${model.opened.pageUrl}$number"
+    val forward = if (isRightToLeft) -1 else 1
+    ReaderKeys { key ->
+        when (key) {
+            "ArrowRight" -> show(page + forward)
+            "ArrowLeft" -> show(page - forward)
+            "PageDown", " " -> show(page + 1)
+            "PageUp" -> show(page - 1)
+            "Home" -> show(0)
+            "End" -> show(pageCount - 1)
+            else -> return@ReaderKeys false
+        }
+        true
+    }
+    val preloaded = remember { mutableMapOf<Int, Image>() }
+    LaunchedEffect(page) {
+        val pages = (page - 1..page + PRELOADED_PAGES).filter { it in 0 until pageCount }
+        preloaded.keys.retainAll(pages.toSet())
+        pages.forEach { number -> preloaded.getOrPut(number) { Image().apply { src = url(number) } } }
+    }
+    ReaderBar(model) {
+        ReaderButton("Fit to the width", "bi-arrows", isPressed = fitsWidth) { fitsWidth = !fitsWidth }
+        ReaderButton("Right to left", "bi-arrow-left", isPressed = isRightToLeft) { model.onRightToLeftChange(!isRightToLeft) }
+    }
+    Div({ classes("as-reader-content") }) {
+        // Another element for every page, so it starts at the top.
+        key(page) { ComicPage(url(page), page, fitsWidth) }
+        val left = if (isRightToLeft) page + 1 else page - 1
+        PageButton("left", if (isRightToLeft) "Next page" else "Previous page", left in 0 until pageCount) { show(left) }
+        val right = if (isRightToLeft) page - 1 else page + 1
+        PageButton("right", if (isRightToLeft) "Previous page" else "Next page", right in 0 until pageCount) { show(right) }
+    }
+    Footer({ classes("as-reader-bar") }) {
+        Input(InputType.Range) {
+            classes("as-reader-slider")
+            attr("aria-label", "Page")
+            attr("dir", if (isRightToLeft) "rtl" else "ltr")
+            attr("aria-valuetext", "Page ${page + 1} of $pageCount")
+            attr("min", "1")
+            attr("max", pageCount.toString())
+            value(page + 1)
+            onInput { event -> event.value?.toInt()?.let { show(it - 1) } }
+        }
+        Span({ classes("as-reader-place") }) { Text("${page + 1} / $pageCount") }
+    }
+}
+
+@Composable
+private fun ComicPage(
+    url: String,
+    page: Int,
+    fitsWidth: Boolean,
+) {
+    var attempt by remember { mutableStateOf(0) }
+    var hasFailed by remember { mutableStateOf(false) }
+    Div({
+        classes("as-reader-page")
+        if (fitsWidth) classes("fits-width")
+    }) {
+        if (hasFailed) {
+            ReaderError("Couldn't load this page.") {
+                attempt++
+                hasFailed = false
+            }
+        } else {
+            Img(if (attempt == 0) url else "$url?attempt=$attempt", "Page ${page + 1}") {
+                ref { element ->
+                    element.onerror = { _, _, _, _, _ ->
+                        hasFailed = true
+                        null
+                    }
+                    onDispose { element.onerror = null }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PageButton(
+    side: String,
+    label: String,
+    isEnabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Button({
+        classes("as-reader-turn", side)
+        attr("type", "button")
+        attr("aria-label", label)
+        if (!isEnabled) disabled()
+        onClick { onClick() }
+    }) { BiIcon("bi-chevron-$side") }
+}
+
+/** The viewer of the browser doesn't tell which page it shows, so the user can note it. */
+@Composable
+private fun PdfReader(model: BookReaderScreenModel.Loaded) {
+    val file = model.opened.file
+    val url = model.opened.fileUrl
+    val address = remember { "$url#page=${model.start.position + 1}" }
+    ReaderBar(model) {
+        Label(attrs = { classes("as-reader-place") }) {
+            Text("I'm on page ")
+            Input(InputType.Number) {
+                classes("as-reader-number")
+                attr("min", "1")
+                if (file.length > 0) attr("max", file.length.toString())
+                defaultValue(model.start.position + 1)
+                onInput { event ->
+                    val page = event.value?.toInt() ?: return@onInput
+                    if (page >= 1 && (file.length == 0 || page <= file.length)) model.onPositionChange(ReadingPosition(page - 1))
+                }
+            }
+            if (file.length > 0) Text(" of ${file.length}")
+        }
+        A(url, {
+            classes("as-iconbtn")
+            target(ATarget.Blank)
+            attr("rel", "noopener noreferrer")
+            attr("aria-label", "Open in a new tab")
+            attr("title", "Open in a new tab")
+        }) { BiIcon("bi-box-arrow-up-right") }
+    }
+    Div({ classes("as-reader-content") }) {
+        // Browsers don't show a PDF in a sandbox. They run nothing that it contains in this page.
+        Iframe({
+            classes("as-reader-frame")
+            attr("src", address)
+            attr("title", model.opened.book.title)
+        })
+    }
+}
+
+@Composable
+private fun ReaderError(
+    message: String,
+    onRetry: () -> Unit,
+) {
+    Div({
+        classes("as-reader-error")
+        attr("role", "alert")
+    }) {
+        P { Text(message) }
+        Button({
+            classes("as-btn-secondary")
+            attr("type", "button")
+            onClick { onRetry() }
+        }) { Text("Try again") }
+    }
+}
+
+/** @param onKey returns whether it used the key. */
+@Composable
+private fun ReaderKeys(onKey: (key: String) -> Boolean) {
+    val currentOnKey by rememberUpdatedState(onKey)
+    DisposableEffect(Unit) {
+        val listener: (Event) -> Unit = listener@{ event ->
+            event as KeyboardEvent
+            if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return@listener
+            val control = (event.target as? Element)?.tagName?.lowercase()
+            if (control == "input" || (control == "button" && event.key == " ")) return@listener
+            if (currentOnKey(event.key)) event.preventDefault()
+        }
+        document.addEventListener("keydown", listener)
+        onDispose { document.removeEventListener("keydown", listener) }
+    }
+}

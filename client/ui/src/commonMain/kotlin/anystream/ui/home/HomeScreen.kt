@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import anystream.models.*
 import anystream.presentation.home.*
 import anystream.presentation.media.MediaCardModel
+import anystream.ui.books.BookCard
 import anystream.ui.components.*
 import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.media.CardColor
@@ -67,6 +68,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     onAlbumClick: (metadataId: MetadataId) -> Unit = {},
     onAudiobookClick: (bookId: MetadataId) -> Unit = {},
+    onBookClick: (metadataId: MetadataId) -> Unit = {},
 ) {
     // Updates of the same kind of content must not reset the scroll position.
     AnimatedContent(model, contentKey = { it::class }) { currentModel ->
@@ -83,6 +85,7 @@ fun HomeScreen(
                     onViewLibraryClick = onViewLibraryClick,
                     onAlbumClick = onAlbumClick,
                     onAudiobookClick = onAudiobookClick,
+                    onBookClick = onBookClick,
                     scrollToTopRequests = scrollToTopRequests,
                     modifier = modifier,
                 )
@@ -100,7 +103,7 @@ fun HomeScreen(
             HomeScreenModel.Empty -> {
                 StatusScreen(
                     modifier = modifier,
-                    message = "Your library is empty. Movies, shows and music will appear here once they are added.",
+                    message = "Your library is empty. Movies, shows, music and books will appear here once they are added.",
                 )
             }
         }
@@ -115,6 +118,7 @@ private fun HomeScreenContent(
     onViewLibraryClick: (LibraryId) -> Unit,
     onAlbumClick: (metadataId: MetadataId) -> Unit,
     onAudiobookClick: (bookId: MetadataId) -> Unit,
+    onBookClick: (metadataId: MetadataId) -> Unit,
     scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
 ) {
@@ -184,6 +188,7 @@ private fun HomeScreenContent(
                             onViewLibraryClick = onViewLibraryClick,
                             onAlbumClick = onAlbumClick,
                             onAudiobookClick = onAudiobookClick,
+                            onBookClick = onBookClick,
                             onMenuClick = { menuCard = it },
                         )
                     }
@@ -216,12 +221,14 @@ private fun CardSection(
     onViewLibraryClick: (LibraryId) -> Unit,
     onAlbumClick: (metadataId: MetadataId) -> Unit,
     onAudiobookClick: (bookId: MetadataId) -> Unit,
+    onBookClick: (metadataId: MetadataId) -> Unit,
     onMenuClick: (MediaCardModel) -> Unit,
 ) {
     val library = section.library
     val libraryLabel = when (library?.mediaKind) {
         MediaKind.TV -> "All Shows"
         MediaKind.MUSIC -> "All Music"
+        MediaKind.BOOK -> "All Books"
         else -> "All Movies"
     }
     val onLibraryClick = library?.let { { onViewLibraryClick(it.id) } }
@@ -234,7 +241,7 @@ private fun CardSection(
         onCtaClick = onLibraryClick.takeUnless { isTelevision },
     )
     val listState = rememberLazyListState()
-    val firstId = section.cards.firstOrNull()?.metadataId ?: section.albums.firstOrNull()?.id
+    val firstId = section.cards.firstOrNull()?.metadataId ?: section.albums.firstOrNull()?.id ?: section.books.firstOrNull()?.id
     // Saved, because a card moves to the start while it is watched in the player.
     var shownFirstId by rememberSaveable { mutableStateOf(firstId?.value) }
     var focusedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -283,6 +290,15 @@ private fun CardSection(
                     album = album,
                     onAlbumClick = onAlbumClick,
                     modifier = Modifier.animateItem().onFocusChanged { if (it.hasFocus) focusedId = album.id.value },
+                    width = size.posterWidth,
+                    isFirst = isFirst && index == 0,
+                )
+            }
+            itemsIndexed(section.books, key = { _, book -> book.id.value }) { index, book ->
+                BookCard(
+                    book = book,
+                    onClick = onBookClick,
+                    modifier = Modifier.animateItem().onFocusChanged { if (it.hasFocus) focusedId = book.id.value },
                     width = size.posterWidth,
                     isFirst = isFirst && index == 0,
                 )

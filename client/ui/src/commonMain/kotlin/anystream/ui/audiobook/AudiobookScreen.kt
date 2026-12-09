@@ -22,11 +22,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -120,7 +120,7 @@ internal fun AudiobookScreen(
             }
         }
     }
-    MessageBar(model.message, model.onMessageShown, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+    MessageBar(model.message, model.onMessageShown, Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()))
 }
 
 @Composable
@@ -183,7 +183,7 @@ private fun BookHeader(
 }
 
 @Composable
-private fun FinishedButtons(
+private fun FlowRowScope.FinishedButtons(
     content: AudiobookResponse,
     onFinishedChange: (Boolean) -> Unit,
 ) {

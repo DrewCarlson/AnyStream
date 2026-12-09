@@ -21,6 +21,7 @@ import anystream.data.CollectionQueries
 import anystream.data.MetadataDbQueries
 import anystream.data.UserMediaStateQueries
 import anystream.db.AudiobookDao
+import anystream.db.BookDao
 import anystream.db.CollectionDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
@@ -69,7 +70,8 @@ class SearchServiceTest :
             val collections = CollectionQueries(CollectionDao(db), metadataDao, PlaylistDao(db), queries, userStates)
             val musicDao = MusicDao(db, metadataDao, TagsDao(db), mediaLinkDao)
             val audiobookDao = AudiobookDao(db, TagsDao(db), mediaLinkDao)
-            SearchService(searchDao, metadataDao, mediaLinkDao, userStates, collections, musicDao, audiobookDao)
+            val bookDao = BookDao(db, metadataDao, TagsDao(db), mediaLinkDao)
+            SearchService(searchDao, metadataDao, mediaLinkDao, userStates, collections, musicDao, audiobookDao, bookDao)
         })
 
         fun createMovie(

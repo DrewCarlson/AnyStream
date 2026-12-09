@@ -172,6 +172,9 @@ private fun ResultsState(
     response.audiobooks.take(3).forEach { book ->
         ResultRow("/audiobook/${book.id}", book.title, "Audiobook", book.authorNames, query, onPick) { ResultCover(book.coverId) }
     }
+    response.books.take(3).forEach { book ->
+        ResultRow("/book/${book.id}", book.title, "Book", book.author, query, onPick) { ResultPoster(book.coverId ?: book.id) }
+    }
     response.people.take(3).forEach { person ->
         ResultRow("/person/${person.id}", person.name, "Person", null, query, onPick) {
             Div({ classes("as-search-person") }) { PersonImage(person) }

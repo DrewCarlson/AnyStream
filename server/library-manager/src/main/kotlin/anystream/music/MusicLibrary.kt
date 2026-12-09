@@ -75,7 +75,7 @@ class MusicLibrary(
     suspend fun add(link: MediaLink): MusicFileResult {
         val path = link.filePath?.let(fs::getPath) ?: return MusicFileResult.Unreadable
         val directory = libraryDao.fetchDirectory(link.directoryId) ?: return MusicFileResult.Outdated
-        val tags = reader.read(path, libraryDao.foldersOf(path, directory)) ?: return MusicFileResult.Unreadable
+        val tags = reader.read(path, libraryDao.findFolderNames(path, directory)) ?: return MusicFileResult.Unreadable
         val folder = path.parent.let { if (discOf(it.name) == null) it else it.parent ?: it }.toString()
         val file = MusicFile(
             id = link.id,
@@ -203,8 +203,8 @@ class MusicLibrary(
     }
 }
 
-/** The names from the root of the library to the file. */
-internal suspend fun LibraryDao.foldersOf(
+/** The names of the folders from the root of the library to the file [path] in [directory]. */
+internal suspend fun LibraryDao.findFolderNames(
     path: Path,
     directory: Directory,
 ): List<String> {

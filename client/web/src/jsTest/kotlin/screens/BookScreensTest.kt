@@ -1,0 +1,154 @@
+/*
+ * AnyStream
+ * Copyright (C) 2024 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.screens
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Composition
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import anystream.FakeApp
+import anystream.FakeRouter
+import anystream.FakeServer
+import anystream.all
+import anystream.models.LibraryId
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.api.Book
+import anystream.models.api.BookChapter
+import anystream.models.api.BookFile
+import anystream.models.api.BookFormat
+import anystream.models.api.BookResponse
+import anystream.models.api.OpenBookResponse
+import anystream.models.api.ReadingProgress
+import anystream.presentation.books.BookReaderScreenModel
+import anystream.presentation.books.BookScreenModel
+import anystream.presentation.books.ReadingPosition
+import anystream.presentation.music.MusicState
+import anystream.settle
+import anystream.waitUntil
+import kotlinx.browser.document
+import kotlinx.browser.window
+import kotlinx.coroutines.test.runTest
+import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.HTMLIFrameElement
+import org.w3c.dom.events.KeyboardEvent
+import org.w3c.dom.events.KeyboardEventInit
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class BookScreensTest {
+    private val root = document.createElement("div").also { document.body!!.appendChild(it) }
+    private val server = FakeServer()
+    private val router = FakeRouter()
+    private val positions = mutableListOf<ReadingPosition>()
+    private val book = Book(MetadataId("a"), "A Book", "Author", "Saga & Co", "2")
+    private var composition: Composition? = null
+
+    @AfterTest
+    fun cleanUp() {
+        composition?.dispose()
+        root.remove()
+    }
+
+    private fun render(content: @Composable () -> Unit) {
+        composition = renderComposable(root) { FakeApp(server.client, router) { content() } }
+    }
+
+    private fun file(format: BookFormat) = BookFile(MediaLinkId("file"), format, "a", length = 3)
+
+    private fun place() = root.querySelector(".as-reader-place")?.textContent
+
+    private suspend fun press(key: String) {
+        document.dispatchEvent(KeyboardEvent("keydown", KeyboardEventInit(key = key, bubbles = true)))
+        settle()
+    }
+
+    @Test
+    fun theKeysTurnPagesInTheDirectionOfTheBook() =
+        runTest {
+            val opened = OpenBookResponse(book, file(BookFormat.COMIC), "/missing", pageUrl = "/missing/")
+            var isRightToLeft by mutableStateOf(false)
+            render {
+                BookReaderScreen(
+                    BookReaderScreenModel.Loaded(
+                        opened = opened,
+                        start = ReadingPosition(1),
+                        onPositionChange = positions::add,
+                        isRightToLeft = isRightToLeft,
+                        onRightToLeftChange = { isRightToLeft = it },
+                    ),
+                )
+            }
+            settle()
+            assertEquals("2 / 3", place())
+            press("ArrowRight")
+            press("ArrowRight")
+            assertEquals("3 / 3", place())
+            root.all("[aria-label='Right to left']").single().click()
+            settle()
+            press("ArrowRight")
+            assertEquals("2 / 3", place())
+            assertEquals(listOf(2, 1), positions.map(ReadingPosition::position))
+        }
+
+    /** The server of the tests answers with a short page, which is completely visible. */
+    private fun renderEpub() {
+        val chapters = List(3) { BookChapter("${window.location.origin}/content/token/epub/chapter $it.xhtml") }
+        val opened = OpenBookResponse(book, file(BookFormat.EPUB), "/missing", chapters = chapters)
+        render { BookReaderScreen(BookReaderScreenModel.Loaded(opened, ReadingPosition(0), positions::add)) }
+    }
+
+    @Test
+    fun chaptersCantRunScripts() =
+        runTest {
+            renderEpub()
+            waitUntil { positions.isNotEmpty() }
+            val frame = root.querySelector("iframe") as HTMLIFrameElement
+            assertEquals("allow-same-origin", frame.getAttribute("sandbox"))
+            val style = frame.contentDocument!!.getElementById("anystream-reader")
+            assertTrue("font-size: 100%" in style!!.textContent.orEmpty())
+        }
+
+    @Test
+    fun theNextChapterIsRemembered() =
+        runTest {
+            renderEpub()
+            root.all("[aria-label='Next chapter']").single().click()
+            waitUntil { positions.lastOrNull()?.position == 1 }
+            assertEquals(1, positions.last().position)
+            assertEquals("Chapter 2 of 3", place())
+        }
+
+    @Test
+    fun aBookOffersWhatFitsToItsProgress() =
+        runTest {
+            val changes = mutableListOf<Boolean>()
+            val finished = book.copy(progress = ReadingProgress(isFinished = true))
+            val content = BookResponse(finished, listOf(file(BookFormat.PDF)), libraryId = LibraryId("books"))
+            render { BookScreen(BookScreenModel(MusicState.Loaded(content), onFinishedChange = changes::add)) }
+            settle()
+            val links = root.all("a").associate { it.textContent.orEmpty().trim() to it.getAttribute("href") }
+            assertEquals("/read/a", links["Read again"])
+            assertEquals("/library/books?series=Saga+%26+Co", links["Saga & Co, 2"])
+            root.all("button").single { it.textContent == "Mark as unread" }.click()
+            assertEquals(listOf(false), changes)
+        }
+}

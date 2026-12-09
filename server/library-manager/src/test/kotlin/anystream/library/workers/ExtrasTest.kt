@@ -110,6 +110,7 @@ class ExtrasTest :
                 scanner = scanner,
                 music = mockk(),
                 audiobooks = mockk(),
+                books = mockk(),
             )
         })
         val discoverer by bindForTest({

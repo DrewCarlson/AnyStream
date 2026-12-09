@@ -170,6 +170,10 @@ private fun SearchResults(
         SectionLabel("Audiobooks (${response.audiobooks.size})")
         Div({ classes("as-poster-grid") }) { response.audiobooks.forEach { key(it.id.value) { AudiobookCard(it, menu) } } }
     }
+    if (response.books.isNotEmpty()) {
+        SectionLabel("Books (${response.books.size})")
+        Div({ classes("as-poster-grid") }) { response.books.forEach { key(it.id.value) { BookCard(it, menu) } } }
+    }
     if (response.people.isNotEmpty()) {
         SectionLabel("People (${response.people.size})")
         Div({ classes("as-search-people") }) {
@@ -205,7 +209,7 @@ private fun MusicResults(
 
 @Composable
 private fun SearchHint() {
-    P({ classes("as-search-hint") }) { Text("Find movies, shows, episodes, music and people by their name.") }
+    P({ classes("as-search-hint") }) { Text("Find movies, shows, episodes, music, books and people by their name.") }
 }
 
 @Composable

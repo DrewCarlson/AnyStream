@@ -63,3 +63,11 @@ internal val SUBTITLE_EXTENSIONS = listOf(
     "ass",
     "ssa",
 )
+
+/** A CBR is only read when it is a ZIP archive, which many are. */
+internal val BOOK_EXTENSIONS = listOf(
+    "epub",
+    "pdf",
+    "cbz",
+    "cbr",
+)

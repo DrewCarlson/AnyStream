@@ -86,6 +86,27 @@ sealed class Routes {
         override val path: String = "library/$libraryId/${if (isSeries) "series" else "authors"}/$name"
     }
 
+    data class Book(
+        val bookId: MetadataId,
+    ) : Routes() {
+        override val path: String = "book/${bookId.value}"
+    }
+
+    data class BookSeries(
+        val libraryId: LibraryId,
+        val name: String,
+    ) : Routes() {
+        override val path: String = "library/$libraryId/series/$name"
+    }
+
+    data class ReadBook(
+        val bookId: MetadataId,
+        /** Null for the file that was read last, or else the best one. */
+        val mediaLinkId: MediaLinkId? = null,
+    ) : Routes() {
+        override val path: String = "read/${bookId.value}" + mediaLinkId?.let { "/${it.value}" }.orEmpty()
+    }
+
     data class Details(
         val metadataId: MetadataId,
     ) : Routes() {
@@ -176,6 +197,8 @@ sealed class Routes {
                 is Artist,
                 is Audiobook,
                 is AudiobookGroup,
+                is Book,
+                is BookSeries,
                 is Collection,
                 is Collections,
                 is Details,
@@ -193,6 +216,7 @@ sealed class Routes {
                 ProblemReports,
                 Profile,
                 Profiles,
+                is ReadBook,
                 Search,
                 -> false
             }

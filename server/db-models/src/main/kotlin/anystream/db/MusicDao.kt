@@ -72,6 +72,12 @@ internal fun hasPoster() =
         ),
     )
 
+/** @param limit 0 for all after [offset]. */
+internal fun <T> List<T>.page(
+    limit: Int,
+    offset: Int,
+): List<T> = drop(offset).take(if (limit == 0) size else limit)
+
 /** The artists, albums and tracks with a file to play that a user can see. */
 @SingleIn(ServerScope::class)
 @Inject
@@ -264,9 +270,4 @@ class MusicDao(
             )
         }
     }
-
-    private fun <T> List<T>.page(
-        limit: Int,
-        offset: Int,
-    ): List<T> = drop(offset).take(if (limit == 0) size else limit)
 }

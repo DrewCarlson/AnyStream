@@ -278,10 +278,12 @@ class HomeScreenPresenterTest :
                 loaded.sections.map { it.title } shouldContainExactly
                     listOf("Continue Watching", "Recently Added TV", "Because You Watched a")
 
-                // The row for music is between them, but there is none.
+                // The rows between them are empty.
                 val rows = usualRows
-                    .move(usualRows.indexOfFirst { it.id == HomeRowType.BECAUSE_YOU_WATCHED.id }, -2)
-                    .map { if (it.id == HomeRowType.CONTINUE_WATCHING.id) it.copy(isHidden = true) else it }
+                    .move(
+                        index = HomeRowType.BECAUSE_YOU_WATCHED.ordinal,
+                        step = HomeRowType.RECENTLY_ADDED_TV.ordinal - HomeRowType.BECAUSE_YOU_WATCHED.ordinal,
+                    ).map { if (it.id == HomeRowType.CONTINUE_WATCHING.id) it.copy(isHidden = true) else it }
                 loaded.onRowsChange(rows)
                 val changed = models.awaitModel<HomeScreenModel.Loaded> { it.rows == rows }
                 changed.sections.map { it.title } shouldContainExactly listOf("Because You Watched a", "Recently Added TV")

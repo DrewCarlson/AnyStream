@@ -34,7 +34,7 @@ fun libraryTypeMeta(mediaKind: MediaKind): LibraryTypeMeta =
         MediaKind.TV -> LibraryTypeMeta(icon = "bi-tv", tone = "#4db8ff")
         MediaKind.MUSIC -> LibraryTypeMeta(icon = "bi-music-note-beamed", tone = "#a78bfa")
         MediaKind.PHOTO -> LibraryTypeMeta(icon = "bi-images", tone = "#7cf2a0")
-        MediaKind.BOOK -> LibraryTypeMeta(icon = "bi-book", tone = "#ffb347")
+        MediaKind.BOOK -> LibraryTypeMeta(icon = "bi-book", tone = "#f27cb4")
         MediaKind.AUDIOBOOK -> LibraryTypeMeta(icon = "bi-headphones", tone = "#ffb347")
         MediaKind.COMIC -> LibraryTypeMeta(icon = "bi-journal-richtext", tone = "#f27cb4")
         MediaKind.GAME -> LibraryTypeMeta(icon = "bi-controller", tone = "#5ec8ff")

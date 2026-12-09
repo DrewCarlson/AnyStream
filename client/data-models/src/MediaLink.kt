@@ -49,10 +49,13 @@ enum class Descriptor {
      */
     IMAGE,
 
+    /** A book or comic to read. */
+    BOOK,
+
     ;
 
     fun isMediaFileLink(): Boolean {
-        return this == AUDIO || this == VIDEO
+        return this == AUDIO || this == VIDEO || this == BOOK
     }
 }
 
@@ -67,7 +70,15 @@ val MediaLink.isDisc: Boolean
 val MediaLink.filename: String
     get() {
         val name = (filePath ?: "(no name)").lastSegment()
-        return if (isDisc) filePath.orEmpty().dropLast(name.length + 1).lastSegment().ifEmpty { name } else name
+        return if (isDisc) {
+            filePath
+                .orEmpty()
+                .dropLast(name.length + 1)
+                .lastSegment()
+                .ifEmpty { name }
+        } else {
+            name
+        }
     }
 
 internal fun String.lastSegment(): String = substringAfterLast('/').substringAfterLast('\\')
