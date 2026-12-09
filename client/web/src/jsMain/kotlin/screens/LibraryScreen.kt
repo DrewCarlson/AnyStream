@@ -69,6 +69,10 @@ fun LibraryScreen(libraryId: LibraryId) {
         key(libraryId) { MusicLibraryScreen(library) }
         return
     }
+    if (library.mediaKind == MediaKind.AUDIOBOOK) {
+        key(libraryId) { AudiobookLibraryScreen(library) }
+        return
+    }
     val address by Router.current.getPath("/")
     val query = remember(address) { parseLibraryQuery(address) }
     val titlesKey = TitlesKey(client.user.authedUser()?.id, libraryId, query)
@@ -399,6 +403,21 @@ private fun configFor(mediaKind: MediaKind): LibraryEmptyConfig =
                 "FLAC, MP3, Opus, AAC",
                 "Artist & album grouping",
                 "Shuffle & repeat",
+            ),
+        )
+
+        MediaKind.AUDIOBOOK -> LibraryEmptyConfig(
+            kind = EmptyStateKind.MUSIC,
+            headerSubtitle = "0 books",
+            title = "No audiobooks in your library yet.",
+            body = "Add a folder with one file or one folder per book, such as Author/Series/Title. " +
+                "AnyStream reads chapters, narrators and covers from your files, and remembers where " +
+                "you stopped on any device.",
+            primaryLabel = "Add audiobook library",
+            features = listOf(
+                "M4B and MP3",
+                "Authors & series",
+                "Chapters & speed",
             ),
         )
 

@@ -25,8 +25,13 @@ import anystream.models.MetadataId
 import anystream.models.TrackLoudness
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.api.Audiobook
+import anystream.models.api.AudiobookChapter
+import anystream.models.api.AudiobookPart
+import anystream.models.api.AudiobookResponse
 import anystream.models.api.MusicTrack
 import anystream.presentation.music.RepeatMode
+import anystream.presentation.player.SleepTime
 import anystream.ui.video.PlayerHandle
 import anystream.ui.video.StubPlayerHandle
 import io.kotest.core.spec.style.FunSpec
@@ -40,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 private fun track(id: String) =
     MusicTrack(
@@ -52,6 +58,20 @@ private fun track(id: String) =
     )
 
 private val tracks = listOf("a", "b", "c").map(::track)
+
+private val book = AudiobookResponse(
+    book = Audiobook(MetadataId("book"), "Book", duration = 120.minutes, addedAt = Instant.fromEpochSeconds(0)),
+    parts = listOf(
+        AudiobookPart(MediaLinkId("one"), ZERO, 60.minutes),
+        AudiobookPart(MediaLinkId("two"), 60.minutes, 60.minutes),
+    ),
+    chapters = listOf(
+        AudiobookChapter("First", ZERO, 30.minutes),
+        AudiobookChapter("Second", 30.minutes, 30.minutes),
+        AudiobookChapter("Third", 60.minutes, 60.minutes),
+    ),
+    speed = 1.5f,
+)
 
 private object NoStorage : SessionDataStore {
     override fun read(key: String): String? = null
@@ -192,6 +212,90 @@ class MusicPlayerTest :
                 player.play(tracks)
                 session.clear()
                 state shouldBe null
+            }
+        }
+
+        test("a book continues in its file, and skipping leads into the others") {
+            Fixture().run {
+                player.playBook(book, 70.minutes)
+                handle.calls shouldContainExactly listOf("load two")
+                handle.progressFlow.value shouldBe 10.minutes
+                handle.speedFlow.value shouldBe 1.5f
+                player.progress.value.run { position to duration } shouldBe (70.minutes to 120.minutes)
+
+                handle.nowPlaying?.onNext?.invoke()
+                handle.seeks shouldContainExactly listOf(10.minutes + 30.seconds)
+                player.skip(-11.minutes)
+                handle.calls.last() shouldBe "load one"
+                player.progress.value.position shouldBe 59.minutes + 30.seconds
+                // The sleep timer can stop it at the end of the file.
+                handle.next shouldBe null
+
+                end()
+                handle.calls.last() shouldBe "load two"
+                player.progress.value.position shouldBe 60.minutes
+                player.previousChapter()
+                player.progress.value.position shouldBe 30.minutes
+                player.nextChapter()
+                player.progress.value.position shouldBe 60.minutes
+                end()
+                state?.isPlaying shouldBe false
+                handles.size shouldBe 1
+            }
+        }
+
+        test("a paused book stays paused when the user skips into another file") {
+            Fixture().run {
+                player.playBook(book, 50.minutes)
+                player.togglePlaying()
+                player.seekTo(70.minutes)
+                state?.isPlaying shouldBe false
+                state?.queue?.current?.mediaLinkId shouldBe MediaLinkId("two")
+                player.progress.value.position shouldBe 70.minutes
+                handles.flatMap { it.calls } shouldContainExactly listOf("load one")
+
+                player.togglePlaying()
+                handle.calls shouldContainExactly listOf("load two")
+                handle.progressFlow.value shouldBe 10.minutes
+                state?.isPlaying shouldBe true
+            }
+        }
+
+        test("music after a book plays at the usual speed in another player") {
+            Fixture().run {
+                player.playBook(book)
+                player.setSpeed(2f)
+                state?.book?.speed shouldBe 2f
+                handle.speedFlow.value shouldBe 2f
+                // Loaded before the speed was changed.
+                player.playBook(book, 5.minutes)
+                handle.speedFlow.value shouldBe 2f
+                player.play(tracks)
+                handles.size shouldBe 2
+                handle.speedFlow.value shouldBe 1f
+                state?.book shouldBe null
+                handle.nowPlaying?.title shouldBe "a"
+            }
+        }
+
+        test("a book pauses at the end of the chapter") {
+            Fixture().run {
+                player.playBook(book, 10.minutes)
+                player.sleepTimer.choose(SleepTime.END)
+                handle.seekTo(29.minutes)
+                state?.isPlaying shouldBe true
+                handle.seekTo(30.minutes)
+                state?.isPlaying shouldBe false
+                player.sleepTimer.state.value shouldBe null
+
+                // The end of a file as well.
+                player.togglePlaying()
+                player.sleepTimer.choose(SleepTime.END)
+                end()
+                handle.calls shouldContainExactly listOf("load one")
+                state?.isPlaying shouldBe false
+                player.togglePlaying()
+                handle.calls.last() shouldBe "load two"
             }
         }
 

@@ -22,6 +22,7 @@ import anystream.components.media.PersonImage
 import anystream.models.MetadataId
 import anystream.models.api.SearchResponse
 import anystream.music.Cover
+import anystream.presentation.audiobook.authorNames
 import anystream.presentation.collection.sizeLabel
 import anystream.routing.Routes
 import js.uri.encodeURIComponent
@@ -167,6 +168,9 @@ private fun ResultsState(
     }
     response.music.tracks.take(3).forEach { track ->
         ResultRow("/album/${track.albumId}", track.title, "Track", track.artist, query, onPick) { ResultCover(track.coverId) }
+    }
+    response.audiobooks.take(3).forEach { book ->
+        ResultRow("/audiobook/${book.id}", book.title, "Audiobook", book.authorNames, query, onPick) { ResultCover(book.coverId) }
     }
     response.people.take(3).forEach { person ->
         ResultRow("/person/${person.id}", person.name, "Person", null, query, onPick) {

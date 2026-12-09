@@ -46,6 +46,8 @@ import anystream.presentation.app.AppUiModel
 import anystream.presentation.app.AppUiPresenter
 import anystream.presentation.app.AppUiProps
 import anystream.presentation.app.AuthState
+import anystream.presentation.audiobook.AudiobookLibraryScreenPresenter
+import anystream.presentation.audiobook.AudiobookScreenPresenter
 import anystream.presentation.auth.AuthScreenPresenter
 import anystream.presentation.auth.OidcLaunchResult
 import anystream.presentation.auth.OidcLauncher
@@ -463,6 +465,8 @@ internal fun appUiPresenter(
         downloadsScreenPresenter = DownloadsScreenPresenter(),
         albumScreenPresenter = AlbumScreenPresenter(client),
         artistScreenPresenter = ArtistScreenPresenter(client),
+        audiobookScreenPresenter = AudiobookScreenPresenter(client),
+        audiobookLibraryScreenPresenter = AudiobookLibraryScreenPresenter(client),
         historyScreenPresenter = HistoryScreenPresenter(client),
         homeScreenPresenter = HomeScreenPresenter(client),
         libraryScreenPresenter = LibraryScreenPresenter(client),

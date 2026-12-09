@@ -109,6 +109,7 @@ class ExtrasTest :
                 lifecycle = LifecyclePublisher(),
                 scanner = scanner,
                 music = mockk(),
+                audiobooks = mockk(),
             )
         })
         val discoverer by bindForTest({
@@ -123,6 +124,7 @@ class ExtrasTest :
                 testLocalArtwork(db, fs),
                 mockk(),
                 testNfoFiles(db, fs),
+                mockk(),
             )
         })
 

@@ -19,6 +19,7 @@ package anystream.db
 
 import anystream.db.tables.records.MediaLinkRecord
 import anystream.db.tables.records.StreamEncodingRecord
+import anystream.db.tables.references.AUDIOBOOK_STATE
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.DOWNLOADED_SUBTITLE
 import anystream.db.tables.references.JOB
@@ -1136,7 +1137,14 @@ class MediaLinkDao(
             .set(PLAYBACK_HISTORY.MEDIA_LINK_ID, new)
             .where(PLAYBACK_HISTORY.MEDIA_LINK_ID.eq(old))
             .awaitFirstOrNull()
-        if (metadataId != null) updateHistoryTitle(new)
+        update(AUDIOBOOK_STATE)
+            .set(AUDIOBOOK_STATE.MEDIA_LINK_ID, new)
+            .where(AUDIOBOOK_STATE.MEDIA_LINK_ID.eq(old))
+            .awaitFirstOrNull()
+        if (metadataId != null) {
+            moveAudiobookStates(new, metadataId)
+            updateHistoryTitle(new)
+        }
     }
 
     /** Returns the ids of the removed files, those that exist again are kept. */

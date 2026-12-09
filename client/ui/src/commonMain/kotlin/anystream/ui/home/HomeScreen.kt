@@ -66,6 +66,7 @@ fun HomeScreen(
     scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
     onAlbumClick: (metadataId: MetadataId) -> Unit = {},
+    onAudiobookClick: (bookId: MetadataId) -> Unit = {},
 ) {
     // Updates of the same kind of content must not reset the scroll position.
     AnimatedContent(model, contentKey = { it::class }) { currentModel ->
@@ -81,6 +82,7 @@ fun HomeScreen(
                     onPlayClick = onPlayClick,
                     onViewLibraryClick = onViewLibraryClick,
                     onAlbumClick = onAlbumClick,
+                    onAudiobookClick = onAudiobookClick,
                     scrollToTopRequests = scrollToTopRequests,
                     modifier = modifier,
                 )
@@ -112,6 +114,7 @@ private fun HomeScreenContent(
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onViewLibraryClick: (LibraryId) -> Unit,
     onAlbumClick: (metadataId: MetadataId) -> Unit,
+    onAudiobookClick: (bookId: MetadataId) -> Unit,
     scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
 ) {
@@ -180,6 +183,7 @@ private fun HomeScreenContent(
                             onPlayClick = onPlayClick,
                             onViewLibraryClick = onViewLibraryClick,
                             onAlbumClick = onAlbumClick,
+                            onAudiobookClick = onAudiobookClick,
                             onMenuClick = { menuCard = it },
                         )
                     }
@@ -211,6 +215,7 @@ private fun CardSection(
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onViewLibraryClick: (LibraryId) -> Unit,
     onAlbumClick: (metadataId: MetadataId) -> Unit,
+    onAudiobookClick: (bookId: MetadataId) -> Unit,
     onMenuClick: (MediaCardModel) -> Unit,
 ) {
     val library = section.library
@@ -253,7 +258,8 @@ private fun CardSection(
                     WatchingCard(
                         card = card,
                         onPlayClick = onPlayClick,
-                        onMenuClick = { onMenuClick(card) },
+                        onMenuClick = { onMenuClick(card) }.takeIf { card.actions.isNotEmpty() },
+                        onAudiobookClick = onAudiobookClick,
                         width = size.stillWidth,
                         isFirst = isFirst && index == 0,
                         modifier = cardModifier,

@@ -53,6 +53,7 @@ import kotlin.time.DurationUnit.SECONDS
 
 /** Like the buttons of the player. */
 private const val SKIP_SECONDS = 10
+private const val BOOK_SKIP_SECONDS = 30
 
 /** The system controls exist once, and two players can exist for a moment. */
 private var activeSystem: AvPlayerSystem? = null
@@ -180,6 +181,12 @@ internal class AvPlayerSystem(
             commandCenter.skipBackwardCommand.preferredIntervals = listOf(SKIP_SECONDS)
             addCommand(commandCenter.skipForwardCommand) { handle.skipForward() }
             addCommand(commandCenter.skipBackwardCommand) { handle.skipBackward() }
+        } else if (handle.isBook) {
+            commandCenter.skipForwardCommand.preferredIntervals = listOf(BOOK_SKIP_SECONDS)
+            commandCenter.skipBackwardCommand.preferredIntervals = listOf(BOOK_SKIP_SECONDS)
+            // The target can be in another file.
+            addCommand(commandCenter.skipForwardCommand) { nowPlaying.value?.onNext?.invoke() }
+            addCommand(commandCenter.skipBackwardCommand) { nowPlaying.value?.onPrevious?.invoke() }
         }
         addCommand(commandCenter.changePlaybackPositionCommand) { event ->
             if (event is MPChangePlaybackPositionCommandEvent) handle.seekByUser(event.positionTime.seconds)
@@ -255,7 +262,11 @@ internal class AvPlayerSystem(
     /** Has to be called before the player starts, it pauses other apps. */
     fun activateAudio() {
         val session = AVAudioSession.sharedInstance()
-        val mode = if (handle.isMusic) AVAudioSessionModeDefault else AVAudioSessionModeMoviePlayback
+        val mode = when {
+            handle.isBook -> AVAudioSessionModeSpokenAudio
+            handle.isMusic -> AVAudioSessionModeDefault
+            else -> AVAudioSessionModeMoviePlayback
+        }
         val isActive = session.setCategory(AVAudioSessionCategoryPlayback, mode, 0uL, null) &&
             session.setActive(true, null)
         // Such as during a call

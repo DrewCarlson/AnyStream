@@ -75,7 +75,7 @@ class MusicLibrary(
     suspend fun add(link: MediaLink): MusicFileResult {
         val path = link.filePath?.let(fs::getPath) ?: return MusicFileResult.Unreadable
         val directory = libraryDao.fetchDirectory(link.directoryId) ?: return MusicFileResult.Outdated
-        val tags = reader.read(path, foldersOf(path, directory)) ?: return MusicFileResult.Unreadable
+        val tags = reader.read(path, libraryDao.foldersOf(path, directory)) ?: return MusicFileResult.Unreadable
         val folder = path.parent.let { if (discOf(it.name) == null) it else it.parent ?: it }.toString()
         val file = MusicFile(
             id = link.id,
@@ -201,17 +201,16 @@ class MusicLibrary(
         )
         return MusicPlace(trackId, albumId)
     }
+}
 
-    /** The names from the root of the library to the file. */
-    private suspend fun foldersOf(
-        path: Path,
-        directory: Directory,
-    ): List<String> {
-        val root = libraryDao
-            .fetchLibraryRootDirectories(directory.libraryId)
-            .map { fs.getPath(it.filePath) }
-            .filter(path::startsWith)
-            .maxByOrNull(Path::getNameCount) ?: return emptyList()
-        return root.relativize(path.parent).map(Path::name).filter(String::isNotEmpty)
-    }
+/** The names from the root of the library to the file. */
+internal suspend fun LibraryDao.foldersOf(
+    path: Path,
+    directory: Directory,
+): List<String> {
+    val root = fetchLibraryRootDirectories(directory.libraryId)
+        .map { path.fileSystem.getPath(it.filePath) }
+        .filter(path::startsWith)
+        .maxByOrNull(Path::getNameCount) ?: return emptyList()
+    return root.relativize(path.parent).map(Path::name).filter(String::isNotEmpty)
 }

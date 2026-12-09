@@ -148,7 +148,7 @@ private fun <T : Any> FilterSelect(
 }
 
 @Composable
-private fun <T> ControlSelect(
+internal fun <T> ControlSelect(
     label: String,
     options: List<Pair<T, String>>,
     selected: T,

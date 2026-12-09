@@ -24,6 +24,7 @@ import anystream.models.*
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
 import anystream.models.api.WatchlistItem
+import anystream.music.LocalMusicPlayer
 import anystream.playerMediaLinkId
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.home.HomeSection
@@ -144,6 +145,21 @@ private fun ContinueWatching(
     // Any change of the show or episode forgets the position.
     val items = cards.filter { card -> listOfNotNull(card.metadataId, card.showId).none(states::isChanged) }
     MediaShelf("Continue watching", items, key = { it.metadataId.value }) { card ->
+        if (card.isAudiobook) {
+            val player = LocalMusicPlayer.current
+            PosterCard(
+                title = card.title,
+                url = "/audiobook/${card.metadataId}",
+                images = listOf(CardImage(card.metadataId)),
+                menu = menu,
+                subtitle = card.subtitle,
+                detail = card.timeLeft,
+                progress = card.state?.progress,
+                isWide = true,
+                onPlay = { player.continueBook(card.metadataId, onFailure = { router.navigate("/audiobook/${card.metadataId}") }) },
+            )
+            return@MediaShelf
+        }
         val showId = card.showId
         PosterCard(
             title = card.title,

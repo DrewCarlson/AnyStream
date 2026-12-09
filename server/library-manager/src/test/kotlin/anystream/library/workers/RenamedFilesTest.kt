@@ -137,6 +137,7 @@ class RenamedFilesTest :
                 lifecycle = LifecyclePublisher(),
                 scanner = scanner,
                 music = mockk(),
+                audiobooks = mockk(),
             )
         })
 
@@ -152,6 +153,7 @@ class RenamedFilesTest :
                 testLocalArtwork(db, fs),
                 mockk(),
                 testNfoFiles(db, fs),
+                mockk(),
             )
         })
 

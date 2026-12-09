@@ -478,6 +478,7 @@ class AnyStreamConfigTest {
                 tv = AnyStreamConfig.LibraryConfig(listOf(Path("/media/TV"))),
                 movies = AnyStreamConfig.LibraryConfig(listOf(Path("/media/Movies"))),
                 music = AnyStreamConfig.LibraryConfig(listOf(Path("/media/Music"))),
+                audiobooks = AnyStreamConfig.LibraryConfig(listOf(Path("/media/Audiobooks"))),
             ),
         )
 

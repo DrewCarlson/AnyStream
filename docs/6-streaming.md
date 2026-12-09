@@ -66,10 +66,10 @@ quality is playing right now. It is off until you choose it, and remembered on t
 - It isn't offered when the file, your maximum or that bandwidth is too small for more than one quality, or when your
   account can't convert videos.
 
-## Music
+## Music and Audiobooks
 
-Music plays unchanged when the device supports the format of the file, such as MP3, FLAC or AAC. Everything else is
-transcoded to AAC, for example WMA, or ALAC in most browsers.
+Music and audiobooks play unchanged when the device supports the format of the file, such as MP3, FLAC or AAC. Everything
+else is transcoded to AAC, for example WMA, or ALAC in most browsers.
 
 Choose under **Settings > Playback** or **Profile > Playback** how your music sounds, on all of your devices:
 

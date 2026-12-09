@@ -30,13 +30,15 @@ import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
+import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import kotlin.io.path.nameWithoutExtension
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /** The names in ID3, Vorbis comments and MP4 files that ffprobe doesn't make the same. */
-private val TAG_NAMES = listOf(
+internal val TAG_NAMES = listOf(
     "title",
     "artist",
     "album",
@@ -60,6 +62,9 @@ private val TAG_NAMES = listOf(
     "tcmp",
 )
 
+/** Much more than any name has, so that a broken file can't slow down the server. */
+internal const val MAX_NAME_LENGTH = 1_000
+
 private val YEAR = Regex("(?<!\\d)(1[89]\\d{2}|20\\d{2})(?!\\d)")
 private val GENRE_SEPARATORS = Regex("[;/\u0000]")
 
@@ -79,45 +84,63 @@ class MusicTagReader(
         file: Path,
         folders: List<String>,
     ): MusicTags? {
-        val result = try {
-            runInterruptible(IO) {
-                ffprobe()
-                    .setLogLevel(LogLevel.QUIET)
-                    .setInput(file)
-                    .setShowFormat(true)
-                    .setShowStreams(true)
-                    .execute()
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // ffprobe also fails when the caller was cancelled.
-            currentCoroutineContext().ensureActive()
-            logger.warn("Failed to read the tags of {}", file, e)
-            return null
-        }
-        if (result.streams.orEmpty().none { it.codecType == StreamType.AUDIO }) return null
+        val result = ffprobe().readAudio(file, logger) ?: return null
         return complete(
-            read = createTags(result.readTags()),
+            read = createTags(result.readTags(TAG_NAMES)),
             names = parseNames(folders, file.nameWithoutExtension),
             hasPicture = result.streams.any { it.codecType == StreamType.VIDEO && it.disposition?.attachedPic == true },
-            duration = result.format
-                ?.duration
-                ?.toDouble()
-                ?.seconds ?: 0.seconds,
+            duration = result.duration,
         )
     }
+}
 
-    /** Ogg files have them in the stream, all others for the whole file. */
-    private fun FFprobeResult.readTags(): Map<String, String> {
-        val audio = streams.first { it.codecType == StreamType.AUDIO }
-        return TAG_NAMES
-            .mapNotNull { name ->
-                val spellings = listOf(name, name.uppercase()) + listOfNotNull("MusicBrainz Album Id".takeIf { it.lowercase() == name })
-                val value = spellings.firstNotNullOfOrNull { format?.getTag(it) ?: audio.getTag(it) }
-                value?.trim()?.ifEmpty { null }?.let { name to it }
-            }.toMap()
+/** Null when [file] can't be read or has no sound. */
+internal suspend fun FFprobe.readAudio(
+    file: Path,
+    logger: Logger,
+): FFprobeResult? {
+    val result = try {
+        runInterruptible(IO) {
+            setLogLevel(LogLevel.QUIET)
+                .setInput(file)
+                .setShowFormat(true)
+                .setShowStreams(true)
+                .setShowChapters(true)
+                .execute()
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // ffprobe also fails when the caller was cancelled.
+        currentCoroutineContext().ensureActive()
+        logger.warn("Failed to read the tags of {}", file, e)
+        return null
     }
+    return result.takeIf { it.streams.orEmpty().any { stream -> stream.codecType == StreamType.AUDIO } }
+}
+
+internal val FFprobeResult.duration: Duration
+    get() = format
+        ?.duration
+        ?.toDouble()
+        ?.seconds ?: Duration.ZERO
+
+/** The tags with these [names] in lower case. Ogg files have them in the stream, all others for the whole file. */
+internal fun FFprobeResult.readTags(
+    names: List<String>,
+    maxLength: Int = MAX_NAME_LENGTH,
+): Map<String, String> {
+    val audio = streams.first { it.codecType == StreamType.AUDIO }
+    return names
+        .mapNotNull { name ->
+            val spellings = listOf(name, name.uppercase()) + listOfNotNull("MusicBrainz Album Id".takeIf { it.lowercase() == name })
+            val value = spellings.firstNotNullOfOrNull { format?.getTag(it) ?: audio.getTag(it) }
+            value
+                ?.trim()
+                ?.take(maxLength)
+                ?.ifEmpty { null }
+                ?.let { name to it }
+        }.toMap()
 }
 
 /** @param tags by their names in lower case. */

@@ -91,9 +91,16 @@ internal class SessionPlayer(
         positionMs: Long,
         seekCommand: Int,
     ): ListenableFuture<*> {
-        when (seekCommand) {
-            Player.COMMAND_SEEK_TO_PREVIOUS -> nowPlaying?.onPrevious?.invoke()
-            Player.COMMAND_SEEK_TO_NEXT -> nowPlaying?.onNext?.invoke()
+        when {
+            seekCommand == Player.COMMAND_SEEK_TO_PREVIOUS -> nowPlaying?.onPrevious?.invoke()
+
+            seekCommand == Player.COMMAND_SEEK_TO_NEXT -> nowPlaying?.onNext?.invoke()
+
+            // The target can be in another file.
+            handle.isBook && seekCommand == Player.COMMAND_SEEK_BACK -> nowPlaying?.onPrevious?.invoke()
+
+            handle.isBook && seekCommand == Player.COMMAND_SEEK_FORWARD -> nowPlaying?.onNext?.invoke()
+
             else -> handle.seekByUser(findSeekPosition(positionMs))
         }
         return Futures.immediateVoidFuture()

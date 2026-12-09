@@ -139,7 +139,7 @@ class DlnaLibrary(
             MediaType.TV_SEASON -> findEpisodes(parent.id, viewer)
             MediaType.MOVIE, MediaType.TV_EPISODE -> return null
             // TVs only get videos.
-            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> return null
+            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK -> return null
         }
         return children.page(offset, limit) { createObjects(it, id, viewer) }
     }
@@ -267,7 +267,7 @@ class DlnaLibrary(
                     }
                 }
 
-                MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> {
+                MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK -> {
                     null
                 }
             }
@@ -293,7 +293,7 @@ class DlnaLibrary(
             return when (mediaType) {
                 MediaType.TV_SEASON -> title.ifBlank { if (index == 0) "Specials" else "Season $index" }
                 MediaType.TV_EPISODE -> if (index == null) title else "$index. ${title.ifBlank { "Episode $index" }}"
-                MediaType.MOVIE, MediaType.TV_SHOW, MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> title
+                else -> title
             }
         }
 }

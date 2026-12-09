@@ -126,6 +126,20 @@ interface StreamServiceQueries {
         updatedAt: Instant = Clock.System.now(),
     ): Boolean
 
+    /** Where the user is in a file of an audiobook, null unless they have played it last. */
+    suspend fun fetchAudiobookPosition(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+    ): Duration?
+
+    /** @param startsBook whether this can be the first position in the book, see [anystream.db.AudiobookDao.savePosition]. */
+    suspend fun saveAudiobookPosition(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+        position: Duration,
+        startsBook: Boolean,
+    ): Boolean
+
     /** When the user last decided about one of these titles or watched it to the end, null if never. */
     suspend fun fetchLastDecision(
         userId: UserId,

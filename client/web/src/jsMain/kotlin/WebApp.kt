@@ -46,6 +46,7 @@ import anystream.music.LocalMusicPlayer
 import anystream.music.MusicBar
 import anystream.music.MusicPlayer
 import anystream.presentation.app.AppProps
+import anystream.presentation.audiobook.AudiobookScreenModel
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.collection.CollectionScreenModel
@@ -312,6 +313,11 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                 string { id -> currentRoute = Routes.Artist(MetadataId(id)) }
                 noMatch { redirect("/home") }
             }
+            route("audiobook") {
+                isWebExclusiveRoute = false
+                string { id -> currentRoute = Routes.Audiobook(MetadataId(id)) }
+                noMatch { redirect("/home") }
+            }
             route("new-episodes") {
                 isWebExclusiveRoute = false
                 noMatch { currentRoute = Routes.NewEpisodes }
@@ -377,6 +383,10 @@ private fun ContentContainer(appGraph: JsAppGraph) {
 
                     is ArtistScreenModel -> {
                         ArtistScreen(screenModel)
+                    }
+
+                    is AudiobookScreenModel -> {
+                        AudiobookScreen(screenModel)
                     }
 
                     is PlaylistsScreenModel -> {

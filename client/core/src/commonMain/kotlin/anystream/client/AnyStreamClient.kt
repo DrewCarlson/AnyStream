@@ -86,6 +86,7 @@ class AnyStreamClient(
     val themes = ThemeApiClient(core = core)
     val library = LibraryApiClient(core = core, dataStore = dataStore)
     val music = MusicApiClient(core = core)
+    val audiobooks = AudiobooksApiClient(core = core)
     val together = TogetherClient(core = core)
     val playlists = PlaylistsApiClient(core = core)
     val mediaEdit = MediaEditApiClient(core = core)

@@ -38,6 +38,7 @@ enum class MediaKind {
             PHOTO -> "Photos"
             BOOK -> "Books"
             TV -> "TV"
+            AUDIOBOOK -> "Audiobooks"
             else -> name.lowercase().replaceFirstChar(Char::uppercaseChar)
         }
 }

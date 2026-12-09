@@ -20,6 +20,7 @@ package anystream.routes
 import anystream.data.MetadataDbQueries
 import anystream.data.UserMediaStateQueries
 import anystream.data.WatchingQueries
+import anystream.db.AudiobookDao
 import anystream.db.HomeLayoutDao
 import anystream.db.MusicDao
 import anystream.db.UserAccessDao
@@ -66,6 +67,7 @@ class HomeRoutes(
     private val homeLayoutDao: HomeLayoutDao,
     private val discoveryService: DiscoveryService,
     private val libraryReader: LibraryReader,
+    private val audiobookDao: AudiobookDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/home") {
@@ -135,6 +137,7 @@ class HomeRoutes(
                 recentAlbums = recentAlbums,
                 layout = layout,
                 discovery = discovery,
+                audiobooks = audiobookDao.findInProgress(userId, access, CURRENTLY_WATCHING_ITEM_LIMIT),
             ),
         )
     }

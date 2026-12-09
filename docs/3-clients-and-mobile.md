@@ -208,7 +208,7 @@ is on the device. When the server can't be reached, **Watch downloads** on the h
 - The app asks the server about its downloads whenever it is opened. It deletes titles that you may no longer see, and
   tells you when the server has a newer file. Downloads of titles that were removed from the server stay.
 
-TVs and the desktop app can't download.
+TVs and the desktop app can't download. Music and audiobooks can't be downloaded.
 
 ### Device Pairing
 
@@ -273,7 +273,8 @@ browser tabs that are open now. It is only shown when the server supports it.
 - **Play on** continues the title on the other device, for example on your TV. AnyStream has to be open there.
 - Players of older apps are listed as well, but can only be stopped.
 
-You only see and control the devices where you are signed in yourself, with the same profile. Music isn't listed.
+You only see and control the devices where you are signed in yourself, with the same profile. Music and audiobooks
+aren't listed.
 
 ## Watching Together
 

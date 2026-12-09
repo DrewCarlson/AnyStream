@@ -166,6 +166,10 @@ private fun SearchResults(
         }
     }
     MusicResults(response.music, menu)
+    if (response.audiobooks.isNotEmpty()) {
+        SectionLabel("Audiobooks (${response.audiobooks.size})")
+        Div({ classes("as-poster-grid") }) { response.audiobooks.forEach { key(it.id.value) { AudiobookCard(it, menu) } } }
+    }
     if (response.people.isNotEmpty()) {
         SectionLabel("People (${response.people.size})")
         Div({ classes("as-search-people") }) {

@@ -71,6 +71,8 @@ private val SEGMENT_DURATION = 6.seconds
 /** The required playback seconds to store PlaybackStates. */
 private val REMEMBER_STATE_THRESHOLD = 60.seconds
 
+private val AUDIO_KINDS = setOf(MediaKind.MUSIC, MediaKind.AUDIOBOOK)
+
 private val FREE_STREAM_INTERVAL = 100.milliseconds
 
 /** Large files are read for minutes before all subtitles are known, and players wait 10 seconds at most. */
@@ -121,7 +123,7 @@ class StreamService(
             )
         }
         val users = queries.fetchUsersByIds(activeSessions.map { it.state.userId }.distinct())
-        // There is no model for music that all clients know.
+        // There is no model for music and audiobooks that all clients know.
         val mediaIds = players.filter(PlayerSession::isRemembered).map { it.state.metadataId }.distinct()
         val mediaLookups = mediaIds.associateWith { id ->
             queries.fetchMovieById(id)?.run(::MovieResponse)
@@ -142,10 +144,10 @@ class StreamService(
     // The collection changes while it is copied, which toList() can't handle.
     private fun activeSessions(): List<PlayerSession> = ArrayList(sessions.values)
 
-    /** The movies and episodes that all users watch, without extras and music. */
+    /** The movies and episodes that all users watch, without extras, music and audiobooks. */
     fun findTitleSessions(): List<PlayerSession> = activeSessions().filter { it.isRemembered && !it.mediaFile.isExtra }
 
-    /** What the user watches. Not music, whose players don't tell other devices about it. */
+    /** What the user watches. Not music and audiobooks, whose players don't tell other devices about it. */
     fun findSessions(userId: UserId): List<PlayerSession> = activeSessions().filter { it.state.userId == userId && it.isRemembered }
 
     /** Null when there is none, or when the user can't see the file. */
@@ -202,7 +204,9 @@ class StreamService(
         if (file == null || metadataId == null) throw StreamStartException("The media is not available")
 
         val titleId = mediaLink.rootMetadataId ?: metadataId
-        val isRemembered = mediaLink.mediaKind != MediaKind.MUSIC
+        val isAudiobook = mediaLink.mediaKind == MediaKind.AUDIOBOOK
+        val isMusic = mediaLink.mediaKind == MediaKind.MUSIC
+        val isRemembered = mediaLink.mediaKind !in AUDIO_KINDS
         val wishes = TrackWishes(
             mediaLinkId = mediaLinkId,
             choice = request.tracks ?: TrackChoice(),
@@ -267,7 +271,7 @@ class StreamService(
         val method = plan?.method ?: PlaybackMethod.DIRECT
         val reasons = prepared?.reasons ?: plan?.reasons.orEmpty()
         logger.debug("Playing {} as {}, reasons: {}", playedFile, method, reasons)
-        if (limits.maxStreams != null) awaitFreeStream(userId, request, limits, isRemembered)
+        if (limits.maxStreams != null) awaitFreeStream(userId, request, limits, isMusic)
         val previousSessions: List<PlayerSession>
         val session = stateLock.withLock {
             previousSessions = findPreviousSessions(userId, request)
@@ -276,7 +280,7 @@ class StreamService(
             // Preparing this one can have taken longer than a later request of the same player.
             if (previousSessions.any { it.startNumber > startNumber }) throw StreamStartException("The player started another stream")
             // Another device can have started in the meantime.
-            val followed = if (isRemembered) null else findFollowedSession(userId, request)
+            val followed = if (isMusic) findFollowedSession(userId, request) else null
             if (!hasFreeStream(limits, previousSessions, followed)) throw StreamStartException(limits.streamsMessage)
             // Every session of a user and file has the same state id, so only one row is stored.
             val replaced = previousSessions.firstOrNull { it.state.mediaLinkId == mediaLinkId }
@@ -308,8 +312,18 @@ class StreamService(
             } else {
                 own
             }
-            // What was watched to the end starts over.
-            val initialState = if (startAt != null || state.isComplete) state.copy(position = ZERO) else state
+            val initialState = when {
+                startAt != null -> state.copy(position = ZERO)
+
+                replaced != null && isAudiobook -> state
+
+                isAudiobook -> state.copy(position = findAudiobookPosition(mediaLinkId, userId, info.runtime) ?: ZERO)
+
+                // What was watched to the end starts over.
+                state.isComplete -> state.copy(position = ZERO)
+
+                else -> state
+            }
             PlayerSession(
                 id = PlaybackSessionId(ObjectId.next()),
                 initialState = initialState,
@@ -339,6 +353,7 @@ class StreamService(
                 original = original,
                 isRemembered = isRemembered,
                 preparedFile = prepared?.file,
+                isAudiobook = isAudiobook,
             ).also {
                 it.watchedChange = replaced?.watchedChange
                 // Together with the start of the new one, so that they never count as two streams.
@@ -455,7 +470,7 @@ class StreamService(
         val token = request.follows ?: return null
         val active = activeSessions()
         return active
-            .find { it.token == token && it.state.userId == userId && !it.isRemembered && !it.isPrepared(active) }
+            .find { it.token == token && it.state.userId == userId && it.isMusic && !it.isPrepared(active) }
             ?.takeIf { active.none { other -> other.follows == token } }
     }
 
@@ -464,14 +479,14 @@ class StreamService(
         userId: UserId,
         request: PlaybackRequest,
         limits: StreamLimits,
-        isRemembered: Boolean,
+        isMusic: Boolean,
     ) {
         withTimeoutOrNull(freeStreamTimeout) {
             while (
                 !hasFreeStream(
                     limits = limits,
                     previousSessions = findPreviousSessions(userId, request),
-                    followed = if (isRemembered) null else findFollowedSession(userId, request),
+                    followed = if (isMusic) findFollowedSession(userId, request) else null,
                 )
             ) {
                 delay(FREE_STREAM_INTERVAL)
@@ -717,6 +732,13 @@ class StreamService(
             throw StreamStartException("The media file is missing or can't be read")
         }
 
+    /** Null when the user has to start the file from its beginning. */
+    private suspend fun findAudiobookPosition(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+        runtime: Duration,
+    ): Duration? = queries.fetchAudiobookPosition(mediaLinkId, userId)?.takeIf { it < runtime }
+
     /** Positions that are not stored yet are only known by the active sessions. */
     private fun findActiveState(
         mediaLinkId: MediaLinkId,
@@ -750,7 +772,7 @@ class StreamService(
         val access = queries.fetchAccess(userId, permissions)
         entries.filter { it.isValid }.sortedBy(PlaybackProgress::updatedAt).forEach { progress ->
             stateLock.withLock {
-                val mediaLink = queries.fetchMediaLink(progress.mediaLinkId, access)?.takeIf { it.mediaKind != MediaKind.MUSIC }
+                val mediaLink = queries.fetchMediaLink(progress.mediaLinkId, access)?.takeIf { it.mediaKind !in AUDIO_KINDS }
                 val metadataId = mediaLink?.metadataId ?: return@withLock
                 if (recorder.isKnown(userId, progress)) return@withLock
                 // Nothing can have been played in the future.
@@ -793,6 +815,12 @@ class StreamService(
             // Players repeat their position when they are closed, that is no new activity.
             if (!isSessionActive(session) || position == session.state.position) return
             session.state = session.state.copy(position = position, updatedAt = Clock.System.now())
+            if (session.isAudiobook) {
+                val state = session.state
+                // The files of a book can be shorter than the threshold.
+                val startsBook = position.isPastThreshold() || position >= session.mediaFile.info.runtime / 2
+                queries.saveAudiobookPosition(state.mediaLinkId, state.userId, position, startsBook)
+            }
             if (!session.isRemembered || session.mediaFile.isExtra) return
             if (!isForgotten(session)) storePosition(session.state, position)
             recorder.update(session.recording, session.state)

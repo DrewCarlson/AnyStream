@@ -52,7 +52,7 @@ internal fun AlbumScreen(model: AlbumScreenModel) = MusicPage(model.state, "albu
 internal fun ArtistScreen(model: ArtistScreenModel) = MusicPage(model.state, "artist") { ArtistPage(it) }
 
 @Composable
-private fun <T> MusicPage(
+internal fun <T> MusicPage(
     state: MusicState<T>,
     name: String,
     content: @Composable (T) -> Unit,

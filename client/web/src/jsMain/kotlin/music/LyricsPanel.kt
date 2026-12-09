@@ -58,7 +58,7 @@ private fun SynchronizedLines(
     player: MusicPlayer,
     lyrics: Lyrics,
 ) {
-    val current by remember(lyrics) { derivedStateOf { lyrics.findLine(player.position) } }
+    val current by remember(lyrics) { derivedStateOf { lyrics.findLine(player.shownPosition) } }
     val elements = remember(lyrics) { mutableStateMapOf<Int, HTMLElement>() }
     LaunchedEffect(lyrics, current) {
         val line = elements[current ?: return@LaunchedEffect] ?: return@LaunchedEffect

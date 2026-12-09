@@ -54,11 +54,15 @@ private const val BANDWIDTH_SHARE = 0.7
 /** How long the position may advance without picture or sound. */
 private val CONFIRMATION_TIMEOUT = 5.seconds
 
-/** @param isMusic then there is no screen for it, so it always continues without one. */
+/**
+ * @param isMusic then there is no screen for it, so it always continues without one.
+ * @param isBook which is also played like music.
+ */
 class AvPlayerHandle(
     client: AnyStreamClient,
     downloads: Downloads? = null,
     internal val isMusic: Boolean = false,
+    internal val isBook: Boolean = false,
 ) : BasePlayerHandle(client, Dispatchers.Main, downloads) {
     /** Another one after two tracks were heard together. */
     var player: AVPlayer = createPlayer()
@@ -66,7 +70,7 @@ class AvPlayerHandle(
 
     /** Only a queue can play tracks without a gap. */
     private fun createPlayer(): AVPlayer =
-        (if (isMusic) AVQueuePlayer(items = emptyList<AVPlayerItem>()) else AVPlayer()).apply {
+        (if (isMusic && !isBook) AVQueuePlayer(items = emptyList<AVPlayerItem>()) else AVPlayer()).apply {
             // Play the default tracks, not those in the language of the device.
             appliesMediaSelectionCriteriaAutomatically = false
             // A queue would drop the last item.

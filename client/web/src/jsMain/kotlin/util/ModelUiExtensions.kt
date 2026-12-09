@@ -24,5 +24,6 @@ val MediaKind.bootstrapIcon: String
         MediaKind.MOVIE -> "bi-film"
         MediaKind.TV -> "bi-tv"
         MediaKind.MUSIC -> "bi-music-note-beamed"
+        MediaKind.AUDIOBOOK -> "bi-headphones"
         else -> "bi-question-lg"
     }

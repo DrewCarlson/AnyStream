@@ -156,8 +156,13 @@ internal fun WatchingCard(
     width: Dp,
     modifier: Modifier = Modifier,
     isFirst: Boolean = false,
+    onAudiobookClick: (bookId: MetadataId) -> Unit = {},
 ) {
-    val onPlay = card.mediaLinkId?.let { { onPlayClick(it) } }
+    val onPlay = if (card.isAudiobook) {
+        { onAudiobookClick(card.metadataId) }
+    } else {
+        card.mediaLinkId?.let { { onPlayClick(it) } }
+    }
     val remaining = card.remaining
         ?.asFriendlyString()
         ?.takeIf(String::isNotBlank)

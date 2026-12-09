@@ -180,7 +180,7 @@ class NfoMetadata(
                 MediaType.TV_SHOW -> NfoKind.SHOW
                 MediaType.TV_SEASON -> NfoKind.SEASON
                 MediaType.TV_EPISODE -> NfoKind.EPISODE
-                MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> return@withContext null
+                MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK -> return@withContext null
             }
             val percent = row.tmdbRating?.takeIf { it > 0 }
             val ratings = db

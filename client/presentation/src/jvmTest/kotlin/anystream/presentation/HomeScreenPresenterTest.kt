@@ -21,6 +21,8 @@ import anystream.client.json
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
+import anystream.models.api.Audiobook
+import anystream.models.api.AudiobookProgress
 import anystream.models.api.CurrentlyWatching
 import anystream.models.api.DiscoveryRow
 import anystream.models.api.HomeLayout
@@ -71,6 +73,7 @@ private fun home(
     nextWatchedAt: Instant? = null,
     layout: List<HomeRow> = emptyList(),
     discovery: List<DiscoveryRow> = emptyList(),
+    audiobooks: List<Audiobook> = emptyList(),
 ): HomeResponse {
     val state = watched(current, position = 10.minutes)
     return HomeResponse(
@@ -87,6 +90,7 @@ private fun home(
         watchlist = watchlist,
         layout = layout,
         discovery = discovery,
+        audiobooks = audiobooks,
     )
 }
 
@@ -148,6 +152,23 @@ class HomeScreenPresenterTest :
             order(startedAt - 1.minutes) shouldContainExactly listOf(current.id, next.id)
             // Older servers don't tell.
             order(null) shouldContainExactly listOf(current.id, next.id)
+        }
+
+        test("books are continued in the same list") {
+            val startedAt = watched(current, position = 10.minutes).updatedAt
+            val books = listOf(1, -1).map { offset ->
+                val progress = AudiobookProgress(15.minutes, startedAt + offset.minutes)
+                Audiobook(MetadataId("book$offset"), "Book", duration = 60.minutes, addedAt = startedAt, progress = progress)
+            }
+            val server = FakeServer().apply { answerHome(home(audiobooks = books)) }
+            val presenter = HomeScreenPresenter(server.client())
+            val props = HomeScreenProps(server.changes())
+            present({ presenter.model(props) }) { models ->
+                val cards = models.awaitModel<HomeScreenModel.Loaded>().cards("Continue Watching")
+                cards.map { it.metadataId.value } shouldContainExactly listOf("book1", current.id.value, "book-1", next.id.value)
+                cards.first().isAudiobook shouldBe true
+                cards.first().state?.progress shouldBe 0.25f
+            }
         }
 
         test("removing a title from the watchlist changes nothing else") {

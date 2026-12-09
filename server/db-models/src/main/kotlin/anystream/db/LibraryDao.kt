@@ -44,7 +44,7 @@ import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.selectOne
 
 /** The default MediaKind's to create Libraries for in a new AnyStream instance */
-private val DEFAULT_LIBRARIES = listOf(MediaKind.MOVIE, MediaKind.TV, MediaKind.MUSIC)
+private val DEFAULT_LIBRARIES = listOf(MediaKind.MOVIE, MediaKind.TV, MediaKind.MUSIC, MediaKind.AUDIOBOOK)
 
 @SingleIn(ServerScope::class)
 @Inject

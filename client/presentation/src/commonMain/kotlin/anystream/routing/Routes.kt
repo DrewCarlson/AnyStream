@@ -71,6 +71,21 @@ sealed class Routes {
         override val path: String = "artist/${artistId.value}"
     }
 
+    data class Audiobook(
+        val bookId: MetadataId,
+    ) : Routes() {
+        override val path: String = "audiobook/${bookId.value}"
+    }
+
+    /** The books of an author or a series. */
+    data class AudiobookGroup(
+        val libraryId: LibraryId,
+        val name: String,
+        val isSeries: Boolean,
+    ) : Routes() {
+        override val path: String = "library/$libraryId/${if (isSeries) "series" else "authors"}/$name"
+    }
+
     data class Details(
         val metadataId: MetadataId,
     ) : Routes() {
@@ -159,6 +174,8 @@ sealed class Routes {
                 Account,
                 is Album,
                 is Artist,
+                is Audiobook,
+                is AudiobookGroup,
                 is Collection,
                 is Collections,
                 is Details,

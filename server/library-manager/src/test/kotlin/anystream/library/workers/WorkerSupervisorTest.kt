@@ -177,6 +177,7 @@ class WorkerSupervisorTest :
                     testLocalArtwork(db, fs),
                     mockk(),
                     testNfoFiles(db, fs),
+                    mockk(),
                 )
                 val identifier = Identifier(
                     mediaLinkDao = mediaLinkDao,
@@ -188,6 +189,7 @@ class WorkerSupervisorTest :
                     fs = fs,
                     lifecycle = publisher,
                     music = mockk(),
+                    audiobooks = mockk(),
                     scanner = scanner,
                 )
                 val analyzer = Analyzer(analyzerImpl, mediaLinkDao, queue, publisher)

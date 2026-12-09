@@ -28,15 +28,18 @@ import anystream.models.PersonalRating
 import anystream.models.PlaybackState
 import anystream.models.TvShow
 import anystream.models.UserMediaState
+import anystream.models.api.Audiobook
 import anystream.models.api.CollectionItem
 import anystream.models.api.NextUp
 import anystream.models.api.PlaylistItem
 import anystream.models.api.WatchlistItem
 import anystream.models.completedPercent
+import anystream.presentation.audiobook.authorNames
+import anystream.presentation.audiobook.playedShare
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 
-/** A movie, show or episode in a row, grid or list. */
+/** A movie, show, episode or started audiobook in a row, grid or list. */
 data class MediaCardModel(
     val metadataId: MetadataId,
     val title: String,
@@ -48,6 +51,8 @@ data class MediaCardModel(
     val state: UserMediaState? = null,
     val remaining: Duration? = null,
     val actions: List<MediaCardAction> = emptyList(),
+    /** Then the player for music plays it, which finds the file and position itself. */
+    val isAudiobook: Boolean = false,
 )
 
 sealed interface MediaCardAction {
@@ -281,6 +286,16 @@ internal class CardFactory(
             MediaCardAction.Open(movie.id, "Go to movie"),
         ) + changeWatched(movie.id) + removeFromWatching(movie.id),
     )
+
+    fun audiobook(book: Audiobook) =
+        MediaCardModel(
+            metadataId = book.id,
+            title = book.title,
+            subtitle = book.authorNames.ifEmpty { null },
+            state = UserMediaState(progress = book.playedShare),
+            remaining = book.progress?.let { book.duration - it.position }?.takeIf(Duration::isPositive),
+            isAudiobook = true,
+        )
 
     fun resumedEpisode(
         episode: Episode,

@@ -211,6 +211,7 @@ class HomeScreenPresenter(
             discovery.isEmpty() &&
             currentlyWatching.playbackStates.isEmpty() &&
             nextUp.isEmpty() &&
+            audiobooks.isEmpty() &&
             watchlist.isEmpty() &&
             recentlyAdded.movies.isEmpty() &&
             recentlyAdded.tvShows.isEmpty() &&

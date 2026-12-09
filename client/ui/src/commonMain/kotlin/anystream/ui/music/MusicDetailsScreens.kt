@@ -144,7 +144,7 @@ internal fun ArtistScreen(
 }
 
 @Composable
-private fun <T> MusicDetails(
+internal fun <T> MusicDetails(
     state: MusicState<T>,
     name: String,
     onBackClick: () -> Unit,

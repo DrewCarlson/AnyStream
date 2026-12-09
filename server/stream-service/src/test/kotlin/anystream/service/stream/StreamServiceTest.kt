@@ -179,6 +179,26 @@ private class FakeQueries(
         runtime: Duration,
     ) = latestPosition
 
+    /** In the file of an audiobook. */
+    @Volatile
+    var bookPosition: Duration? = null
+
+    override suspend fun fetchAudiobookPosition(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+    ) = bookPosition
+
+    override suspend fun saveAudiobookPosition(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+        position: Duration,
+        startsBook: Boolean,
+    ): Boolean {
+        if (bookPosition == null && !startsBook) return false
+        bookPosition = position
+        return true
+    }
+
     override suspend fun fetchPlaybackStates() = rows.toList()
 
     override suspend fun fetchPlaybackState(
@@ -767,6 +787,42 @@ class StreamServiceTest :
             service.stopAll()
         }
 
+        test("only the position in an audiobook is stored, also at the end of a file") {
+            rows.clear()
+            queries.bookPosition = null
+            currentKind = MediaKind.AUDIOBOOK
+            val service = serviceFor()
+            val session = service.start()
+            service.updatePosition(session, 1.seconds)
+            queries.bookPosition shouldBe null
+            service.updatePosition(session, 99.minutes)
+            queries.bookPosition shouldBe 99.minutes
+            service.closeSession(session)
+            service.start().state.position shouldBe 99.minutes
+            // The next file follows.
+            queries.bookPosition = 100.minutes
+            service.start().state.position shouldBe Duration.ZERO
+            rows.shouldBeEmpty()
+            queries.completed.shouldBeEmpty()
+            service.stopAll()
+        }
+
+        test("a book of short files is started in the middle of a file") {
+            queries.bookPosition = null
+            currentKind = MediaKind.AUDIOBOOK
+            val shortFile = mockk<MediaFileProbe> {
+                coEvery { probeFile(any(), any()) } returns
+                    MediaInfo(setOf("matroska"), 30.seconds, video = null, audio = MediaInfo.AudioTrack(0, "aac"), container = "mkv")
+            }
+            val service = serviceFor(fileProbe = shortFile)
+            val session = service.start()
+            service.updatePosition(session, 5.seconds)
+            queries.bookPosition shouldBe null
+            service.updatePosition(session, 15.seconds)
+            queries.bookPosition shouldBe 15.seconds
+            service.stopAll()
+        }
+
         test("media that was watched to the end starts over") {
             rows.clear()
             val service = serviceFor()
@@ -1168,10 +1224,13 @@ class StreamServiceTest :
             service.closeSession(next)
             service.closeSession(last)
 
-            // Videos and other users can't do it.
-            currentKind = MediaKind.MOVIE
-            val movie = service.start()
-            shouldThrow<StreamStartException> { service.start(PlaybackRequest(follows = movie.token)) }
+            // Videos and books can't do it.
+            listOf(MediaKind.MOVIE, MediaKind.AUDIOBOOK).forEach { kind ->
+                currentKind = kind
+                val other = service.start()
+                shouldThrow<StreamStartException> { service.start(PlaybackRequest(follows = other.token)) }
+                service.closeSession(other)
+            }
             service.stopAll()
         }
 
@@ -1305,15 +1364,22 @@ class StreamServiceTest :
             coEvery { fileProbe.probeFile(prepared, any()) } returns
                 preparedInfo.copy(video = preparedInfo.video?.copy(bitrate = 7_500_000), bitrate = 9_500_000)
             service.start(request.copy(quality = VideoQuality(1080, 8_000_000))).method shouldBe PlaybackMethod.HLS_COPY
-            encoder.runs.last().job.mediaFile shouldBe prepared
+            encoder.runs
+                .last()
+                .job.mediaFile shouldBe prepared
             coEvery { fileProbe.probeFile(prepared, any()) } returns preparedInfo
 
             // It is larger than what the user chose or may use.
             service.start(request.copy(quality = VideoQuality(720, 3_000_000))).method shouldBe PlaybackMethod.HLS_PARTIAL
-            encoder.runs.last().job.run { mediaFile to plan.encodesVideo } shouldBe (file to true)
+            encoder.runs
+                .last()
+                .job
+                .run { mediaFile to plan.encodesVideo } shouldBe (file to true)
             storage.limits = UserStreamLimits(maxBitrate = 3_000_000)
             service.start(request)
-            encoder.runs.last().job.mediaFile shouldBe file
+            encoder.runs
+                .last()
+                .job.mediaFile shouldBe file
             storage.limits = UserStreamLimits()
 
             // Subtitles for AirPlay are streamed next to it.
@@ -1323,12 +1389,17 @@ class StreamServiceTest :
                 method shouldBe PlaybackMethod.HLS_COPY
                 tracks.subtitle shouldBe text
             }
-            encoder.runs.last().job.mediaFile shouldBe prepared
+            encoder.runs
+                .last()
+                .job.mediaFile shouldBe prepared
             storage.downloadedSubtitles.clear()
 
             // Several sizes can only be made from the original.
             service.start(request.copy(adaptsQuality = true)).adaptsQuality shouldBe true
-            encoder.runs.last().job.run { mediaFile to plan.encodesVideo } shouldBe (file to true)
+            encoder.runs
+                .last()
+                .job
+                .run { mediaFile to plan.encodesVideo } shouldBe (file to true)
 
             // Nobody converts what can be played.
             val playsEverything = listOf(PlayableFormat(setOf("mkv"), listOf(VideoFormat("hevc")), listOf(AudioFormat("aac"))))

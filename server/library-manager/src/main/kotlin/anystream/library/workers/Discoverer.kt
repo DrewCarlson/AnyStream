@@ -17,6 +17,7 @@
  */
 package anystream.library.workers
 
+import anystream.audiobook.AudiobookLibrary
 import anystream.commands.JobId
 import anystream.commands.LifecycleEvent
 import anystream.commands.WorkerOutcome
@@ -78,6 +79,7 @@ class Discoverer(
     private val localArtwork: LocalArtwork,
     private val music: MusicLibrary,
     private val nfoFiles: NfoFiles,
+    private val audiobooks: AudiobookLibrary,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -264,6 +266,7 @@ class Discoverer(
         localArtwork.removeMissing(directory.filePath)
         localArtwork.update(current)
         if (current.any { it.mediaKind == MediaKind.MUSIC }) music.refreshCovers(directory)
+        if (current.any { it.mediaKind == MediaKind.AUDIOBOOK }) audiobooks.refreshCovers(directory)
         // The files of a renamed folder are found before the old ones are forgotten.
         nfoFiles.update(current, rootJobId, trigger)
         nfoFiles.removeMissing(directory.filePath, rootJobId, trigger)

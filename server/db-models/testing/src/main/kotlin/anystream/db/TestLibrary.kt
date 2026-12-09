@@ -125,6 +125,38 @@ class TestLibrary(
         return album.id
     }
 
+    /** Its files take an hour each, their titles are the numbers from 1. */
+    suspend fun addAudiobook(
+        id: String,
+        files: Int = 1,
+        directory: Directory? = null,
+        minAge: Int? = null,
+        tags: AudiobookTags = AudiobookTags(title = id, authors = listOf("$id-author")),
+    ): MetadataId {
+        val bookId = MetadataId(id)
+        val now = Clock.System.now()
+        metadataDao.insertMetadata(
+            Metadata(
+                id = bookId,
+                title = id,
+                createdAt = now,
+                updatedAt = now,
+                mediaKind = MediaKind.AUDIOBOOK,
+                mediaType = MediaType.AUDIOBOOK,
+                minAge = minAge,
+            ),
+        )
+        db.execute("INSERT INTO audiobook_title (metadata_id, key, authors, narrators) VALUES (?, ?, '[]', '[]')", id, id)
+        val dao = AudiobookFileDao(db, MusicFileDao(db))
+        val added = (1..files).map { number ->
+            val fileId = addFile(bookId, null, Descriptor.AUDIO, directory ?: directory(MediaKind.AUDIOBOOK), MediaKind.AUDIOBOOK)
+            AudiobookFile(fileId, "/media/$fileId", tags.copy(chapter = "$number", number = number, duration = 60.minutes))
+        }
+        added.forEach { dao.save(it) }
+        dao.update(bookId, added)
+        return bookId
+    }
+
     private suspend fun directory(kind: MediaKind): Directory =
         directories.getOrPut(kind) {
             libraryDao.insertDirectory(null, libraryDao.insertLibrary(kind).id, "/${kind.name.lowercase()}")

@@ -109,7 +109,7 @@ class MetadataRefreshRoutes(
             }
 
             // It comes from the files.
-            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> {
+            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK -> {
                 call.respond(UnprocessableEntity)
                 null
             }

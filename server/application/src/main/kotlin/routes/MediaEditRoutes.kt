@@ -171,8 +171,8 @@ class MediaEditRoutes(
     private suspend fun RoutingContext.findTitle(): Metadata? {
         val title = metadataDao
             .find(MetadataId(call.parameters["metadataId"]!!), contentAccess(userAccessDao))
-            // Music gets everything from its files.
-            ?.takeIf { it.mediaKind != MediaKind.MUSIC }
+            // They get everything from their files.
+            ?.takeIf { it.mediaKind != MediaKind.MUSIC && it.mediaKind != MediaKind.AUDIOBOOK }
         if (title == null) call.respond(NotFound)
         return title
     }

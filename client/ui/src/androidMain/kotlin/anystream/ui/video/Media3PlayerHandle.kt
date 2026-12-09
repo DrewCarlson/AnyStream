@@ -47,6 +47,7 @@ import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.session.CacheBitmapLoader
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import anystream.client.AnyStreamClient
 import anystream.client.LeaveAction
@@ -84,12 +85,39 @@ private val trackSelectionParameters = DefaultTrackSelector.Parameters
     .build()
 
 /** Pauses other apps, and this one when they need the sound. */
-private fun audioAttributes(isMusic: Boolean) =
-    AudioAttributes
-        .Builder()
-        .setUsage(C.USAGE_MEDIA)
-        .setContentType(if (isMusic) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE)
-        .build()
+private fun audioAttributes(
+    isMusic: Boolean,
+    isBook: Boolean,
+) = AudioAttributes
+    .Builder()
+    .setUsage(C.USAGE_MEDIA)
+    .setContentType(
+        when {
+            // Short sounds of other apps pause it, instead of being heard over the words.
+            isBook -> C.AUDIO_CONTENT_TYPE_SPEECH
+
+            isMusic -> C.AUDIO_CONTENT_TYPE_MUSIC
+
+            else -> C.AUDIO_CONTENT_TYPE_MOVIE
+        },
+    ).build()
+
+/** Replaces the buttons for the previous and next track in the notification. */
+@OptIn(UnstableApi::class)
+private val bookButtons = listOf(
+    CommandButton
+        .Builder(CommandButton.ICON_SKIP_BACK_30)
+        .setPlayerCommand(Player.COMMAND_SEEK_BACK)
+        .setDisplayName("Back 30 seconds")
+        .setSlots(CommandButton.SLOT_BACK)
+        .build(),
+    CommandButton
+        .Builder(CommandButton.ICON_SKIP_FORWARD_30)
+        .setPlayerCommand(Player.COMMAND_SEEK_FORWARD)
+        .setDisplayName("Forward 30 seconds")
+        .setSlots(CommandButton.SLOT_FORWARD)
+        .build(),
+)
 
 /** Loads the picture for the notification as the current user. */
 @OptIn(UnstableApi::class)
@@ -125,7 +153,10 @@ private const val MAX_LOADING_MS = 60_000L
 /** An error this close to the end belongs to the next track, which is loaded then. */
 private val MAX_NEXT_ERROR_DISTANCE = 3.seconds
 
-/** @param isMusic then there is no screen for it, so it always continues without one. */
+/**
+ * @param isMusic then there is no screen for it, so it always continues without one.
+ * @param isBook which is also played like music.
+ */
 @OptIn(UnstableApi::class)
 class Media3PlayerHandle(
     private val context: Context,
@@ -133,6 +164,7 @@ class Media3PlayerHandle(
     downloads: Downloads? = null,
     private val transfers: MediaTransfers? = null,
     private val isMusic: Boolean = false,
+    internal val isBook: Boolean = false,
 ) : BasePlayerHandle(client, Dispatchers.Main, downloads) {
     /** The settings can't be opened while the player exists. */
     private val refreshRateMode = client.playbackPreferences.refreshRateMode
@@ -146,7 +178,7 @@ class Media3PlayerHandle(
         ExoPlayer
             .Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
             .setTrackSelector(DefaultTrackSelector(context, trackSelectionParameters))
-            .setAudioAttributes(audioAttributes(isMusic), pausesOthers)
+            .setAudioAttributes(audioAttributes(isMusic, isBook), pausesOthers)
             .setHandleAudioBecomingNoisy(true)
             // Only the sound plays while the screen is off.
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -178,6 +210,7 @@ class Media3PlayerHandle(
         .setId(UUID.randomUUID().toString())
         .setBitmapLoader(createArtworkLoader(context, client))
         .apply { findAppIntent(context)?.let(::setSessionActivity) }
+        .apply { if (isBook) setMediaButtonPreferences(bookButtons) }
         .build()
 
     private val serviceConnection = if (leaveAction == LeaveAction.SOUND) PlaybackService.connect(context, mediaSession) else null
@@ -513,8 +546,8 @@ class Media3PlayerHandle(
         newPlayer.volume = 0f
         newPlayer.addListener(listener)
         // Only one of them may ask for the sound, or it would pause the other one.
-        oldPlayer.setAudioAttributes(audioAttributes(isMusic), false)
-        newPlayer.setAudioAttributes(audioAttributes(isMusic), true)
+        oldPlayer.setAudioAttributes(audioAttributes(isMusic, isBook), false)
+        newPlayer.setAudioAttributes(audioAttributes(isMusic, isBook), true)
         newPlayer.playWhenReady = true
         val oldSessionPlayer = sessionPlayer
         sessionPlayer = SessionPlayer(this).apply {

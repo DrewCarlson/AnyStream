@@ -211,7 +211,7 @@ class PlaylistDao(
                 MediaType.MOVIE, MediaType.TV_EPISODE -> null
 
                 // Players of videos can't continue with them.
-                MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> return@transactionCoroutine null
+                MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK -> return@transactionCoroutine null
             }
             val ids = if (titles == null) {
                 listOf(metadataId)

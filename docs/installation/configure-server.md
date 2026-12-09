@@ -56,6 +56,9 @@ If the specified config file does not exist, AnyStream will create one with defa
       music:
         directories:
           - /media/Music
+      audiobooks:
+        directories:
+          - /media/Audiobooks
 
     oidc:
       enable: false

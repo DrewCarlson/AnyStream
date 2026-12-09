@@ -102,8 +102,8 @@ class MetadataDbQueries(
 
             MediaType.TV_SEASON -> findSeasonById(metadataId, access, includeLinks, includePlaybackStateForUser)
 
-            // Only known by the models for music, see MusicDao.
-            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, null -> null
+            // They have models of their own, see MusicDao and AudiobookDao.
+            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK, null -> null
         }
     }
 

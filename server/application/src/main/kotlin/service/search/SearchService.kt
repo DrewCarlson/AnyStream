@@ -19,6 +19,7 @@ package anystream.service.search
 
 import anystream.data.CollectionQueries
 import anystream.data.UserMediaStateQueries
+import anystream.db.AudiobookDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.MusicDao
@@ -40,6 +41,7 @@ class SearchService(
     private val userMediaStateQueries: UserMediaStateQueries,
     private val collectionQueries: CollectionQueries,
     private val musicDao: MusicDao,
+    private val audiobookDao: AudiobookDao,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -113,6 +115,11 @@ class SearchService(
                         searchableContentDao.search(query, MediaType.MUSIC_TRACK, limit, access),
                         access,
                     ),
+                ),
+                audiobooks = audiobookDao.findByIds(
+                    searchableContentDao.search(query, MediaType.AUDIOBOOK, limit, access),
+                    access,
+                    userId,
                 ),
             )
         } catch (e: Throwable) {

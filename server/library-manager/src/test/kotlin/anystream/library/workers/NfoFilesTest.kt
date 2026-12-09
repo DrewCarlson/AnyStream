@@ -170,6 +170,7 @@ class NfoFilesTest :
                 lifecycle = LifecyclePublisher(),
                 scanner = MediaFileScanner(mediaLinkDao, libraryDao, metadataDao, fs, testMediaChangeNotifier()),
                 music = mockk(),
+                audiobooks = mockk(),
             )
         })
 

@@ -155,6 +155,7 @@ fun Application.module(serverGraph: ServerGraph) {
                 put(MediaKind.TV, config.libraries.tv.directories)
                 put(MediaKind.MOVIE, config.libraries.movies.directories)
                 put(MediaKind.MUSIC, config.libraries.music.directories)
+                put(MediaKind.AUDIOBOOK, config.libraries.audiobooks.directories)
             },
         )
         serverGraph.streamService.completeInterrupted()

@@ -61,6 +61,17 @@ internal fun playableArtistIds(
         .where(album.MEDIA_TYPE.eq(MediaType.MUSIC_ALBUM), album.ID.`in`(playableTitleIds(access, libraryId)))
 }
 
+/** Whether there is a cover for the title of a query of [METADATA]. */
+internal fun hasPoster() =
+    field(
+        exists(
+            selectOne()
+                .from(METADATA_IMAGE)
+                .where(METADATA_IMAGE.METADATA_ID.eq(METADATA.ID.coerce(METADATA_IMAGE.METADATA_ID)))
+                .and(METADATA_IMAGE.IMAGE_TYPE.eq(ImageType.POSTER.name)),
+        ),
+    )
+
 /** The artists, albums and tracks with a file to play that a user can see. */
 @SingleIn(ServerScope::class)
 @Inject
@@ -175,7 +186,7 @@ class MusicDao(
 
     private suspend fun findAlbums(condition: Condition): List<MusicAlbum> {
         val artist = METADATA.`as`("artist")
-        val hasCover = hasCover()
+        val hasCover = hasPoster()
         return db
             .select(METADATA.ID, METADATA.TITLE, METADATA.FIRST_AVAILABLE_AT, artist.ID, artist.TITLE, hasCover)
             .from(METADATA)
@@ -195,16 +206,6 @@ class MusicDao(
                 )
             }
     }
-
-    private fun hasCover() =
-        field(
-            exists(
-                selectOne()
-                    .from(METADATA_IMAGE)
-                    .where(METADATA_IMAGE.METADATA_ID.eq(METADATA.ID.coerce(METADATA_IMAGE.METADATA_ID)))
-                    .and(METADATA_IMAGE.IMAGE_TYPE.eq(ImageType.POSTER.name)),
-            ),
-        )
 
     private suspend fun findTracks(
         condition: Condition,

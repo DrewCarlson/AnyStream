@@ -129,7 +129,7 @@ class LibraryRoutes(
                 call.respond(queries.findShows(access, includeLinks, limit, offset, libraryId, query, userId))
             }
 
-            // Music has its own routes.
+            // Music and audiobooks have their own routes.
             else -> {
                 call.respond(NotFound)
             }

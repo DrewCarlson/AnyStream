@@ -84,8 +84,8 @@ class LocalArtwork(
         logFailure {
             val roots = libraryDao.fetchLibraryRootDirectories().map { fs.getPath(it.filePath) }
             links
-                // The covers of music have other names, see MusicCovers.
-                .filter { it.metadataId != null && it.descriptor in MEDIA && it.mediaKind != MediaKind.MUSIC }
+                // The covers of music and audiobooks have other names, see CoverImages.
+                .filter { it.metadataId != null && it.descriptor in MEDIA && it.mediaKind !in AUDIO_KINDS }
                 .mapNotNull { it.filePath?.let(fs::getPath)?.parent }
                 .distinct()
                 .flatMap { folder -> foldersBelow(folder, roots.firstOrNull(folder::startsWith) ?: folder) }
@@ -225,5 +225,6 @@ class LocalArtwork(
 
     private companion object {
         val MEDIA = listOf(Descriptor.VIDEO, Descriptor.AUDIO)
+        val AUDIO_KINDS = setOf(MediaKind.MUSIC, MediaKind.AUDIOBOOK)
     }
 }

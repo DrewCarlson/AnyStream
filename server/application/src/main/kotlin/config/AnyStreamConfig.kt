@@ -107,6 +107,7 @@ class AnyStreamConfig(
         val tv: LibraryConfig = LibraryConfig(),
         val movies: LibraryConfig = LibraryConfig(),
         val music: LibraryConfig = LibraryConfig(),
+        val audiobooks: LibraryConfig = LibraryConfig(),
     )
 
     @Poko

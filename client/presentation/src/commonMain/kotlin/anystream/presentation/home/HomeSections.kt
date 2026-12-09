@@ -71,7 +71,7 @@ internal fun HomeResponse.toSections(
         .filter { it.cards.isNotEmpty() || it.albums.isNotEmpty() }
 }
 
-/** What was started and the next episodes of shows, what was watched last comes first. */
+/** What was started, also books, and the next episodes of shows, what was watched last comes first. */
 internal fun HomeResponse.toContinueWatching(cards: CardFactory): List<MediaCardModel> {
     val started = currentlyWatching.run {
         playbackStates.mapNotNull { state ->
@@ -80,9 +80,10 @@ internal fun HomeResponse.toContinueWatching(cards: CardFactory): List<MediaCard
             card?.let { state.updatedAt to it }
         }
     }
+    val books = audiobooks.mapNotNull { book -> book.progress?.let { it.updatedAt to cards.audiobook(book) } }
     // Older servers don't tell the time, then these come last.
     val next = nextUp.map { (it.watchedAt ?: Instant.DISTANT_PAST) to cards.nextUp(it) }
-    return (started + next)
+    return (started + books + next)
         .sortedByDescending { (watchedAt, _) -> watchedAt }
         .map { (_, card) -> card }
         // Several files of the same title may have been started.
@@ -112,9 +113,10 @@ internal fun HomeResponse.without(
         watchlist = watchlist.filterNot { it.metadataId in unlistedIds },
         recentAlbums = recentAlbums,
         layout = layout,
+        audiobooks = audiobooks,
         discovery = discovery.map { row -> DiscoveryRow(row.id, row.title, row.items.filterNot { it.metadataId in ids }) },
     )
 }
 
 internal fun HomeResponse.withLayout(rows: List<HomeRow>): HomeResponse =
-    HomeResponse(currentlyWatching, recentlyAdded, popular, nextUp, userStates, watchlist, recentAlbums, rows, discovery)
+    HomeResponse(currentlyWatching, recentlyAdded, popular, nextUp, userStates, watchlist, recentAlbums, rows, discovery, audiobooks)

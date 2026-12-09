@@ -40,6 +40,11 @@ import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
 import anystream.models.TrackLoudness
 import anystream.models.UserId
+import anystream.models.api.Audiobook
+import anystream.models.api.AudiobookChapter
+import anystream.models.api.AudiobookPart
+import anystream.models.api.AudiobookProgress
+import anystream.models.api.AudiobookResponse
 import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicAlbumResponse
 import anystream.models.api.MusicAlbumsResponse
@@ -157,9 +162,18 @@ class MusicPlayerTest {
 
     private val decks get() = document.body!!.all("audio").map { it as HTMLMediaElement }
 
-    /** Nothing is loaded, so that a second player doesn't fail because of the missing file. */
+    /** Only pretends to load, so that a second player doesn't fail because of the missing file. */
     private fun ignoreSources() {
-        val ignored = js("({ configurable: true, get: function() { return '' }, set: function() {} })")
+        val ignored = js(
+            """({
+                configurable: true,
+                get: function() { return ''; },
+                set: function() {
+                    var element = this;
+                    setTimeout(function() { element.dispatchEvent(new Event('loadstart')); });
+                }
+            })""",
+        )
         js("Object").defineProperty(mediaPrototype, "src", ignored)
     }
 
@@ -273,7 +287,7 @@ class MusicPlayerTest {
             waitUntil { root.all(".as-music-line").size == 2 }
             assertTrue(root.all("[aria-current]").isEmpty())
             root.all(".as-music-line")[1].click()
-            assertEquals(20.seconds, player.position)
+            assertEquals(20.seconds, player.shownPosition)
             waitUntil { root.all("[aria-current]").isNotEmpty() }
             assertEquals("Two", root.all("[aria-current]").single().textContent)
 
@@ -342,5 +356,47 @@ class MusicPlayerTest {
             assertTrue(root.querySelector("a[href*='/album/album']") != null)
             assertEquals("1 album", root.querySelector(".as-library-count")?.textContent)
             assertTrue(root.all("button").none { "Watched" in it.textContent.orEmpty() })
+        }
+
+    @Test
+    fun aBookContinuesInItsFileAndChangesItsSpeed() =
+        runTest {
+            val book = AudiobookResponse(
+                book = Audiobook(
+                    id = MetadataId("book"),
+                    title = "Book",
+                    duration = 120.minutes,
+                    addedAt = Instant.fromEpochSeconds(0),
+                    progress = AudiobookProgress(70.minutes, Instant.fromEpochSeconds(0)),
+                ),
+                parts = listOf(
+                    AudiobookPart(MediaLinkId("one"), ZERO, 60.minutes),
+                    AudiobookPart(MediaLinkId("two"), 60.minutes, 60.minutes),
+                ),
+                chapters = listOf(
+                    AudiobookChapter("First", ZERO, 60.minutes),
+                    AudiobookChapter("Second", 60.minutes, 60.minutes),
+                ),
+            )
+            server.bodies["/api/audiobooks/book"] = json.encodeToString(book)
+            show {}
+            player.continueBook(MetadataId("book"), onFailure = { error("Not loaded") })
+            awaitPlay(1)
+            assertEquals(MediaLinkId("two"), player.queue?.current?.mediaLinkId)
+            assertEquals(70.minutes, player.shownPosition)
+            waitUntil { "Second" in root.querySelector(".as-music-bar")?.textContent.orEmpty() }
+            assertTrue("Second" in root.querySelector(".as-music-bar")?.textContent.orEmpty())
+
+            player.chooseSpeed(1.5f)
+            waitUntil { "PUT /api/audiobooks/book/state" in server.requests }
+            assertTrue("PUT /api/audiobooks/book/state" in server.requests)
+            assertEquals(1.5, audio.playbackRate)
+
+            button("Previous chapter").click()
+            assertEquals(60.minutes, player.shownPosition)
+            player.previousChapter()
+            assertEquals(ZERO, player.shownPosition)
+            assertEquals(MediaLinkId("one"), player.queue?.current?.mediaLinkId)
+            assertEquals(1.5f, player.book?.speed)
         }
 }

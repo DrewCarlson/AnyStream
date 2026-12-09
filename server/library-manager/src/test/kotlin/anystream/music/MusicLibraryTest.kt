@@ -90,7 +90,7 @@ class MusicLibraryTest :
                 }
             }
             val dao = MusicFileDao(db)
-            MusicLibrary(dao, mediaLinkDao, libraryDao, reader, MusicCovers(dao, images, coverReader, fs), fs)
+            MusicLibrary(dao, mediaLinkDao, libraryDao, reader, MusicCovers(dao, CoverImages(images, coverReader), fs), fs)
         })
         var libraryId = LibraryId("")
 

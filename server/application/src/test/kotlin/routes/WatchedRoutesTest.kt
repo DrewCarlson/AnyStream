@@ -23,6 +23,7 @@ import anystream.data.MetadataDbQueries
 import anystream.data.UserMediaStateQueries
 import anystream.data.UserSession
 import anystream.data.WatchingQueries
+import anystream.db.AudiobookDao
 import anystream.db.CollectionDao
 import anystream.db.HomeLayoutDao
 import anystream.db.LibraryDao
@@ -102,6 +103,7 @@ class WatchedRoutesTest :
                 val access = UserAccessDao(db)
                 val collections = CollectionQueries(CollectionDao(db), metadataDao, PlaylistDao(db), queries, states)
                 val musicDao = MusicDao(db, metadataDao, TagsDao(db), mediaLinkDao)
+                val audiobookDao = AudiobookDao(db, TagsDao(db), mediaLinkDao)
                 val controllers = listOf(
                     HomeRoutes(
                         queries,
@@ -112,10 +114,14 @@ class WatchedRoutesTest :
                         HomeLayoutDao(db),
                         DiscoveryService(DiscoveryQueries(db), queries),
                         reader,
+                        audiobookDao,
                     ),
                     MediaRoutes(mockk(), queries, metadataDao, WatchedStateService(streamService, states, watchedMediaDao), access),
                     LibraryRoutes(reader, mockk(), queries, mockk(), access),
-                    SearchRoutes(SearchService(SearchableContentDao(db), metadataDao, mediaLinkDao, states, collections, musicDao), access),
+                    SearchRoutes(
+                        SearchService(SearchableContentDao(db), metadataDao, mediaLinkDao, states, collections, musicDao, audiobookDao),
+                        access,
+                    ),
                 )
                 application {
                     install(ContentNegotiation) { json(json) }

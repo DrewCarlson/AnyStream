@@ -26,7 +26,7 @@ Add them to the query, not to its result, otherwise limits, totals and pages are
 that is hidden, as if it didn't exist.
 
 An album is allowed when `allowsTitle()` is true and it has a file that `allowsFile()` allows, an artist when one of the
-albums is. See `MusicDao`.
+albums is. See `MusicDao`. An audiobook is allowed like an album, see `AudiobookDao`.
 
 **Rules**
 

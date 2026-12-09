@@ -17,6 +17,8 @@
  */
 package anystream.library.workers
 
+import anystream.audiobook.AudiobookFileResult
+import anystream.audiobook.AudiobookLibrary
 import anystream.commands.CommandAcceptance
 import anystream.commands.JobId
 import anystream.commands.LibraryCommand
@@ -104,6 +106,7 @@ class Identifier(
     private val lifecycle: LifecyclePublisher,
     private val scanner: MediaFileScanner,
     private val music: MusicLibrary,
+    private val audiobooks: AudiobookLibrary,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val movieParser = MovieFileNameParser()
@@ -182,6 +185,8 @@ class Identifier(
         }
 
         if (link.mediaKind == MediaKind.MUSIC) return identifyTrack(link, rootJobId, scope, trigger)
+
+        if (link.mediaKind == MediaKind.AUDIOBOOK) return identifyAudiobook(link, rootJobId, scope, trigger)
 
         if (jobRow.payload.decodeJobPayload<JobPayload.NfoMatch>() != null) {
             val isReplaceable = link.metadataId != null && link.extraType == null
@@ -280,18 +285,10 @@ class Identifier(
         scope: JobScope,
         trigger: JobTrigger,
     ): WorkerOutcome<JobResult> {
-        if (link.metadataId != null && link.renamedAt == null && link.lifecycleState in IDENTIFIED_LIFECYCLE_STATES) {
-            return WorkerOutcome.Success(JobResult.None)
-        }
+        if (link.isIdentified) return WorkerOutcome.Success(JobResult.None)
         return when (val result = music.add(link)) {
             is MusicFileResult.Added -> {
-                val (trackId, albumId) = result.place
-                mediaLinkDao.setLifecycleState(link.id, LifecycleState.MATCHED, link.filePath)
-                submit(Stage.ANALYZE, link, rootJobId, scope, trigger)
-                lifecycle.emit(LifecycleEvent.Identified(link.id, trackId))
-                val kind = if (link.metadataId == null) ItemChangeKind.MATCHED else ItemChangeKind.MATCH_CHANGED
-                val change = ItemChange(kind, matchTitle(listOf(trackId), albumId)).takeIf { link.metadataId != trackId }
-                WorkerOutcome.Success(JobResult(change = change))
+                finishAudio(link, result.place.trackId, result.place.albumId, rootJobId, scope, trigger)
             }
 
             MusicFileResult.Outdated -> {
@@ -302,6 +299,48 @@ class Identifier(
                 matchFailed(link, ProblemCode.PROBE_FAILED, "The file can't be read or contains no sound")
             }
         }
+    }
+
+    private suspend fun identifyAudiobook(
+        link: MediaLink,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ): WorkerOutcome<JobResult> {
+        if (link.isIdentified) return WorkerOutcome.Success(JobResult.None)
+        return when (val result = audiobooks.add(link)) {
+            is AudiobookFileResult.Added -> {
+                finishAudio(link, result.bookId, result.bookId, rootJobId, scope, trigger)
+            }
+
+            AudiobookFileResult.Outdated -> {
+                WorkerOutcome.Success(JobResult.None)
+            }
+
+            AudiobookFileResult.Unreadable -> {
+                matchFailed(link, ProblemCode.PROBE_FAILED, "The file can't be read or contains no sound")
+            }
+        }
+    }
+
+    private val MediaLink.isIdentified: Boolean
+        get() = metadataId != null && renamedAt == null && lifecycleState in IDENTIFIED_LIFECYCLE_STATES
+
+    /** @param rootId of the album or book. */
+    private suspend fun finishAudio(
+        link: MediaLink,
+        metadataId: MetadataId,
+        rootId: MetadataId,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ): WorkerOutcome<JobResult> {
+        mediaLinkDao.setLifecycleState(link.id, LifecycleState.MATCHED, link.filePath)
+        submit(Stage.ANALYZE, link, rootJobId, scope, trigger)
+        lifecycle.emit(LifecycleEvent.Identified(link.id, metadataId))
+        val kind = if (link.metadataId == null) ItemChangeKind.MATCHED else ItemChangeKind.MATCH_CHANGED
+        val change = ItemChange(kind, matchTitle(listOf(metadataId), rootId)).takeIf { link.metadataId != metadataId }
+        return WorkerOutcome.Success(JobResult(change = change))
     }
 
     /** Null when no NFO file tells the title of [link], or when the user chose another one. */

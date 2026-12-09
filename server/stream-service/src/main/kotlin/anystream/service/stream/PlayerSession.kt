@@ -73,10 +73,12 @@ class PlayerSession internal constructor(
     internal val recording: PlaybackRecording,
     /** Only for [PlaybackMethod.DIRECT], also when it was converted in advance. */
     val original: OriginalFile? = null,
-    /** Whether positions, what was played to its end and the history are stored. Not for music. */
+    /** Whether positions, what was played to its end and the history are stored. Not for music and audiobooks. */
     internal val isRemembered: Boolean = true,
     /** The file that was converted in advance and is played instead of [mediaFile]. */
     internal val preparedFile: Path? = null,
+    /** Only its position is stored, for the whole book. */
+    internal val isAudiobook: Boolean = false,
 ) : ObservedPlayer {
     /** Changes when the stream could not be started as it was planned. */
     @Volatile
@@ -124,6 +126,8 @@ class PlayerSession internal constructor(
 
     val mediaPath: Path get() = mediaFile.path
 
+    internal val isMusic: Boolean get() = !isRemembered && !isAudiobook
+
     /** Whether image subtitles can be chosen, by starting another session. */
     val canBurnSubtitles: Boolean get() = mediaFile.info.canBurnSubtitles && limits.allowsEncoding
 
@@ -157,7 +161,7 @@ internal data class WatchedChange(
 internal class MediaFile(
     val path: Path,
     val info: MediaInfo,
-    /** The movie, show or album it belongs to. */
+    /** The movie, show, album or book it belongs to. */
     val titleId: MetadataId,
     val detectedMarkers: List<MediaMarker>,
     /** A trailer or the like, nothing is stored about watching it. */

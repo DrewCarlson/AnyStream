@@ -47,7 +47,8 @@ object UiBindings {
 
     @SingleIn(AppScope::class)
     @Provides
-    fun provideMusicPlayer(client: AnyStreamClient): MusicPlayer = MusicPlayer(client) { AvPlayerHandle(client, isMusic = true) }
+    fun provideMusicPlayer(client: AnyStreamClient): MusicPlayer =
+        MusicPlayer(client) { isBook -> AvPlayerHandle(client, isMusic = true, isBook = isBook) }
 
     @SingleIn(AppScope::class)
     @Provides

@@ -41,10 +41,11 @@ class SearchResponse(
     val people: List<Person> = emptyList(),
     val collections: List<MediaCollection> = emptyList(),
     val music: MusicResults = MusicResults(),
+    val audiobooks: List<Audiobook> = emptyList(),
 ) {
     fun hasResult(): Boolean {
         return movies.isNotEmpty() || tvShows.isNotEmpty() || episodes.isNotEmpty() || people.isNotEmpty() ||
-            collections.isNotEmpty() || !music.isEmpty()
+            collections.isNotEmpty() || !music.isEmpty() || audiobooks.isNotEmpty()
     }
 
     @Poko

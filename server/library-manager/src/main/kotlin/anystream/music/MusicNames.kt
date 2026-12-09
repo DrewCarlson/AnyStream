@@ -103,7 +103,8 @@ internal fun parseNames(
     )
 }
 
-private fun splitYear(name: String): Pair<String, Int?> {
+/** The title and the year of a folder like `Title (1999)` or `1999 - Title`. */
+internal fun splitYear(name: String): Pair<String, Int?> {
     YEAR_AT_END.matchEntire(name)?.let { return it.groupValues[1] to it.groupValues[2].toInt() }
     YEAR_AT_START.matchEntire(name)?.let { match ->
         val (inBrackets, plain, rest) = match.destructured

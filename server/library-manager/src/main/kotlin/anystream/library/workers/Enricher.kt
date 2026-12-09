@@ -89,8 +89,8 @@ class Enricher(
         val rootMetadataId = video.rootMetadataId ?: video.metadataId
 
         return try {
-            // Music has no files that belong to a single one, and folders with many.
-            if (rootMetadataId != null && video.mediaKind != MediaKind.MUSIC) {
+            // Music and audiobooks have no files that belong to a single one, and folders with many.
+            if (rootMetadataId != null && video.mediaKind != MediaKind.MUSIC && video.mediaKind != MediaKind.AUDIOBOOK) {
                 SupplementaryFileLinker.linkDirectory(libraryDao, mediaLinkDao, video.directoryId)
                 localArtwork.update(listOf(video))
                 nfoFiles.update(listOf(video), job.rootJobIdForChildren, job.row.trigger, isLinked = true)

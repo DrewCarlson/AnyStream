@@ -71,7 +71,11 @@ class RefreshScheduler(
         val due = db
             .select(METADATA.ID, METADATA.MEDIA_TYPE)
             .from(METADATA)
-            .where(METADATA.NEXT_REFRESH_AT.le(nowEpochMillis), METADATA.ROOT_ID.isNull, METADATA.MEDIA_KIND.ne(MediaKind.MUSIC))
+            .where(
+                METADATA.NEXT_REFRESH_AT.le(nowEpochMillis),
+                METADATA.ROOT_ID.isNull,
+                METADATA.MEDIA_KIND.notIn(MediaKind.MUSIC, MediaKind.AUDIOBOOK),
+            )
             .orderBy(METADATA.NEXT_REFRESH_AT)
             .limit(batchSize)
             .fetchAsync()
@@ -108,7 +112,7 @@ class RefreshScheduler(
             MediaType.TV_SHOW -> MetadataTarget.Show(id)
             MediaType.TV_SEASON -> MetadataTarget.Season(id)
             MediaType.TV_EPISODE -> MetadataTarget.Episode(id)
-            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> error("Music has no metadata provider")
+            else -> error("$type has no metadata provider")
         }
 
     companion object {

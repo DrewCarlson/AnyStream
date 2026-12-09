@@ -131,7 +131,7 @@ private fun HTMLVideoElement.hasSound(): Boolean {
 }
 
 /** Loading another source goes back to the default speed. */
-private fun HTMLVideoElement.setSpeed(speed: Float) {
+internal fun HTMLVideoElement.setSpeed(speed: Float) {
     defaultPlaybackRate = speed.toDouble()
     playbackRate = speed.toDouble()
 }

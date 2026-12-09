@@ -85,6 +85,8 @@ import anystream.models.Person
 import anystream.models.TagId
 import anystream.models.api.MusicResults
 import anystream.models.api.MusicTrack
+import anystream.presentation.audiobook.authorNames
+import anystream.presentation.audiobook.seriesLabel
 import anystream.presentation.collection.sizeLabel
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.description
@@ -118,6 +120,7 @@ internal fun SearchScreen(
     modifier: Modifier = Modifier,
     onCollectionClick: (collectionId: CollectionId) -> Unit = {},
     onAlbumClick: (metadataId: MetadataId) -> Unit = {},
+    onAudiobookClick: (bookId: MetadataId) -> Unit = {},
     onArtistClick: (metadataId: MetadataId) -> Unit = {},
     onPlayTrackClick: (MusicTrack) -> Unit = {},
 ) {
@@ -176,6 +179,7 @@ internal fun SearchScreen(
                         onPersonClick = onPersonClick,
                         onCollectionClick = onCollectionClick,
                         onAlbumClick = onAlbumClick,
+                        onAudiobookClick = onAudiobookClick,
                         onArtistClick = onArtistClick,
                         onPlayTrackClick = onPlayTrackClick,
                         scrollToTopRequests = scrollToTopRequests,
@@ -274,6 +278,7 @@ private fun SearchResults(
     onPersonClick: (personId: TagId) -> Unit,
     onCollectionClick: (collectionId: CollectionId) -> Unit,
     onAlbumClick: (metadataId: MetadataId) -> Unit,
+    onAudiobookClick: (bookId: MetadataId) -> Unit,
     onArtistClick: (metadataId: MetadataId) -> Unit,
     onPlayTrackClick: (MusicTrack) -> Unit,
     scrollToTopRequests: Flow<Unit>,
@@ -283,7 +288,8 @@ private fun SearchResults(
     val titles = state.sections.flatMap { section -> section.cards.map(MediaCardModel::metadataId) }
     val collections = state.results.collections
     val music = state.results.music
-    val gridState = key(titles, people, collections, music) { rememberLazyGridState() }
+    val audiobooks = state.results.audiobooks
+    val gridState = key(titles, people, collections, music, audiobooks) { rememberLazyGridState() }
     LaunchedEffect(gridState, scrollToTopRequests) {
         scrollToTopRequests.collect { launch { gridState.animateScrollToItem(0) } }
     }
@@ -313,6 +319,17 @@ private fun SearchResults(
             }
         }
         musicResults(music, onAlbumClick, onArtistClick, onPlayTrackClick)
+        if (audiobooks.isNotEmpty()) {
+            sectionTitle("Audiobooks")
+            items(audiobooks, key = { it.id.value }) { book ->
+                MusicRow(
+                    title = book.title,
+                    subtitle = listOfNotNull(book.authorNames.ifEmpty { null }, book.seriesLabel).joinToString(" · "),
+                    coverId = book.coverId,
+                    clickLabel = "Open audiobook",
+                ) { onAudiobookClick(book.id) }
+            }
+        }
         if (people.isNotEmpty()) {
             sectionTitle("People")
             items(people, key = { it.id.value }) { person ->

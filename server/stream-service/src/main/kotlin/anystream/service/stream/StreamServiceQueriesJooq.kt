@@ -17,6 +17,7 @@
  */
 package anystream.service.stream
 
+import anystream.db.AudiobookDao
 import anystream.db.MarkerDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
@@ -72,6 +73,7 @@ class StreamServiceQueriesJooq(
     private val subtitleStore: SubtitleStore,
     private val preparedVersionDao: PreparedVersionDao,
     private val preparedVersionFiles: PreparedVersionFiles,
+    private val audiobookDao: AudiobookDao,
 ) : StreamServiceQueries {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -248,6 +250,25 @@ class StreamServiceQueriesJooq(
             false
         }
     }
+
+    override suspend fun fetchAudiobookPosition(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+    ): Duration? = audiobookDao.findPosition(userId, mediaLinkId)
+
+    override suspend fun saveAudiobookPosition(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+        position: Duration,
+        startsBook: Boolean,
+    ): Boolean =
+        try {
+            audiobookDao.savePosition(userId, mediaLinkId, position, startsBook)
+        } catch (e: DataAccessException) {
+            // The next position tries it again.
+            logger.error("Failed to store the position in the audiobook with file '$mediaLinkId'", e)
+            false
+        }
 
     override suspend fun fetchLastDecision(
         userId: UserId,

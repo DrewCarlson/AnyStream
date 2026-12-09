@@ -25,6 +25,12 @@ import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.presentation.account.AccountScreenPresenter
 import anystream.presentation.account.AccountScreenProps
+import anystream.presentation.audiobook.AudiobookGroupKey
+import anystream.presentation.audiobook.AudiobookLibraryScreenPresenter
+import anystream.presentation.audiobook.AudiobookLibraryScreenProps
+import anystream.presentation.audiobook.AudiobookScreenPresenter
+import anystream.presentation.audiobook.AudiobookScreenProps
+import anystream.presentation.audiobook.AudiobookSessions
 import anystream.presentation.auth.AuthScreenPresenter
 import anystream.presentation.auth.AuthScreenProps
 import anystream.presentation.auth.AuthScreenType
@@ -111,6 +117,8 @@ class AppUiPresenter(
     private val downloadsScreenPresenter: DownloadsScreenPresenter,
     private val albumScreenPresenter: AlbumScreenPresenter,
     private val artistScreenPresenter: ArtistScreenPresenter,
+    private val audiobookScreenPresenter: AudiobookScreenPresenter,
+    private val audiobookLibraryScreenPresenter: AudiobookLibraryScreenPresenter,
     private val historyScreenPresenter: HistoryScreenPresenter,
     private val homeScreenPresenter: HomeScreenPresenter,
     private val libraryScreenPresenter: LibraryScreenPresenter,
@@ -165,6 +173,7 @@ class AppUiPresenter(
         val searchSession = remember(userId) { SearchSession() }
         val librarySessions = remember(userId) { LibrarySessions() }
         val musicSessions = remember(userId) { MusicLibrarySessions() }
+        val audiobookSessions = remember(userId) { AudiobookSessions() }
         val scope = rememberCoroutineScope()
         val changes = remember(userId) { WatchedChanges(client, scope) }
         // A player tells its last position after the screen below it is back.
@@ -188,6 +197,7 @@ class AppUiPresenter(
                 searchSession = searchSession,
                 librarySessions = librarySessions,
                 musicSessions = musicSessions,
+                audiobookSessions = audiobookSessions,
                 changes = changes,
                 lastLoaded = lastLoaded.getOrPut(screenKeys.last(), ::LastLoaded),
             )
@@ -315,6 +325,7 @@ class AppUiPresenter(
         searchSession: SearchSession,
         librarySessions: LibrarySessions,
         musicSessions: MusicLibrarySessions,
+        audiobookSessions: AudiobookSessions,
         changes: WatchedChanges,
         lastLoaded: LastLoaded,
     ): ScreenModel {
@@ -367,11 +378,30 @@ class AppUiPresenter(
                 artistScreenPresenter.model(MusicDetailsProps(route.artistId, lastLoaded))
             }
 
+            is Routes.Audiobook -> {
+                audiobookScreenPresenter.model(AudiobookScreenProps(route.bookId, lastLoaded))
+            }
+
+            is Routes.AudiobookGroup -> {
+                val group = AudiobookGroupKey(route.libraryId, route.name, route.isSeries)
+                audiobookLibraryScreenPresenter.model(
+                    AudiobookLibraryScreenProps(route.libraryId, group, audiobookSessions, lastLoaded),
+                )
+            }
+
             is Routes.Library -> {
                 val libraries by client.library.libraries.collectAsState()
-                val music = libraries.firstOrNull { it.id == route.libraryId && it.mediaKind == MediaKind.MUSIC }
-                if (music == null) {
-                    libraryScreenPresenter.model(
+                val library = libraries.firstOrNull { it.id == route.libraryId }
+                when (library?.mediaKind) {
+                    MediaKind.MUSIC -> musicLibraryScreenPresenter.model(
+                        MusicLibraryScreenProps(library, musicSessions[library.id], lastLoaded),
+                    )
+
+                    MediaKind.AUDIOBOOK -> audiobookLibraryScreenPresenter.model(
+                        AudiobookLibraryScreenProps(library.id, sessions = audiobookSessions, lastLoaded = lastLoaded),
+                    )
+
+                    else -> libraryScreenPresenter.model(
                         LibraryScreenProps(
                             libraryId = route.libraryId,
                             changes = changes,
@@ -380,8 +410,6 @@ class AppUiPresenter(
                             onPlay = { router.pushRoute(Routes.Player(it)) },
                         ),
                     )
-                } else {
-                    musicLibraryScreenPresenter.model(MusicLibraryScreenProps(music, musicSessions[music.id], lastLoaded))
                 }
             }
 

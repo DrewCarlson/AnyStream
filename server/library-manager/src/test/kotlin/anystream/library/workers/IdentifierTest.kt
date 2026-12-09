@@ -17,6 +17,8 @@
  */
 package anystream.library.workers
 
+import anystream.audiobook.AudiobookFileResult
+import anystream.audiobook.AudiobookLibrary
 import anystream.commands.WorkerOutcome
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
@@ -148,6 +150,7 @@ class IdentifierTest :
         fun makeIdentifier(
             provider: MetadataProvider,
             music: MusicLibrary = mockk(),
+            audiobooks: AudiobookLibrary = mockk(),
         ): Triple<Identifier, SqliteJobDao, SqliteJobQueue> {
             val jobDao = SqliteJobDao(db)
             val queue = SqliteJobQueue(jobDao)
@@ -164,6 +167,7 @@ class IdentifierTest :
                 fs = fs,
                 lifecycle = LifecyclePublisher(),
                 music = music,
+                audiobooks = audiobooks,
                 scanner = MediaFileScanner(mediaLinkDao, libraryDao, metadataDao, fs, testMediaChangeNotifier()),
             )
             return Triple(identifier, jobDao, queue)
@@ -264,6 +268,33 @@ class IdentifierTest :
                 val (broken, failure) = identify("b.mp3", MusicFileResult.Unreadable)
                 failure.shouldBeInstanceOf<WorkerOutcome.Failure.Problem>().code shouldBe ProblemCode.PROBE_FAILED
                 mediaLinkDao.getLifecycleState(broken) shouldBe LifecycleState.FAILED
+            }
+
+        test("audiobooks are identified by their tags and not by a provider")
+            .config(timeout = testTimeout) {
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.AUDIOBOOK }
+                val root = fs.getPath("/books").createDirectory()
+                val directory = libraryDao.insertDirectory(null, library.id, root.absolutePathString())
+                val audiobooks = mockk<AudiobookLibrary> {
+                    coEvery { add(any()) } returns AudiobookFileResult.Added(MetadataId("book"))
+                }
+                val provider = SearchOnlyProvider(emptyList(), onSearchInvoked = { error("Searched for a book") })
+                val (identifier, _, queue) = makeIdentifier(provider, audiobooks = audiobooks)
+                val link = root.resolve("a.m4b").createFile().toMediaLink(MediaKind.AUDIOBOOK, Descriptor.AUDIO, directory.id)
+                mediaLinkDao.insertLink(link).shouldBeTrue()
+                mediaLinkDao.setLifecycleState(link.id, LifecycleState.SCANNED)
+                queue.submit(
+                    testNewJobRow(
+                        stage = Stage.IDENTIFY,
+                        targetKind = TargetKind.MEDIA_LINK,
+                        targetId = link.id.value,
+                        targetPath = "/${link.directoryId.value}/${link.id.value}",
+                        nextAttemptAt = 0,
+                    ),
+                )
+                identifier.run(queue.claimNext(Stage.IDENTIFY, "test")!!).shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+                mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.MATCHED
             }
 
         test("movie metadata missing: enqueues REFRESH_METADATA and re-enqueues IDENTIFY with parent")

@@ -74,6 +74,8 @@ import anystream.models.MetadataId
 import anystream.presentation.music.RepeatMode
 import anystream.presentation.music.rememberLyrics
 import anystream.ui.LocalAppGraph
+import anystream.ui.audiobook.BookPlayer
+import anystream.ui.audiobook.SkipButton
 import anystream.ui.components.BottomSheet
 import anystream.ui.components.MediaImage
 import anystream.ui.components.SecondaryLabelColor
@@ -90,15 +92,17 @@ import kotlin.time.Duration
 
 private val BarColor = Color(0xFF1F222A)
 
-/** What is playing, shown below every screen while there is music. */
+/** What is playing, shown below every screen while there is music or a book. */
 @Composable
 internal fun MusicBar(
     player: MusicPlayer,
     state: MusicPlayerState,
     onAlbumClick: (MetadataId) -> Unit,
+    onBookClick: (MetadataId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val track = state.queue.current
+    val book = state.book
     val isWide = windowSize >= WindowSize.MEDIUM
     var isSheetOpen by rememberSaveable { mutableStateOf(false) }
     Surface(color = BarColor, contentColor = Color.White, modifier = modifier.fillMaxWidth()) {
@@ -139,27 +143,45 @@ internal fun MusicBar(
                         )
                     }
                 }
-                if (isWide) ShuffleButton(player, state)
-                ControlButton(Icons.Default.SkipPrevious, "Previous track", onClick = player::previous)
-                PlayPauseButton(player, state)
-                ControlButton(Icons.Default.SkipNext, "Next track", isEnabled = state.queue.next != null, onClick = player::next)
+                if (book == null) {
+                    if (isWide) ShuffleButton(player, state)
+                    ControlButton(Icons.Default.SkipPrevious, "Previous track", onClick = player::previous)
+                    PlayPauseButton(player, state)
+                    ControlButton(Icons.Default.SkipNext, "Next track", isEnabled = state.queue.next != null, onClick = player::next)
+                    if (isWide) RepeatButton(player, state)
+                } else {
+                    SkipButton(player, isForward = false)
+                    PlayPauseButton(player, state)
+                    SkipButton(player, isForward = true)
+                }
                 if (isWide) {
-                    RepeatButton(player, state)
-                    ControlButton(Icons.Default.Close, "Stop the music", onClick = player::stop)
+                    ControlButton(Icons.Default.Close, if (book == null) "Stop the music" else "Close the player", onClick = player::stop)
                 }
             }
         }
     }
     if (isSheetOpen) {
         BottomSheet(onDismiss = { isSheetOpen = false }) {
-            NowPlaying(
-                player = player,
-                state = state,
-                onAlbumClick = {
-                    isSheetOpen = false
-                    onAlbumClick(it)
-                },
-            )
+            if (book == null) {
+                NowPlaying(
+                    player = player,
+                    state = state,
+                    onAlbumClick = {
+                        isSheetOpen = false
+                        onAlbumClick(it)
+                    },
+                )
+            } else {
+                BookPlayer(
+                    player = player,
+                    state = state,
+                    content = book,
+                    onBookClick = {
+                        isSheetOpen = false
+                        onBookClick(it)
+                    },
+                )
+            }
         }
     }
 }
@@ -236,7 +258,7 @@ private fun NowPlaying(
 }
 
 @Composable
-private fun SeekBar(
+internal fun SeekBar(
     player: MusicPlayer,
     modifier: Modifier = Modifier,
 ) {
@@ -267,7 +289,7 @@ private fun SeekBar(
 }
 
 @Composable
-private fun PlayPauseButton(
+internal fun PlayPauseButton(
     player: MusicPlayer,
     state: MusicPlayerState,
     modifier: Modifier = Modifier,
@@ -324,7 +346,7 @@ private fun RepeatButton(
 }
 
 @Composable
-private fun ControlButton(
+internal fun ControlButton(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
@@ -354,7 +376,7 @@ private fun ControlButton(
 }
 
 @Composable
-private fun Cover(
+internal fun Cover(
     coverId: MetadataId?,
     size: Dp,
 ) {

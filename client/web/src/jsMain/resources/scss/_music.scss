@@ -140,11 +140,16 @@
 
 .as-music-number { width: 28px; color: rgba(255, 255, 255, .6); text-align: right; }
 
+.as-book-groups { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.as-book-overview { max-width: 80ch; margin: 0 0 24px; }
+
 .as-library-views { display: flex; gap: 8px; }
 
 @media (max-width: 767px) {
   .as-music-time { display: none; }
   .as-music-controls { gap: 0; padding: 4px 6px; }
+  // The controls of a book get a line of their own below its name.
+  .as-music-controls.is-book { flex-wrap: wrap; .as-music-track { flex-basis: 100%; } }
   .as-music-header .as-music-cover { width: 160px; height: 160px; }
 }
 

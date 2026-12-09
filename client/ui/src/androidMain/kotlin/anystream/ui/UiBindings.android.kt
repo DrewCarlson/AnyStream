@@ -78,5 +78,5 @@ object UiBindings {
     fun provideMusicPlayer(
         context: Context,
         client: AnyStreamClient,
-    ): MusicPlayer = MusicPlayer(client) { Media3PlayerHandle(context, client, isMusic = true) }
+    ): MusicPlayer = MusicPlayer(client) { isBook -> Media3PlayerHandle(context, client, isMusic = true, isBook = isBook) }
 }

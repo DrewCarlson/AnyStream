@@ -23,8 +23,9 @@ enum class MediaType {
     TV_EPISODE,
     TV_SEASON,
 
-    // Older clients don't know these, they must only be sent in the models for music.
+    // Older clients don't know these, they must only be sent in the models for music and audiobooks.
     MUSIC_ARTIST,
     MUSIC_ALBUM,
     MUSIC_TRACK,
+    AUDIOBOOK,
 }

@@ -21,6 +21,7 @@ There are two common requirements for proper scanning of your media library that
         /../media/TV/
         /../media/Movies/
         /../media/Music/
+        /../media/Audiobooks/
 
 2. Media files are not located directly within the content directory, i.e. `../videos/TV` and `../videos/Movies` only
    contain other directories for specific shows and movies.
@@ -206,6 +207,25 @@ artist directory containing album subdirectories:
   the background, one file after the other, and waits while it transcodes video for a player. Turn off **Measure the
   loudness of music** in the server settings to stop it after the current file, what was already found is still used.
 
+### Audiobooks
+
+A book is one file with chapters, such as M4B or MP3, or a folder with its files. Title, author, narrator, series, year
+and genre come from the tags. Nothing is looked up on the internet. Whatever the tags don't tell comes from the names:
+
+      /../Audiobooks/Author Name/Book Title (2020)/01 - Chapter Title.mp3
+      /../Audiobooks/Author Name/Book Title (2020) {Narrator Name}.m4b
+      /../Audiobooks/Author Name/Series Name/2 - Book Title/01 - Chapter Title.mp3
+
+- **Files in one folder** belong to one book when their tags have the same album, or no album. Folders like `CD 1` and
+  `Part 2` inside of the folder of the book belong to it. M4B files with different names are books of their own.
+- **The order** comes from the disc and track numbers of the tags when all files have different ones, or else from the
+  names. In the names, 2 comes before 10.
+- **Chapters** are read from inside of the files. When there are none, every file is a chapter.
+- **The narrator** is read from the tags `narrator` and `composer`, the series from `series`, `series-part`, the movement
+  or a grouping like "The Expanse, Book 1".
+- **Covers** are found like those of music. An image in a folder with several books is not used.
+- **The same book in two formats** is listed twice.
+
 ### Subtitle Files
 
 Subtitle files should be placed alongside their corresponding video file using the same base filename.
@@ -298,6 +318,22 @@ another one continues there. How music sounds is explained under [Music](6-strea
 
 Music isn't listed under "Continue watching", has no watched state and can't be added to playlists.
 
+### Audiobooks
+
+Audiobook libraries list their books, authors or series. The page of a book has its chapters, which can be played
+directly. The search finds books by their title and authors.
+
+Every user, and every profile, has a position in each book that counts for all of its files, so you continue on any
+device where you stopped. Books that you have started are in the same "Continue watching" list as everything else. A book
+is finished when less than a minute is left, or less than 5 % of a short one. **Mark as finished** and **Mark as not started** on
+the page of the book change that.
+
+The player goes 30 seconds back or forward, to the next or previous chapter, and plays from 0.5 to 3 times as fast. The
+speed is remembered for each book. The sleep timer pauses after some time or at the end of the chapter. Listening goes on
+in the background like music, and the lock screen and headphones skip 30 seconds instead of a whole file.
+
+Audiobooks can't be downloaded or added to playlists, and don't show up in the history.
+
 ### NFO Files
 
 NFO files next to the media describe it, in the format of Kodi that Jellyfin, Emby and others write too:
@@ -310,7 +346,7 @@ NFO files next to the media describe it, in the format of Kodi that Jellyfin, Em
 
 A `movie.nfo` counts when the folder belongs to one movie only, and `tvshow.nfo` and `season.nfo` in the folder of the
 show or season. The NFO file of an episode can have several `episodedetails`, one for each episode in the file. A DVD or
-Blu-ray folder is described by the `movie.nfo` next to it. NFO files of music are not read.
+Blu-ray folder is described by the `movie.nfo` next to it. NFO files of music and audiobooks are not read.
 
 The ids of TMDB, IMDb and TheTVDB in a `uniqueid`, or in a link to TMDB or IMDb, decide which movie or show it is,
 whatever the files are called. A file that only has a link is enough for that. Without an id, the title and year are looked
@@ -434,8 +470,8 @@ Problem reports** in the apps. Reports stay when their title or file is removed.
 
 Administrators choose what a user can see in the web client under **Settings > Account & users**, or before they create
 an invite: some of the libraries, and titles up to an age. The age comes from the rating of a title in its country.
-Titles without a known rating are hidden from users with an age limit, unless you allow them with **Show titles
-without a known rating**. Music has no ratings, so all of it is hidden without that.
+Titles without a known rating are hidden from users with an age limit, unless you allow them. Music and audiobooks never
+have one.
 
 A change applies at once and ends what is playing if it is no longer allowed. Users who manage libraries or the server
 always see everything. Older versions of the apps load pictures without telling who is signed in, so they only show those

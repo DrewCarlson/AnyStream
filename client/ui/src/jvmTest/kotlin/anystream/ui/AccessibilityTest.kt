@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import anystream.models.CollectionId
 import anystream.models.CollectionType
+import anystream.models.LibraryId
 import anystream.models.MediaCollection
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -31,6 +32,11 @@ import anystream.models.Person
 import anystream.models.ServerValidation
 import anystream.models.TagId
 import anystream.models.UserListId
+import anystream.models.api.Audiobook
+import anystream.models.api.AudiobookChapter
+import anystream.models.api.AudiobookPart
+import anystream.models.api.AudiobookResponse
+import anystream.models.api.AudiobooksResponse
 import anystream.models.api.HistoryEntry
 import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicAlbumResponse
@@ -43,6 +49,8 @@ import anystream.models.api.ProblemReport
 import anystream.models.api.SearchResponse
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
+import anystream.presentation.audiobook.AudiobookLibraryScreenModel
+import anystream.presentation.audiobook.AudiobookScreenModel
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.collection.CollectionScreenModel
@@ -62,6 +70,8 @@ import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.welcome.WelcomeScreenModel
+import anystream.ui.audiobook.AudiobookLibraryScreen
+import anystream.ui.audiobook.AudiobookScreen
 import anystream.ui.collection.CollectionScreen
 import anystream.ui.collection.CollectionsScreen
 import anystream.ui.home.HomeScreen
@@ -86,6 +96,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import kotlinx.coroutines.flow.emptyFlow
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -107,6 +118,17 @@ private val tracks = (1..3).map {
         mediaLinkId = MediaLinkId("$it"),
     )
 }
+
+private val audiobook = Audiobook(
+    id = MetadataId("book"),
+    title = "Book",
+    authors = listOf("Author"),
+    narrators = listOf("Narrator"),
+    series = "Series",
+    seriesPart = "1",
+    duration = 60.minutes,
+    addedAt = epoch,
+)
 
 private val screens = mapOf<String, @Composable () -> Unit>(
     "home" to { HomeScreen(homeModel, {}, {}, {}, emptyFlow()) },
@@ -171,6 +193,21 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     "artist" to {
         val content = MusicArtistResponse(MusicArtist(album.artistId, album.artist, albumCount = 1), listOf(album))
         ArtistScreen(ArtistScreenModel(MusicState.Loaded(content)), {}, {})
+    },
+    "audiobook library" to {
+        val state = MusicState.Loaded(AudiobooksResponse(listOf(audiobook)))
+        AudiobookLibraryScreen(AudiobookLibraryScreenModel("Books", LibraryId("books"), state = state), {}, {}, {})
+    },
+    "audiobook" to {
+        val content = AudiobookResponse(
+            book = audiobook,
+            parts = listOf(AudiobookPart(MediaLinkId("a"), Duration.ZERO, 60.minutes)),
+            chapters = listOf(
+                AudiobookChapter("Start", Duration.ZERO, 30.minutes),
+                AudiobookChapter(null, 30.minutes, 30.minutes),
+            ),
+        )
+        AudiobookScreen(AudiobookScreenModel(MusicState.Loaded(content)), false, null, { _, _ -> }, {}, {})
     },
 )
 

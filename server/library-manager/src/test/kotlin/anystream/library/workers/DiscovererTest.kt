@@ -117,6 +117,7 @@ class DiscovererTest :
                     testLocalArtwork(db, fs),
                     mockk(),
                     testNfoFiles(db, fs),
+                    mockk(),
                 )
 
                 val rootJobId = queue.submit(
@@ -179,6 +180,7 @@ class DiscovererTest :
                     testLocalArtwork(db, fs),
                     mockk(),
                     testNfoFiles(db, fs),
+                    mockk(),
                 )
 
                 val jobId = queue.submit(
@@ -228,6 +230,7 @@ class DiscovererTest :
                 testLocalArtwork(db, fs),
                 mockk(),
                 testNfoFiles(db, fs),
+                mockk(),
             ).run(claimed)
         }
 
@@ -413,6 +416,7 @@ class DiscovererTest :
                     testLocalArtwork(db, fs),
                     mockk(),
                     testNfoFiles(db, fs),
+                    mockk(),
                 )
                 val job = ClaimedJob(
                     mockk(relaxed = true) {

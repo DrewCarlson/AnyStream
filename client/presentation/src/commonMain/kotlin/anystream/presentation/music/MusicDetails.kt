@@ -85,7 +85,9 @@ class AlbumScreenPresenter(
 ) : Presenter<MusicDetailsProps, AlbumScreenModel> {
     @Composable
     override fun model(props: MusicDetailsProps) =
-        AlbumScreenModel(loadDetails(client, props, MusicAlbumResponse::libraryId, client.music::getAlbum))
+        AlbumScreenModel(
+            loadDetails(client, props.id, props.lastLoaded, MusicAlbumResponse::libraryId) { client.music.getAlbum(props.id) },
+        )
 }
 
 @SingleIn(AppScope::class)
@@ -95,7 +97,9 @@ class ArtistScreenPresenter(
 ) : Presenter<MusicDetailsProps, ArtistScreenModel> {
     @Composable
     override fun model(props: MusicDetailsProps) =
-        ArtistScreenModel(loadDetails(client, props, MusicArtistResponse::libraryId, client.music::getArtist))
+        ArtistScreenModel(
+            loadDetails(client, props.id, props.lastLoaded, MusicArtistResponse::libraryId) { client.music.getArtist(props.id) },
+        )
 }
 
 /** Tracks on several discs are shown under the number of their disc, it is null when there is only one. */
@@ -104,20 +108,26 @@ fun MusicAlbumResponse.discs(): List<Pair<Int?, List<MusicTrack>>> {
     return if (discs.size == 1) listOf(null to tracks) else discs
 }
 
-/** Follows changes in the library without going back to a spinner. */
+/**
+ * Follows changes in the library without going back to a spinner.
+ *
+ * @param revision loads the content again when it changes.
+ */
 @Composable
-private fun <T : Any> loadDetails(
+internal fun <T : Any> loadDetails(
     client: AnyStreamClient,
-    props: MusicDetailsProps,
+    id: Any,
+    lastLoaded: LastLoaded,
     libraryId: (T) -> LibraryId?,
-    load: suspend (MetadataId) -> T,
+    revision: Int = 0,
+    load: suspend () -> T,
 ): MusicState<T> {
     val currentLibraryId by rememberUpdatedState(libraryId)
     val currentLoad by rememberUpdatedState(load)
     var retryTick by remember { mutableIntStateOf(0) }
-    return key(props.id, retryTick) {
+    return key(id, retryTick) {
         @Suppress("UNCHECKED_CAST")
-        var state by remember { mutableStateOf(props.lastLoaded.content as? MusicState<T> ?: MusicState.Loading) }
+        var state by remember { mutableStateOf(lastLoaded.content as? MusicState<T> ?: MusicState.Loading) }
         var refetchTick by remember { mutableIntStateOf(0) }
         @OptIn(FlowPreview::class)
         LaunchedEffect(Unit) {
@@ -129,9 +139,9 @@ private fun <T : Any> loadDetails(
                 }.debounce(REFETCH_DEBOUNCE)
                 .collect { refetchTick += 1 }
         }
-        LaunchedEffect(refetchTick) {
+        LaunchedEffect(refetchTick, revision) {
             val loaded = try {
-                MusicState.Loaded(currentLoad(props.id))
+                MusicState.Loaded(currentLoad())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -140,7 +150,7 @@ private fun <T : Any> loadDetails(
             // What was shown before is better than an error.
             if (loaded is MusicState.LoadingFailed && state is MusicState.Loaded) return@LaunchedEffect
             state = loaded
-            props.lastLoaded.content = loaded as? MusicState.Loaded
+            lastLoaded.content = loaded as? MusicState.Loaded
         }
         state
     }

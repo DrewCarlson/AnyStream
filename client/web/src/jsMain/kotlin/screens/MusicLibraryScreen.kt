@@ -146,7 +146,7 @@ private fun countLabel(
     }
 
 @Composable
-private fun ViewButton(
+internal fun ViewButton(
     label: String,
     isSelected: Boolean,
     onClick: () -> Unit,
