@@ -1,8 +1,8 @@
 # Streaming and Transcoding
 
 AnyStream plays the original file whenever your device can. Everything else is delivered with
-[HLS (HTTP Live Streaming)](https://en.wikipedia.org/wiki/HTTP_Live_Streaming), and only the parts your device
-can't play are transcoded.
+[HLS (HTTP Live Streaming)](https://en.wikipedia.org/wiki/HTTP_Live_Streaming), or
+[MPEG-DASH](#hls-and-dash), and only the parts your device can't play are transcoded.
 
 ## How It Works
 
@@ -11,7 +11,7 @@ codec, profile, level, resolution, frame rate, HDR format and audio channels. Th
 file and uses the first method that fits:
 
 1. **Direct Play** -- The original file is sent unchanged, in full quality. This uses almost no server resources.
-2. **Direct Stream** -- The video and audio are kept but repackaged as HLS, for example because a browser can't
+2. **Direct Stream** -- The video and audio are kept but repackaged as a stream, for example because a browser can't
    open the file's container.
 3. **Partial Transcode** -- Either the video or the audio is transcoded, the other one is kept.
 4. **Full Transcode** -- Both are transcoded, to H.264 video (or [HEVC and AV1](#hevc-and-av1)) and AAC audio in [stereo or 5.1](#surround-sound).
@@ -32,6 +32,20 @@ reported last is the one that is remembered.
 - Everyone who may watch a file can also download it while they are playing it.
 - Reverse proxies have to forward the `Range` header and WebSocket connections. Most do so by default or have a
   setting for WebSockets.
+
+### HLS and DASH
+
+Streams are HLS unless DASH keeps more of the original. This is decided for every file, there is nothing to set up:
+
+- **Chrome, Edge and Firefox** get HEVC, VP9 and AV1 video and Opus audio unchanged with DASH, as far as the browser can
+  play them. In HLS such video has to be transcoded.
+- **Android phones and TVs** get VP9 and AV1 video unchanged when only the audio has to be transcoded, for example DTS or
+  in [night mode](#night-mode).
+- **iPhone, iPad, Safari and AirPlay** only play HLS. The desktop app and [DLNA](3-clients-and-mobile.md) devices use it too.
+
+When a player can't play the DASH stream after all, it continues with HLS at the same position. Music is always HLS.
+
+Other clients of the API can ask for either format, see [DASH](development/dash.md).
 
 ### DVDs and Blu-rays
 

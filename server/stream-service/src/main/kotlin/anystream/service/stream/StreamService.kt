@@ -81,6 +81,7 @@ private val SUBTITLE_TIMEOUT = 1.seconds
 /** Leaves time to play the original, as apps give up after 60 seconds. */
 private val SUBTITLES_START_TIMEOUT = 30.seconds
 
+// DASH Spec https://www.iso.org/standard/83314.html
 // HLS Spec https://datatracker.ietf.org/doc/html/rfc8216
 @SingleIn(ServerScope::class)
 @Inject
@@ -232,14 +233,20 @@ class StreamService(
                 audio = info.audioTracks.find { it.index == info.audio?.position },
                 isVideoEncoded = isVideoEncoded,
             )
+        // A choice of sizes is as good in HLS, and more players know it.
+        val sizeFormat = request.findStreamFormat(info) ?: StreamFormat.HLS
         val sizes = if (limits.allowsEncoding) {
-            chooseSizes(info, request.toCapabilities(), request.quality, qualities.limit)
+            chooseSizes(info, request.toCapabilities(), request.quality, qualities.limit, sizeFormat)
         } else {
             emptyList()
         }
         val adaptsQuality = request.adaptsQuality && sizes.isNotEmpty()
         var subtitle = chooseSubtitle(isVideoEncoded = adaptsQuality)
-        val sizePlans = if (adaptsQuality) createSizePlans(file, info, request, sizes, qualities.limit, subtitle) else emptyList()
+        val sizePlans = if (adaptsQuality) {
+            createSizePlans(file, info, request, sizes, qualities.limit, subtitle, sizeFormat)
+        } else {
+            emptyList()
+        }
         var plan = if (adaptsQuality) {
             sizePlans.findStart(request.bandwidth)
         } else {
@@ -501,6 +508,7 @@ class StreamService(
         sizes: List<VideoQuality>,
         limit: VideoQuality?,
         subtitle: SubtitleTrack?,
+        format: StreamFormat,
     ): List<StreamPlan> =
         createSizePlans(
             info = info,
@@ -511,6 +519,7 @@ class StreamService(
             failedMethod = request.failedMethod,
             subtitle = subtitle?.takeIf { it.isImage }?.let { mediaFileProbe.findImageSubtitle(file, info, it) },
             audioMode = request.audioMode,
+            format = format,
         )
 
     /** Null when the original file can be played. */
@@ -526,18 +535,21 @@ class StreamService(
         val capabilities = request.toCapabilities()
         val burned = subtitle?.takeIf { it.isImage }?.let { mediaFileProbe.findImageSubtitle(file, info, it) }
         val streamsSubtitle = request.streamsSubtitles && subtitle?.isImage == false && info.video?.canBeDescribed != false
-        val choice = choosePlayback(
-            info = info,
-            capabilities = capabilities,
-            failedMethod = request.failedMethod,
-            quality = quality,
-            limit = qualities.limit,
-            burnsSubtitle = burned != null,
-            audioMode = request.audioMode,
-            streamsSubtitle = streamsSubtitle,
-        )
-        if (choice.isDirect) return null
-        return createStreamPlan(
+
+        fun choose(format: StreamFormat) =
+            choosePlayback(
+                info = info,
+                capabilities = capabilities,
+                failedMethod = request.failedMethod,
+                quality = quality,
+                limit = qualities.limit,
+                burnsSubtitle = burned != null,
+                audioMode = request.audioMode,
+                streamsSubtitle = streamsSubtitle,
+                format = format,
+            )
+
+        suspend fun create(format: StreamFormat) = createStreamPlan(
             info = info,
             capabilities = capabilities,
             segmentDuration = SEGMENT_DURATION,
@@ -549,9 +561,18 @@ class StreamService(
             audioMode = request.audioMode,
             streamsSubtitle = streamsSubtitle,
             encoders = encoders,
+            format = format,
         ) {
             mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
         }
+
+        val inHls = choose(StreamFormat.HLS)
+        if (inHls.isDirect) return null
+        val wanted = request.findStreamFormat(info)
+        if (wanted != null) return create(wanted)
+        // The video can still have to be encoded because of its keyframes, which needs no DASH.
+        val inDash = if (choose(StreamFormat.DASH).keepsMoreThan(inHls)) create(StreamFormat.DASH) else null
+        return inDash?.takeIf { it.copyVideo } ?: create(StreamFormat.HLS)
     }
 
     /** A file that was converted in advance and plays without converting the video again, null when there is none like [live]. */
@@ -1011,6 +1032,80 @@ class StreamService(
             createMasterPlaylist(token, plan, subtitles)
         }
     }
+
+    /**
+     * The DASH manifest with the same segments as the HLS playlists, null unless they are mp4.
+     *
+     * @param withSubtitles whether to list the text subtitles, which players could show by themselves then.
+     */
+    suspend fun getManifest(
+        mediaLinkId: MediaLinkId,
+        token: String,
+        withSubtitles: Boolean,
+    ): String? {
+        val session = findSession(mediaLinkId, token) ?: return null
+        val plan = transcodeSessionManager.getPlan(session.id)?.takeIf { it.isFmp4 } ?: return null
+        val sizes = transcodeSessionManager.getSizes(session.id)
+        return createDashManifest(
+            token = token,
+            sizes = sizes,
+            start = plan,
+            header = readHeader(session, sizes.indexOf(plan)),
+            audio = session.tracks.audio.find { it.index == session.audioTrack },
+            subtitles = if (withSubtitles) session.tracks.text else emptyList(),
+        )
+    }
+
+    private suspend fun readHeader(
+        session: PlayerSession,
+        size: Int,
+    ): Mp4Header? {
+        val file = transcodeSessionManager.getHeader(session.id, size) ?: return null
+        return withContext(IO) { readMp4Header(file) }
+    }
+
+    /** What the segments of a [representation] in the DASH manifest start with. */
+    suspend fun getDashHeader(
+        mediaLinkId: MediaLinkId,
+        token: String,
+        representation: String,
+    ): ByteArray? {
+        val session = findSession(mediaLinkId, token) ?: return null
+        val size = findSize(session, representation) ?: return null
+        val kind = if (representation == AUDIO_REPRESENTATION) TrackKind.AUDIO else TrackKind.VIDEO
+        return readHeader(session, size)?.keepTrack(kind)
+    }
+
+    /** The segment [index] of a [representation] in the DASH manifest. */
+    suspend fun getDashSegment(
+        mediaLinkId: MediaLinkId,
+        token: String,
+        representation: String,
+        index: Int,
+    ): SegmentTrack? {
+        val session = findSession(mediaLinkId, token) ?: return null
+        val size = findSize(session, representation) ?: return null
+        val isAudio = representation == AUDIO_REPRESENTATION
+        val file = if (isAudio) {
+            transcodeSessionManager.getSegmentOfAnySize(session.id, index)
+        } else {
+            transcodeSessionManager.getSegment(session.id, size, index)
+        } ?: return null
+        // The tracks have the same ids in all sizes.
+        val trackId = readHeader(session, size)?.findTrackId(if (isAudio) TrackKind.AUDIO else TrackKind.VIDEO) ?: return null
+        return withContext(IO) { readSegmentTrack(file, trackId) }
+    }
+
+    /** The one that is played for audio, which is the same in all of them. */
+    private fun findSize(
+        session: PlayerSession,
+        representation: String,
+    ): Int? =
+        if (representation == AUDIO_REPRESENTATION) {
+            transcodeSessionManager.getSizes(session.id).indexOf(transcodeSessionManager.getPlan(session.id)).takeIf { it >= 0 }
+        } else {
+            findVideoSize(representation)
+        }
 
     fun getSubtitlePlaylist(
         mediaLinkId: MediaLinkId,

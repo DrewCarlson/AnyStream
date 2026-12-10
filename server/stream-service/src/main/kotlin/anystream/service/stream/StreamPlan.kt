@@ -21,6 +21,7 @@ import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
+import anystream.models.StreamFormat
 import anystream.models.TranscodeDecision
 import anystream.models.VideoLimit
 import anystream.models.VideoQuality
@@ -38,7 +39,8 @@ private val MIN_SEGMENT_DURATION = 2.seconds
 /** Copied video with rarer keyframes is encoded, to keep segments reasonably short. */
 private val MAX_COPIED_SEGMENT_DURATION = 30.seconds
 
-private val LATE_HEADER_AUDIO = setOf("ac3", "eac3", "eac3_joc")
+/** Can't be described in a header before some of it was read. */
+internal val LATE_HEADER_AUDIO = setOf("ac3", "eac3", "eac3_joc")
 
 /** How a file is converted and where it is cut into segments. */
 data class StreamPlan(
@@ -59,6 +61,8 @@ data class StreamPlan(
     val audioOutput: AudioOutput = AudioOutput(),
     /** What the video is encoded to unless it is copied. */
     val videoTarget: VideoTarget = VideoTarget.H264,
+    /** What the player asks for first, HLS is always possible. DASH needs [isFmp4]. */
+    val format: StreamFormat = StreamFormat.HLS,
 ) {
     val runtime: Duration get() = info.runtime
     val encodesVideo: Boolean get() = info.video != null && !copyVideo
@@ -68,7 +72,7 @@ data class StreamPlan(
 
     /** Of the video that is delivered, null when it isn't known. */
     val frameRate: Double? = info.video?.frameRate?.let { minOf(it, encodeLimit?.frameRate?.toDouble() ?: it) }
-    val isFmp4: Boolean = usesEfficientCodec || (copyVideo && info.video?.codec == "hevc")
+    val isFmp4: Boolean = format == StreamFormat.DASH || usesEfficientCodec || (copyVideo && info.video?.codec == "hevc")
 
     /** AC-3 can't be described before it was read, so the first segment of every run starts with the header. */
     val isHeaderInSegment: Boolean = isFmp4 && copyAudio && info.audio?.codec in LATE_HEADER_AUDIO
@@ -107,6 +111,7 @@ data class StreamPlan(
  * @param audioMode changes the audio.
  * @param streamsSubtitle why the original isn't played, even if it could.
  * @param encoders for better codecs than H.264.
+ * @param format of the stream, DASH is only possible with video.
  * @param findKeyframes only called when the client can play the video as it is.
  */
 internal suspend fun createStreamPlan(
@@ -121,6 +126,7 @@ internal suspend fun createStreamPlan(
     audioMode: AudioMode? = null,
     streamsSubtitle: Boolean = false,
     encoders: List<EfficientEncoder> = emptyList(),
+    format: StreamFormat = StreamFormat.HLS,
     findKeyframes: suspend () -> List<Duration>?,
 ): StreamPlan {
     fun chooseWith(
@@ -138,6 +144,7 @@ internal suspend fun createStreamPlan(
         audioMode = audioMode,
         streamsSubtitle = streamsSubtitle,
         encoders = usedEncoders,
+        format = format,
     )
 
     fun choose(allowVideoCopy: Boolean): PlaybackChoice {
@@ -178,6 +185,7 @@ internal suspend fun createStreamPlan(
         subtitle = subtitle,
         audioOutput = choice.audioOutput,
         videoTarget = choice.videoTarget,
+        format = format,
     )
     return if (plan.isHeaderInSegment && !plan.hasAudioInEverySegment()) {
         plan.copy(copyAudio = false, reasons = plan.reasons + PlaybackReason.AUDIO_CODEC)
@@ -197,6 +205,8 @@ private fun PlaybackChoice.audioBitrate(info: MediaInfo): Int =
 /** Only checks both ends, gaps between them are very rare. */
 private fun StreamPlan.hasAudioInEverySegment(): Boolean {
     val audio = info.audio ?: return false
+    // Not known when the probe didn't expect such segments.
+    if (audio.end == null && info.video?.codec != "hevc") return false
     val firstEnd = segmentStarts.getOrNull(1) ?: runtime
     return (audio.start ?: ZERO) < firstEnd && (audio.end ?: runtime) > segmentStarts.last()
 }

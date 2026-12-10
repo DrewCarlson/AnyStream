@@ -54,4 +54,10 @@ data class PlaybackRequest(
     /** Null for the original sound. */
     @Serializable(with = AudioModeSerializer::class)
     val audioMode: AudioMode? = null,
+    /**
+     * Null when the server may choose. DASH is only used for video and by players that support it, otherwise
+     * the stream is HLS. Older servers ignore it.
+     */
+    @Serializable(with = StreamFormatSerializer::class)
+    val streamFormat: StreamFormat? = null,
 )

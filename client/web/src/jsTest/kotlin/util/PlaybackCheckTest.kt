@@ -94,5 +94,6 @@ class PlaybackCheckTest {
         assertEquals("video/x-matroska", typeOf("video/x-matroska", PlaybackMethod.DIRECT))
         assertEquals("application/x-mpegURL", typeOf("application/vnd.apple.mpegURL", PlaybackMethod.HLS_COPY))
         assertEquals("application/x-mpegURL", typeOf("application/vnd.apple.mpegURL", null))
+        assertEquals("application/dash+xml", typeOf("application/dash+xml", PlaybackMethod.HLS_COPY))
     }
 }

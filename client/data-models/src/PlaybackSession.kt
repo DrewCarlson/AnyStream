@@ -33,7 +33,7 @@ data class PlaybackSession(
     val transcode: TranscodeSession? = null,
 )
 
-/** The order matters, each method is a fallback for those before it. */
+/** The order matters, each method is a fallback for those before it. The names stand for every [StreamFormat]. */
 enum class PlaybackMethod {
     /** The original file. */
     DIRECT,
@@ -90,8 +90,19 @@ enum class PlaybackReason {
     PLAYER_FAILED,
 }
 
+/** How a player finds the segments of a stream. */
+enum class StreamFormat {
+    HLS,
+
+    /** MPEG-DASH, with separate segments for video and audio. */
+    DASH,
+}
+
 /** Newer servers can send methods that are not known here. */
 internal object PlaybackMethodSerializer : TolerantEnumSerializer<PlaybackMethod>(PlaybackMethod.entries)
+
+/** Other versions can know more formats. */
+internal object StreamFormatSerializer : TolerantEnumSerializer<StreamFormat>(StreamFormat.entries)
 
 /** Newer servers can send reasons that are not known here. */
 internal object PlaybackReasonsSerializer : TolerantEnumSetSerializer<PlaybackReason>(PlaybackReason.entries)

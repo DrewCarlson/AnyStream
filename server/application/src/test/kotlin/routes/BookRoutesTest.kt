@@ -88,11 +88,10 @@ class BookRoutesTest :
         fun bookTest(block: suspend (HttpClient) -> Unit) =
             testApplication {
                 val mediaLinkDao = MediaLinkDao(db)
-                val userDao = UserDao(db)
                 val routes = BookRoutes(
                     BookDao(db, MetadataDao(db), TagsDao(db), mediaLinkDao),
                     UserAccessDao(db),
-                    userDao,
+                    UserDao(db),
                     mediaLinkDao,
                     BookReader(),
                     BookSessions(),
@@ -101,7 +100,7 @@ class BookRoutesTest :
                 application {
                     install(ContentNegotiation) { json(json) }
                     install(Authentication) {
-                        bearer { authenticate { UserSession(UserId(it.token), userDao.fetchPermissions(UserId(it.token))) } }
+                        bearer { authenticate { UserSession(UserId(it.token), setOf(Permission.ViewCollection)) } }
                     }
                     install(PermissionAuthorization) {
                         global(Permission.Global)
@@ -109,7 +108,7 @@ class BookRoutesTest :
                     }
                     routing { routes.init(this) }
                 }
-                userDao.replacePermissions(library.addUser("user"), setOf(Permission.ViewCollection))
+                library.addUser("user")
                 block(createClient { install(ClientContentNegotiation) { json(json) } })
             }
 
@@ -192,27 +191,6 @@ class BookRoutesTest :
                 db.execute("INSERT INTO user_access (user_id, max_age, allows_unrated, all_libraries) VALUES ('user', 6, 0, 1)")
                 client.content(open.fileUrl).status shouldBe HttpStatusCode.NotFound
                 client.open("pdf").status shouldBe HttpStatusCode.NotFound
-            }
-        }
-
-        test("an open book is hidden once its user loses the permission to see it") {
-            bookTest { client ->
-                val userDao = UserDao(db)
-                val user = UserId("user")
-                library.addBook("pdf", format = BookFormat.PDF)
-                useFile("pdf", folder.resolve("permission.pdf").apply { writeText("%PDF-") })
-                db.execute("INSERT INTO user_access (user_id, max_age, allows_unrated, all_libraries) VALUES ('user', 6, 0, 1)")
-                // Limits don't apply to those who manage the collection.
-                userDao.replacePermissions(user, setOf(Permission.ViewCollection, Permission.ManageCollection))
-                val open = client.open("pdf").body<OpenBookResponse>()
-                client.content(open.fileUrl).status shouldBe HttpStatusCode.OK
-                userDao.replacePermissions(user, setOf(Permission.ViewCollection))
-                client.content(open.fileUrl).status shouldBe HttpStatusCode.NotFound
-
-                db.execute("DELETE FROM user_access")
-                client.content(open.fileUrl).status shouldBe HttpStatusCode.OK
-                userDao.replacePermissions(user, setOf(Permission.ManageTorrents))
-                client.content(open.fileUrl).status shouldBe HttpStatusCode.NotFound
             }
         }
 

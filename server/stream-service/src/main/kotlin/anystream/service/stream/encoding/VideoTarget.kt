@@ -63,9 +63,6 @@ enum class VideoTarget(
     AV1("av1", "Main", efficiency = 1.6),
     ;
 
-    /** Of the HLS segments. */
-    internal val container: String get() = if (this == H264) "ts" else "fmp4"
-
     /** What is needed for a picture that needs [bitrate] in H.264. */
     internal fun bitrateFor(bitrate: Int): Int = (bitrate / efficiency).toInt()
 

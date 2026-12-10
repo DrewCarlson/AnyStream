@@ -21,6 +21,7 @@ import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
+import anystream.models.StreamFormat
 import anystream.models.VideoLimit
 import anystream.models.VideoQuality
 import anystream.service.stream.encoding.ImageSubtitle
@@ -66,12 +67,13 @@ internal fun chooseSizes(
     capabilities: ClientCapabilities,
     ceiling: VideoQuality?,
     limit: VideoQuality? = null,
+    format: StreamFormat = StreamFormat.HLS,
 ): List<VideoQuality> {
     val video = info.video ?: return emptyList()
     val height = video.boxHeight ?: return emptyList()
     val allowed = (ceiling ?: DEFAULT_CEILING).atMost(limit)
-    val most = if (limit == null) allowed else allowed.atMost(limit.withoutAudio(info, capabilities, allowed.bitrate))
-    val box = chooseEncodeLimit(video, capabilities.hls).within(most)
+    val most = if (limit == null) allowed else allowed.atMost(limit.withoutAudio(info, capabilities, allowed.bitrate, format))
+    val box = chooseEncodeLimit(video, capabilities.playableIn(format), format).within(most)
     val best = VideoQuality(
         height = minOf(height, most.height, box.boxHeight),
         bitrate = min(most.bitrate, usefulBitrate(video, box)),
@@ -85,9 +87,12 @@ private fun VideoQuality.withoutAudio(
     info: MediaInfo,
     capabilities: ClientCapabilities,
     maxBitrate: Int,
+    format: StreamFormat,
 ): VideoQuality {
     // Only audio that needs less than this is copied.
-    val audio = info.audio?.let { chooseAudioOutput(it, capabilities, mode = null, maxBitrate, isLastResort = false).bitrate } ?: 0
+    val audio = info.audio?.let {
+        chooseAudioOutput(it, capabilities, mode = null, maxBitrate, isLastResort = false, format).bitrate
+    } ?: 0
     return copy(bitrate = (bitrate / BANDWIDTH_MARGIN).toInt() - audio)
 }
 
@@ -106,6 +111,7 @@ internal fun createSizePlans(
     subtitle: ImageSubtitle?,
     audioMode: AudioMode?,
     limit: VideoQuality? = null,
+    format: StreamFormat = StreamFormat.HLS,
 ): List<StreamPlan> {
     // Keyframes of copied video are elsewhere, so it can't be one of the sizes.
     val choice = choosePlayback(
@@ -117,17 +123,20 @@ internal fun createSizePlans(
         allowVideoCopy = false,
         burnsSubtitle = subtitle != null,
         audioMode = audioMode,
+        format = format,
     )
     val audioBitrate = info.audio?.bitrate
+    val fitsAllSizes = info.audio == null || (audioBitrate != null && audioBitrate <= choice.audioOutput.bitrate)
     val plan = StreamPlan(
         info = info,
         copyVideo = false,
         // The smallest size needs most of its bandwidth for the picture.
-        copyAudio = choice.copyAudio && (info.audio == null || (audioBitrate != null && audioBitrate <= choice.audioOutput.bitrate)),
+        copyAudio = choice.copyAudio && fitsAllSizes && !(format == StreamFormat.DASH && info.audio?.codec in LATE_HEADER_AUDIO),
         segmentStarts = planSegments(info, segmentDuration),
         reasons = choice.reasons - PlaybackReason.KEYFRAMES,
         subtitle = subtitle,
         audioOutput = choice.audioOutput,
+        format = format,
     )
     return sizes.map { size -> plan.copy(encodeLimit = choice.encodeLimit?.within(size), maxBitrate = size.bitrate) }
 }
@@ -138,7 +147,8 @@ internal fun List<StreamPlan>.findStart(bandwidth: Int?): StreamPlan =
 
 /** What encoded segments need at most, in bits per second. */
 internal val StreamPlan.bandwidth: Int
-    get() {
-        val audio = info.audio?.let { if (copyAudio) it.bitrate ?: audioOutput.bitrate.toLong() else audioOutput.bitrate.toLong() } ?: 0
-        return (((maxBitrate ?: 0) + audio) * BANDWIDTH_MARGIN).roundToInt()
-    }
+    get() = (((maxBitrate ?: 0) + audioBitrate) * BANDWIDTH_MARGIN).roundToInt()
+
+/** Of the audio in the segments, 0 without any. */
+internal val StreamPlan.audioBitrate: Long
+    get() = info.audio?.let { audio -> audio.bitrate?.takeIf { copyAudio } ?: audioOutput.bitrate.toLong() } ?: 0

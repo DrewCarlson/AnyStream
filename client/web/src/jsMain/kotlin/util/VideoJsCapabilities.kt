@@ -181,6 +181,18 @@ private val AUDIO_FILES = listOf(
 )
 
 private val HLS_AUDIO_CODECS = setOf("aac", "ac3", "eac3", "eac3_joc")
+private val DASH_AUDIO_CODECS = HLS_AUDIO_CODECS + "opus"
+
+/** Playlists don't tell video.js what it needs to know about copies of most of these, a DASH manifest does. */
+private val DASH_VIDEO_PROBES = listOf(
+    H264,
+    HEVC_MAIN,
+    HEVC_MAIN_10,
+    av1Probe(bitDepth = 8),
+    av1Probe(bitDepth = 10),
+    vp9Probe(profile = 0, bitDepth = 8),
+    vp9Probe(profile = 2, bitDepth = 10),
+)
 
 private val MIME_TYPES = mapOf(
     "mp4" to "video/mp4",
@@ -230,12 +242,14 @@ private suspend fun detectCapabilities(): ClientCapabilities =
                 }
             }
         val hls = async { detectHls() }
+        val dash = async { detectDash() }
         ClientCapabilities(
             direct = direct.awaitAll().filter { it.video.isNotEmpty() } +
                 AUDIO_FILES
                     .filter { canPlayContainer(it.contentType) }
                     .map { PlayableFormat(it.containers, audio = it.codecs.map(::AudioFormat)) },
             hls = hls.await(),
+            dash = dash.await(),
         )
     }
 
@@ -254,6 +268,20 @@ private suspend fun detectHls(): List<PlayableFormat> =
             hlsFormats(h264.await(), findVideoFormats(listOf(av1Probe(bitDepth = 8)), "mp4", type))
         }
     }
+
+/** Empty where the browser plays HLS itself, as video.js isn't used for streams there. */
+private suspend fun detectDash(): List<PlayableFormat> {
+    if (usesNativeHls()) return emptyList()
+    val type = MediaDecodingType.mediaSource
+    val video = findVideoFormats(DASH_VIDEO_PROBES, "mp4", type)
+    val format = PlayableFormat(
+        containers = setOf("fmp4"),
+        // The server writes the label of the segments itself.
+        video = video.map { it.copy(codecTags = null) },
+        audio = findAudioFormats("mp4", type).filter { it.codec in DASH_AUDIO_CODECS },
+    )
+    return listOfNotNull(format.takeIf { video.isNotEmpty() })
+}
 
 private fun hlsFormats(
     h264: VideoFormat? = null,

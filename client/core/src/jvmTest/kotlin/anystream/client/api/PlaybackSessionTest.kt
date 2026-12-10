@@ -30,6 +30,7 @@ import anystream.models.PlaybackRequest
 import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
+import anystream.models.StreamFormat
 import anystream.models.UserId
 import anystream.models.VideoFormat
 import anystream.models.VideoQuality
@@ -214,6 +215,7 @@ class PlaybackSessionTest :
                 quality = VideoQuality(720, 4_000_000),
                 audioMode = AudioMode.NIGHT,
                 streamsSubtitles = true,
+                streamFormat = StreamFormat.HLS,
             ) { handle, _ ->
                 requests.receive() shouldBe
                     PlaybackRequest(
@@ -226,6 +228,7 @@ class PlaybackSessionTest :
                         audioMode = AudioMode.NIGHT,
                         burnsSubtitles = true,
                         streamsSubtitles = true,
+                        streamFormat = StreamFormat.HLS,
                     )
                 handle.initialPlaybackState.await()
                 handle.token shouldBe "token"
@@ -346,6 +349,7 @@ private suspend fun withSession(
     quality: VideoQuality? = null,
     audioMode: AudioMode? = null,
     streamsSubtitles: Boolean = false,
+    streamFormat: StreamFormat? = null,
     block: suspend (PlaybackSessionHandle, CoroutineScope) -> Unit,
 ) = testApplication {
     application {
@@ -372,6 +376,7 @@ private suspend fun withSession(
                 quality = quality,
                 audioMode = audioMode,
                 streamsSubtitles = streamsSubtitles,
+                streamFormat = streamFormat,
             )
             block(handle, scope)
         }

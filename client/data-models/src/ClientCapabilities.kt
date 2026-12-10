@@ -19,7 +19,7 @@ package anystream.models
 
 import kotlinx.serialization.Serializable
 
-/** What a player can play, separately for original files and HLS streams. */
+/** What a player can play, separately for original files and the formats of streams. */
 @Serializable
 data class ClientCapabilities(
     val direct: List<PlayableFormat> = emptyList(),
@@ -28,12 +28,14 @@ data class ClientCapabilities(
     val selectsAudioTrack: Boolean = false,
     /** How many channels can be heard on the connected speakers or headphones, null counts as stereo. */
     val outputChannels: Int? = null,
+    /** Always in fmp4. Empty when the player doesn't support DASH, older servers ignore it. */
+    val dash: List<PlayableFormat> = emptyList(),
 )
 
 /** The container, video and audio have to match within the same entry. */
 @Serializable
 data class PlayableFormat(
-    /** direct: mp4, mov, mkv, webm, avi. hls: ts, fmp4. */
+    /** direct: mp4, mov, mkv, webm, avi. hls: ts, fmp4. dash: fmp4. */
     val containers: Set<String>,
     val video: List<VideoFormat> = emptyList(),
     val audio: List<AudioFormat> = emptyList(),

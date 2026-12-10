@@ -19,6 +19,8 @@ package anystream.models
 
 import kotlinx.serialization.Serializable
 
+const val DASH_MIME_TYPE = "application/dash+xml"
+
 /** What to play, sent as an extra `source` key next to the first [PlaybackState]. */
 @Serializable
 data class PlaybackSource(
@@ -30,7 +32,7 @@ data class PlaybackSource(
     val method: PlaybackMethod? = null,
     val hasVideo: Boolean = true,
     val hasAudio: Boolean = true,
-    /** The position among the audio tracks of the original file. HLS streams only contain this track. */
+    /** The position among the audio tracks of the original file. Streams only contain this track. */
     val audioTrack: Int? = null,
     /** All tracks of the original file, empty for older servers. */
     val audioTracks: List<AudioTrack> = emptyList(),
@@ -75,6 +77,9 @@ data class PlaybackSource(
     /** Of the video at [url], in frames per second. Null when it isn't known, as for older servers. */
     val frameRate: Double? = null,
 ) {
+    /** Whether [url] is a DASH manifest, streams are HLS otherwise. */
+    val isDash: Boolean get() = mimeType == DASH_MIME_TYPE
+
     /** Null when it can't be changed. */
     val isNightModeOn: Boolean? get() = if (AudioMode.NIGHT in audioModes) audioMode == AudioMode.NIGHT else null
 }

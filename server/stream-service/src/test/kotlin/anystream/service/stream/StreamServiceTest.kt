@@ -39,6 +39,7 @@ import anystream.models.PlaybackReason
 import anystream.models.PlaybackRequest
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
+import anystream.models.StreamFormat
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.TrackPreferences
@@ -452,6 +453,53 @@ class StreamServiceTest :
             encoder.runs.clear()
             service.start(client)
             encoder.runs.none { it.job.plan.usesEfficientCodec } shouldBe true
+            service.stopAll()
+        }
+
+        test("DASH is chosen when it keeps more, and only then") {
+            var codec = "vp9"
+            val videoProbe = mockk<MediaFileProbe> {
+                coEvery { probeFile(any(), any()) } answers {
+                    MediaInfo(
+                        formats = setOf("matroska"),
+                        runtime = 100.minutes,
+                        video = MediaInfo.VideoTrack(0, codec, 1920, 1080, hasBFrames = false, frameRate = 24.0),
+                        audio = MediaInfo.AudioTrack(1, "aac"),
+                        container = "mkv",
+                    )
+                }
+                coEvery { findKeyframes(any(), any(), any()) } returns List(1000) { (it * 6).seconds }
+            }
+            val service = serviceFor(FakeEncoder().apply { writesMp4 = true }, fileProbe = videoProbe)
+            val aac = listOf(AudioFormat("aac"))
+            val capabilities = ClientCapabilities(
+                hls = listOf(PlayableFormat(setOf("ts"), listOf(VideoFormat("h264")), aac)),
+                dash = listOf(PlayableFormat(setOf("fmp4"), listOf(VideoFormat("h264"), VideoFormat("vp9")), aac)),
+            )
+
+            suspend fun startWith(request: PlaybackRequest) = service.start(request).let { it to service.getPlan(it)?.format }
+            val (session, format) = startWith(PlaybackRequest(capabilities = capabilities))
+            format shouldBe StreamFormat.DASH
+            session.method shouldBe PlaybackMethod.HLS_COPY
+            service.getManifest(linkId, session.token, withSubtitles = false).shouldNotBeNull() shouldContain "avc1.640028"
+            service.getDashHeader(linkId, session.token, "audio").shouldNotBeNull()
+            service.getDashSegment(linkId, session.token, "video-0", 50).shouldNotBeNull()
+            service.getDashSegment(linkId, session.token, "video-1", 50).shouldBeNull()
+            // The same segments are still available to players of HLS.
+            service.getPlaylist(linkId, session.token).shouldNotBeNull() shouldContain "link-50.mp4"
+
+            val (fallback, fallbackFormat) = startWith(PlaybackRequest(capabilities = capabilities, streamFormat = StreamFormat.HLS))
+            fallbackFormat shouldBe StreamFormat.HLS
+            fallback.method shouldBe PlaybackMethod.HLS_PARTIAL
+            service.getManifest(linkId, fallback.token, withSubtitles = false).shouldBeNull()
+            service.getDashSegment(linkId, fallback.token, "video-0", 50).shouldBeNull()
+
+            // Without keyframes the video is encoded, which HLS is good enough for.
+            coEvery { videoProbe.findKeyframes(any(), any(), any()) } returns null
+            startWith(PlaybackRequest(capabilities = capabilities)).second shouldBe StreamFormat.HLS
+            codec = "h264"
+            startWith(PlaybackRequest(capabilities = capabilities)).second shouldBe StreamFormat.HLS
+            startWith(PlaybackRequest(capabilities = capabilities, streamFormat = StreamFormat.DASH)).second shouldBe StreamFormat.DASH
             service.stopAll()
         }
 

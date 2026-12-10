@@ -24,6 +24,7 @@ import anystream.json
 import anystream.models.*
 import anystream.models.api.MAX_DOWNLOAD_ITEMS
 import anystream.models.api.PlaybackProgressRequest
+import anystream.service.stream.AUDIO_REPRESENTATION
 import anystream.service.stream.OriginalFile
 import anystream.service.stream.PlayerSession
 import anystream.service.stream.StreamService
@@ -73,6 +74,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private val HLS_CONTENT_TYPE = ContentType("application", "vnd.apple.mpegURL")
+private val DASH_CONTENT_TYPE = ContentType.parse(DASH_MIME_TYPE)
 private val WEB_VTT_CONTENT_TYPE = ContentType("text", "vtt")
 
 /** All of them are video and audio types, which are never compressed. */
@@ -167,6 +169,11 @@ class StreamRoutes(
                             get("/{segmentFile}") { getSubtitleSegment() }
                         }
                         get("/{segmentFile}") { getHlsSegment() }
+                    }
+                    route("/dash") {
+                        get("/manifest.mpd") { getDashManifest() }
+                        get("/subtitles/{trackId}/{segmentFile}") { getSubtitleSegment() }
+                        get("/{representation}/{segmentFile}") { getDashSegment() }
                     }
                     get("/subtitles/{trackId}") { getSubtitles() }
                     // Some players only recognize the format by the file name.
@@ -271,6 +278,28 @@ class StreamRoutes(
         }
     }
 
+    suspend fun RoutingContext.getDashManifest() =
+        respondStreamText(DASH_CONTENT_TYPE) { mediaLinkId, token ->
+            streamService.getManifest(mediaLinkId, token, withSubtitles = call.parameters["subtitles"] == "true")
+        }
+
+    suspend fun RoutingContext.getDashSegment() {
+        val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
+        val token = call.parameters["token"]
+            ?: return call.respond(Unauthorized)
+        val representation = call.parameters["representation"]!!
+        val contentType = if (representation == AUDIO_REPRESENTATION) ContentType.Audio.MP4 else ContentType.Video.MP4
+        val name = call.parameters["segmentFile"]!!.removeSuffix(".mp4")
+        if (name == "init") {
+            val header = streamService.getDashHeader(mediaLinkId, token, representation)
+                ?: return call.respond(NotFound)
+            return call.respondBytes(header, contentType)
+        }
+        val segment = name.toIntOrNull()?.let { streamService.getDashSegment(mediaLinkId, token, representation, it) }
+            ?: return call.respond(NotFound)
+        call.respondOutputStream(contentType, contentLength = segment.size) { segment.writeTo(this) }
+    }
+
     suspend fun RoutingContext.rememberTracks() {
         val userId = checkNotNull(call.principal<UserSession>()).userId
         val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
@@ -319,14 +348,20 @@ class StreamRoutes(
     }
 
     private suspend fun PlayerSession.toSource(): PlaybackSource {
-        val playlist = if (adaptsQuality) "master" else "playlist"
-        val path = original?.run { "direct/video.$container" } ?: "hls/$playlist.m3u8"
+        val isDash = streamService.getPlan(this)?.format == StreamFormat.DASH
+        val original = original
+        val path = when {
+            original != null -> "direct/video.${original.container}"
+            isDash -> "dash/manifest.mpd"
+            adaptsQuality -> "hls/master.m3u8"
+            else -> "hls/playlist.m3u8"
+        }
         return PlaybackSource(
             url = "/api/stream/${state.mediaLinkId}/$path?token=$token",
             masterUrl = streamService
                 .getMasterPlaylist(state.mediaLinkId, token, withSubtitles = true)
                 ?.let { "/api/stream/${state.mediaLinkId}/hls/master.m3u8?token=$token&subtitles=true" },
-            mimeType = (original?.contentType ?: HLS_CONTENT_TYPE).toString(),
+            mimeType = (original?.contentType ?: if (isDash) DASH_CONTENT_TYPE else HLS_CONTENT_TYPE).toString(),
             method = method,
             hasVideo = hasVideo,
             frameRate = frameRate,

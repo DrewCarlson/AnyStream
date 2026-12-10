@@ -23,6 +23,7 @@ import anystream.models.ClientCapabilities
 import anystream.models.PlayableFormat
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
+import anystream.models.StreamFormat
 import anystream.models.VideoFormat
 import anystream.models.VideoLimit
 import anystream.models.VideoQuality
@@ -37,12 +38,6 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private const val FRAME_RATE_TOLERANCE = 0.5
-
-/** The HLS container for each video codec that is copied. */
-private val HLS_CONTAINERS = mapOf("h264" to "ts", "hevc" to "fmp4")
-
-/** Audio that can be copied into the HLS segments of every client that supports the codec. */
-private val COPYABLE_AUDIO = setOf("aac", "ac3", "eac3", "eac3_joc")
 
 /** ffprobe doesn't know the level of these. */
 private val CODECS_WITHOUT_LEVEL = setOf("vp8", "vp9")
@@ -72,7 +67,7 @@ internal data class PlaybackChoice(
 )
 
 /**
- * Prefer the original file, then its tracks in HLS, and encode the tracks that can't be played.
+ * Prefer the original file, then its tracks in a stream, and encode the tracks that can't be played.
  *
  * @param failedMethod only methods after this one are chosen.
  * @param quality less than the original, which isn't played directly then.
@@ -83,6 +78,7 @@ internal data class PlaybackChoice(
  * @param audioMode changes the audio, which has to be encoded then.
  * @param streamsSubtitle whether a text subtitle has to be next to the video, which original files don't allow.
  * @param encoders for better codecs than H.264, which is all that is used after something else failed.
+ * @param format of the stream.
  */
 internal fun choosePlayback(
     info: MediaInfo,
@@ -96,7 +92,9 @@ internal fun choosePlayback(
     audioMode: AudioMode? = null,
     streamsSubtitle: Boolean = false,
     encoders: List<EfficientEncoder> = emptyList(),
+    format: StreamFormat = StreamFormat.HLS,
 ): PlaybackChoice {
+    val formats = capabilities.playableIn(format)
     val directMismatches = directMismatches(info, capabilities)
     val changesAudio = audioMode != null && info.audio != null
     val audioOutput = info.audio?.let { audio ->
@@ -106,6 +104,7 @@ internal fun choosePlayback(
             mode = audioMode,
             maxBitrate = listOfNotNull(quality?.bitrate ?: ceiling, limit?.bitrate).minOrNull(),
             isLastResort = failedMethod != null && failedMethod >= PlaybackMethod.HLS_PARTIAL,
+            format = format,
         )
     } ?: AudioOutput()
     val isTooLarge = limit != null && info.exceeds(limit.bitrate)
@@ -122,7 +121,7 @@ internal fun choosePlayback(
     }
 
     val canCopy = failedMethod == null || failedMethod < PlaybackMethod.HLS_COPY
-    val videoMismatches = info.video?.let { hlsMismatches(it, capabilities.hls) }.orEmpty() +
+    val videoMismatches = info.video?.let { streamMismatches(it, formats, format) }.orEmpty() +
         setOfNotNull(
             PlaybackReason.KEYFRAMES.takeUnless { allowVideoCopy },
             PlaybackReason.SUBTITLES.takeIf { burnsSubtitle },
@@ -131,13 +130,13 @@ internal fun choosePlayback(
     val copyVideo = info.video == null || (canCopy && videoMismatches.isEmpty() && info.video.fits(quality) && fitsLimit)
     val encoding = info.video?.takeUnless { copyVideo }?.let { video ->
         val usableEncoders = if (failedMethod == null) encoders else emptyList()
-        chooseEncoding(video, capabilities.hls, quality, limit, usableEncoders, burnsSubtitle)
+        chooseEncoding(video, formats, quality, limit, usableEncoders, burnsSubtitle, format)
     }
     val videoTarget = encoding?.target ?: VideoTarget.H264
     // Once the video is encoded, large audio would take its bandwidth.
     val audioLimit = quality?.bitrate ?: limit?.bitrate?.takeIf { isTooLarge || !copyVideo }
     val audioMismatches = info.audio
-        ?.let { hlsMismatches(it, capabilities.hls, info.video.takeIf { copyVideo }, videoTarget) }
+        ?.let { streamMismatches(it, formats, format, info.video.takeIf { copyVideo }, videoTarget) }
         .orEmpty() + setOfNotNull(PlaybackReason.AUDIO_MODE.takeIf { changesAudio })
     return PlaybackChoice(
         isDirect = false,
@@ -192,11 +191,13 @@ private fun directMismatches(
     return if (playsOtherTrack) mismatches + PlaybackReason.AUDIO_TRACK else mismatches
 }
 
-private fun hlsMismatches(
+private fun streamMismatches(
     video: MediaInfo.VideoTrack,
     formats: List<PlayableFormat>,
+    format: StreamFormat,
 ): Set<PlaybackReason> {
-    val container = HLS_CONTAINERS[video.codec]
+    if (video.codec !in format.copyableVideo) return setOf(PlaybackReason.VIDEO_CODEC)
+    val container = format.containerOf(video.codec)
     val mismatches = formats
         .filter { container in it.containers }
         .map { it.video.mismatches(video, container) }
@@ -209,14 +210,15 @@ private fun hlsMismatches(
  * @param copiedVideo has to match in the same format.
  * @param target what other video is encoded to.
  */
-private fun hlsMismatches(
+private fun streamMismatches(
     audio: MediaInfo.AudioTrack,
     formats: List<PlayableFormat>,
+    format: StreamFormat,
     copiedVideo: MediaInfo.VideoTrack?,
     target: VideoTarget,
 ): Set<PlaybackReason> {
-    if (audio.codec !in COPYABLE_AUDIO) return setOf(PlaybackReason.AUDIO_CODEC)
-    val container = HLS_CONTAINERS[copiedVideo?.codec] ?: target.container
+    if (audio.codec !in format.copyableAudio) return setOf(PlaybackReason.AUDIO_CODEC)
+    val container = format.containerOf(copiedVideo?.codec ?: target.codec)
     return formats
         .filter { container in it.containers }
         .filter { copiedVideo == null || it.video.mismatches(copiedVideo, container).isEmpty() }
@@ -291,9 +293,10 @@ internal fun VideoQuality.scaleFor(video: MediaInfo.VideoTrack): Double = VideoL
 internal fun chooseEncodeLimit(
     video: MediaInfo.VideoTrack,
     formats: List<PlayableFormat>,
+    format: StreamFormat,
 ): VideoLimit =
     formats
-        .filter { "ts" in it.containers }
+        .filter { format.containerOf("h264") in it.containers }
         .flatMap(PlayableFormat::video)
         .filter { it.codec == "h264" }
         .flatMap { it.limits.orEmpty() }

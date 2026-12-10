@@ -18,12 +18,14 @@
 package anystream.client
 
 import anystream.models.AudioMode
+import anystream.models.DASH_MIME_TYPE
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackMethod.DIRECT
 import anystream.models.PlaybackMethod.HLS_COPY
 import anystream.models.PlaybackMethod.HLS_FULL
 import anystream.models.PlaybackMethod.HLS_PARTIAL
 import anystream.models.PlaybackSource
+import anystream.models.StreamFormat
 import anystream.models.VideoQuality
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
@@ -53,6 +55,24 @@ class PlaybackAttemptsTest :
             attempts.begin(HLS_FULL) shouldBe true
             attempts.hasNext shouldBe false
             attempts.next(ZERO) shouldBe null
+        }
+
+        test("HLS is tried after DASH, before another method") {
+            fun PlaybackAttempts.beginDash() = begin(PlaybackSource("url", DASH_MIME_TYPE, HLS_FULL), start)
+            val attempts = PlaybackAttempts()
+            attempts.beginDash() shouldBe true
+            attempts.streamFormat shouldBe null
+            attempts.next(ZERO) shouldBe start
+            attempts.streamFormat shouldBe StreamFormat.HLS
+            attempts.failedMethod shouldBe null
+            attempts.forNewAudio().streamFormat shouldBe StreamFormat.HLS
+            attempts.forNewVideo().streamFormat shouldBe StreamFormat.HLS
+
+            attempts.begin(HLS_COPY) shouldBe true
+            attempts.next(ZERO) shouldBe start
+            attempts.failedMethod shouldBe HLS_COPY
+            // The server ignored what was asked for.
+            attempts.beginDash() shouldBe false
         }
 
         test("a position chosen by the user is kept when nothing played") {

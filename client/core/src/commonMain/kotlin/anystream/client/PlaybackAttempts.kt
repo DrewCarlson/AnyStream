@@ -19,6 +19,7 @@ package anystream.client
 
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
+import anystream.models.StreamFormat
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -46,11 +47,16 @@ class PlaybackAttempts private constructor(
     failedMethod: PlaybackMethod?,
     /** What failed in the original quality and sound, without a subtitle in the video. */
     private var failedOriginal: PlaybackMethod?,
+    streamFormat: StreamFormat?,
 ) {
-    constructor() : this(null, null)
+    constructor() : this(null, null, null)
 
     /** The server may only choose methods after this one. */
     var failedMethod: PlaybackMethod? = failedMethod
+        private set
+
+    /** What the server has to use for streams, null while it may choose. */
+    var streamFormat: StreamFormat? = streamFormat
         private set
 
     /** Null while there is nothing to play. */
@@ -62,11 +68,12 @@ class PlaybackAttempts private constructor(
         get() {
             // Older servers don't send a method, they can't choose another one.
             val method = source?.method ?: return false
-            return method != PlaybackMethod.HLS_FULL && (canRepeat || fallbacks < MAX_FALLBACKS)
+            return isDash || (method != PlaybackMethod.HLS_FULL && (canRepeat || fallbacks < MAX_FALLBACKS))
         }
 
     val isConfirmed: Boolean get() = confirmed.value
 
+    private val isDash: Boolean get() = source?.isDash == true
     private val canRepeat: Boolean get() = isConfirmed && !hasRepeated
 
     @Volatile
@@ -76,13 +83,13 @@ class PlaybackAttempts private constructor(
     private val confirmed = MutableStateFlow(false)
 
     /** For another audio track, what can't be played doesn't depend on it alone. */
-    fun forNewAudio() = PlaybackAttempts(failedMethod, failedOriginal)
+    fun forNewAudio() = PlaybackAttempts(failedMethod, failedOriginal, streamFormat)
 
     /**
      * For another quality, subtitle or night mode. What failed in a lower quality, with a subtitle in the video
      * or with changed sound says nothing about the original, which may never have been tried.
      */
-    fun forNewVideo() = PlaybackAttempts(failedOriginal, failedOriginal)
+    fun forNewVideo() = PlaybackAttempts(failedOriginal, failedOriginal, streamFormat)
 
     /**
      * Has to be called before [source] is opened.
@@ -96,6 +103,7 @@ class PlaybackAttempts private constructor(
         this.source = source
         this.startPosition = startPosition
         confirmed.value = false
+        if (isDash && streamFormat == StreamFormat.HLS) return false
         val failedMethod = failedMethod ?: return true
         return source.method?.let { it > failedMethod } == true
     }
@@ -122,7 +130,7 @@ class PlaybackAttempts private constructor(
 
     /**
      * Prepare another attempt after the player failed at [position]. What played
-     * before is tried again once, everything else falls back to the next method.
+     * before is tried again once, everything else falls back to HLS and then to the next method.
      *
      * @return where to continue, or null when playback has to end with an error.
      */
@@ -130,6 +138,9 @@ class PlaybackAttempts private constructor(
         if (!hasNext) return null
         if (canRepeat) {
             hasRepeated = true
+        } else if (isDash) {
+            // The same tracks can still be playable in the other format.
+            streamFormat = StreamFormat.HLS
         } else {
             fallbacks += 1
             failedMethod = source?.method

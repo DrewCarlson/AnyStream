@@ -19,7 +19,9 @@ package anystream.service.stream.encoding
 
 import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
+import anystream.models.StreamFormat
 import anystream.service.stream.MediaInfo
+import anystream.service.stream.playableIn
 
 private const val STEREO = 2
 private const val SURROUND = 6
@@ -68,10 +70,12 @@ internal fun chooseAudioOutput(
     mode: AudioMode?,
     maxBitrate: Int?,
     isLastResort: Boolean,
+    format: StreamFormat = StreamFormat.HLS,
 ): AudioOutput {
     val sourceChannels = audio.channels ?: STEREO
     val isLow = maxBitrate != null && maxBitrate < MIN_BITRATE_FOR_BETTER_AUDIO
-    val decodesSurround = capabilities.hls
+    val decodesSurround = capabilities
+        .playableIn(format)
         .flatMap { it.audio }
         .any { it.codec == "aac" && (it.maxChannels ?: SURROUND) >= SURROUND }
     val hearsSurround = (capabilities.outputChannels ?: STEREO) >= SURROUND && decodesSurround

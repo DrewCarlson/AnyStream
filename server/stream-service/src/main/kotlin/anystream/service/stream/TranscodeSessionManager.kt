@@ -290,9 +290,57 @@ class TranscodeSessionManager(
         val session = stream.sizes.find { it.name == segmentFile.substringBeforeLast('-') } ?: return null
         val validName = "(\\d+|init)\\.${session.plan.segmentExtension}".toRegex()
         val segment = validName.matchEntire(segmentFile.substringAfterLast('-'))?.groupValues?.get(1) ?: return null
-        if (segment != "init" && !awaitSegment(id, session, segment.toIntOrNull() ?: return null)) return null
+        if (segment == "init") return getHeader(id, session)
+        if (!awaitSegment(id, session, segment.toIntOrNull() ?: return null)) return null
         return stream.outputDir.resolve(segmentFile).takeIf(Path::exists)
     }
+
+    /** What all mp4 segments of a [size] start with, null when there is no such size. */
+    suspend fun getHeader(
+        id: PlaybackSessionId,
+        size: Int,
+    ): Path? = streams[id]?.sizes?.getOrNull(size)?.let { getHeader(id, it) }
+
+    private suspend fun getHeader(
+        id: PlaybackSessionId,
+        session: Session,
+    ): Path? {
+        if (!session.plan.isFmp4) return null
+        val header = session.stream.outputDir.resolve("${session.name}-init.${session.plan.segmentExtension}")
+        // A size that wasn't needed yet has none. The player asks when it changes to it, close to where it is now.
+        val position = session.stream.current.store.position
+        return header.takeIf { it.exists() || (awaitSegment(id, session, position) && it.exists()) }
+    }
+
+    /** An mp4 segment of a [size], null when there is none. */
+    suspend fun getSegment(
+        id: PlaybackSessionId,
+        size: Int,
+        segment: Int,
+    ): Path? {
+        val session = streams[id]?.sizes?.getOrNull(size) ?: return null
+        if (!session.plan.isFmp4 || !awaitSegment(id, session, segment)) return null
+        return session.findFile(segment)
+    }
+
+    /**
+     * An mp4 segment in the size that is there already, or in the one that the player uses. For audio, which all sizes
+     * have in common and which must not start another encoder.
+     */
+    suspend fun getSegmentOfAnySize(
+        id: PlaybackSessionId,
+        segment: Int,
+    ): Path? {
+        val stream = streams[id] ?: return null
+        val current = stream.current
+        val other = stream.others(current).find { it.state.value.isSegmentComplete(segment) }
+        val finished = other?.takeUnless { current.state.value.isSegmentComplete(segment) }
+        finished?.store?.request(segment)
+        return finished?.findFile(segment) ?: getSegment(id, stream.sizes.indexOf(current), segment)
+    }
+
+    private fun Session.findFile(segment: Int): Path? =
+        stream.outputDir.resolve("$name-$segment.${plan.segmentExtension}").takeIf(Path::exists)
 
     /** Returns false when the segment will not become available. */
     private suspend fun awaitSegment(
@@ -405,8 +453,9 @@ class TranscodeSessionManager(
                     throw e
                 } catch (e: Throwable) {
                     val encoder = run.process.videoEncoder
-                    // The header of the stream only fits one codec and encoder, so it can only be tried again.
-                    if (encoder?.isHardware != true || session.plan.usesEfficientCodec) throw e
+                    // The header of mp4 segments only fits one codec and encoder, so it can only be tried again.
+                    val hasHeader = session.stream.sizes.any { it.plan.isFmp4 && it.state.value.transcodedSegments.isNotEmpty() }
+                    if (encoder?.isHardware != true || session.plan.usesEfficientCodec || hasHeader) throw e
                     // Requests keep waiting for their segments, so players don't notice.
                     logger.warn("{} failed, converting {} in software: {}", encoder, session.name, e.message)
                     session.stream.allowHardware = false

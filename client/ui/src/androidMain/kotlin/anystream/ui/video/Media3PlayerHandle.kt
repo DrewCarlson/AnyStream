@@ -485,7 +485,7 @@ class Media3PlayerHandle(
 
     private fun createMediaItem(source: PlaybackSource): MediaItem {
         // Media3 only knows one of the names for HLS.
-        val mimeType = if (source.method == PlaybackMethod.DIRECT) source.mimeType else MimeTypes.APPLICATION_M3U8
+        val mimeType = if (source.method == PlaybackMethod.DIRECT || source.isDash) source.mimeType else MimeTypes.APPLICATION_M3U8
         return MediaItem
             .Builder()
             .setUri(source.url)

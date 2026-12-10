@@ -24,6 +24,7 @@ import anystream.json
 import anystream.models.AudioFormat
 import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
+import anystream.models.DASH_MIME_TYPE
 import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
@@ -39,6 +40,7 @@ import anystream.models.PlaybackRequest
 import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
+import anystream.models.StreamFormat
 import anystream.models.SubtitleCue
 import anystream.models.SubtitleCues
 import anystream.models.SubtitleTrack
@@ -46,6 +48,7 @@ import anystream.models.TrackChoice
 import anystream.models.TrackPreferences
 import anystream.models.UserId
 import anystream.models.UserStreamLimits
+import anystream.models.VideoFormat
 import anystream.models.VideoQuality
 import anystream.models.api.PlaybackSessions
 import anystream.service.stream.MediaFileProbe
@@ -72,6 +75,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
@@ -82,9 +86,11 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentLength
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter
 import io.ktor.serialization.kotlinx.json.json
@@ -124,7 +130,9 @@ import java.nio.file.FileSystem
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.encoding.Base64
 import kotlin.io.path.createDirectories
+import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -137,6 +145,19 @@ private val SUBTITLES = listOf(
     SubtitleTrack("embedded-1", "subrip", isForced = true),
     SubtitleTrack("embedded-2", "hdmv_pgs_subtitle", isImage = true),
 )
+
+/** Of a stream with H.264 and AAC, only with the boxes that are needed to separate them. */
+private const val MP4_HEADER =
+    "AAABnm1vb3YAAAAMbXZoZAAAAAAAAAC+dHJhawAAABh0a2hkAAAAAAAAAAAAAAAAAAAAAQAAAJ5tZGlhAAAAFGhkbHIAAAAAAAAAAHZpZGUAAACCbWluZgAA" +
+    "AHpzdGJsAAAAcnN0c2QAAAAAAAAAAQAAAGJhdmMxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAADGF2Y0MBZAAoAAAApHRyYWsAAAAYdGtoZAAAAAAAAAAAAAAAAAAAAAIAAACEbWRpYQAAABRoZGxyAAAAAAAAAABzb3Vu" +
+    "AAAAaG1pbmYAAABgc3RibAAAAFhzdHNkAAAAAAAAAAEAAABIbXA0YQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkZXNkcwAAAAADFgAAAAQRAAAA" +
+    "AAAAAAAAAAAAAAUCEhAAAAAobXZleAAAABB0cmV4AAAAAAAAAAEAAAAQdHJleAAAAAAAAAAC"
+
+/** The media is `VIDEOAUDIO`. */
+private const val MP4_SEGMENT =
+    "AAAAeG1vb2YAAAA4dHJhZgAAABx0ZmhkAAIAOAAAAAEAAAQAAAAAAQAAAAAAAAAUdHJ1bgAAAAEAAAAFAAAAgAAAADh0cmFmAAAAHHRmaGQAAgA4AAAAAgAA" +
+    "BAAAAAABAAAAAAAAABR0cnVuAAAAAQAAAAUAAACFAAAAEm1kYXRWSURFT0FVRElP"
 
 class StreamRoutesTest :
     FunSpec({
@@ -226,10 +247,16 @@ class StreamRoutesTest :
                     bitrate = 9_000_000,
                     chapters = listOf(MediaInfo.Chapter(8.seconds, 12.seconds, "Credits")),
                 )
+                coEvery { findKeyframes(any(), any(), any()) } returns listOf(0.seconds, 6.seconds)
                 coEvery { findImageSubtitle(any(), any(), SUBTITLES[1]) } returns ImageSubtitle(2, FrameSize(1920, 1080))
             }
             val encoder = SegmentEncoder { job ->
-                if (writeSegments) repeat(2) { job.outputDir.resolve("${job.name}-$it.ts").writeText("segment $it") }
+                if (writeSegments && job.plan.isFmp4) {
+                    job.outputDir.resolve("${job.name}-init.mp4").writeBytes(Base64.decode(MP4_HEADER))
+                    repeat(2) { job.outputDir.resolve("${job.name}-$it.mp4").writeBytes(Base64.decode(MP4_SEGMENT)) }
+                } else if (writeSegments) {
+                    repeat(2) { job.outputDir.resolve("${job.name}-$it.ts").writeText("segment $it") }
+                }
                 job.outputDir.parent
                     .resolve("notes.txt")
                     .writeText("SECRET")
@@ -549,6 +576,61 @@ class StreamRoutesTest :
                 client.get("/stream/link/hls/master.m3u8").status shouldBe HttpStatusCode.Unauthorized
                 client.get("/stream/other/hls/master.m3u8?token=$token").status shouldBe HttpStatusCode.NotFound
                 client.get("/stream/link/hls/playlist.m3u8?token=$token&size=9").status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("a player that asks for DASH gets separate tracks of the same segments") {
+            val video = MediaInfo.VideoTrack(1, "h264", width = 1920, height = 1080, hasBFrames = true, frameRate = 24.0)
+            val formats = listOf(PlayableFormat(setOf("fmp4"), listOf(VideoFormat("h264")), listOf(AudioFormat("aac"))))
+            listOf(false to "video-0", true to "video-2").forEach { (adaptsQuality, representation) ->
+                val dashRequest = PlaybackRequest(
+                    capabilities = ClientCapabilities(dash = formats),
+                    adaptsQuality = adaptsQuality,
+                    streamFormat = StreamFormat.DASH,
+                )
+                withSocket(startMessage = json.encodeToString(dashRequest), video = video) { client, socket ->
+                    val reply = json.parseToJsonElement((socket.incoming.receive() as Frame.Text).readText()).jsonObject
+                    val source = json.decodeFromJsonElement<PlaybackSource>(reply.getValue("source"))
+                    val token = reply.getValue("id").jsonPrimitive.content
+                    source.isDash shouldBe true
+                    source.url shouldBe "/api/stream/link/dash/manifest.mpd?token=$token"
+                    val manifest = client.get(source.url.removePrefix("/api"))
+                    manifest.contentType()?.withoutParameters().toString() shouldBe DASH_MIME_TYPE
+                    manifest.bodyAsText() shouldContain "<Representation id=\"$representation\""
+                    manifest.bodyAsText() shouldNotContain "text/vtt"
+                    client.get("/stream/link/dash/manifest.mpd?token=$token&subtitles=true").bodyAsText() shouldContain
+                        "subtitles/embedded-1/\$Number\$.vtt"
+
+                    val root = "/stream/link/dash"
+                    client.get("$root/$representation/0.mp4?token=$token").run {
+                        contentType() shouldBe ContentType.Video.MP4
+                        bodyAsText() shouldEndWith "mdatVIDEO"
+                        contentLength() shouldBe bodyAsBytes().size.toLong()
+                    }
+                    client.get("$root/audio/1.mp4?token=$token").run {
+                        contentType() shouldBe ContentType.Audio.MP4
+                        bodyAsText() shouldEndWith "mdatAUDIO"
+                    }
+                    client.get("$root/audio/init.mp4?token=$token").bodyAsText() shouldNotContain "avc1"
+                    client.get("$root/subtitles/embedded-1/0.vtt?token=$token").bodyAsText() shouldContain "Hi"
+
+                    listOf("manifest.mpd", "$representation/init.mp4", "$representation/0.mp4", "audio/0.mp4").forEach { path ->
+                        client.get("$root/$path").status shouldBe HttpStatusCode.Unauthorized
+                        client.get("$root/$path?token=unknown").status shouldBe HttpStatusCode.NotFound
+                        client.get("/stream/other/dash/$path?token=$token").status shouldBe HttpStatusCode.NotFound
+                    }
+                    listOf("video-9/0.mp4", "video-9/init.mp4", "other/0.mp4", "audio/99.mp4", "audio/..%2Fnotes.mp4").forEach { path ->
+                        client.get("$root/$path?token=$token").status shouldBe HttpStatusCode.NotFound
+                    }
+                }
+            }
+        }
+
+        test("MPEG-TS streams have no DASH manifest") {
+            withPlayer {
+                get("/stream/link/dash/manifest.mpd?token=$token").first shouldBe HttpStatusCode.NotFound
+                get("/stream/link/dash/audio/init.mp4?token=$token").first shouldBe HttpStatusCode.NotFound
+                get("/stream/link/dash/audio/0.mp4?token=$token").first shouldBe HttpStatusCode.NotFound
             }
         }
 

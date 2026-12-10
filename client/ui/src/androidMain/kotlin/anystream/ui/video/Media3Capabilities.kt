@@ -159,6 +159,8 @@ private val AUDIO_TYPES = listOf(
 
 private val FMP4_CODECS = setOf("hevc", "av1")
 private val HLS_AUDIO_CODECS = setOf("aac", "ac3", "eac3", "eac3_joc")
+private val DASH_CODECS = FMP4_CODECS + setOf("h264", "vp9")
+private val DASH_AUDIO_CODECS = HLS_AUDIO_CODECS + "opus"
 
 /** What ExoPlayer can play right now, it depends on the connected display and audio device. */
 @OptIn(UnstableApi::class)
@@ -205,6 +207,13 @@ internal fun createMedia3Capabilities(
             ),
         ),
         selectsAudioTrack = true,
+        dash = listOf(
+            PlayableFormat(
+                containers = setOf("fmp4"),
+                video = video.filter { it.codec in DASH_CODECS && it.dynamicRanges != DOLBY_VISION },
+                audio = audio.filter { it.codec in DASH_AUDIO_CODECS },
+            ),
+        ),
     )
 }
 

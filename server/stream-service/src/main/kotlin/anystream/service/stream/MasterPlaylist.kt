@@ -71,8 +71,8 @@ private fun StreamPlan.describe(): String {
 internal val StreamPlan.frameSize: FrameSize?
     get() = info.video?.let { video -> subtitle?.let { video.overlaySize(it, encodeLimit) } ?: video.encodedSize(encodeLimit) }
 
-/** Null when it isn't known exactly, players find out by themselves then. */
-private val StreamPlan.codecs: String?
+/** The name of encoded H.264 as in RFC 6381, null when its level isn't known. */
+internal val StreamPlan.h264Codec: String?
     get() {
         val size = frameSize ?: return null
         val blocks = (size.width + 15) / 16 * ((size.height + 15) / 16)
@@ -80,7 +80,13 @@ private val StreamPlan.codecs: String?
         val sourceRate = info.video?.run { frameRate?.times(if (isInterlaced) 2 else 1) } ?: return null
         val frameRate = minOf(sourceRate, encodeLimit?.frameRate?.toDouble() ?: sourceRate)
         val (level) = LEVELS.find { (_, most, rate) -> blocks <= most && blocks * frameRate <= rate } ?: return null
-        val video = "avc1.4d40${level.toString(16)}"
+        return "avc1.4d40${level.toString(16)}"
+    }
+
+/** Null when it isn't known exactly, players find out by themselves then. */
+private val StreamPlan.codecs: String?
+    get() {
+        val video = h264Codec ?: return null
         val audio = info.audio ?: return video
         val audioCodec = when {
             !copyAudio || (audio.codec == "aac" && audio.profile == "LC") -> "mp4a.40.2"

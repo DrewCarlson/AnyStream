@@ -19,6 +19,7 @@ package anystream.service.stream
 
 import anystream.models.MediaLinkId
 import anystream.models.PlaybackSessionId
+import anystream.models.StreamFormat
 import anystream.models.TranscodeSession.State
 import anystream.service.stream.encoding.EfficientEncoder
 import anystream.service.stream.encoding.VideoEncoder
@@ -46,6 +47,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readText
+import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
@@ -61,6 +63,9 @@ internal class FakeEncoder(
     var failHardwareOnStart = false
     var failEfficientOnStart = false
     override var efficientEncoders = emptyList<EfficientEncoder>()
+
+    /** Whether mp4 segments are real ones. */
+    var writesMp4 = false
 
     inner class Run(
         val job: SegmentJob,
@@ -89,7 +94,13 @@ internal class FakeEncoder(
         /** Write segments up to and including [last], leaving the one after it unfinished. */
         fun writeUntil(last: Int) {
             while (next <= minOf(last + 1, job.plan.lastSegment)) {
-                job.outputDir.resolve("${job.name}-$next.${job.plan.segmentExtension}").writeText("${job.startSegment}:$next")
+                val file = job.outputDir.resolve("${job.name}-$next.${job.plan.segmentExtension}")
+                if (writesMp4 && job.plan.isFmp4) {
+                    job.outputDir.resolve("${job.name}-init.mp4").writeBytes(createMp4Header())
+                    file.writeBytes(createMp4Segment("video $next", "audio $next"))
+                } else {
+                    file.writeText("${job.startSegment}:$next")
+                }
                 next++
             }
         }
@@ -818,6 +829,49 @@ class TranscodeSessionManagerTest :
                     encoder.runs[2].job.allowHardware shouldBe false
                     encoder.runs[2].writeUntil(1)
                 }
+            }()
+        }
+
+        test("hardware that fails isn't replaced when players have the header of its segments") {
+            withManager { encoder ->
+                encoder.hardware = VideoEncoder.NVENC
+                encoder.writesMp4 = true
+                val plan = videoPlan.copy(format = StreamFormat.DASH)
+                coroutineScope {
+                    launch { startSession(sessionId, MediaLinkId("link"), output.resolve("movie.mkv"), output, plan, ZERO) }
+                    eventually(5.seconds) { encoder.runs.single().writeUntil(0) }
+                }
+                encoder.runs[0].fail()
+                eventually(5.seconds) { state().state shouldBe State.IDLE }
+                encoder.runs.size shouldBe 1
+            }()
+        }
+
+        test("audio of any size is used without another encoder") {
+            withManager { encoder ->
+                encoder.writesMp4 = true
+                val dashSizes = sizes.map { it.copy(format = StreamFormat.DASH) }
+                coroutineScope {
+                    launch {
+                        startSession(sessionId, MediaLinkId("link"), output.resolve("movie.mkv"), output, dashSizes[1], ZERO, 1, dashSizes)
+                    }
+                    eventually(5.seconds) { encoder.runs.single().writeUntil(3) }
+                }
+                eventually(5.seconds) { state().lastTranscodedSegment shouldBe 3 }
+                coroutineScope {
+                    // The header comes with the segments, from where the player is.
+                    val header = async { getHeader(sessionId, size = 0) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[1].job.plan shouldBe dashSizes[0]
+                    encoder.runs[1].writeUntil(0)
+                    header.await().shouldNotBeNull()
+                }
+                getSegmentOfAnySize(sessionId, 0)?.fileName.toString() shouldBe "link-s0-0.mp4"
+                getSegmentOfAnySize(sessionId, 3)?.fileName.toString() shouldBe "link-s1-3.mp4"
+                getSegmentOfAnySize(sessionId, 1000).shouldBeNull()
+                encoder.runs.size shouldBe 2
+                getPlan(sessionId) shouldBe dashSizes[0]
+                getHeader(sessionId, size = 3).shouldBeNull()
             }()
         }
 

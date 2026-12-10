@@ -19,6 +19,7 @@ package anystream.service.stream
 
 import anystream.models.DynamicRange
 import anystream.models.PlayableFormat
+import anystream.models.StreamFormat
 import anystream.models.VideoFormat
 import anystream.models.VideoLimit
 import anystream.models.VideoQuality
@@ -48,6 +49,7 @@ internal fun chooseEncoding(
     limit: VideoQuality?,
     encoders: List<EfficientEncoder>,
     burnsSubtitle: Boolean,
+    format: StreamFormat = StreamFormat.HLS,
 ): EncodingChoice {
     fun VideoLimit.reduceFor(target: VideoTarget): VideoLimit {
         // Colors are converted by the processor, which is too slow for larger video on most servers.
@@ -55,7 +57,7 @@ internal fun chooseEncoding(
         return within(most).within(limit)
     }
 
-    val h264 = EncodingChoice(VideoTarget.H264, chooseEncodeLimit(video, formats).reduceFor(VideoTarget.H264))
+    val h264 = EncodingChoice(VideoTarget.H264, chooseEncodeLimit(video, formats, format).reduceFor(VideoTarget.H264))
     // It isn't known whether hardware is fast enough for a size that isn't known.
     if (video.width == null || video.height == null) return h264
     return efficientTargets(video, burnsSubtitle).firstNotNullOfOrNull { target ->
@@ -86,7 +88,7 @@ private fun findLimit(
     reduce: (VideoLimit) -> VideoLimit,
 ): VideoLimit? =
     formats
-        .filter { target.container in it.containers }
+        .filter { "fmp4" in it.containers }
         .flatMap(PlayableFormat::video)
         .filter { it.plays(target) }
         .mapNotNull { format ->

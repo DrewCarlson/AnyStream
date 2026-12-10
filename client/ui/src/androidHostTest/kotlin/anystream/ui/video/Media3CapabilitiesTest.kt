@@ -101,6 +101,16 @@ class Media3CapabilitiesTest {
     }
 
     @Test
+    fun `DASH streams can contain more codecs than those of HLS`() {
+        val dash = detect { true }.dash.single()
+
+        assertEquals(setOf("fmp4"), dash.containers)
+        assertEquals(setOf("h264", "hevc", "av1", "vp9"), dash.video.map { it.codec }.toSet())
+        assertEquals(setOf("aac", "ac3", "eac3", "eac3_joc", "opus"), dash.audio.map { it.codec }.toSet())
+        assertTrue(dash.video.none { DynamicRange.DOLBY_VISION in it.dynamicRanges })
+    }
+
+    @Test
     fun `Main 10 includes HDR even if the decoder doesn't list it`() {
         val video = detect { it.codecs.orEmpty().startsWith("hvc1.2") && !it.isPq && uhd60.covers(it.limit) }.video
 

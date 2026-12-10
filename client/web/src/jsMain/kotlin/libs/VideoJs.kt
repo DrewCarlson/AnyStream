@@ -111,7 +111,7 @@ fun PlaybackSource.toVjsSource(): VjsSource =
     unsafeJso {
         src = url
         type = when {
-            method != PlaybackMethod.DIRECT -> "application/x-mpegURL"
+            method != PlaybackMethod.DIRECT && !isDash -> "application/x-mpegURL"
             mimeType == "video/quicktime" -> "video/mp4"
             else -> mimeType
         }

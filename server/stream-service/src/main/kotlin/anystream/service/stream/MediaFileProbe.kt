@@ -65,6 +65,9 @@ private val AUDIO_CONTAINERS = listOf("mp3", "flac", "ogg", "wav", "aac", "aiff"
 /** Containers with an index that ffprobe can use to jump between keyframes. */
 private val INDEXED_CONTAINERS = setOf("matroska", "webm", "mov", "mp4")
 
+/** Video that streams contain unchanged in mp4 segments. H.264 rarely is. */
+private val FMP4_CODECS = setOf("hevc", "vp9", "av1")
+
 private val INTERLACED_FIELD_ORDERS = setOf("tt", "bb", "tb", "bt")
 
 /** The suffix of pixel formats like yuv420p10le and p010le, those with 8 bits have none. */
@@ -145,7 +148,7 @@ data class MediaInfo(
         val position: Int = 0,
         val channels: Int? = null,
         val profile: String? = null,
-        /** When the first and last packets are played, only known for AC-3 next to HEVC. */
+        /** When the first and last packets are played, only known for AC-3 next to video that can be copied into mp4 segments. */
         val start: Duration? = null,
         val end: Duration? = null,
         val bitrate: Long? = null,
@@ -298,7 +301,7 @@ class MediaFileProbe(
             ?: playableAudio.map { it.value }.preferDefault()
         if (video == null && audio == null) return null
         val audioRange = audio
-            ?.takeIf { video?.codecName == "hevc" && it.codecName in setOf("ac3", "eac3") }
+            ?.takeIf { video?.codecName in FMP4_CODECS && it.codecName in setOf("ac3", "eac3") }
             ?.let { findRange(path, it.index, fileStart + runtime) }
         val bitrate = if (disc == null) format.bitRate?.takeIf { it > 0 } else disc.bitrate
         val mediaStreams = listOfNotNull(video) + audioStreams

@@ -502,6 +502,7 @@ private fun Player(
             capabilities = ::videoJsCapabilities,
             replaces = replaces,
             failedMethod = attempts.failedMethod,
+            streamFormat = attempts.streamFormat,
             tracks = tracks.choice,
             quality = client.playbackPreferences.maxQuality,
             audioMode = AudioMode.NIGHT.takeIf { client.playbackPreferences.isNightModeOn },

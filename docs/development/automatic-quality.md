@@ -18,6 +18,8 @@ the `bandwidth` of the request, which players remember from earlier streams.
 
 The playlist of a size is `playlist.m3u8?token=...&size=1`, its segments are named `<media link>-s1-<index>.ts`.
 
+A player that asks for [DASH](dash.md) gets the same sizes in one manifest, with mp4 segments.
+
 ## Encoders
 
 `TranscodeSessionManager` keeps one `Stream` for each player and a `Session` for each of its sizes. A stream never has

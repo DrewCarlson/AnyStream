@@ -529,6 +529,7 @@ abstract class BasePlayerHandle(
             capabilities = ::capabilities,
             replaces = replaces,
             failedMethod = attempts.failedMethod,
+            streamFormat = attempts.streamFormat,
             tracks = choice,
             quality = client.playbackPreferences.maxQuality,
             audioMode = AudioMode.NIGHT.takeIf { client.playbackPreferences.isNightModeOn },

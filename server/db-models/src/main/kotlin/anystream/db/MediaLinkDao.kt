@@ -1075,12 +1075,6 @@ class MediaLinkDao(
             }
             tx.movePositions(old, new, title.metadataId)
             tx
-                .update(AUDIOBOOK_STATE)
-                .set(AUDIOBOOK_STATE.MEDIA_LINK_ID, new)
-                .where(AUDIOBOOK_STATE.MEDIA_LINK_ID.eq(old))
-                .awaitFirstOrNull()
-            title.metadataId?.let { tx.moveAudiobookStates(new, it) }
-            tx
                 .update(DOWNLOADED_SUBTITLE)
                 .set(DOWNLOADED_SUBTITLE.MEDIA_LINK_ID, new)
                 .where(DOWNLOADED_SUBTITLE.MEDIA_LINK_ID.eq(old))
@@ -1090,30 +1084,9 @@ class MediaLinkDao(
                 .set(READING_STATE.MEDIA_LINK_ID, new)
                 .where(READING_STATE.MEDIA_LINK_ID.eq(old))
                 .awaitFirstOrNull()
-            title.metadataId?.let { tx.moveReadingStates(new, it) }
             tx.movePreparedVersions(old, new)
             tx.deleteFrom(MEDIA_LINK).where(MEDIA_LINK.ID.eq(old)).awaitFirstOrNull() == 1
         }
-
-    /** The file [id] is one of [bookId] now. Users who have read that already keep their progress in it. */
-    private suspend fun DSLContext.moveReadingStates(
-        id: MediaLinkId,
-        bookId: MetadataId,
-    ) {
-        val other = READING_STATE.`as`("other_state")
-        update(READING_STATE)
-            .set(READING_STATE.METADATA_ID, bookId)
-            .where(
-                READING_STATE.MEDIA_LINK_ID.eq(id),
-                READING_STATE.METADATA_ID.ne(bookId),
-                DSL.notExists(
-                    DSL
-                        .selectOne()
-                        .from(other)
-                        .where(other.USER_ID.eq(READING_STATE.USER_ID), other.METADATA_ID.eq(bookId)),
-                ),
-            ).awaitFirstOrNull()
-    }
 
     /** Except those that [new] has in the same quality. */
     private suspend fun DSLContext.movePreparedVersions(
@@ -1137,7 +1110,6 @@ class MediaLinkDao(
 
     /**
      * Give the positions and the history of [old] to [new], users with positions in both keep the later one.
-     * Those in audiobooks stay, the files of a book are its parts and not versions of it.
      *
      * @return false when the files don't have the same movie or episodes.
      */
@@ -1171,7 +1143,14 @@ class MediaLinkDao(
             .set(PLAYBACK_HISTORY.MEDIA_LINK_ID, new)
             .where(PLAYBACK_HISTORY.MEDIA_LINK_ID.eq(old))
             .awaitFirstOrNull()
-        if (metadataId != null) updateHistoryTitle(new)
+        update(AUDIOBOOK_STATE)
+            .set(AUDIOBOOK_STATE.MEDIA_LINK_ID, new)
+            .where(AUDIOBOOK_STATE.MEDIA_LINK_ID.eq(old))
+            .awaitFirstOrNull()
+        if (metadataId != null) {
+            moveAudiobookStates(new, metadataId)
+            updateHistoryTitle(new)
+        }
     }
 
     /** Returns the ids of the removed files, those that exist again are kept. */
