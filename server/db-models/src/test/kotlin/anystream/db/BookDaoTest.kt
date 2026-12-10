@@ -86,7 +86,11 @@ class BookDaoTest :
             val id = library.libraryId(MediaKind.BOOK)
             val access = ContentAccess(setOf(id), maxAge = 12)
             books.findBooks(id, access, USER).books.ids() shouldBe listOf("shown")
-            books.findSeries(id, access).series.single().bookCount shouldBe 1
+            books
+                .findSeries(id, access)
+                .series
+                .single()
+                .bookCount shouldBe 1
             books.findBook(MetadataId("shown"), access, USER)?.series?.ids() shouldBe listOf("shown")
             books.findBook(MetadataId("adult"), access, USER).shouldBeNull()
             books.findRecentBooks(10, access, USER).ids() shouldBe listOf("shown")
@@ -111,7 +115,10 @@ class BookDaoTest :
             suspend fun progress(
                 book: MetadataId,
                 user: UserId = USER,
-            ) = books.findBook(book, ContentAccess.All, user).shouldNotBeNull().book.progress
+            ) = books
+                .findBook(book, ContentAccess.All, user)
+                .shouldNotBeNull()
+                .book.progress
             progress(id).shouldBeNull()
             save(id, position = 1, part = 0.5f).progress shouldBe 0.375f
             progress(id).shouldNotBeNull().run { listOf(position, part, isFinished) shouldBe listOf(1, 0.5f, false) }
@@ -130,6 +137,28 @@ class BookDaoTest :
             progress(id).shouldBeNull()
             books.setFinished(USER, id, isFinished = true)
             progress(id)?.isFinished shouldBe true
+        }
+
+        test("the progress follows a file that is replaced by its copy in another book") {
+            val old = library.addBook("old", format = BookFormat.PDF)
+            val copy = library.addBook("copy", format = BookFormat.PDF)
+            val oldFile = books.findFiles(old, ContentAccess.All).single()
+            val newFile = books.findFiles(copy, ContentAccess.All).single()
+            val other = UserId("other")
+            listOf(USER, other).forEach { books.saveProgress(it, old, oldFile, position = 5, part = 0f) }
+            books.saveProgress(other, copy, newFile, position = 7, part = 0f)
+
+            MediaLinkDao(db).mergeInto(oldFile.mediaLinkId, newFile.mediaLinkId, RenamedTitle.CHECK) shouldBe true
+
+            suspend fun position(user: UserId) =
+                books
+                    .findBook(copy, ContentAccess.All, user)
+                    ?.book
+                    ?.progress
+                    ?.position
+            position(USER) shouldBe 5
+            position(other) shouldBe 7
+            books.findCurrentlyReading(10, ContentAccess.All, USER).ids() shouldBe listOf("copy")
         }
 
         test("the best file comes first and the progress outlives its file") {

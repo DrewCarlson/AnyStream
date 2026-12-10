@@ -162,6 +162,14 @@ class AudiobookDaoTest :
             db.fetchCount(AUDIOBOOK_STATE) shouldBe 2
         }
 
+        test("a position doesn't move into another file of the book") {
+            val (first, second) = read(library.addAudiobook("book", files = 2)).parts.map { it.mediaLinkId }
+            dao.savePosition(user, first, 10.minutes, startsBook = true)
+            MediaLinkDao(db).movePositions(first, second)
+            dao.findPosition(user, second).shouldBeNull()
+            dao.findPosition(user, first) shouldBe 10.minutes
+        }
+
         test("a book whose file is gone starts again, but keeps its speed") {
             val book = library.addAudiobook("book", files = 2)
             val last = read(book).parts.last().mediaLinkId

@@ -148,6 +148,9 @@ class OperationsIntegrationTest :
                     HttpMethod.Delete to "$BACKUPS/$backup",
                     HttpMethod.Post to "$BACKUPS/$backup/restore",
                     HttpMethod.Delete to "$BACKUPS/restore",
+                    HttpMethod.Get to "/api/admin/plugins",
+                    HttpMethod.Post to "/api/admin/plugins/reload",
+                    HttpMethod.Put to "/api/admin/plugins/org.example.test",
                 ).forEach { (method, path) ->
                     status(method, path, null) shouldBe HttpStatusCode.Unauthorized
                     status(method, path, viewer) shouldBe HttpStatusCode.Forbidden

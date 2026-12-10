@@ -24,6 +24,9 @@ import anystream.models.api.HealthCheck
 import anystream.models.api.Notification
 import anystream.models.api.PlaybackSessions
 import anystream.models.api.PlaybackStats
+import anystream.models.api.PluginBody
+import anystream.models.api.PluginInfo
+import anystream.models.api.PluginsResponse
 import anystream.models.api.ServerLogEntry
 import anystream.models.api.ServerStats
 import anystream.models.api.ServerTask
@@ -48,6 +51,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 private const val BACKUPS = "/api/admin/backups"
+private const val PLUGINS = "/api/admin/plugins"
 private const val WEBHOOKS = "/api/admin/webhooks"
 
 class AdminApiClient(
@@ -131,6 +135,22 @@ class AdminApiClient(
 
     /** Sends a message at once, which can take some seconds. */
     suspend fun testWebhook(id: String): WebhookResult = core.http.post("$WEBHOOKS/$id/test").bodyOrThrow()
+
+    /** The plugins in the folder of the server, only for administrators. */
+    suspend fun getPlugins(): PluginsResponse = core.http.get(PLUGINS).bodyOrThrow()
+
+    /** Looks for new, changed and removed files in the folder, which can take a while like [updatePlugin]. */
+    suspend fun reloadPlugins(): PluginsResponse = core.http.post("$PLUGINS/reload").bodyOrThrow()
+
+    suspend fun updatePlugin(
+        id: String,
+        plugin: PluginBody,
+    ): PluginInfo =
+        core.http
+            .put("$PLUGINS/${id.encodeURLPathPart()}") {
+                contentType(ContentType.Application.Json)
+                setBody(plugin)
+            }.bodyOrThrow()
 
     /** Server log lines as a stream of [Notification.ServerLog] payloads. */
     val logs: Flow<Notification.ServerLog>

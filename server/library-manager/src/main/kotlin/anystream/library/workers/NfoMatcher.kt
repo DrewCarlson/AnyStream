@@ -222,13 +222,17 @@ internal class NfoMatcher(
         val type = if (kind == NfoKind.MOVIE) MediaType.MOVIE else MediaType.TV_SHOW
         val mediaKind = if (kind == NfoKind.MOVIE) MediaKind.MOVIE else MediaKind.TV
         val ids = nfo.idsOf(kind)
-        val known = ids.tmdb?.let { metadataDao.findByTmdbIdAndType(it, type) }?.remoteId?.let { RemoteId.parse(it) }
+        val known = ids.tmdb
+            ?.let { metadataDao.findByTmdbIdAndType(it, type) }
+            ?.remoteId
+            ?.let { RemoteId.parse(it) }
         if (known != null) return WorkerOutcome.Success(toMatch(known))
 
         val title = nfo.find(kind)?.title?.title
         val year = nfo.find(kind)?.year ?: name?.year
         if (!ids.isEmpty) {
-            when (val search = core.search(ProviderQuery(mediaKind, text = title ?: name?.title, externalIds = ids, year = year))) {
+            val query = ProviderQuery(mediaKind, text = title ?: name?.title, externalIds = ids, year = year, firstResultOnly = true)
+            when (val search = core.search(query)) {
                 is WorkerOutcome.Failure -> return search
                 is WorkerOutcome.Success -> search.value.firstOrNull()?.let { return WorkerOutcome.Success(toMatch(it.remoteId)) }
             }

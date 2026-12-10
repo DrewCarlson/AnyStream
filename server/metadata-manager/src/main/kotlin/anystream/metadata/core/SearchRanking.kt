@@ -26,7 +26,7 @@ private const val UNRELATED = 10
 private val COMBINING_MARKS = Regex("\\p{M}+")
 
 /** The result that fits [title] and [year] best, preferring the order of the provider. */
-internal fun <T> List<T>.bestMatch(
+fun <T> List<T>.bestMatch(
     title: String,
     year: Int?,
     titleOf: (T) -> String?,

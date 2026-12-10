@@ -61,6 +61,8 @@ interface PlayerHandle {
         val artworkUrl: String? = null,
         val onPrevious: (() -> Unit)? = null,
         val onNext: (() -> Unit)? = null,
+        /** What the play buttons of the system do once the media has ended, null to play it again. */
+        val onPlayAtEnd: (() -> Unit)? = null,
     )
 
     /** What plays after the current media, without the user noticing that it is another file. */

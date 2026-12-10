@@ -145,7 +145,13 @@ class MusicPlayer(
         bookId: MetadataId,
         onFailure: () -> Unit,
     ) {
-        if (_state.value?.book?.book?.id == bookId) return resume()
+        if (_state.value
+                ?.book
+                ?.book
+                ?.id == bookId
+        ) {
+            return resume()
+        }
         openJob?.cancel()
         openJob = scope.launch {
             val book = try {
@@ -267,6 +273,8 @@ class MusicPlayer(
                     queue.next == null -> null
                     else -> ::next
                 },
+                // The next file follows when the sleep timer has stopped at the end of one.
+                onPlayAtEnd = if (isBook) ::togglePlaying else null,
             ),
         )
     }
@@ -345,14 +353,18 @@ class MusicPlayer(
     private fun toggleBook(book: AudiobookResponse) {
         val player = player ?: return playBook(book, _progress.value.position)
         when (player.stateFlow.value) {
-            PlayerHandle.State.ERROR -> player.retry()
+            PlayerHandle.State.ERROR -> {
+                player.retry()
+            }
 
             PlayerHandle.State.ENDED -> {
                 val following = _state.value?.queue?.following
                 if (following == null) playBook(book, ZERO) else start(following, book = book)
             }
 
-            else -> player.togglePlaying()
+            else -> {
+                player.togglePlaying()
+            }
         }
     }
 
@@ -388,11 +400,17 @@ class MusicPlayer(
         val player = player
         when {
             // Continues there later.
-            player == null -> Unit
+            player == null -> {
+                Unit
+            }
 
-            part.mediaLinkId == state.queue.current.mediaLinkId -> player.seekByUser(target - part.start)
+            part.mediaLinkId == state.queue.current.mediaLinkId -> {
+                player.seekByUser(target - part.start)
+            }
 
-            state.isPlaying -> playBook(book, target)
+            state.isPlaying -> {
+                playBook(book, target)
+            }
 
             // Players start what they load, so it is loaded once the user continues.
             else -> {

@@ -37,19 +37,24 @@ enum class MergePolicy {
     LocalOverridesRemote,
 }
 
+/** Providers that come and go while the server runs, like those of plugins. */
+fun interface ChangingProviders {
+    fun findProviders(): List<MetadataProvider>
+}
+
 /**
- * Configured ordered list of providers. Today every chain has a single
- * entry: `wire`. The shape exists so a future `.nfo` provider, TMDB-direct
- * provider, MusicBrainz provider, etc. can be registered without touching
- * the metadata-manager core.
+ * Configured ordered list of providers. The built-in one is `wire`, and
+ * [ChangingProviders] always come after it.
  */
 @SingleIn(ServerScope::class)
 @Inject
 class ProviderChain(
     providerSet: Set<MetadataProvider>,
+    private val changing: ChangingProviders = ChangingProviders { emptyList() },
 ) {
     val mergePolicy: MergePolicy = MergePolicy.LocalOverridesRemote
-    private val providers: List<MetadataProvider> = providerSet.toList()
+    private val builtIn: List<MetadataProvider> = providerSet.toList()
+    private val providers: List<MetadataProvider> get() = builtIn + changing.findProviders()
 
     val ids: List<ProviderId> get() = providers.map { it.id }
 

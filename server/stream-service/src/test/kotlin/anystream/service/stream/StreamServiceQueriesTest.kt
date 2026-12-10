@@ -58,6 +58,7 @@ class StreamServiceQueriesTest :
                 mockk(),
                 mockk(),
                 mockk(),
+                mockk(),
             )
         })
 

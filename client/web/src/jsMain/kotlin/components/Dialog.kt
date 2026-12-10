@@ -70,7 +70,6 @@ fun DialogFrame(
         elementBuilder = dialogBuilder,
         applyAttrs = {
             classes("as-modal", "as-dialog")
-            attr("aria-label", title)
             // Selecting text with the mouse can end outside, which is also a click there.
             onMouseDown { isPressedOutside = it.target == it.currentTarget }
             onClick { if (isPressedOutside && it.target == it.currentTarget) currentOnClose() }
@@ -86,6 +85,11 @@ fun DialogFrame(
             attrs()
         },
     ) {
+        // Not in the attributes above: a change of them removes all others first, also the one that keeps the dialog open.
+        DisposableEffect(title) {
+            scopeElement.setAttribute("aria-label", title)
+            onDispose { }
+        }
         content()
         if (toaster.dialogs.lastOrNull() === id) ToastStack(toaster)
     }

@@ -377,6 +377,7 @@ jobs:
           ./gradlew
           server:application:test
           server:db-models:test
+          server:example-plugin:test
           server:library-manager:test
           server:metadata-manager:test
           server:shared:test

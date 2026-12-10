@@ -24,8 +24,8 @@ curl -H "Authorization: Bearer ask_0123…" https://media.example.com/api/home
   that moment. If you lose some of them, are disabled or deleted, that applies to the key at once. It never gets more.
 - A key that can only read is refused with the status 403 when it would change something, including starting a scan.
 - No key can create or revoke keys, manage users, invites, profiles or devices, switch profiles, download for offline
-  use, change passwords or two-step login, approve a new device, import from another server, or manage backups and
-  webhooks. That needs a signed in device.
+  use, change passwords or two-step login, approve a new device, import from another server, or manage backups, webhooks
+  and plugins. That needs a signed in device.
 - Keys can't be used for the WebSockets, so not to play something or to get notifications. Use webhooks for those.
 - A key in the address of a request is ignored, as addresses end up in logs.
 - A key never needs a code of [two-step login](3-clients-and-mobile.md#two-step-login).
@@ -53,6 +53,8 @@ the server" add them in **Settings > Advanced**.
 | `job.failed`                     | A scan, the backup or other work of the server failed. The same task is sent again once it worked in between. |
 
 Music and extras such as trailers are not told.
+
+[Plugins](9-plugins.md) can get the same events without a web address.
 
 Playing and scanning never wait for webhooks. That's why messages arrive some seconds later, and new titles up to a
 minute after the scan. A scan that takes longer than 15 minutes sends several messages.

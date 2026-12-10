@@ -47,6 +47,10 @@ internal class SessionPlayer(
             invalidateState()
         }
 
+    /** Null while [handle] can play by itself. */
+    private val onPlayAtEnd: (() -> Unit)?
+        get() = nowPlaying?.onPlayAtEnd.takeIf { handle.stateFlow.value == PlayerHandle.State.ENDED }
+
     /** Has to be called when the state of [handle] changes, only changes of its player are noticed. */
     fun update() = invalidateState()
 
@@ -82,7 +86,12 @@ internal class SessionPlayer(
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
-        if (playWhenReady) handle.play() else handle.pause()
+        val onPlayAtEnd = onPlayAtEnd
+        when {
+            !playWhenReady -> handle.pause()
+            onPlayAtEnd != null -> onPlayAtEnd()
+            else -> handle.play()
+        }
         return Futures.immediateVoidFuture()
     }
 
@@ -100,6 +109,9 @@ internal class SessionPlayer(
             handle.isBook && seekCommand == Player.COMMAND_SEEK_BACK -> nowPlaying?.onPrevious?.invoke()
 
             handle.isBook && seekCommand == Player.COMMAND_SEEK_FORWARD -> nowPlaying?.onNext?.invoke()
+
+            // The session does this before it plays media that has ended, which would start the same file again.
+            seekCommand == Player.COMMAND_SEEK_TO_DEFAULT_POSITION && onPlayAtEnd != null -> Unit
 
             else -> handle.seekByUser(findSeekPosition(positionMs))
         }

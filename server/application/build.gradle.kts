@@ -66,6 +66,7 @@ dependencies {
     implementation(projects.server.dbModels)
     implementation(projects.server.libraryManager)
     implementation(projects.server.metadataManager)
+    implementation(projects.server.pluginApi)
     implementation(projects.server.shared)
     implementation(projects.server.streamService)
 

@@ -47,33 +47,42 @@ class CoreMetadataService(
 
     /**
      * Run the provider chain and return merged matches per [ProviderChain.mergePolicy].
-     * Today both policies behave identically since the chain has a single entry.
+     * Users who choose a title see the matches of all providers. The server itself only asks the
+     * next one when the one before answered and knows nothing, so a match never depends on the network.
      */
     suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> {
         val providers = chain.walk(query.mediaKind, providerId = null)
         if (providers.isEmpty()) {
             return WorkerOutcome.Failure.UnsupportedMediaKind
         }
-        val collected = ArrayList<ProviderMatch>()
+        val collected = ArrayList<List<ProviderMatch>>()
         var failure: WorkerOutcome.Failure? = null
         for (provider in providers) {
             val outcome = provider.search(query)
             if (outcome is WorkerOutcome.Success) {
                 if (outcome.value.isNotEmpty()) {
-                    collected += outcome.value
-                    when (chain.mergePolicy) {
-                        MergePolicy.FirstResponderWins,
-                        MergePolicy.LocalOverridesRemote,
-                        -> return WorkerOutcome.Success(collected)
+                    collected.add(outcome.value)
+                    if (query.firstResultOnly) {
+                        when (chain.mergePolicy) {
+                            MergePolicy.FirstResponderWins,
+                            MergePolicy.LocalOverridesRemote,
+                            -> return outcome
+                        }
                     }
                 }
             } else {
                 failure = outcome as WorkerOutcome.Failure
                 logger.debug("Provider {} search failed: {}", provider.id, outcome)
+                if (query.firstResultOnly) return failure
             }
         }
-        return failure ?: WorkerOutcome.Success(collected)
+        if (collected.isEmpty() && failure != null) return failure
+        return WorkerOutcome.Success(collected.alternate())
     }
+
+    /** The best of each list first, because only the start of the result is shown. */
+    private fun <T> List<List<T>>.alternate(): List<T> =
+        (0 until (maxOfOrNull { it.size } ?: 0)).flatMap { index -> mapNotNull { it.getOrNull(index) } }
 
     /**
      * Resolve the provider for [remoteId], fetch the full record, and persist

@@ -66,6 +66,28 @@ class CoreMetadataServiceTest :
                 .search(query) shouldBe failure
         }
 
+        test("users see the matches of all providers, the server only asks others when nothing is known") {
+            fun match(id: String) = ProviderMatch(ProviderId("stub"), RemoteId.parseOrThrow("stub:movie:$id"), MediaKind.MOVIE, id)
+
+            suspend fun search(
+                builtIn: StubProvider,
+                firstResultOnly: Boolean,
+            ) = CoreMetadataService(
+                ProviderChain(setOf(builtIn), { listOf(StubProvider(matches = listOf(match("c")))) }),
+                writer,
+            ).search(ProviderQuery(MediaKind.MOVIE, text = "Title", firstResultOnly = firstResultOnly))
+
+            val knowing = StubProvider(matches = listOf(match("a"), match("b")))
+            search(knowing, false) shouldBe WorkerOutcome.Success(listOf(match("a"), match("c"), match("b")))
+            search(knowing, true) shouldBe WorkerOutcome.Success(listOf(match("a"), match("b")))
+            search(StubProvider(), true) shouldBe WorkerOutcome.Success(listOf(match("c")))
+
+            val failure = WorkerOutcome.Failure.ProviderFailure("stub")
+            search(StubProvider(searchFailure = failure), false) shouldBe WorkerOutcome.Success(listOf(match("c")))
+            // It could know the title.
+            search(StubProvider(searchFailure = failure), true) shouldBe failure
+        }
+
         test("import resolves provider, calls fetch, and persists via writer") {
             val remoteId = RemoteId.parseOrThrow("stub:MOVIE:42")
             val movie = ProviderRecord.Movie(

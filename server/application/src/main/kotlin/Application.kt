@@ -165,6 +165,9 @@ fun Application.module(serverGraph: ServerGraph) {
         serverGraph.dlnaSettings.createSettings()
     }
     applicationScope.launch {
+        val plugins = launch(Dispatchers.IO) { serverGraph.plugins.start() }
+        // Files wouldn't get the titles of plugins that aren't there yet. One that hangs must not stop the server.
+        withTimeoutOrNull(30.seconds) { plugins.join() }
         serverGraph.workerSupervisor.start()
         serverGraph.fileSystemWatcher.start()
         launch(Dispatchers.IO) { serverGraph.serverTasks.run() }
@@ -198,6 +201,7 @@ fun Application.module(serverGraph: ServerGraph) {
             runCatching { serverGraph.workerSupervisor.stop() }
             runCatching { serverGraph.fileSystemWatcher.stop() }
             runCatching { serverGraph.streamService.stopAll() }
+            withTimeoutOrNull(5.seconds) { runCatching { serverGraph.plugins.stop() } }
         }
     }
 

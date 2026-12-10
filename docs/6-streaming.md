@@ -135,7 +135,7 @@ To find subtitles for new files automatically, enter the languages in **Language
 turned off while the field is empty. When the daily limit is reached, the server continues the next day.
 
 OpenSubtitles.com gets the title or its ids, the season and episode, the language and a checksum of the file. Nothing is sent
-without a key. Downloaded subtitles are kept in the `downloaded-subtitles` folder of the data path, your media folders are not changed.
+without a key. [Plugins](9-plugins.md) can find subtitles as well, and get the same. Downloaded subtitles are kept in the `downloaded-subtitles` folder of the data path, your media folders are not changed.
 
 ### Image Subtitles
 

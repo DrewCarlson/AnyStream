@@ -38,8 +38,8 @@ import anystream.models.api.OpenBookResponse
 import anystream.models.api.SaveReadingProgress
 import anystream.service.book.BookSession
 import anystream.service.book.BookSessions
+import anystream.service.user.limitTo
 import anystream.util.contentAccess
-import anystream.util.findAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -168,7 +168,11 @@ class BookRoutes(
             null
         }
         val url = "/api/books/content/${sessions.open(BookSession(user, file))}"
-        val titles = contents?.entries.orEmpty().asReversed().associate { it.chapter to it.title }
+        val titles = contents
+            ?.entries
+            .orEmpty()
+            .asReversed()
+            .associate { it.chapter to it.title }
         call.respond(
             OpenBookResponse(
                 book = response.book,
@@ -223,7 +227,15 @@ class BookRoutes(
         val (_, path) = findContent()?.takeIf { (session, _) -> session.file.format == BookFormat.EPUB }
             ?: return call.respond(NotFound)
         call.response.header("Content-Security-Policy", EPUB_POLICY)
-        respondResource { reader.readResource(path, call.parameters.getAll("path").orEmpty().joinToString("/")) }
+        respondResource {
+            reader.readResource(
+                path,
+                call.parameters
+                    .getAll("path")
+                    .orEmpty()
+                    .joinToString("/"),
+            )
+        }
     }
 
     private suspend fun RoutingContext.respondResource(read: suspend () -> BookResource?) {
@@ -247,9 +259,17 @@ class BookRoutes(
     /** The open book and its file. What the user can see may have changed since it was opened. */
     private suspend fun RoutingContext.findContent(): Pair<BookSession, Path>? {
         val session = sessions[call.parameters["token"]!!] ?: return null
-        if (!canLogin(session.user.userId)) return null
-        val link = mediaLinkDao.findById(session.file.mediaLinkId, userAccessDao.findAccess(session.user)) ?: return null
-        return link.filePath?.let(fs::getPath)?.takeIf(Path::exists)?.let { session to it }
+        val user = session.user
+        if (!canLogin(user.userId)) return null
+        // The session has a copy of them.
+        val permissions = userDao.fetchPermissions(user.userId).limitTo(user.permissions)
+        if (Permission.Global !in permissions && Permission.ViewCollection !in permissions) return null
+        val access = userAccessDao.findAccess(user.userId, permissions)
+        val link = mediaLinkDao.findById(session.file.mediaLinkId, access) ?: return null
+        return link.filePath
+            ?.let(fs::getPath)
+            ?.takeIf(Path::exists)
+            ?.let { session to it }
     }
 
     /** A profile can't be used without the account that it belongs to. */

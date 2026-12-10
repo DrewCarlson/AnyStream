@@ -50,6 +50,7 @@ counts those that are allowed, see `BookDao`.
 - Webhooks get the names of all titles, also of hidden ones. Only those who may configure the server can add them.
 - TVs without an app can't sign in. `/api/dlna` uses the access of the user in the settings, and only answers the home
   network.
+- [Plugins](plugins.md) see everything. Only administrators can turn them on.
 - `metadata.min_age` is derived from the rating and its country by `findMinimumAge`. All ages are updated at startup, so
   changing the table there is enough.
 

@@ -55,6 +55,7 @@ class MediaImageVersions {
     @Composable
     fun Bind(client: AnyStreamClient) {
         LaunchedEffect(this, client) {
+            var wasConnected = false
             client.notifications.notifications.collect { notification ->
                 when (notification) {
                     is Notification.MediaImageChanged -> {
@@ -62,8 +63,12 @@ class MediaImageVersions {
                     }
 
                     is Notification.SessionReady -> {
-                        versions.clear()
-                        reconnectVersion = Date.now().toLong()
+                        // Changes were missed while there was no connection, but not before the first one.
+                        if (wasConnected) {
+                            versions.clear()
+                            reconnectVersion = Date.now().toLong()
+                        }
+                        wasConnected = true
                     }
 
                     else -> {

@@ -29,6 +29,7 @@ import anystream.models.api.BackupsResponse
 import anystream.models.api.DatabaseBackup
 import anystream.models.api.HealthCheck
 import anystream.models.api.HealthStatus
+import anystream.models.api.PluginsResponse
 import anystream.models.api.RestoreResult
 import anystream.models.api.ServerLogEntry
 import anystream.models.api.ServerTask
@@ -100,6 +101,7 @@ class AdvancedSectionTest {
             )
             server.bodies[BACKUPS] = json.encodeToString(response)
             server.bodies["/api/admin/webhooks"] = "[]"
+            server.bodies["/api/admin/plugins"] = json.encodeToString(PluginsResponse("/data/plugins"))
             listOf("backups.interval" to "\"36h\"", "backups.kept" to "7").forEach { (key, value) ->
                 server.bodies["/api/settings/$key"] =
                     json.encodeToString(SettingView(key, value, "", "", "", "", "", "", null, 0))
@@ -177,9 +179,11 @@ class AdvancedSectionTest {
         }
 
     @Test
-    fun backupsAreOnlyForAdministrators() =
+    fun backupsAndPluginsAreOnlyForAdministrators() =
         check(Permission.ConfigureSystem) {
             assertFalse("Back up now" in text())
+            assertFalse("Look for plugins" in text())
+            assertTrue(server.requests.none { "/api/admin/plugins" in it })
             assertTrue(server.requests.none { BACKUPS in it })
         }
 }

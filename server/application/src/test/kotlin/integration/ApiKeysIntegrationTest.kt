@@ -138,6 +138,7 @@ class ApiKeysIntegrationTest :
                     HttpMethod.Get to "/api/admin/backups",
                     HttpMethod.Get to "/api/admin/webhooks",
                     HttpMethod.Get to "/api/admin/import",
+                    HttpMethod.Put to "/api/admin/plugins/org.example.test",
                     HttpMethod.Post to "/api/household/profiles",
                     HttpMethod.Post to "/api/household/switch",
                     HttpMethod.Get to "/api/downloads/unknown/file",

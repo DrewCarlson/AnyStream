@@ -46,7 +46,7 @@ private const val DEFAULT_LANGUAGE = "eng"
 @SingleIn(ServerScope::class)
 @Inject
 class SubtitleService(
-    private val provider: SubtitleProvider,
+    private val providers: SubtitleProviders,
     private val store: SubtitleStore,
     private val metadataDao: MetadataDao,
     private val trackPreferencesDao: TrackPreferencesDao,
@@ -62,7 +62,7 @@ class SubtitleService(
     ): SubtitleDownloads {
         val preferences = trackPreferencesDao.find(userId)
         return SubtitleDownloads(
-            problem = provider.findProblem(),
+            problem = providers.findProblem(),
             language = (preferences.subtitleLanguages + preferences.audioLanguages).firstOrNull()?.let(::normalizeLanguage)
                 ?: DEFAULT_LANGUAGE,
             subtitles = store.find(mediaLinkId),
@@ -73,7 +73,7 @@ class SubtitleService(
     suspend fun search(
         mediaLink: MediaLink,
         language: String,
-    ): List<OnlineSubtitle> = provider.search(createQuery(mediaLink, language))
+    ): List<OnlineSubtitle> = providers.search(createQuery(mediaLink, language))
 
     private suspend fun createQuery(
         mediaLink: MediaLink,
@@ -106,9 +106,8 @@ class SubtitleService(
         mediaLinkId: MediaLinkId,
         subtitle: OnlineSubtitle,
     ): DownloadedSubtitle {
-        if (subtitle.provider != provider.id) throw SubtitleProviderException("This subtitle doesn't exist anymore.")
         val downloaded = downloadLock.withLock {
-            store.findStored(mediaLinkId, subtitle) ?: store.add(mediaLinkId, subtitle, provider.download(subtitle.fileId))
+            store.findStored(mediaLinkId, subtitle) ?: store.add(mediaLinkId, subtitle, providers.download(subtitle))
         } ?: throw SubtitleProviderException("The file contains no subtitles that can be read. Try another one.")
         streamService.addSubtitle(mediaLinkId, downloaded.toTrack(), store.findFile(downloaded))
         return downloaded

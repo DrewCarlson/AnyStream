@@ -25,6 +25,7 @@ import anystream.library.jobs.OperationKind
 import anystream.library.jobs.ScanState
 import anystream.models.UserId
 import anystream.models.api.WebhookEvent
+import anystream.service.plugins.Plugins
 import anystream.service.stream.PlaybackActivity
 import anystream.service.stream.PlaybackChange
 import anystream.service.stream.PlaybackMonitor
@@ -59,13 +60,14 @@ private const val MAX_ITEMS = 50
 private const val MAX_FAILED_RUNS = 200
 
 /**
- * Tells webhooks what happens. It looks at the state of the server from time to time, so players and scans never wait
+ * Tells webhooks and plugins what happens. It looks at the state of the server from time to time, so players and scans never wait
  * for it, and what happens while the server doesn't run isn't sent.
  */
 @SingleIn(ServerScope::class)
 @Inject
 class WebhookEvents(
     private val webhooks: Webhooks,
+    private val plugins: Plugins,
     private val streamService: StreamService,
     private val sessionStorage: SqlSessionStorage,
     private val userDao: UserDao,
@@ -117,6 +119,17 @@ class WebhookEvents(
         }
     }
 
+    private suspend fun isWanted(event: WebhookEvent): Boolean = plugins.wants(event) || webhooks.isWanted(event)
+
+    /** [createMessage] is only called when somebody wants the event, and only once. */
+    private suspend fun send(
+        event: WebhookEvent,
+        createMessage: suspend () -> WebhookMessage,
+    ) {
+        val message = if (plugins.wants(event)) createMessage().also(plugins::send) else null
+        webhooks.send(event) { message ?: createMessage() }
+    }
+
     internal suspend fun sendPlayback(activity: PlaybackActivity) {
         val event = when (activity.change) {
             PlaybackChange.STARTED -> WebhookEvent.PLAYBACK_STARTED
@@ -126,7 +139,7 @@ class WebhookEvents(
             PlaybackChange.WATCHED -> WebhookEvent.PLAYBACK_WATCHED
         }
         val state = activity.state
-        webhooks.send(event) {
+        send(event) {
             WebhookMessage(
                 event = event.id,
                 user = findUser(state.userId),
@@ -137,7 +150,7 @@ class WebhookEvents(
     }
 
     private suspend fun sendNewDevice(signIn: SignIn) =
-        webhooks.send(WebhookEvent.USER_NEW_DEVICE) {
+        send(WebhookEvent.USER_NEW_DEVICE) {
             WebhookMessage(
                 event = WebhookEvent.USER_NEW_DEVICE.id,
                 user = findUser(signIn.userId),
@@ -157,12 +170,12 @@ class WebhookEvents(
     ): Instant {
         val until = now - STORE_TIME
         if (until <= sentUntil) return sentUntil
-        if (!webhooks.isWanted(WebhookEvent.TITLES_ADDED)) return until
+        if (!isWanted(WebhookEvent.TITLES_ADDED)) return until
         val isScanning = jobDao.activeOperations().any { it.kind == OperationKind.SCAN }
         if (isScanning && until - sentUntil < MAX_TITLES_WAIT) return sentUntil
         val titles = titlesDao.findAdded(sentUntil.toEpochMilliseconds(), until.toEpochMilliseconds())
         if (titles.isNotEmpty()) {
-            webhooks.send(WebhookEvent.TITLES_ADDED) {
+            send(WebhookEvent.TITLES_ADDED) {
                 WebhookMessage(
                     event = WebhookEvent.TITLES_ADDED.id,
                     titles = titles.take(MAX_ITEMS).map { it.toMessage() },
@@ -175,7 +188,7 @@ class WebhookEvents(
 
     /** Regular work is only sent once until it works again, as it is repeated all the time. */
     internal suspend fun sendFailedJobs() {
-        if (!webhooks.isWanted(WebhookEvent.JOB_FAILED)) {
+        if (!isWanted(WebhookEvent.JOB_FAILED)) {
             failedRuns = null
             failedTasks = null
             return
@@ -190,7 +203,7 @@ class WebhookEvents(
         val jobs = newTasks.map { WebhookMessage.Job("TASK", it.name, problem = it.problem) } +
             newRuns.map { WebhookMessage.Job(it.kind.name, it.targetPath, it.libraryName, it.lastError) }
         if (jobs.isEmpty()) return
-        webhooks.send(WebhookEvent.JOB_FAILED) {
+        send(WebhookEvent.JOB_FAILED) {
             WebhookMessage(event = WebhookEvent.JOB_FAILED.id, jobs = jobs.take(MAX_ITEMS), count = jobs.size)
         }
     }

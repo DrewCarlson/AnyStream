@@ -60,12 +60,14 @@ nav:
   - Connecting qBittorrent: 4-connecting-qbittorrent.md
   - OIDC Authentication: 5-oidc-authentication.md
   - API Keys and Webhooks: 8-api-and-webhooks.md
+  - Plugins: 9-plugins.md
   - Development:
     - Documentation: development/documentation.md
     - Database: development/database.md
     - Content Access: development/content-access.md
     - Household Profiles: development/household-profiles.md
     - Downloads: development/downloads.md
+    - Plugins: development/plugins.md
     - Subtitles in Streams: development/subtitles-in-streams.md
     - App Layouts: development/app-layouts.md
     - Automatic Quality: development/automatic-quality.md

@@ -207,7 +207,10 @@ internal class AvPlayerSystem(
     }
 
     private fun play() {
-        if (handle.stateFlow.value == PlayerHandle.State.ENDED) handle.seekByUser(ZERO)
+        if (handle.stateFlow.value == PlayerHandle.State.ENDED) {
+            nowPlaying.value?.onPlayAtEnd?.let { return it() }
+            handle.seekByUser(ZERO)
+        }
         handle.play()
     }
 

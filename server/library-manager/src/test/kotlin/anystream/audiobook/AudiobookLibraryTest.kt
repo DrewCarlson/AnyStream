@@ -144,6 +144,8 @@ class AudiobookLibraryTest :
                 book.duration shouldBe 30.minutes
                 parts.map { it.start } shouldBe listOf(ZERO, 10.minutes, 20.minutes)
                 chapters.map { it.title } shouldBe listOf("One", "Two", "Three")
+                // Clients are told about new and removed titles by these.
+                mediaLinkDao.findByRootMetadataIds(listOf(book.id), ContentAccess.All).size shouldBe 3
             }
         }
 
@@ -185,7 +187,11 @@ class AudiobookLibraryTest :
             cover("Title") shouldBe "/books/a/cover.jpg"
 
             // It belongs to neither of them.
-            fs.getPath("/books/Author").createDirectories().resolve("cover.jpg").writeText("image")
+            fs
+                .getPath("/books/Author")
+                .createDirectories()
+                .resolve("cover.jpg")
+                .writeText("image")
             withPicture += "/books/Author/Two.m4b"
             add("Author/One.m4b")
             add("Author/Two.m4b")

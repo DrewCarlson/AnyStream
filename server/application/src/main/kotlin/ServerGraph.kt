@@ -42,6 +42,7 @@ import anystream.service.discovery.ServerAnnouncer
 import anystream.service.dlna.DlnaSettings
 import anystream.service.dlna.SsdpServer
 import anystream.service.logs.ServerLogs
+import anystream.service.plugins.Plugins
 import anystream.service.stats.ServerTrafficMeter
 import anystream.service.stream.KillableFFmpeg
 import anystream.service.stream.MediaFileProbe
@@ -102,6 +103,7 @@ interface ServerGraph {
     val sessionStorage: SqlSessionStorage
     val apiKeys: ApiKeys
     val webhookEvents: WebhookEvents
+    val plugins: Plugins
     val routingControllers: RoutingControllers
     val oidcProviderService: OidcProviderService
     val trafficMeter: ServerTrafficMeter

@@ -296,6 +296,14 @@ class MusicPlayerTest :
                 state?.isPlaying shouldBe false
                 player.togglePlaying()
                 handle.calls.last() shouldBe "load two"
+
+                // The buttons of the system do the same.
+                player.playBook(book)
+                player.sleepTimer.choose(SleepTime.END)
+                end()
+                handle.calls.last() shouldBe "load one"
+                handle.nowPlaying?.onPlayAtEnd?.invoke()
+                handle.calls.last() shouldBe "load two"
             }
         }
 

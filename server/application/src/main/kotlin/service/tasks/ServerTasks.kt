@@ -27,6 +27,7 @@ import anystream.metadata.core.RefreshScheduler
 import anystream.models.api.BackupReason
 import anystream.models.api.ServerTask
 import anystream.service.backup.DatabaseBackups
+import anystream.service.plugins.Plugins
 import anystream.service.subtitles.SubtitleDownloader
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -65,6 +66,7 @@ class ServerTasks(
     private val markerScheduler: MarkerScheduler,
     private val loudnessScheduler: LoudnessScheduler,
     private val subtitleDownloader: SubtitleDownloader,
+    private val plugins: Plugins,
 ) {
     private val start = TimeSource.Monotonic.markNow()
 
@@ -110,12 +112,14 @@ class ServerTasks(
     /** Why the last automatic backup failed. */
     val backupProblem: String? get() = backup.problem
 
+    /** Those of plugins run as long as their plugin. */
     suspend fun run() = coroutineScope { tasks.forEach { launch { it.run() } } }
 
-    suspend fun get(): List<ServerTask> = tasks.map { it.toView() } + listOf(findMarkerTask(), findPreviewTask(), findLoudnessTask())
+    suspend fun get(): List<ServerTask> =
+        (tasks + plugins.tasks).map { it.toView() } + listOf(findMarkerTask(), findPreviewTask(), findLoudnessTask())
 
     /** Returns false when there is no such task. One that is already running isn't started again. */
-    fun start(id: String): Boolean = tasks.firstOrNull { it.id == id }?.apply { request() } != null
+    fun start(id: String): Boolean = (tasks + plugins.tasks).firstOrNull { it.id == id }?.apply { request() } != null
 
     private fun findMarkerTask(): ServerTask {
         val file = markerScheduler.currentFile

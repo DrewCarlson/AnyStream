@@ -388,7 +388,8 @@ Blu-ray folder is described by the `movie.nfo` next to it. NFO files of music, a
 The ids of TMDB, IMDb and TheTVDB in a `uniqueid`, or in a link to TMDB or IMDb, decide which movie or show it is,
 whatever the files are called. A file that only has a link is enough for that. Without an id, the title and year are looked
 up. For episodes, the season and episode number in their NFO file come before the ones in the name of the file. A title
-that you chose yourself stays. Titles that the metadata provider doesn't know can't be added with an NFO file.
+that you chose yourself stays. Titles that neither the metadata provider nor a [plugin](9-plugins.md) knows can't be added
+with an NFO file.
 
 These details are used: titles, plot, tagline, dates, content rating, runtime, genres, studios, cast and crew, ratings of
 known sites and a trailer on YouTube. What you [edited](#editing-titles) comes first, then the NFO file, then the metadata
@@ -507,8 +508,8 @@ Problem reports** in the apps. Reports stay when their title or file is removed.
 
 Administrators choose what a user can see in the web client under **Settings > Account & users**, or before they create
 an invite: some of the libraries, and titles up to an age. The age comes from the rating of a title in its country.
-Titles without a known rating are hidden from users with an age limit, unless you allow them. Music, audiobooks and books
-never have one.
+Titles without a known rating are hidden from users with an age limit, unless you allow them with **Show titles
+without a known rating**. Music, audiobooks and books never have one, so all of them are hidden without that.
 
 A change applies at once and ends what is playing if it is no longer allowed. Users who manage libraries or the server
 always see everything. Older versions of the apps load pictures without telling who is signed in, so they only show those

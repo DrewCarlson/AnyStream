@@ -13,8 +13,10 @@ include(
     ":server:db-models",
     ":server:db-models:testing",
     ":server:db-models:jooq-generator",
+    ":server:example-plugin",
     ":server:library-manager",
     ":server:metadata-manager",
+    ":server:plugin-api",
     ":server:shared",
     ":server:stream-service",
 )

@@ -45,6 +45,7 @@ import anystream.models.api.ServerTask
 import anystream.models.api.WebhookBody
 import anystream.models.api.WebhookEvent
 import anystream.models.api.WebhookInfo
+import anystream.service.plugins.Plugins
 import anystream.service.stream.PlaybackActivity
 import anystream.service.stream.PlaybackChange
 import anystream.service.tasks.ServerTasks
@@ -67,6 +68,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +108,8 @@ class WebhooksTest :
         var active = emptyList<OperationSummaryRow>()
         var failed = emptyList<OperationSummaryRow>()
         var tasks = emptyList<ServerTask>()
+        var wantedByPlugins = emptySet<WebhookEvent>()
+        val sentToPlugins = mutableListOf<WebhookMessage>()
 
         val webhooks by bindForTest({
             val engine = MockEngine { request ->
@@ -126,6 +130,8 @@ class WebhooksTest :
             active = emptyList()
             failed = emptyList()
             tasks = emptyList()
+            wantedByPlugins = emptySet()
+            sentToPlugins.clear()
         }
 
         suspend fun addWebhook(
@@ -246,10 +252,15 @@ class WebhooksTest :
                     beforeJobId: JobId?,
                 ) = failed
             }
+            val plugins = mockk<Plugins> {
+                every { wants(any()) } answers { firstArg<WebhookEvent>() in wantedByPlugins }
+                every { this@mockk.send(any()) } answers { sentToPlugins += firstArg<WebhookMessage>() }
+            }
             val serverTasks = mockk<ServerTasks>()
             coEvery { serverTasks.get() } answers { tasks }
             return WebhookEvents(
                 webhooks = webhooks,
+                plugins = plugins,
                 streamService = mockk(),
                 sessionStorage = SqlSessionStorage(SessionsDao(db), scope),
                 userDao = UserDao(db),
@@ -342,6 +353,26 @@ class WebhooksTest :
 
             events.sendAddedTitles(sentUntil, now + 1.minutes) shouldBe now + 50.seconds
             received shouldHaveSize 1
+        }
+
+        test("plugins get the same message as webhooks, also without any webhook") {
+            wantedByPlugins = setOf(WebhookEvent.JOB_FAILED)
+            val events = createEvents()
+            events.sendFailedJobs()
+            failed = listOf(operation(1))
+            events.sendFailedJobs()
+            sentToPlugins
+                .single()
+                .jobs
+                ?.single()
+                ?.problem shouldBe "Disk is gone"
+            received shouldHaveSize 0
+
+            addWebhook(WebhookEvent.JOB_FAILED)
+            failed = listOf(operation(2), operation(1))
+            events.sendFailedJobs()
+            eventually(5.seconds) { received shouldHaveSize 1 }
+            received.single().message.text("id") shouldBe sentToPlugins.last().id
         }
 
         test("a long scan doesn't hold titles back forever") {

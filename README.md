@@ -23,6 +23,7 @@
 ### Project Structure
 
 - [server](server) &mdash; Web server for managing and streaming media built with [Ktor](https://github.com/ktorio/ktor)
+- [server/plugin-api](server/plugin-api) &mdash; Interface for [plugins](docs/development/plugins.md) of the server, with an [example](server/example-plugin)
 - [client/data-models](client/data-models) &mdash; Data models shared between the server and clients
 - [client/core](client/core) &mdash; Multiplatform infrastructure for AnyStream client applications
 - [client/presentation](client/presentation) &mdash; Multiplatform presentation logic for AnyStream client applications

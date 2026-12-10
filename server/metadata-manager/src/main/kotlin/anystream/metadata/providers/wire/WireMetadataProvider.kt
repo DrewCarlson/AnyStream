@@ -28,6 +28,7 @@ import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.metadata.core.api.ProviderRecord
 import anystream.metadata.core.bestMatch
+import anystream.metadata.core.fetchImage
 import anystream.metadata.core.findBestMatch
 import anystream.metadata.providers.wire.WireMappers.toRecord
 import anystream.models.MediaKind
@@ -38,11 +39,7 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.ResponseException
-import io.ktor.client.request.get
-import io.ktor.client.statement.bodyAsBytes
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.contentType
-import io.ktor.http.isSuccess
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.slf4j.LoggerFactory
@@ -96,20 +93,7 @@ class WireMetadataProvider(
     }
 
     override suspend fun fetchImageBytes(source: ProviderImageSource): WorkerOutcome<ProviderImageBytes> {
-        return try {
-            val response = httpClient.get(source.remoteUrl)
-            if (!response.status.isSuccess()) {
-                return WorkerOutcome.Failure.IoFailure(
-                    cause = IllegalStateException("HTTP ${response.status.value} for ${source.remoteUrl}"),
-                )
-            }
-            val bytes = response.bodyAsBytes()
-            val mime = response.contentType()?.toString() ?: "application/octet-stream"
-            WorkerOutcome.Success(ProviderImageBytes(bytes = bytes, mimeType = mime))
-        } catch (e: Throwable) {
-            logger.debug("Image fetch failed for {}", source.remoteUrl, e)
-            WorkerOutcome.Failure.IoFailure(cause = e)
-        }
+        return httpClient.fetchImage(source)
     }
 
     // ---- Search helpers -----------------------------------------------------
