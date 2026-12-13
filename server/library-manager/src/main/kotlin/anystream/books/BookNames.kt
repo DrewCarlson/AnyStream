@@ -59,7 +59,7 @@ internal fun normalizeNumber(number: String): String? =
     number
         .trim()
         .toBigDecimalOrNull()
-        ?.takeIf { it.signum() >= 0 && it.precision() - it.scale() <= 6 && it.scale() <= 3 }
+        ?.takeIf { it.signum() >= 0 && it.scale() in -6..3 && it.precision() - it.scale() <= 6 }
         ?.stripTrailingZeros()
         ?.toPlainString()
 

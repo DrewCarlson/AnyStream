@@ -36,7 +36,7 @@ import kotlin.io.path.Path
 import kotlin.io.path.exists
 import kotlin.time.Duration.Companion.seconds
 
-private val FFMPEG_DIR: Path? = System
+internal val FFMPEG_DIR: Path? = System
     .getenv("PATH")
     .orEmpty()
     .split(File.pathSeparator)

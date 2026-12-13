@@ -96,6 +96,7 @@ fun integrationTest(
     libraryFileTree: String? = null,
     oidc: AnyStreamConfig.Oidc = AnyStreamConfig.Oidc(enable = false),
     httpHandler: ExternalHttpHandler = { null },
+    baseUrl: String? = null,
     prepare: suspend (DSLContext) -> Unit = {},
     block: suspend IntegrationTestScope.() -> Unit,
 ) {
@@ -114,6 +115,7 @@ fun integrationTest(
 
     getPath = { fs.getPath(it) }
     val testConfig = AnyStreamConfig(
+        baseUrl = baseUrl,
         web = AnyStreamConfig.WebConfig(enable = false, path = null),
         paths = AnyStreamConfig.PathsConfig(
             data = dataPath,

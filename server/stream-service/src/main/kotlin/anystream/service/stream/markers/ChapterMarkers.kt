@@ -49,7 +49,7 @@ private val NAMES = listOf(
 /** Also next to digits and underscores, like in "Intro_1". */
 private fun words(pattern: String) = Regex("(?<!\\p{L})($pattern)(?!\\p{L})", RegexOption.IGNORE_CASE)
 
-private fun abbreviation(name: String) = Regex("^\\W*$name\\W*\\d*\\W*$", RegexOption.IGNORE_CASE)
+private fun abbreviation(name: String) = Regex("^\\W*$name\\W*+(?:\\d++\\W*+)?$", RegexOption.IGNORE_CASE)
 
 /**
  * All [chapters] when there are several, and what can be skipped judging by their names. Those are more reliable

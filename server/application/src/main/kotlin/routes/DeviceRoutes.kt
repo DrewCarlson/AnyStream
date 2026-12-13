@@ -48,9 +48,6 @@ import kotlin.time.Duration.Companion.seconds
 private val HELLO_TIMEOUT = 30.seconds
 private const val MAX_ID_LENGTH = 64
 
-/** Enough for files with hundreds of subtitles. */
-private const val MAX_MESSAGE_BYTES = 256 * 1024L
-
 /** Every open app of a user stays connected here, see [DeviceRequest] and [DeviceEvent]. */
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -63,7 +60,6 @@ class DeviceRoutes(
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.webSocket("/ws/devices") {
-            maxFrameSize = MAX_MESSAGE_BYTES
             withUserSession { serveDevice(it) }
         }
     }

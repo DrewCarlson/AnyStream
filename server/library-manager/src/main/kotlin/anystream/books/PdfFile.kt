@@ -32,6 +32,7 @@ import java.nio.file.Path
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
 import javax.imageio.ImageIO
@@ -40,6 +41,7 @@ private const val COVER_SIDE = 900f
 private const val MAX_IMAGE_PIXELS = 40_000_000L
 private const val MAX_FORM_DEPTH = 5
 private const val TIMEOUT_SECONDS = 60L
+private const val MAX_READERS = 2
 
 /** Titles that programs enter on their own, usually the name of the file that was printed. */
 private val PROGRAM_TITLE = Regex(
@@ -57,9 +59,20 @@ internal object PdfFile {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
     /** A damaged file can keep the reader busy forever, it isn't stopped by an interruption. */
-    private val threads = Executors.newFixedThreadPool(2) { task -> Thread(task, "pdf-reader").apply { isDaemon = true } }
+    private val threads = Executors.newCachedThreadPool { task -> Thread(task, "pdf-reader").apply { isDaemon = true } }
+    private val readers = Semaphore(MAX_READERS)
 
     fun read(file: Path): PdfContents {
+        // Waiting for the others doesn't count for the timeout, and a thread that never ends doesn't block them.
+        readers.acquire()
+        return try {
+            readInTime(file)
+        } finally {
+            readers.release()
+        }
+    }
+
+    private fun readInTime(file: Path): PdfContents {
         val result = threads.submit(Callable { load(file) })
         return try {
             result.get(TIMEOUT_SECONDS, SECONDS)
@@ -113,10 +126,12 @@ internal object PdfFile {
         if (resources == null) return false
         return resources.xObjectNames.any { name ->
             when (val content = resources.getXObject(name)) {
-                is PDImageXObject -> content.width.toLong() * content.height > MAX_IMAGE_PIXELS
+                is PDImageXObject -> listOfNotNull(content, content.softMask, content.mask).any { it.isHuge() }
                 is PDFormXObject -> hasHugeImage(content.resources, depth + 1)
                 else -> false
             }
         }
     }
+
+    private fun PDImageXObject.isHuge(): Boolean = width.toLong() * height > MAX_IMAGE_PIXELS
 }

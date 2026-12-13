@@ -31,6 +31,7 @@ import org.jooq.DSLContext
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectory
 import kotlin.io.path.createFile
+import kotlin.io.path.createSymbolicLinkPointingTo
 import kotlin.io.path.deleteRecursively
 
 class MediaFileScannerTest :
@@ -244,5 +245,29 @@ class MediaFileScannerTest :
                 .shouldBeEmpty()
             mediaLinkDao.findByBasePath(deletedMovieDirectoryPath).shouldBeEmpty()
             mediaLinkDao.findMissing().map { it.id } shouldContainExactlyInAnyOrder deletedMovieVideoMediaLinks.map { it.id }
+        }
+
+        test("scan - links to a folder that contains them are left out") {
+            libraryDao.insertDefaultLibraries().shouldBeTrue()
+            val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+            val root = fs.getPath("/movies").createDirectory()
+            val directory = libraryDao.insertDirectory(null, library.id, root.absolutePathString())
+            listOf("A", "B").forEach {
+                root
+                    .resolve(it)
+                    .createDirectory()
+                    .resolve("$it.mkv")
+                    .createFile()
+            }
+            root.resolve("A/loop").createSymbolicLinkPointingTo(fs.getPath("."))
+            root.resolve("A/other").createSymbolicLinkPointingTo(root.resolve("B"))
+            root.resolve("B/other").createSymbolicLinkPointingTo(root.resolve("A"))
+
+            mediaFileScanner.scan(directory).shouldBeInstanceOf<MediaScanResult.Success>()
+
+            mediaLinkDao
+                .all()
+                .map { it.filePath }
+                .shouldContainExactlyInAnyOrder("/movies/A/A.mkv", "/movies/A/other/B.mkv", "/movies/B/B.mkv", "/movies/B/other/A.mkv")
         }
     })

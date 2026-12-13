@@ -27,7 +27,11 @@ import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.Cookie
 import io.ktor.http.HttpMethod
+import io.ktor.http.URLBuilder
+import io.ktor.http.Url
+import io.ktor.http.isSecure
 import io.ktor.http.isSuccess
 import io.ktor.http.takeFrom
 import io.ktor.server.application.ApplicationCall
@@ -41,6 +45,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.slf4j.LoggerFactory
+import kotlin.time.Duration
+
+/** Has the state of a login, so that only the browser that started it can finish it. */
+private const val LOGIN_COOKIE = "anystream-oidc-login"
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -80,6 +88,54 @@ class OidcProviderService(
         return "${serverUrl(call)}/api/users/oidc/callback"
     }
 
+    /**
+     * Where a login continues. Apps can use another address of the server, like the one at home, but browsers only send the
+     * cookie of [startLogin] to the address that the provider returns to.
+     */
+    fun loginUrl(call: ApplicationCall): String =
+        URLBuilder("${serverUrl(call)}/api/users/oidc/start")
+            .apply { call.request.queryParameters["redirect_url"]?.let { parameters["redirect_url"] = it } }
+            .buildString()
+
+    private fun startLogin(
+        call: ApplicationCall,
+        state: String,
+        redirectUrl: String?,
+    ) {
+        setLoginCookie(call, state, LOGIN_TIMEOUT)
+        logins.start(state, redirectUrl)
+    }
+
+    /** Without any time left, the browser removes it. */
+    private fun setLoginCookie(
+        call: ApplicationCall,
+        value: String,
+        lifetime: Duration,
+    ) {
+        val callbackUrl = Url(urlProvider(call))
+        call.response.cookies.append(
+            Cookie(
+                name = LOGIN_COOKIE,
+                value = value,
+                maxAge = lifetime.inWholeSeconds.toInt(),
+                path = callbackUrl.encodedPath,
+                secure = callbackUrl.protocol.isSecure(),
+                httpOnly = true,
+                extensions = mapOf("SameSite" to "Lax"),
+            ),
+        )
+    }
+
+    /** Null when the login has expired, or when another browser started it. */
+    fun finishLogin(
+        call: ApplicationCall,
+        state: String,
+    ): PendingOidcLogin? {
+        if (call.request.cookies[LOGIN_COOKIE] != state) return null
+        setLoginCookie(call, "", Duration.ZERO)
+        return logins.finish(state)
+    }
+
     /** The public url of this server, without a trailing slash. */
     fun serverUrl(call: ApplicationCall): String {
         val baseUrl = config.baseUrl?.trimEnd('/')
@@ -113,7 +169,7 @@ class OidcProviderService(
                 if (redirectUrl != null && trustedRedirectUrl == null) {
                     logger.warn("Ignoring untrusted OIDC redirect url, is `base_url` configured correctly?")
                 }
-                logins.start(state, trustedRedirectUrl)
+                startLogin(call, state, trustedRedirectUrl)
             },
         )
     }

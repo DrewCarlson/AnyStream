@@ -92,6 +92,9 @@ class ApiKeys(
         val stored = apiKeyDao.find(hash(key)) ?: return null
         val now = Clock.System.now()
         if (stored.expiresAt.let { it != null && it <= now }) return null
+        // Profiles keep their own permissions, but can't be used once the user who manages them can't watch anymore.
+        val ownerId = userDao.fetchUser(stored.userId)?.householdId
+        if (ownerId != null && !Permission.check(Permission.ViewCollection, userDao.fetchCurrentPermissions(ownerId))) return null
         markUsed(stored, now)
         val permissions = userDao.fetchPermissions(stored.userId).limitTo(stored.permissions)
         return ApiKeyLogin(UserSession(stored.userId, permissions), stored.isReadOnly)

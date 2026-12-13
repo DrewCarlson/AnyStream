@@ -130,22 +130,18 @@ class ContentIntegrationTest :
                 }
             }
 
-            test("GET /api/media/{remoteId} performs an on-demand import via the new path") {
+            test("GET /api/media/{remoteId} never adds a title") {
                 integrationTest {
                     val session = signupAdmin()
-                    val response = client.get("/api/media/wire:movie:77") {
-                        withSession(session)
-                    }
-                    response.status shouldBe HttpStatusCode.OK
-                    val detail = response.body<MovieResponse>()
-                    detail.movie.title shouldBe "Memento"
-                    detail.movie.tmdbId shouldBe 77
+                    client.get("/api/media/wire:movie:77") { withSession(session) }.status shouldBe HttpStatusCode.NotFound
+                    db.fetchCount(db.selectFrom("metadata")) shouldBe 0
                 }
             }
 
             test("GET /api/media/{remoteId} accepts uppercase kind segment via case-insensitive RemoteId") {
-                integrationTest {
+                integrationTest(libraryFileTree = FULL_LAYOUT) {
                     val session = signupAdmin()
+                    waitForLibrary(MediaKind.MOVIE, session)
                     // Kind segment is case-insensitive on input; the canonical
                     // form is lowercase. Fetching `wire:MOVIE:77` and
                     // `wire:movie:77` must return the same row.
@@ -163,8 +159,9 @@ class ContentIntegrationTest :
                 // The front-end uses the metadata id as a route key; we don't
                 // want `wire:movie:77` showing up in URLs. Verify the response
                 // body's id is the ObjectId-shaped public form.
-                integrationTest {
+                integrationTest(libraryFileTree = FULL_LAYOUT) {
                     val session = signupAdmin()
+                    waitForLibrary(MediaKind.MOVIE, session)
                     val response = client.get("/api/media/wire:movie:77") { withSession(session) }
                     response.status shouldBe HttpStatusCode.OK
                     val movie = response.body<MovieResponse>().movie
@@ -174,9 +171,10 @@ class ContentIntegrationTest :
             }
 
             test("public id round-trips: an id returned by the API can be sent back to fetch the same row") {
-                integrationTest {
+                integrationTest(libraryFileTree = FULL_LAYOUT) {
                     val session = signupAdmin()
-                    // First call: trigger import via RemoteId, capture the public id
+                    waitForLibrary(MediaKind.MOVIE, session)
+                    // First call: look the title up by RemoteId, capture the public id
                     // the API emits.
                     val initial = client
                         .get("/api/media/wire:movie:77") { withSession(session) }

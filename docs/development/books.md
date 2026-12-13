@@ -33,7 +33,7 @@ the book, the others fill the gaps.
 
 `POST /api/books/{id}/open` returns the addresses of a book with a token. The token replaces the login, because a frame, an
 image and another app can't send one. It only works for that file, for 24 hours, until the server is restarted, and as long
-as its user can log in and see the book.
+as its user can log in and see the book, with the permissions that the user has at the time of each request.
 
 The files of an EPUB have the origin of the web client, so that it can follow the position and change the style of the text.
 They must never run a script. Three things prevent that, keep all of them:

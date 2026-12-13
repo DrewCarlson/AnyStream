@@ -19,6 +19,8 @@ package anystream.service.user
 
 import anystream.config.AnyStreamConfig
 import anystream.data.UserLogin
+import anystream.data.UserSession
+import anystream.db.ApiKeyDao
 import anystream.db.DeleteUserResult
 import anystream.db.HouseholdDao
 import anystream.db.InviteCodeDao
@@ -194,6 +196,30 @@ class UserServiceOidcTest :
             sessions.find(old) shouldBe null
         }
 
+        test("the key of a profile ends when the user who manages it is removed from all groups") {
+            val service = service()
+            insertUser("admin", AuthSource.INTERNAL)
+            val viewer = setOf<Permission>(Permission.ViewCollection)
+
+            suspend fun login(vararg groups: String) = service.loginWithOidc(identity("subject", "owner", *groups))
+            val owner = login(VIEWERS).shouldBeInstanceOf<OidcLoginResult.Success>().login.user
+            val profile = HouseholdDao(db)
+                .insertProfile(
+                    createUserObject(1).copy(passwordHash = null, authSource = AuthSource.MANAGED, householdId = owner.id),
+                    ContentAccess.All,
+                ).shouldNotBeNull()
+            val keys = ApiKeys(ApiKeyDao(db), dao, CoroutineScope(Dispatchers.Default))
+            val (key, _) = keys.create(UserSession(profile.id, viewer), "Script", isReadOnly = false, expiresAt = null)
+            keys
+                .authenticate(key)
+                .shouldNotBeNull()
+                .session.permissions shouldBe viewer
+
+            login().shouldBeInstanceOf<OidcLoginResult.Denied>()
+
+            keys.authenticate(key) shouldBe null
+        }
+
         test("an administrator from before identities were stored loses everything when removed from all groups") {
             val service = service(linkByUsername = true)
             val user = insertUser("legacy", AuthSource.OIDC)
@@ -259,8 +285,11 @@ class UserServiceOidcTest :
                 val login = login(ADMINS).shouldBeInstanceOf<OidcLoginResult.Success>().login
                 val admin = sessions.create(login, null).shouldNotBeNull()
                 service.createInviteCode(user.id, setOf(Permission.Global), ContentAccess.All).shouldNotBeNull()
+                dao.fetchCurrentPermissions(user.id) shouldBe setOf(Permission.ViewCollection, Permission.Global)
 
                 login(group)
+
+                dao.fetchCurrentPermissions(user.id) shouldBe setOf(Permission.ViewCollection)
 
                 sessions.find(admin) shouldBe null
                 sessions.create(login, null) shouldBe null
@@ -343,6 +372,7 @@ class UserServiceOidcTest :
             isManaged() shouldBe false
             service.changePermissions(owner.id, setOf(Permission.ViewCollection), admin.id) shouldBe ManageUserResult.Changed
             isManaged() shouldBe true
+            dao.fetchCurrentPermissions(owner.id) shouldBe setOf(Permission.ViewCollection)
             permissions() shouldBe setOf(Permission.ViewCollection)
 
             val chosen = setOf(Permission.ViewCollection, Permission.ManageCollection)

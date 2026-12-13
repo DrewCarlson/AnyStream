@@ -78,6 +78,24 @@ class UserDao(
             .toSet()
     }
 
+    /**
+     * What the user can do now with any login. Unlike [fetchPermissions], this includes that the OIDC provider makes a
+     * linked account an administrator, see [updateProviderAdmin].
+     */
+    suspend fun fetchCurrentPermissions(userId: UserId): Set<Permission> {
+        val isProviderAdmin = db
+            .select(USER_IDENTITY.IS_ADMIN)
+            .from(USER_IDENTITY)
+            .join(USER)
+            .on(USER.ID.eq(USER_IDENTITY.USER_ID))
+            .where(USER_IDENTITY.USER_ID.eq(userId))
+            .and(USER.PERMISSIONS_MANAGED.isFalse)
+            .awaitFirstOrNull()
+            ?.value1() == true
+        val permissions = fetchPermissions(userId)
+        return if (isProviderAdmin) permissions + Permission.Global else permissions
+    }
+
     suspend fun fetchPermissions(): Map<UserId, Set<Permission>> {
         return db
             .selectFrom(USER_PERMISSION)

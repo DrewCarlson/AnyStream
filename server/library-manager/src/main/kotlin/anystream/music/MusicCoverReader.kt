@@ -31,6 +31,9 @@ import kotlin.io.path.readBytes
 private const val SIZE = 600
 private const val TIMEOUT_SECONDS = 30L
 
+/** A small file can contain a huge picture. */
+private const val MAX_PIXELS = 40_000_000
+
 /** Converts pictures next to or inside of audio files with [ffmpeg]. */
 class MusicCoverReader(
     private val ffmpeg: Path,
@@ -54,7 +57,8 @@ class MusicCoverReader(
         try {
             val scale = "scale='min($SIZE,iw)':'min($SIZE,ih)':force_original_aspect_ratio=decrease,format=yuvj420p"
             val process = ProcessBuilder(
-                listOf(ffmpeg.toString(), "-y", "-nostdin", "-loglevel", "quiet", "-i", file.toString()) +
+                listOf(ffmpeg.toString(), "-y", "-nostdin", "-loglevel", "quiet") +
+                    listOf("-max_pixels", "$MAX_PIXELS", "-i", file.toString()) +
                     listOf("-map", "0:v:0", "-frames:v", "1", "-vf", scale, "-c:v", "mjpeg", "-q:v", "3") +
                     listOf("-f", "image2", "-update", "1", target.toString()),
             ).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()

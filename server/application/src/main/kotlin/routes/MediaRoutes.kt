@@ -17,12 +17,10 @@
  */
 package anystream.routes
 
-import anystream.commands.WorkerOutcome
 import anystream.data.*
 import anystream.db.MetadataDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
-import anystream.metadata.core.CoreMetadataService
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.RemoteId
@@ -48,7 +46,6 @@ import org.drewcarlson.ktor.permissions.withAnyPermission
 )
 @Inject
 class MediaRoutes(
-    private val core: CoreMetadataService,
     private val queries: MetadataDbQueries,
     private val metadataDao: MetadataDao,
     private val watchedStateService: WatchedStateService,
@@ -82,16 +79,9 @@ class MediaRoutes(
         val effectiveId = if (metadataId.isRemoteId) {
             val remoteId = RemoteId.parse(metadataId.value)
                 ?: return call.respond(NotFound)
-            when (core.import(remoteId)) {
-                is WorkerOutcome.Success -> {
-                    metadataDao.findByRemoteId(remoteId.canonical)?.id
-                        ?: return call.respond(NotFound)
-                }
-
-                is WorkerOutcome.Failure -> {
-                    return call.respond(NotFound)
-                }
-            }
+            // Never imported here, limited users and read only keys must not add titles.
+            metadataDao.findByRemoteId(remoteId.canonical)?.id
+                ?: return call.respond(NotFound)
         } else {
             metadataId
         }

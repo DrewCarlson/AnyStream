@@ -25,7 +25,7 @@ import kotlin.time.TimeSource
 
 private const val MOBILE_CALLBACK_URI = "anystream://auth/callback"
 private const val LOGIN_CODE_BYTES = 32
-private val LOGIN_TIMEOUT = 10.minutes
+internal val LOGIN_TIMEOUT = 10.minutes
 private val LOGIN_CODE_TIMEOUT = 1.minutes
 private val LOOPBACK_HOSTS = setOf("127.0.0.1", "[::1]", "localhost")
 

@@ -61,6 +61,9 @@ When using OIDC, you must set `BASE_URL` in your AnyStream configuration (or ens
 are being passed) so that the callback URL is generated correctly. Include the scheme, e.g. `https://stream.example.com`.
 The web client can only complete a login when it is opened from this address.
 
+A login has to end in the browser where it started. Every login therefore continues at this address, also when an app uses
+another one of the server, so it must be reachable from the devices where people sign in.
+
 ## How It Works
 
 When OIDC is enabled, a provider-based login option appears on the AnyStream login screen alongside the

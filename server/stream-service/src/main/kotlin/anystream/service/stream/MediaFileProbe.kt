@@ -76,6 +76,9 @@ private val BIT_DEPTH_SUFFIX = "(\\d+)[lb]e$".toRegex()
 /** Written by mkvmerge, older versions add a language. */
 private val BITRATE_TAGS = listOf("BPS", "BPS-eng")
 
+/** Files can contain titles of any length, and players get all of them. */
+private const val MAX_TITLE_LENGTH = 200
+
 private val TIME_TOLERANCE = 50.milliseconds
 
 /** At least as long as the longest segment. */
@@ -378,7 +381,8 @@ class MediaFileProbe(
                 val start = ((chapter.startTime ?: return@mapNotNull null) - fileStart).coerceAtLeast(0.0)
                 val end = ((chapter.endTime ?: return@mapNotNull null) - fileStart).coerceAtMost(runtime)
                 if (start >= end) return@mapNotNull null
-                MediaInfo.Chapter(start.seconds, end.seconds, chapter.getTag("title")?.trim()?.ifEmpty { null })
+                val title = chapter.getTag("title")?.trim()?.take(MAX_TITLE_LENGTH)?.ifEmpty { null }
+                MediaInfo.Chapter(start.seconds, end.seconds, title)
             }.sortedBy { it.start }
 
     /** The times of the first packet and of the last one, or the first twice when there is none near the end. */

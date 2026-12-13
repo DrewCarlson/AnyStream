@@ -119,7 +119,7 @@ class WatchedRoutesTest :
                         audiobookDao,
                         bookDao,
                     ),
-                    MediaRoutes(mockk(), queries, metadataDao, WatchedStateService(streamService, states, watchedMediaDao), access),
+                    MediaRoutes(queries, metadataDao, WatchedStateService(streamService, states, watchedMediaDao), access),
                     LibraryRoutes(reader, mockk(), queries, mockk(), access),
                     SearchRoutes(
                         SearchService(

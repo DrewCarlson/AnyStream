@@ -85,13 +85,16 @@ class BookRoutesTest :
         val library by bindForTest({ TestLibrary(db) })
         val folder = tempdir().toPath()
 
+        val userDao by bindForTest({ UserDao(db) })
+        val viewer = setOf<Permission>(Permission.ViewCollection)
+
         fun bookTest(block: suspend (HttpClient) -> Unit) =
             testApplication {
                 val mediaLinkDao = MediaLinkDao(db)
                 val routes = BookRoutes(
                     BookDao(db, MetadataDao(db), TagsDao(db), mediaLinkDao),
                     UserAccessDao(db),
-                    UserDao(db),
+                    userDao,
                     mediaLinkDao,
                     BookReader(),
                     BookSessions(),
@@ -100,7 +103,7 @@ class BookRoutesTest :
                 application {
                     install(ContentNegotiation) { json(json) }
                     install(Authentication) {
-                        bearer { authenticate { UserSession(UserId(it.token), setOf(Permission.ViewCollection)) } }
+                        bearer { authenticate { UserSession(UserId(it.token), userDao.fetchPermissions(UserId(it.token))) } }
                     }
                     install(PermissionAuthorization) {
                         global(Permission.Global)
@@ -108,7 +111,7 @@ class BookRoutesTest :
                     }
                     routing { routes.init(this) }
                 }
-                library.addUser("user")
+                userDao.replacePermissions(library.addUser("user"), viewer)
                 block(createClient { install(ClientContentNegotiation) { json(json) } })
             }
 
@@ -208,12 +211,45 @@ class BookRoutesTest :
                 db.execute("UPDATE user SET disabled = 0 WHERE id = 'user'")
                 client.content(open.fileUrl).status shouldBe HttpStatusCode.OK
 
-                library.addUser("owner")
+                userDao.replacePermissions(library.addUser("owner"), viewer)
                 db.execute("UPDATE user SET household_id = 'owner' WHERE id = 'user'")
+                client.content(open.fileUrl).status shouldBe HttpStatusCode.OK
                 db.execute("UPDATE user SET disabled = 1 WHERE id = 'owner'")
                 client.content(open.fileUrl).status shouldBe HttpStatusCode.NotFound
                 db.execute("DELETE FROM user WHERE id = 'user'")
                 client.content(open.fileUrl).status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("an open book follows the current permissions of its user and of the user who manages them") {
+            bookTest { client ->
+                library.addBook("pdf", format = BookFormat.PDF)
+                useFile("pdf", folder.resolve("current.pdf").apply { writeText("%PDF-") })
+                val user = UserId("user")
+                db.execute("INSERT INTO user_access (user_id, max_age, allows_unrated, all_libraries) VALUES ('user', 6, 0, 1)")
+                val manager = viewer + Permission.ManageCollection
+                userDao.replacePermissions(user, manager)
+                val open = client.open("pdf").body<OpenBookResponse>()
+
+                suspend fun check(
+                    userId: UserId,
+                    permissions: Set<Permission>,
+                    status: HttpStatusCode,
+                ) {
+                    userDao.replacePermissions(userId, permissions)
+                    client.content(open.fileUrl).status shouldBe status
+                }
+                check(user, manager, HttpStatusCode.OK)
+                check(user, viewer, HttpStatusCode.NotFound)
+                db.execute("DELETE FROM user_access")
+                check(user, viewer, HttpStatusCode.OK)
+                check(user, emptySet(), HttpStatusCode.NotFound)
+                check(user, viewer, HttpStatusCode.OK)
+
+                val owner = library.addUser("owner")
+                db.execute("UPDATE user SET household_id = 'owner' WHERE id = 'user'")
+                check(owner, viewer, HttpStatusCode.OK)
+                check(owner, emptySet(), HttpStatusCode.NotFound)
             }
         }
 

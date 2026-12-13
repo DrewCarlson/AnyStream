@@ -18,18 +18,22 @@
 package anystream.integration
 
 import anystream.integration.IntegrationTestScope.Companion.SESSION_HEADER
+import anystream.json
 import anystream.models.InviteCode
 import anystream.models.Permission
 import anystream.models.api.CreateSessionBody
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.CreateUserBody
 import anystream.models.api.CreateUserResponse
+import anystream.models.api.MAX_IMAGE_BYTES
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpSend
+import io.ktor.client.plugins.logging.LogLevel
+import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.plugins.plugin
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
@@ -39,6 +43,7 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.utils.io.ByteReadChannel
 
 class AuthIntegrationTest :
     FunSpec({
@@ -205,6 +210,27 @@ class AuthIntegrationTest :
                     response.body<CreateSessionResponse>().shouldBeInstanceOf<CreateSessionResponse.Error>()
                 } else {
                     response.status shouldBe HttpStatusCode.Forbidden
+                }
+            }
+        }
+
+        test("a login that is too large isn't read") {
+            integrationTest {
+                signupAdmin()
+                // The log would hold the whole body.
+                val quietClient = client.config { install(Logging) { level = LogLevel.NONE } }
+                val login = json.encodeToString(CreateSessionBody("admin", "supersecret")).encodeToByteArray()
+
+                suspend fun send(body: Any) =
+                    quietClient
+                        .post("/api/users/session") {
+                            contentType(ContentType.Application.Json)
+                            setBody(body)
+                        }.status
+                send(login + ByteArray(1024) { ' '.code.toByte() }) shouldBe HttpStatusCode.OK
+                val tooLarge = login + ByteArray(MAX_IMAGE_BYTES + 2 * 1024 * 1024) { ' '.code.toByte() }
+                listOf(tooLarge, ByteReadChannel(tooLarge)).forEach { body ->
+                    listOf(HttpStatusCode.PayloadTooLarge, HttpStatusCode.UnprocessableEntity) shouldContain send(body)
                 }
             }
         }

@@ -25,10 +25,12 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.cookies.HttpCookies
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
@@ -77,22 +79,40 @@ private val PROVIDER: ExternalHttpHandler = { request ->
 
 class OidcIntegrationTest :
     FunSpec({
+        fun IntegrationTestScope.newBrowser(): HttpClient =
+            client.config {
+                followRedirects = false
+                install(HttpCookies)
+            }
+
+        /** Start a login and return its state, which the provider sends back. */
+        suspend fun start(
+            browser: HttpClient,
+            redirectUrl: String?,
+        ): String {
+            val toStart = browser.get("/api/users/oidc/login") { parameter("redirect_url", redirectUrl) }
+            val toProvider = browser.get(toStart.headers[HttpHeaders.Location].shouldNotBeNull())
+            return Url(toProvider.headers[HttpHeaders.Location].shouldNotBeNull()).parameters["state"].shouldNotBeNull()
+        }
+
+        suspend fun finish(
+            browser: HttpClient,
+            state: String,
+        ): HttpResponse =
+            browser.get("/api/users/oidc/callback") {
+                parameter("code", "provider-code")
+                parameter("state", state)
+            }
+
         /** Log in at the provider and return AnyStream's response to its callback. */
         suspend fun login(
             browser: HttpClient,
             redirectUrl: String?,
-        ): HttpResponse {
-            val toProvider = browser.get("/api/users/oidc/login") { parameter("redirect_url", redirectUrl) }
-            val state = Url(toProvider.headers[HttpHeaders.Location].shouldNotBeNull()).parameters["state"]
-            return browser.get("/api/users/oidc/callback") {
-                parameter("code", "provider-code")
-                parameter("state", state)
-            }
-        }
+        ): HttpResponse = finish(browser, start(browser, redirectUrl))
 
         test("the redirect carries a single-use code instead of the session token") {
             integrationTest(oidc = OIDC, httpHandler = PROVIDER) {
-                val browser = client.config { followRedirects = false }
+                val browser = newBrowser()
 
                 val callback = login(browser, "anystream://auth/callback")
 
@@ -121,7 +141,7 @@ class OidcIntegrationTest :
 
         test("an untrusted redirect url is ignored") {
             integrationTest(oidc = OIDC, httpHandler = PROVIDER) {
-                val callback = login(client.config { followRedirects = false }, "https://evil.example/steal")
+                val callback = login(newBrowser(), "https://evil.example/steal")
 
                 callback.headers[HttpHeaders.Location] shouldBe "/"
             }
@@ -132,6 +152,35 @@ class OidcIntegrationTest :
                 val response = client.get("/api/users/oidc/callback?code=provider-code&state=unknown")
 
                 response.status shouldBe HttpStatusCode.BadRequest
+            }
+        }
+
+        test("only the browser that started a login can finish it, and only once") {
+            integrationTest(oidc = OIDC, httpHandler = PROVIDER) {
+                val browser = newBrowser()
+                val state = start(browser, "anystream://auth/callback")
+
+                val other = newBrowser()
+                finish(other, state).status shouldBe HttpStatusCode.BadRequest
+                start(other, null)
+                finish(other, state).status shouldBe HttpStatusCode.BadRequest
+                db.fetchCount(db.selectFrom("user")) shouldBe 0
+
+                finish(browser, state).status shouldBe HttpStatusCode.Found
+                finish(browser, state).status shouldBe HttpStatusCode.BadRequest
+            }
+        }
+
+        test("a login continues at the address that the provider returns to") {
+            integrationTest(oidc = OIDC, httpHandler = PROVIDER, baseUrl = "https://stream.test") {
+                val browser = client.config { followRedirects = false }
+                val toStart = browser.get("/api/users/oidc/login?redirect_url=anystream://auth/callback")
+                val start = Url(toStart.headers[HttpHeaders.Location].shouldNotBeNull())
+                start.toString().substringBefore('?') shouldBe "https://stream.test/api/users/oidc/start"
+                start.parameters["redirect_url"] shouldBe "anystream://auth/callback"
+
+                val cookie = browser.get(start.encodedPathAndQuery).headers[HttpHeaders.SetCookie].shouldNotBeNull()
+                listOf("Path=/api/users/oidc/callback", "Secure", "HttpOnly", "SameSite=Lax").forEach { cookie shouldContain it }
             }
         }
 

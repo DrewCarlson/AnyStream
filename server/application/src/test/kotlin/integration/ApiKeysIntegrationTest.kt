@@ -92,6 +92,8 @@ class ApiKeysIntegrationTest :
 
                 status(readOnly, "/api/home") shouldBe HttpStatusCode.OK
                 status(readOnly, "/api/library/unknown/scan") shouldBe HttpStatusCode.Forbidden
+                status(readOnly, "/api/media/wire:movie:77") shouldBe HttpStatusCode.NotFound
+                db.fetchCount(db.selectFrom("metadata")) shouldBe 0
                 listOf(
                     HttpMethod.Get to "/api/library/directory/unknown/scan",
                     HttpMethod.Get to "/api/medialink/unknown/generate-preview",
@@ -139,6 +141,8 @@ class ApiKeysIntegrationTest :
                     HttpMethod.Get to "/api/admin/webhooks",
                     HttpMethod.Get to "/api/admin/import",
                     HttpMethod.Put to "/api/admin/plugins/org.example.test",
+                    HttpMethod.Put to "/api/settings/dlna.user",
+                    HttpMethod.Post to "/api/settings/streaming.local_networks/reset",
                     HttpMethod.Post to "/api/household/profiles",
                     HttpMethod.Post to "/api/household/switch",
                     HttpMethod.Get to "/api/downloads/unknown/file",
@@ -152,6 +156,7 @@ class ApiKeysIntegrationTest :
                             }.status shouldBe HttpStatusCode.Forbidden
                     }
                 }
+                status(key, "/api/settings/dlna.user") shouldBe HttpStatusCode.OK
                 getKeys(admin).map { it.id } shouldBe listOf(info.id)
             }
         }
@@ -206,6 +211,29 @@ class ApiKeysIntegrationTest :
                             setBody(isDisabled)
                         }.status shouldBe HttpStatusCode.OK
                     status(key) shouldBe expected
+                }
+            }
+        }
+
+        test("the key of a profile doesn't work while the user who manages it can't watch") {
+            integrationTest {
+                val admin = signupAdmin()
+                val viewer = signupInvited(admin, "viewer", ContentAccess.All)
+                val userId = currentUserId(viewer)
+                val profile = createProfile(viewer)
+                val (key, _) = createKey(switchProfile(viewer, profile).body<SwitchProfileResponse>().token)
+                listOf<Pair<Permission, HttpStatusCode>>(
+                    Permission.ConfigureSystem to HttpStatusCode.Unauthorized,
+                    Permission.ViewCollection to HttpStatusCode.OK,
+                    Permission.Global to HttpStatusCode.OK,
+                ).forEach { (permission, expected) ->
+                    client
+                        .put("/api/users/$userId/permissions") {
+                            withSession(admin)
+                            contentType(ContentType.Application.Json)
+                            setBody(setOf(permission))
+                        }.status shouldBe HttpStatusCode.OK
+                    withClue(permission) { status(key) shouldBe expected }
                 }
             }
         }

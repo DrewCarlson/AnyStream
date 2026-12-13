@@ -27,10 +27,12 @@ import anystream.service.stream.MediaInfo.Chapter
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 class ChapterMarkersTest :
     FunSpec({
@@ -64,6 +66,10 @@ class ChapterMarkersTest :
                     titles.forEach { withClue(it) { findType(it, start) shouldBe type } }
                 }
             }
+        }
+
+        test("a name of any length is judged quickly") {
+            measureTime { findType("op" + "-".repeat(100_000) + "x", 1.minutes) shouldBe null } shouldBeLessThan 2.seconds
         }
 
         test("intros and credits have to be where they usually are") {

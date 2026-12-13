@@ -105,9 +105,11 @@ class UserRoutes(
                 }
 
                 if (config.oidc.enable && config.oidc.provider != null) {
+                    get("/oidc/login") { call.respondRedirect(oidcProviderService.loginUrl(call)) }
+
                     authenticate(config.oidc.provider.name) {
                         route("/oidc") {
-                            get("/login") {
+                            get("/start") {
                                 // automatically redirect to auth provider
                             }
 
@@ -259,8 +261,8 @@ class UserRoutes(
 
     suspend fun RoutingContext.getOidcCallback() {
         val principal = call.principal<OAuthAccessTokenResponse.OAuth2>() ?: return call.respond(Unauthorized)
-        val login = principal.state?.let(oidcProviderService.logins::finish)
-            ?: return call.respond(BadRequest, "This login has expired, please try again.")
+        val login = principal.state?.let { oidcProviderService.finishLogin(call, it) }
+            ?: return call.respond(BadRequest, "This login has expired or was started in another browser, please try again.")
 
         val identity = oidcProviderService.getIdentity(principal.accessToken)
         when (val result = userService.loginWithOidc(identity)) {

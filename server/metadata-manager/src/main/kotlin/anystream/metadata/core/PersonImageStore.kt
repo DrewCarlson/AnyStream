@@ -17,19 +17,18 @@
  */
 package anystream.metadata.core
 
+import anystream.commands.WorkerOutcome
 import anystream.db.tables.references.TAG
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
+import anystream.metadata.core.api.ProviderImageSource
+import anystream.models.ImageType
 import anystream.models.TagId
 import anystream.models.TagType
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
-import io.ktor.client.statement.bodyAsBytes
-import io.ktor.http.contentType
-import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.sync.Mutex
@@ -68,18 +67,17 @@ class PersonImageStore(
                 if (directory.exists()) directory.listDirectoryEntries("$hash.*").firstOrNull { it.extension != "tmp" } else null
             }
             if (cached != null) return@withLock cached
-            val response = httpClient.get(url)
-            if (!response.status.isSuccess()) return@withLock null
-            val mime = response.contentType()?.withoutParameters()?.toString() ?: return@withLock null
+            val fetched = httpClient.fetchImage(ProviderImageSource(url, ImageType.PROFILE))
+            val image = (fetched as? WorkerOutcome.Success)?.value ?: return@withLock null
+            val mime = image.mimeType.substringBefore(';').trim()
             if (mime !in setOf("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif")) return@withLock null
-            val bytes = response.bodyAsBytes()
-            if (bytes.isEmpty()) return@withLock null
+            if (image.bytes.isEmpty()) return@withLock null
             withContext(Dispatchers.IO) {
                 directory.createDirectories()
                 val path = directory.resolve("$hash.${MetadataImageStore.extensionFor(mime)}")
                 val temporary = Files.createTempFile(directory, hash, ".tmp")
                 try {
-                    temporary.writeBytes(bytes)
+                    temporary.writeBytes(image.bytes)
                     Files.move(temporary, path, ATOMIC_MOVE, REPLACE_EXISTING)
                     directory.listDirectoryEntries().filter { it != path }.forEach { it.deleteIfExists() }
                     path

@@ -20,11 +20,14 @@ package anystream.metadata.core
 import anystream.commands.WorkerOutcome
 import anystream.metadata.core.api.ProviderImageBytes
 import anystream.metadata.core.api.ProviderImageSource
+import anystream.models.api.MAX_IMAGE_BYTES
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
-import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.readRemaining
+import kotlinx.io.readByteArray
 import org.slf4j.LoggerFactory
 
 private val logger = LoggerFactory.getLogger("anystream.metadata.core.FetchImage")
@@ -38,12 +41,18 @@ suspend fun HttpClient.fetchImage(source: ProviderImageSource): WorkerOutcome<Pr
     // Ktor would look for others on this computer. Plugins have them, also after they were turned off.
     if (!isWebAddress(source.remoteUrl)) return WorkerOutcome.Failure.ParserFailure("${source.remoteUrl} is no web address")
     return try {
-        val response = get(source.remoteUrl)
-        if (response.status.isSuccess()) {
-            val mime = response.contentType()?.toString() ?: "application/octet-stream"
-            WorkerOutcome.Success(ProviderImageBytes(bytes = response.bodyAsBytes(), mimeType = mime))
-        } else {
-            WorkerOutcome.Failure.IoFailure(cause = IllegalStateException("HTTP ${response.status.value} for ${source.remoteUrl}"))
+        prepareGet(source.remoteUrl).execute { response ->
+            if (response.status.isSuccess()) {
+                val mime = response.contentType()?.toString() ?: "application/octet-stream"
+                val bytes = response.bodyAsChannel().readRemaining(MAX_IMAGE_BYTES + 1L).readByteArray()
+                if (bytes.size > MAX_IMAGE_BYTES) {
+                    WorkerOutcome.Failure.ParserFailure("${source.remoteUrl} is too large for a picture")
+                } else {
+                    WorkerOutcome.Success(ProviderImageBytes(bytes = bytes, mimeType = mime))
+                }
+            } else {
+                WorkerOutcome.Failure.IoFailure(cause = IllegalStateException("HTTP ${response.status.value} for ${source.remoteUrl}"))
+            }
         }
     } catch (e: Throwable) {
         logger.debug("Image fetch failed for {}", source.remoteUrl, e)

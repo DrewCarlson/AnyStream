@@ -17,8 +17,8 @@
  */
 package anystream.service.book
 
-import anystream.data.UserSession
 import anystream.di.ServerScope
+import anystream.models.UserId
 import anystream.models.api.BookFile
 import anystream.service.user.ExpiringMap
 import anystream.util.secureRandom
@@ -31,7 +31,7 @@ private const val TOKEN_BYTES = 32
 private val TIMEOUT = 24.hours
 
 class BookSession(
-    val user: UserSession,
+    val userId: UserId,
     val file: BookFile,
 )
 

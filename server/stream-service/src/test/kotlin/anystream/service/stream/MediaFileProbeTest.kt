@@ -193,8 +193,9 @@ class MediaFileProbeTest :
             fun addChapters(
                 name: String,
                 offset: Int,
+                lastTitle: String = "Credits",
             ): Path {
-                val entries = listOf(Triple(0, 300, " Intro "), Triple(300, 700, ""), Triple(700, 5000, "Credits"))
+                val entries = listOf(Triple(0, 300, " Intro "), Triple(300, 700, ""), Triple(700, 5000, lastTitle))
                 val metadata = dir.resolve("chapters.txt")
                 metadata.writeText(
                     entries.joinToString("", prefix = ";FFMETADATA1\n") { (start, end, title) ->
@@ -214,6 +215,7 @@ class MediaFileProbeTest :
                     MediaInfo.Chapter(700.milliseconds, info.runtime, "Credits"),
                 )
             }
+            probe(addChapters("long.mkv", offset = 0, lastTitle = "a".repeat(300))).chapters.last().title shouldBe "a".repeat(200)
             probe(addChapters("shifted.mkv", offset = 100)).run {
                 (start > 99.seconds) shouldBe true
                 chapters.map { it.title } shouldBe listOf("Intro", null, "Credits")

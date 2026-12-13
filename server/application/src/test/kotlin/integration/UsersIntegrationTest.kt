@@ -267,6 +267,16 @@ class UsersIntegrationTest :
             }
         }
 
+        test("a message that is too large closes its socket, also before anybody is signed in") {
+            integrationTest {
+                listOf("notifications", "users/pair").forEach { path ->
+                    val socket = app.createClient { install(WebSockets) }.webSocketSession("/api/ws/$path")
+                    socket.send("a".repeat(256 * 1024 + 1))
+                    withTimeout(5.seconds) { socket.closeReason.await() }.shouldNotBeNull().knownReason shouldBe CloseReason.Codes.TOO_BIG
+                }
+            }
+        }
+
         test("administrators change permissions, passwords and disable users") {
             integrationTest {
                 val admin = signupAdmin()

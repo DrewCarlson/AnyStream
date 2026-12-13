@@ -258,6 +258,7 @@ class MediaFileScanner(
                 val attributes = childPath.readAttributesOrNull()
                 when {
                     attributes == null -> MediaScanResult.ErrorFileNotFound
+                    attributes.isDirectory && childPath.leadsToParent() -> MediaScanResult.ErrorFileNotFound
                     attributes.isDirectory && childPath.discType != null -> scanDisc(childPath, scan, directoryDb, knownDirectories)
                     attributes.isDirectory -> scanDirectory(childPath, null, directoryDb)
                     else -> scan.scanFile(childPath, attributes.toFileVersion())
@@ -566,6 +567,14 @@ class MediaFileScanner(
             logger.warn("Failed to read {}", this, e.toString())
             null
         }
+
+    /** Whether this is a link to a folder that contains it, also by way of other links. Its contents would never end. */
+    private fun Path.leadsToParent(): Boolean =
+        isSymbolicLink() &&
+            runCatching {
+                val target = toRealPath()
+                generateSequence(parent) { it.parent }.any { it.toRealPath() == target }
+            }.getOrDefault(true)
 
     private fun Path.listOrNull(): List<Path>? =
         try {

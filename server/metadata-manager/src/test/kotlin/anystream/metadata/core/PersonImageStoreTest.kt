@@ -23,6 +23,7 @@ import anystream.db.bindTestDatabase
 import anystream.db.tables.references.TAG
 import anystream.models.TagId
 import anystream.models.TagType
+import anystream.models.api.MAX_IMAGE_BYTES
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
@@ -36,6 +37,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import java.io.IOException
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.readBytes
 
@@ -112,6 +114,24 @@ class PersonImageStoreTest :
                 val store = PersonImageStore(fs.getPath("/data"), db, client)
                 store.get(id).shouldBeNull()
                 store.get(id).shouldNotBeNull()
+                requests shouldBe 2
+            } finally {
+                client.close()
+            }
+        }
+
+        test("portraits that are too large or can't be reached are left out") {
+            val id = person("https://images/one.jpg")
+            var requests = 0
+            val client = HttpClient(
+                MockEngine {
+                    if (++requests == 1) throw IOException("No connection")
+                    respond(ByteArray(MAX_IMAGE_BYTES + 1), headers = headersOf("Content-Type", "image/jpeg"))
+                },
+            )
+            try {
+                val store = PersonImageStore(fs.getPath("/data"), db, client)
+                repeat(2) { store.get(id).shouldBeNull() }
                 requests shouldBe 2
             } finally {
                 client.close()

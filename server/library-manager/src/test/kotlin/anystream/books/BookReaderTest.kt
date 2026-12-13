@@ -22,6 +22,7 @@ import anystream.metadata.testing.testPicture
 import anystream.metadata.testing.writeArchive
 import anystream.models.api.BookContentsEntry
 import anystream.models.api.BookFormat
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
@@ -31,12 +32,22 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import org.apache.pdfbox.cos.COSName
 import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.pdmodel.PDPage
+import org.apache.pdfbox.pdmodel.PDPageContentStream
+import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceGray
+import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject
+import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
 import java.nio.file.Path
+import java.util.zip.DeflaterInputStream
+import kotlin.concurrent.thread
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
+import kotlin.time.Duration.Companion.seconds
 
 class BookReaderTest :
     FunSpec({
@@ -253,5 +264,39 @@ class BookReaderTest :
 
         test("contents without entries are empty") {
             reader.readContents(epub("no-contents", epubEntries())).entries.shouldBeEmpty()
+        }
+
+        test("the first page of a PDF isn't drawn when one of its pictures is huge") {
+            fun pdf(maskWidth: Int): Path {
+                val file = folder.resolve("mask-$maskWidth.pdf")
+                PDDocument().use { document ->
+                    val page = PDPage().also(document::addPage)
+                    val image = LosslessFactory.createFromImage(document, BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB))
+                    val pixels = DeflaterInputStream(ByteArrayInputStream(ByteArray(maskWidth / 8 * 6_000)))
+                    val mask = PDImageXObject(document, pixels, COSName.FLATE_DECODE, maskWidth, 6_000, 1, PDDeviceGray.INSTANCE)
+                    image.cosObject.setItem(COSName.SMASK, mask)
+                    PDPageContentStream(document, page).use { it.drawImage(image, 0f, 0f) }
+                    document.save(file.toFile())
+                }
+                return file
+            }
+            reader.read(pdf(maskWidth = 80), emptyList()).cover.shouldNotBeNull()
+            reader.read(pdf(maskWidth = 8_000), emptyList()).cover.shouldBeNull()
+        }
+
+        test("PDFs that keep their reader busy don't delay others") {
+            repeat(3) { index ->
+                // Opening it waits for somebody who writes into it.
+                val pipe = folder.resolve("pipe-$index.pdf")
+                ProcessBuilder("mkfifo", "$pipe").start().waitFor() shouldBe 0
+                thread(isDaemon = true) { runCatching { PdfFile.read(pipe) } }
+            }
+            eventually(10.seconds) { Thread.getAllStackTraces().keys.count { it.name == "pdf-reader" } shouldBe 3 }
+            val file = folder.resolve("intact.pdf")
+            PDDocument().use { document ->
+                document.addPage(PDPage())
+                document.save(file.toFile())
+            }
+            PdfFile.read(file).pageCount shouldBe 1
         }
     })

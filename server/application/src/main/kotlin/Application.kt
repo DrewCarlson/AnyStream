@@ -23,6 +23,7 @@ import anystream.db.*
 import anystream.models.MediaKind
 import anystream.models.Permission
 import anystream.models.SessionId
+import anystream.models.api.MAX_IMAGE_BYTES
 import anystream.modules.installStatusPages
 import anystream.routes.installWebClientRoutes
 import anystream.service.stats.TrafficMeter
@@ -39,6 +40,7 @@ import io.ktor.server.auth.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
 import io.ktor.server.plugins.autohead.*
+import io.ktor.server.plugins.bodylimit.RequestBodyLimit
 import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.plugins.compression.*
 import io.ktor.server.plugins.conditionalheaders.*
@@ -65,6 +67,12 @@ import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+
+/** A little more than an uploaded picture can have, whose route also checks it. */
+private const val MAX_BODY_BYTES = MAX_IMAGE_BYTES + 1024 * 1024L
+
+/** Enough for files with hundreds of subtitles. */
+private const val MAX_MESSAGE_BYTES = 256 * 1024L
 
 private val configFileSuffixes = listOf("yml", "yaml")
 
@@ -215,7 +223,12 @@ fun Application.module(serverGraph: ServerGraph) {
     install(AutoHeadResponse)
     install(ConditionalHeaders)
     install(PartialContent)
+    install(RequestBodyLimit) {
+        bodyLimit { MAX_BODY_BYTES }
+    }
     install(Compression) {
+        // The other limit only counts what was sent.
+        maxDecodedContentLength = MAX_BODY_BYTES
         gzip {
             priority = 1.0
         }
@@ -252,6 +265,8 @@ fun Application.module(serverGraph: ServerGraph) {
     install(WebSockets) {
         pingPeriod = 60.seconds
         timeout = 15.seconds
+        // Also before anybody is signed in.
+        maxFrameSize = MAX_MESSAGE_BYTES
         contentConverter = KotlinxWebsocketSerializationConverter(json)
     }
 

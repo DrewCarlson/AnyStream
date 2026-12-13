@@ -62,7 +62,7 @@ class BookNamesTest :
             normalizeNumber(" 003 ") shouldBe "3"
             normalizeNumber("1.50") shouldBe "1.5"
             normalizeNumber("100") shouldBe "100"
-            listOf("", "one", "-1", "1e400", "99999999999").forEach { normalizeNumber(it).shouldBeNull() }
+            listOf("", "one", "-1", "1e400", "1e2147483647", "99999999999").forEach { normalizeNumber(it).shouldBeNull() }
         }
 
         test("names fill the gaps of the metadata") {

@@ -23,6 +23,7 @@ import anystream.models.Permission
 import anystream.models.api.SettingUpdateRequest
 import anystream.models.api.SettingView
 import anystream.service.dlna.DlnaSettings
+import anystream.util.DEVICE_ONLY
 import anystream.util.parseNetwork
 import anystream.util.splitNetworks
 import dev.zacsweers.metro.ContributesIntoSet
@@ -68,8 +69,13 @@ class SettingsRoutes(
             authenticate {
                 withPermission(Permission.ConfigureSystem) {
                     get { listSettings() }
+                    get("/{key}") { getSetting() }
+                }
+            }
+            // Some decide who can watch without a login, which would outlive a revoked key.
+            authenticate(DEVICE_ONLY) {
+                withPermission(Permission.ConfigureSystem) {
                     route("/{key}") {
-                        get { getSetting() }
                         put { updateSetting() }
                         post("/reset") { resetSetting() }
                     }

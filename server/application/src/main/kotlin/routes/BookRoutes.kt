@@ -20,12 +20,12 @@ package anystream.routes
 import anystream.books.BookException
 import anystream.books.BookReader
 import anystream.books.BookResource
-import anystream.data.UserSession
 import anystream.db.BookDao
 import anystream.db.MediaLinkDao
 import anystream.db.UserAccessDao
 import anystream.db.UserDao
 import anystream.di.ServerScope
+import anystream.models.ContentAccess
 import anystream.models.LibraryId
 import anystream.models.MetadataId
 import anystream.models.Permission
@@ -39,7 +39,6 @@ import anystream.models.api.SaveReadingProgress
 import anystream.service.book.BookSession
 import anystream.service.book.BookSessions
 import anystream.util.contentAccess
-import anystream.util.findAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -52,7 +51,6 @@ import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.http.encodeURLPathPart
 import io.ktor.server.auth.authenticate
-import io.ktor.server.auth.principal
 import io.ktor.server.http.content.LocalPathContent
 import io.ktor.server.request.receive
 import io.ktor.server.response.*
@@ -145,9 +143,9 @@ class BookRoutes(
 
     suspend fun RoutingContext.openBook() {
         val body = runCatching { call.receive<OpenBookBody>() }.getOrNull() ?: return call.respond(UnprocessableEntity)
-        val user = checkNotNull(call.principal<UserSession>())
+        val userId = checkNotNull(currentUserId())
         val access = contentAccess(userAccessDao)
-        val response = bookDao.findBook(bookId(), access, user.userId) ?: return call.respond(NotFound)
+        val response = bookDao.findBook(bookId(), access, userId) ?: return call.respond(NotFound)
         val lastFileId = response.book.progress?.mediaLinkId
         val file = if (body.mediaLinkId == null) {
             response.files.find { it.mediaLinkId == lastFileId } ?: response.files.first()
@@ -167,12 +165,8 @@ class BookRoutes(
         } else {
             null
         }
-        val url = "/api/books/content/${sessions.open(BookSession(user, file))}"
-        val titles = contents
-            ?.entries
-            .orEmpty()
-            .asReversed()
-            .associate { it.chapter to it.title }
+        val url = "/api/books/content/${sessions.open(BookSession(userId, file))}"
+        val titles = contents?.entries.orEmpty().asReversed().associate { it.chapter to it.title }
         call.respond(
             OpenBookResponse(
                 book = response.book,
@@ -259,15 +253,19 @@ class BookRoutes(
     /** The open book and its file. What the user can see may have changed since it was opened. */
     private suspend fun RoutingContext.findContent(): Pair<BookSession, Path>? {
         val session = sessions[call.parameters["token"]!!] ?: return null
-        if (!canLogin(session.user.userId)) return null
-        val link = mediaLinkDao.findById(session.file.mediaLinkId, userAccessDao.findAccess(session.user)) ?: return null
+        val access = findCurrentAccess(session.userId) ?: return null
+        val link = mediaLinkDao.findById(session.file.mediaLinkId, access) ?: return null
         return link.filePath?.let(fs::getPath)?.takeIf(Path::exists)?.let { session to it }
     }
 
-    /** A profile can't be used without the account that it belongs to. */
-    private suspend fun canLogin(userId: UserId): Boolean {
-        val user = userDao.fetchUser(userId)?.takeIf { it.disabled != true } ?: return false
-        return user.householdId?.let { userDao.fetchUser(it)?.disabled != true } ?: true
+    /** Null when the user can't log in and watch anymore. A profile can't be used without the account that it belongs to. */
+    private suspend fun findCurrentAccess(userId: UserId): ContentAccess? {
+        val user = userDao.fetchUser(userId)?.takeIf { it.disabled != true } ?: return null
+        val ownerId = user.householdId
+        if (ownerId != null && findCurrentAccess(ownerId) == null) return null
+        val permissions = userDao.fetchCurrentPermissions(userId)
+        if (!Permission.check(Permission.ViewCollection, permissions)) return null
+        return userAccessDao.findAccess(userId, permissions)
     }
 
     private fun RoutingContext.bookId() = MetadataId(call.parameters["bookId"]!!)
