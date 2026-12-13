@@ -100,7 +100,11 @@ class MarkerScheduler(
     private suspend fun processTitles() {
         if (!detector.isAvailable()) return
         // Keeps the order.
-        val titles = dao.findCandidates().groupBy { it.titleId }.values
+        val titles = dao
+            .findCandidates()
+            .groupBy { it.titleId }
+            .values
+            .filter { files -> files.any(::isPossiblyPending) }
         for (files in titles) {
             currentCoroutineContext().ensureActive()
             if (!isEnabled()) return
@@ -241,6 +245,11 @@ class MarkerScheduler(
             logger.warn("Can't find intros and credits in {}: {}", filePath, e.message)
             null
         }
+
+    /** Without reading the disk, which would take long for a whole library. */
+    private fun isPossiblyPending(file: MarkerCandidate): Boolean =
+        file.scannedVersion == null || file.scannedVersion != file.fileVersion ||
+            file.detectorVersion != DETECTOR_VERSION || file.comparedAs != file.titleId
 
     /** Also when the file was replaced. */
     private fun needsScan(file: MarkerCandidate): Boolean {

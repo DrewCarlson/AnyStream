@@ -17,6 +17,7 @@
  */
 package anystream.db
 
+import anystream.data.hasFile
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_CREDIT
 import anystream.db.tables.references.SEARCHABLE_CONTENT
@@ -32,13 +33,16 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.Field
 import org.jooq.Record
 import org.jooq.TableField
 import org.jooq.impl.DSL
 import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.condition
 import org.jooq.impl.DSL.countDistinct
+import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.selectOne
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -55,26 +59,27 @@ class SearchableContentDao(
         limit: Int,
         access: ContentAccess,
     ): List<MetadataId> {
+        val id = SEARCHABLE_CONTENT.ID.coerce(METADATA.ID)
+        // Only looks at the files of the matches.
+        val isPlayable = when (type) {
+            MediaType.MOVIE,
+            MediaType.TV_SHOW,
+            MediaType.MUSIC_ALBUM,
+            MediaType.AUDIOBOOK,
+            MediaType.BOOK,
+            -> hasTitleFile(access, titleId = id)
+
+            MediaType.MUSIC_ARTIST -> hasAlbum(id, access)
+
+            else -> hasFile(id, access)
+        }
         return db
             .select(SEARCHABLE_CONTENT.ID)
             .from(SEARCHABLE_CONTENT)
             .where(
                 SEARCHABLE_CONTENT.CONTENT.match(query),
                 SEARCHABLE_CONTENT.MEDIA_TYPE.eq(type),
-                SEARCHABLE_CONTENT.ID.coerce(METADATA.ID).`in`(
-                    when (type) {
-                        MediaType.MOVIE,
-                        MediaType.TV_SHOW,
-                        MediaType.MUSIC_ALBUM,
-                        MediaType.AUDIOBOOK,
-                        MediaType.BOOK,
-                        -> playableTitleIds(access)
-
-                        MediaType.MUSIC_ARTIST -> playableArtistIds(access)
-
-                        else -> playableIds(access)
-                    },
-                ),
+                isPlayable,
             ).orderBy(RANK)
             .limit(limit)
             .awaitInto()
@@ -100,12 +105,26 @@ class SearchableContentDao(
                         .from(SEARCHABLE_PERSON)
                         .where(SEARCHABLE_PERSON.NAME.match(query)),
                 ),
-                titleId.`in`(playableTitleIds(access)),
+                hasTitleFile(access, titleId = titleId),
             ).groupBy(TAG.ID)
             .orderBy(countDistinct(titleId).desc(), TAG.NAME, TAG.ID)
             .limit(limit)
             .awaitInto()
     }
+
+    private fun hasAlbum(
+        artistId: Field<MetadataId?>,
+        access: ContentAccess,
+    ): Condition =
+        exists(
+            selectOne()
+                .from(METADATA)
+                .where(
+                    METADATA.PARENT_ID.eq(artistId),
+                    METADATA.MEDIA_TYPE.eq(MediaType.MUSIC_ALBUM),
+                    hasTitleFile(access),
+                ),
+        )
 }
 
 private fun <X : Record> TableField<X, String?>.match(text: String): Condition {

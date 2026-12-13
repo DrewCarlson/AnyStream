@@ -28,7 +28,6 @@ import anystream.library.jobs.JobResult
 import anystream.library.jobs.TargetKind
 import anystream.library.observability.MediaChangeNotifier
 import anystream.media.processor.SupplementaryFileLinker
-import anystream.models.ContentAccess
 import anystream.models.DirectoryId
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
@@ -100,15 +99,10 @@ class Enricher(
             // First-time visibility: if no other video under this root is
             // READY yet, this transition takes the show/movie's playable-link
             // count from 0 to 1, so emit ItemAdded for the root. Extras don't count.
-            val priorReadyCount = if (rootMetadataId != null && video.extraType == null) {
-                mediaLinkDao
-                    .findByRootMetadataIds(listOf(rootMetadataId), ContentAccess.All)
-                    .count { it.id != videoId && it.descriptor.isMediaFileLink() && it.lifecycleState == LifecycleState.READY.name }
-            } else {
-                -1
-            }
+            val isFirst = rootMetadataId != null && video.extraType == null &&
+                !mediaLinkDao.hasOtherReadyFile(rootMetadataId, exceptId = videoId)
             mediaLinkDao.setLifecycleState(videoId, LifecycleState.READY)
-            if (rootMetadataId != null && priorReadyCount == 0) {
+            if (isFirst) {
                 emitItemAdded(video.directoryId)
             }
             WorkerOutcome.Success(JobResult.None)

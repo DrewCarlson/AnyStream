@@ -25,6 +25,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.deleteRecursively
@@ -42,6 +43,9 @@ class PreviewStore(
     @param:Named(DATA_PATH)
     private val dataPath: Path,
 ) {
+    /** Those that were read from the files. */
+    private val versions = ConcurrentHashMap<MediaLinkId, String>()
+
     private fun directory(id: MediaLinkId): Path =
         dataPath
             .resolve("previews")
@@ -63,7 +67,10 @@ class PreviewStore(
     fun isProcessed(
         id: MediaLinkId,
         version: String,
-    ): Boolean = runCatching { versionFile(id).readText() }.getOrNull() == version
+    ): Boolean = findVersion(id) == version
+
+    private fun findVersion(id: MediaLinkId): String? =
+        versions[id] ?: runCatching { versionFile(id).readText() }.getOrNull()?.also { versions[id] = it }
 
     /** Returns where to write the pictures, followed by [finish]. */
     fun prepare(id: MediaLinkId): Path {
@@ -78,6 +85,7 @@ class PreviewStore(
     ) {
         if (!isSuccessful) file(id).deleteIfExists()
         versionFile(id).writeText(version)
+        versions[id] = version
     }
 
     /** All videos that have a folder. */
@@ -96,6 +104,8 @@ class PreviewStore(
     /** Delete everything of [id], and nothing when that isn't a single folder in here. */
     fun delete(id: MediaLinkId) {
         val directory = directory(id).normalize()
-        if (directory.parent?.parent == dataPath.resolve("previews").normalize()) directory.deleteRecursively()
+        if (directory.parent?.parent != dataPath.resolve("previews").normalize()) return
+        versions.remove(id)
+        directory.deleteRecursively()
     }
 }

@@ -54,8 +54,11 @@ data class LoudnessCandidate(
 class LoudnessDao(
     private val db: DSLContext,
 ) {
-    /** All files with tracks that aren't missing, newest first. */
-    suspend fun findCandidates(): List<LoudnessCandidate> =
+    /**
+     * The files with tracks that weren't analyzed by this [analyzerVersion] or were replaced since, newest first. Also
+     * those whose version isn't known without reading the disk.
+     */
+    suspend fun findCandidates(analyzerVersion: Int): List<LoudnessCandidate> =
         db
             .select(MEDIA_LINK.ID, MEDIA_LINK.FILE_PATH, MUSIC_LOUDNESS.FILE_VERSION, MUSIC_LOUDNESS.ANALYZER_VERSION)
             .from(MEDIA_LINK)
@@ -70,6 +73,10 @@ class LoudnessDao(
                 MEDIA_LINK.LIFECYCLE_STATE.`in`(LifecycleState.ENRICHED.name, LifecycleState.READY.name),
                 METADATA.MEDIA_TYPE.eq(MediaType.MUSIC_TRACK),
                 isPresent(),
+                MUSIC_LOUDNESS.ANALYZER_VERSION
+                    .isDistinctFrom(analyzerVersion)
+                    .or(MUSIC_LOUDNESS.FILE_VERSION.isDistinctFrom(SCANNED_VERSION))
+                    .or(SCANNED_VERSION.isNull),
             ).orderBy(MEDIA_LINK.CREATED_AT.desc())
             .fetchAsync()
             .await()

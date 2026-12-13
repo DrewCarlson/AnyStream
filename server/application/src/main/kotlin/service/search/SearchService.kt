@@ -31,6 +31,10 @@ import anystream.models.api.MusicResults
 import anystream.models.api.SearchResponse
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import org.slf4j.LoggerFactory
 
 @SingleIn(ServerScope::class)
@@ -59,76 +63,86 @@ class SearchService(
             .split("\\s+".toRegex())
         val query = words.joinToString(" ", postfix = "*") { "\"$it\"" }
         return try {
-            val movieIds = searchableContentDao.search(query, MediaType.MOVIE, limit, access)
-            val tvShowIds = searchableContentDao.search(query, MediaType.TV_SHOW, limit, access)
-            val episodeIds = searchableContentDao.search(query, MediaType.TV_EPISODE, limit, access)
-            val movies = findInOrder(movieIds, MediaType.MOVIE)
-                .map(Metadata::toMovieModel)
-
-            val tvShows = findInOrder(tvShowIds, MediaType.TV_SHOW)
-                .map { showRecord ->
-                    SearchResponse.TvShowResult(
-                        tvShow = showRecord.toTvShowModel(),
-                        seasonCount = mediaDao.countSeasonsForTvShow(showRecord.id),
-                    )
-                }
-            val episodesDb = findInOrder(episodeIds, MediaType.TV_EPISODE)
-                .map(Metadata::toTvEpisodeModel)
-            val episodeShowIds = episodesDb.map(Episode::showId).distinct()
-            val episodeShows = mediaDao
-                .findAllByIdsAndType(episodeShowIds, MediaType.TV_SHOW)
-                .map(Metadata::toTvShowModel)
-                .associateBy(TvShow::id)
-            val episodes = episodesDb.map { episode ->
-                SearchResponse.EpisodeResult(
-                    episode = episode,
-                    tvShow = episodeShows.getValue(episode.showId),
-                )
-            }
-
-            val searchIds = movies.map(Movie::id) + episodes.map { it.episode.id }
-            val mediaLinks = mediaLinkDao
-                .findFilesToPlay(searchIds, access, userId)
-                .distinctBy(MediaLink::metadataId)
-                .associateBy { it.metadataId!! }
-
-            SearchResponse(
-                movies = movies,
-                tvShows = tvShows,
-                episodes = episodes,
-                mediaLink = mediaLinks,
-                userStates = userMediaStateQueries.findStates(
-                    userId = userId,
-                    access = access,
-                    titles = searchIds,
-                    shows = (tvShowIds + episodeShowIds).distinct(),
-                ),
-                people = searchableContentDao.searchPeople(query, limit, access),
-                collections = userId
-                    ?.let { collectionQueries.search(words.filter(String::isNotEmpty), it, access, limit) }
-                    .orEmpty(),
-                music = MusicResults(
-                    artists = musicDao.findArtistsById(
-                        searchableContentDao.search(query, MediaType.MUSIC_ARTIST, limit, access),
-                        access,
-                    ),
-                    albums = musicDao.findAlbumsById(searchableContentDao.search(query, MediaType.MUSIC_ALBUM, limit, access)),
-                    tracks = musicDao.findTracksById(
-                        searchableContentDao.search(query, MediaType.MUSIC_TRACK, limit, access),
-                        access,
-                    ),
-                ),
-                audiobooks = audiobookDao.findByIds(
-                    searchableContentDao.search(query, MediaType.AUDIOBOOK, limit, access),
-                    access,
-                    userId,
-                ),
-                books = bookDao.findBooksById(searchableContentDao.search(query, MediaType.BOOK, limit, access), userId),
-            )
+            coroutineScope { findAll(words, query, limit, access, userId) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             logger.error("Search query failed", e)
             SearchResponse()
         }
+    }
+
+    private suspend fun CoroutineScope.findAll(
+        words: List<String>,
+        query: String,
+        limit: Int,
+        access: ContentAccess,
+        userId: UserId?,
+    ): SearchResponse {
+        fun find(type: MediaType) = async { searchableContentDao.search(query, type, limit, access) }
+        val movieIds = find(MediaType.MOVIE)
+        val tvShowIds = find(MediaType.TV_SHOW)
+        val episodeIds = find(MediaType.TV_EPISODE)
+        val artistIds = find(MediaType.MUSIC_ARTIST)
+        val albumIds = find(MediaType.MUSIC_ALBUM)
+        val trackIds = find(MediaType.MUSIC_TRACK)
+        val audiobookIds = find(MediaType.AUDIOBOOK)
+        val bookIds = find(MediaType.BOOK)
+        val people = async { searchableContentDao.searchPeople(query, limit, access) }
+        val collections = async {
+            userId?.let { collectionQueries.search(words.filter(String::isNotEmpty), it, access, limit) }.orEmpty()
+        }
+        val movies = findInOrder(movieIds.await(), MediaType.MOVIE)
+            .map(Metadata::toMovieModel)
+
+        val tvShows = findInOrder(tvShowIds.await(), MediaType.TV_SHOW)
+            .map { showRecord ->
+                SearchResponse.TvShowResult(
+                    tvShow = showRecord.toTvShowModel(),
+                    seasonCount = mediaDao.countSeasonsForTvShow(showRecord.id),
+                )
+            }
+        val episodesDb = findInOrder(episodeIds.await(), MediaType.TV_EPISODE)
+            .map(Metadata::toTvEpisodeModel)
+        val episodeShowIds = episodesDb.map(Episode::showId).distinct()
+        val episodeShows = mediaDao
+            .findAllByIdsAndType(episodeShowIds, MediaType.TV_SHOW)
+            .map(Metadata::toTvShowModel)
+            .associateBy(TvShow::id)
+        val episodes = episodesDb.map { episode ->
+            SearchResponse.EpisodeResult(
+                episode = episode,
+                tvShow = episodeShows.getValue(episode.showId),
+            )
+        }
+
+        val searchIds = movies.map(Movie::id) + episodes.map { it.episode.id }
+        val mediaLinks = mediaLinkDao
+            .findFilesToPlay(searchIds, access, userId)
+            .distinctBy(MediaLink::metadataId)
+            .associateBy { it.metadataId!! }
+
+        return SearchResponse(
+            movies = movies,
+            tvShows = tvShows,
+            episodes = episodes,
+            mediaLink = mediaLinks,
+            userStates = userMediaStateQueries.findStates(
+                userId = userId,
+                access = access,
+                titles = searchIds,
+                shows = (tvShowIds.await() + episodeShowIds).distinct(),
+            ),
+            people = people.await(),
+            collections = collections.await(),
+            music = MusicResults(
+                artists = musicDao.findArtistsById(artistIds.await(), access),
+                albums = musicDao.findAlbumsById(albumIds.await()),
+                tracks = musicDao.findTracksById(trackIds.await(), access),
+            ),
+            audiobooks = audiobookDao.findByIds(audiobookIds.await(), access, userId),
+            books = bookDao.findBooksById(bookIds.await(), userId),
+        )
     }
 
     /** Keeps the best matches first. */

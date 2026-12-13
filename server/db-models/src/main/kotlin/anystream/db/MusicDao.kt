@@ -130,7 +130,7 @@ class MusicDao(
         artistId: MetadataId,
         access: ContentAccess,
     ): MusicArtistResponse? {
-        val albums = findAlbums(METADATA.PARENT_ID.eq(artistId).and(METADATA.ID.`in`(playableTitleIds(access))))
+        val albums = findAlbums(METADATA.PARENT_ID.eq(artistId).and(hasTitleFile(access)))
             .sortedWith(compareByDescending<MusicAlbum, Int?>(nullsFirst()) { it.year }.thenBy { it.title.toSortText() })
         val artist = findArtistsById(listOf(artistId), access).firstOrNull() ?: return null
         val libraryId = albums.firstOrNull()?.let { mediaLinkDao.findLibraryId(it.id, access) }
@@ -165,7 +165,7 @@ class MusicDao(
         access: ContentAccess,
     ): List<MusicArtist> {
         if (ids.isEmpty()) return emptyList()
-        val albums = findAlbums(METADATA.PARENT_ID.`in`(ids).and(METADATA.ID.`in`(playableTitleIds(access)))).groupBy(MusicAlbum::artistId)
+        val albums = findAlbums(METADATA.PARENT_ID.`in`(ids).and(hasTitleFile(access))).groupBy(MusicAlbum::artistId)
         return ids.mapNotNull { id ->
             val ownAlbums = albums[id] ?: return@mapNotNull null
             val cover = ownAlbums.filter { it.coverId != null }.maxWithOrNull(compareBy(nullsFirst()) { it.year })

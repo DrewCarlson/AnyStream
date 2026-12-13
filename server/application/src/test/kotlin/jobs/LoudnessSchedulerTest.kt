@@ -86,11 +86,11 @@ class LoudnessSchedulerTest :
             name: String,
             tracks: Int,
         ): List<Path> {
-            val known = dao.findCandidates().map { it.id }
+            val known = dao.findCandidates(1).map { it.id }
             library.addAlbum(name, tracks = tracks)
             db.execute("UPDATE media_link SET lifecycle_state = 'READY'")
             return dao
-                .findCandidates()
+                .findCandidates(1)
                 .filter { it.id !in known }
                 .mapIndexed { index, track -> fs.getPath(track.filePath).apply { writeText("$name ${index + 1}") } }
         }
@@ -116,7 +116,7 @@ class LoudnessSchedulerTest :
         test("every file is measured once, and again when it is replaced") {
             val files = addAlbum("a", tracks = 2)
             runScheduler { awaitMeasured("a 1", "a 2") }
-            dao.findCandidates().map { it.fileVersion }.toSet() shouldBe files.map { it.fileVersion() }.toSet()
+            dao.findCandidates(1).map { it.fileVersion }.toSet() shouldBe files.map { it.fileVersion() }.toSet()
 
             measured.clear()
             files[0].writeText("another file")
@@ -127,7 +127,7 @@ class LoudnessSchedulerTest :
             runScheduler {
                 isEncoding = true
                 addAlbum("a", tracks = 1)
-                lifecycle.emit(LifecycleEvent.Enriched(dao.findCandidates().single().id))
+                lifecycle.emit(LifecycleEvent.Enriched(dao.findCandidates(1).single().id))
                 awaitMeasured()
                 isEncoding = false
                 awaitMeasured("a 1")

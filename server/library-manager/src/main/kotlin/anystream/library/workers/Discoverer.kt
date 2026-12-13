@@ -214,7 +214,7 @@ class Discoverer(
         if (directory.parentId == null) watcher.watch(directory)
 
         val before = mediaLinkDao
-            .findByBasePath(directory.filePath)
+            .findScannedFiles(directory.filePath)
             .associateBy { it.id }
 
         val result = scanner.scan(directory)
@@ -250,7 +250,8 @@ class Discoverer(
             // A replaced file can have another state when the old one was still processed.
             // The time of a moved file can change with its disk.
             val old = before[it.id]?.takeIf { old -> old.modifiedAt != null && old.filePath == it.filePath }
-            val isReplaced = it.descriptor.isMediaFileLink() && old != null && old.version != it.version
+            val isReplaced = it.descriptor.isMediaFileLink() && old != null &&
+                (old.sizeBytes != it.sizeBytes || old.modifiedAt != it.modifiedAt)
             it.type == MediaLinkType.LOCAL && (it.lifecycleState == LifecycleState.NEW.name || isReplaced)
         }
         // Also those whose lookup failed after an earlier scan, unless it is still tried again.
@@ -319,10 +320,6 @@ class Discoverer(
             .distinct()
             .forEach { SupplementaryFileLinker.linkDirectory(libraryDao, mediaLinkDao, it) }
     }
-
-    /** The size and time of the file, without a time it wasn't scanned since that is stored. */
-    private val MediaLink.version: Pair<Long?, Long?>
-        get() = sizeBytes to modifiedAt
 
     private fun minimalLibraryPath(libraryId: LibraryId): String = "/${libraryId.value}"
 

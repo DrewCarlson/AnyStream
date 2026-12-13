@@ -19,6 +19,7 @@ package anystream.service.stream
 
 import anystream.disc.readFileVersion
 import anystream.models.AudioMode
+import anystream.models.MediaLink
 import anystream.models.MediaMarker
 import anystream.models.MetadataId
 import anystream.models.Permission
@@ -182,3 +183,7 @@ class OriginalFile internal constructor(
 
 /** Changes when the file or disc is replaced, throws an exception when it is missing. */
 fun Path.fileVersion(): String = readFileVersion().run { "$sizeBytes-$modifiedAt" }
+
+/** The [fileVersion] at the last scan, without reading the disk. Null when it isn't known. */
+val MediaLink.scannedVersion: String?
+    get() = sizeBytes?.let { size -> modifiedAt?.let { "$size-$it" } }

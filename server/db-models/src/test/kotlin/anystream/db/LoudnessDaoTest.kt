@@ -40,21 +40,32 @@ class LoudnessDaoTest :
         test("tracks are analyzed once for each version of their file") {
             val album = library.addAlbum("album", tracks = 2)
             library.addMovie("movie")
-            dao.findCandidates().shouldBeEmpty()
+            dao.findCandidates(analyzerVersion = 1).shouldBeEmpty()
             db.execute("UPDATE media_link SET lifecycle_state = 'READY'")
-            val candidates = dao.findCandidates()
+            val candidates = dao.findCandidates(analyzerVersion = 1)
             candidates.map { it.id }.toSet() shouldBe tracks(album).map { it.mediaLinkId }.toSet()
             candidates.map { it.fileVersion }.distinct() shouldBe listOf(null)
 
             val id = candidates.first().id
             dao.save(id, "1", analyzerVersion = 1, TrackLoudness(-3.0, 0.5))
             dao.save(id, "2", analyzerVersion = 3, TrackLoudness())
-            dao.findCandidates().single { it.id == id }.run {
+            dao.findCandidates(analyzerVersion = 1).single { it.id == id }.run {
                 fileVersion shouldBe "2"
                 analyzerVersion shouldBe 3
             }
             db.execute("UPDATE media_link SET missing_since = 1")
-            dao.findCandidates().shouldBeEmpty()
+            dao.findCandidates(analyzerVersion = 1).shouldBeEmpty()
+        }
+
+        test("analyzed tracks are left out until a scan finds another version of their file") {
+            library.addAlbum("album")
+            db.execute("UPDATE media_link SET lifecycle_state = 'READY', size_bytes = 100, modified_at = 2000")
+            val id = dao.findCandidates(analyzerVersion = 1).single().id
+            dao.save(id, "100-2000", analyzerVersion = 1, TrackLoudness())
+            dao.findCandidates(analyzerVersion = 1).shouldBeEmpty()
+            dao.findCandidates(analyzerVersion = 2).map { it.id } shouldBe listOf(id)
+            db.execute("UPDATE media_link SET size_bytes = 101")
+            dao.findCandidates(analyzerVersion = 1).map { it.id } shouldBe listOf(id)
         }
 
         test("tracks know their loudness and the one of their album") {

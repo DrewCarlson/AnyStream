@@ -287,6 +287,18 @@ class MediaLinkDaoTest :
             found.shouldHaveSize(2)
         }
 
+        test("the first ready file of a title is noticed") {
+            val library = TestLibrary(db)
+            val movie = library.addMovie("movie", hasFile = false)
+            val (first, second) = List(2) { library.addFile(movie) }
+            db.execute("UPDATE media_link SET root_metadata_id = 'movie'")
+            mediaLinkDao.setLifecycleState(first, LifecycleState.READY)
+            mediaLinkDao.hasOtherReadyFile(movie, exceptId = first) shouldBe false
+            mediaLinkDao.hasOtherReadyFile(movie, exceptId = second) shouldBe true
+            db.execute("UPDATE media_link SET extra_type = 'TRAILER'")
+            mediaLinkDao.hasOtherReadyFile(movie, exceptId = second) shouldBe false
+        }
+
         test("findByBasePath") {
             val dirId = setupLibraryAndDirectory()
             val link1 = createMediaLink(dirId, filePath = "/movies/dir1/a.mp4")
@@ -299,6 +311,8 @@ class MediaLinkDaoTest :
             mediaLinkDao.findByBasePath("/movies/dir1").shouldHaveSize(2)
             mediaLinkDao.findByBasePath("/movies/").shouldHaveSize(3)
             mediaLinkDao.findByBasePath("/other").shouldBeEmpty()
+            mediaLinkDao.findScannedFiles("/movies/dir1").map { it.id to it.filePath } shouldBe
+                listOf(link1, link2).map { it.id to it.filePath }
         }
 
         test("findAllFilePaths") {

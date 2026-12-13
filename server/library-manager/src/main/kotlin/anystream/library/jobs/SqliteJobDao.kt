@@ -36,7 +36,6 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.SETTING
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
-import anystream.db.util.fetchCountAsync
 import anystream.db.util.intoType
 import anystream.di.ServerScope
 import anystream.models.Descriptor
@@ -67,11 +66,16 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirst
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.coroutines.reactive.awaitSingle
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.yield
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import org.jooq.impl.DSL.count
 import org.jooq.impl.DSL.countDistinct
 import org.jooq.impl.DSL.exists
+import org.jooq.impl.DSL.inline
 import org.jooq.impl.DSL.max
 import org.jooq.impl.DSL.select
 import org.jooq.impl.SQLDataType
@@ -106,6 +110,7 @@ class SqliteJobDao(
     constructor(db: DSLContext) : this(db, anystream.db.LibraryDao(db), anystream.db.MediaLinkDao(db))
 
     private val runReader = LibraryRunStore(db)
+    private val compaction = Mutex()
 
     private val changes = MutableSharedFlow<ActivityTouched>(
         extraBufferCapacity = 256,
@@ -123,16 +128,32 @@ class SqliteJobDao(
         block: suspend JobTransaction.() -> T,
     ): T {
         var touched: ActivityTouched? = null
+        var hasSettledRun = false
         val result = db.transactionCoroutine { configuration ->
             val scope = JobTransaction(configuration.dsl())
-            scope.block().also { touched = ActivityTouched(scope.touchedRuns.toSet(), scope.touchedFiles.toSet()) }
+            scope.block().also {
+                touched = ActivityTouched(scope.touchedRuns.toSet(), scope.touchedFiles.toSet())
+                hasSettledRun = scope.runs.hasSettledRun
+            }
         }
         touched?.takeIf { it.runs.isNotEmpty() || it.files.isNotEmpty() }?.let {
             if (wakesWorkers && it.runs.isNotEmpty()) version.update { v -> v + 1 }
             changes.emit(it)
         }
+        if (hasSettledRun) compact()
         return result
     }
+
+    /** Deletes the work of settled runs in steps, so that others can write in between. */
+    private suspend fun compact() =
+        compaction.withLock {
+            for (run in runReader.runsToCompact()) {
+                while (runReader.deleteWork(run, DELETE_BATCH_SIZE)) {
+                    yield()
+                }
+            }
+            runReader.deleteReplacedRuns()
+        }
 
     private inner class JobTransaction(
         val tx: DSLContext,
@@ -283,51 +304,68 @@ class SqliteJobDao(
             }
         }
 
-        suspend fun finish(
-            job: JobRow,
+        /** Fails what waits for the jobs with [condition] that failed or were cancelled. */
+        suspend fun failOrphans(
             now: Long,
+            condition: Condition = DSL.noCondition(),
         ) {
-            if (job.targetKind == TargetKind.MEDIA_LINK) {
-                runs.finishFile(job.runId, MediaLinkId(job.targetId), cancelled = job.state == JobState.CANCELLED)
-            }
-            runs.checkSettle(job.runId, now)
-            touchedRuns += job.runId
-        }
-    }
-
-    override suspend fun reconcileRuns(now: Long) =
-        transaction {
             val orphanedParents = tx
                 .selectDistinct(JOB.PARENT_JOB_ID)
                 .from(JOB)
                 .where(JOB.STATE.eq(JobState.PENDING.name))
                 .and(
                     JOB.PARENT_JOB_ID.`in`(
-                        select(JOB.ID).from(JOB).where(JOB.STATE.`in`(JobState.FAILED.name, JobState.CANCELLED.name)),
+                        select(JOB.ID).from(JOB).where(JOB.STATE.`in`(JobState.FAILED.name, JobState.CANCELLED.name), condition),
                     ),
                 ).fetchAsync()
                 .await()
                 .mapNotNull { it.value1() }
             orphanedParents.forEach { id -> job(JobId(id.toLong()))?.let { failDependents(it, null, now) } }
+        }
+
+        suspend fun finish(
+            job: JobRow,
+            now: Long,
+        ) {
+            if (job.targetKind == TargetKind.MEDIA_LINK) {
+                runs.finishFiles(job.runId, listOf(MediaLinkId(job.targetId)), cancelled = job.state == JobState.CANCELLED)
+            }
+            runs.checkSettle(job.runId, now)
+            touchedRuns += job.runId
+        }
+    }
+
+    override suspend fun reconcileRuns(now: Long) {
+        transaction {
+            failOrphans(now)
             runs.unsettledRuns().forEach { run ->
                 runs.rebuild(run, now)
                 touchedRuns += run
             }
-            runs.compact()
         }
+        // The server can have stopped before that was finished.
+        compact()
+    }
 
     override suspend fun recordScanFiles(
         rootJobId: JobId,
         before: List<MediaLinkId>,
         current: List<MediaLinkId>,
-    ) = transaction {
+    ) {
         val existing = before.toSet()
-        for (file in current) {
-            runs.addFile(rootJobId, file)
-            if (file in existing) runs.finishFile(rootJobId, file)
+        current.chunked(FILE_BATCH_SIZE).forEach { files ->
+            transaction(wakesWorkers = false) {
+                runs.addFiles(rootJobId, files)
+                runs.finishFiles(rootJobId, files.filter { it in existing })
+                touchedRuns += rootJobId
+            }
         }
-        for (file in existing - current.toSet()) runs.recordRemoved(rootJobId, file)
-        touchedRuns += rootJobId
+        (existing - current.toSet()).chunked(FILE_BATCH_SIZE).forEach { files ->
+            transaction(wakesWorkers = false) {
+                runs.recordRemoved(rootJobId, files)
+                touchedRuns += rootJobId
+            }
+        }
     }
 
     override suspend fun cancelRun(
@@ -336,33 +374,38 @@ class SqliteJobDao(
     ): Int =
         transaction {
             runs.requestCancel(rootJobId)
-            val active = tx
-                .selectFrom(JOB)
-                .where(JOB.ROOT_JOB_ID.eq(rootJobId.value.toInt()))
-                .and(JOB.STATE.`in`(JobState.PENDING.name, JobState.RUNNING.name))
+            val isOfRun = JOB.ROOT_JOB_ID.eq(rootJobId.value.toInt())
+            val running = tx
+                .update(JOB)
+                .set(JOB.SHOULD_CANCEL, 1)
+                .set(JOB.UPDATED_AT, now)
+                .where(isOfRun, JOB.STATE.eq(JobState.RUNNING.name))
+                .awaitFirstOrNull() ?: 0
+            val pending = tx
+                .select(JOB.STAGE, DSL.count())
+                .from(JOB)
+                .where(isOfRun, JOB.STATE.eq(JobState.PENDING.name))
+                .groupBy(JOB.STAGE)
                 .fetchAsync()
                 .await()
-                .map { it.toJobRow() }
-            val cancelled = mutableListOf<JobRow>()
-            for (job in active) {
-                tx
-                    .update(JOB)
-                    .set(JOB.SHOULD_CANCEL, 1)
-                    .set(JOB.UPDATED_AT, now)
-                    .where(JOB.ID.eq(job.id.value.toInt()))
-                    .awaitFirstOrNull()
-                if (job.state == JobState.PENDING) {
-                    setState(job, JobState.CANCELLED, now)
-                    cancelled += job.copy(state = JobState.CANCELLED)
-                }
+                .associate { (stage, count) -> Stage.valueOf(stage!!) to count }
+            tx
+                .update(JOB)
+                .set(JOB.STATE, JobState.CANCELLED.name)
+                .set(JOB.SHOULD_CANCEL, 1)
+                .set(JOB.UPDATED_AT, now)
+                .set(JOB.COMPLETED_AT, now)
+                .where(isOfRun, JOB.STATE.eq(JobState.PENDING.name))
+                .awaitFirstOrNull()
+            pending.forEach { (stage, count) ->
+                runs.countJob(rootJobId, stage, JobState.PENDING, JobState.CANCELLED, count)
             }
-            cancelled.forEach {
-                failDependents(it, null, now)
-                finish(it, now)
-            }
+            // Those of the run itself are cancelled by now.
+            failOrphans(now, isOfRun)
+            runs.finishFiles(rootJobId, cancelled = true)
             runs.checkSettle(rootJobId, now)
             touchedRuns += rootJobId
-            active.size
+            running + pending.values.sum()
         }
 
     override suspend fun enqueue(row: NewJobRow): JobId {
@@ -412,11 +455,11 @@ class SqliteJobDao(
             if (row.rootJobId == null) runs.createRun(id, row)
             runs.countJob(runId, row.stage, null, state)
             touchedRuns += runId
-            if (row.targetKind == TargetKind.MEDIA_LINK) runs.addFile(runId, MediaLinkId(row.targetId))
+            if (row.targetKind == TargetKind.MEDIA_LINK) runs.addFiles(runId, listOf(MediaLinkId(row.targetId)))
             if (cancelled) {
                 job(id)?.let { finish(it, row.nextAttemptAt) }
             }
-            if (row.rootJobId == null) runs.compact()
+            if (row.rootJobId == null) runs.deleteReplacedRuns()
             id
         }
     }
@@ -437,6 +480,8 @@ class SqliteJobDao(
                 .where(parent.ID.eq(JOB.PARENT_JOB_ID))
                 .and(parent.STATE.eq(JobState.DONE.name)),
         )
+        // As a constant, so that SQLite can use the partial index.
+        val isPending = JOB.STATE.eq(inline(JobState.PENDING.name))
         // Per-scan in-flight cap: skip a candidate whose scan already has the
         // cap-many RUNNING jobs across all stages.
         val applyCap = scanInflightCap < Int.MAX_VALUE
@@ -445,7 +490,7 @@ class SqliteJobDao(
                 var query = tx
                     .select(JOB.ID, JOB.ATTEMPT_COUNT)
                     .from(JOB)
-                    .where(JOB.STATE.eq(JobState.PENDING.name))
+                    .where(isPending)
                     .and(JOB.STAGE.eq(stage.name))
                     .and(JOB.NEXT_ATTEMPT_AT.le(now))
                     .and(JOB.PARENT_JOB_ID.isNull.or(parentDone))
@@ -491,15 +536,15 @@ class SqliteJobDao(
             if (claimed != null) return ClaimedJob(claimed)
             // null could mean no eligible row OR a lost race; bail early
             // when nothing is eligible to keep the loop bounded.
-            val eligibleCount = db.fetchCountAsync(
-                JOB,
-                JOB.STATE
-                    .eq(JobState.PENDING.name)
-                    .and(JOB.STAGE.eq(stage.name))
-                    .and(JOB.NEXT_ATTEMPT_AT.le(now))
-                    .and(JOB.PARENT_JOB_ID.isNull.or(parentDone)),
-            )
-            if (eligibleCount == 0) return null
+            db
+                .selectOne()
+                .from(JOB)
+                .where(isPending)
+                .and(JOB.STAGE.eq(stage.name))
+                .and(JOB.NEXT_ATTEMPT_AT.le(now))
+                .and(JOB.PARENT_JOB_ID.isNull.or(parentDone))
+                .limit(1)
+                .awaitFirstOrNull() ?: return null
         }
         return null
     }
@@ -1179,6 +1224,10 @@ class SqliteJobDao(
         private val ATTENTION_CODES = ProblemCode.entries.filter { it.needsAttention }
         private val MATCH_CHANGES = setOf(ItemChangeKind.MATCHED, ItemChangeKind.MATCH_CHANGED, ItemChangeKind.MANUALLY_MATCHED)
         private const val MAX_CLAIM_RETRIES = 8
+
+        /** How many files and jobs are written in one transaction, others wait for that long. */
+        private const val FILE_BATCH_SIZE = 500
+        private const val DELETE_BATCH_SIZE = 5000
 
         /** Stages that count as the "root" of each user-visible operation kind. */
         private val STAGES_FOR_KIND: Map<OperationKind, List<Stage>> = mapOf(

@@ -17,7 +17,7 @@
  */
 package anystream.data
 
-import anystream.db.playableTitleIds
+import anystream.db.hasTitleFile
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_COLLECTION
 import anystream.db.tables.references.METADATA_COLLECTION_ITEM
@@ -107,7 +107,7 @@ internal class MediaExtrasQueries(
             .on(METADATA.REMOTE_ID.eq(METADATA_COLLECTION_ITEM.REMOTE_ID))
             .where(METADATA_COLLECTION_ITEM.COLLECTION_ID.eq(collection.value1()))
             .and(METADATA.MEDIA_TYPE.eq(MediaType.MOVIE))
-            .and(METADATA.ID.`in`(playableTitleIds(access)))
+            .and(hasTitleFile(access))
             .orderBy(METADATA.FIRST_AVAILABLE_AT.asc().nullsLast())
             .awaitInto<Metadata>()
         return MovieCollection(
@@ -126,7 +126,7 @@ internal class MediaExtrasQueries(
         val isCandidate = METADATA.MEDIA_TYPE
             .eq(metadata.mediaType)
             .and(METADATA.ID.notIn(collectionIds + metadata.id))
-            .and(METADATA.ID.`in`(playableTitleIds(access)))
+            .and(hasTitleFile(access))
         val related = findRecommended(metadata.id, isCandidate).ifEmpty { findSimilar(metadata.id, isCandidate, MAX_RELATED) }
         return when (metadata.mediaType) {
             MediaType.MOVIE -> RelatedTitles(movies = related.map(Metadata::toMovieModel))

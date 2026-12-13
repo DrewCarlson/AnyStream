@@ -156,11 +156,6 @@ class V2MigrationTest :
             (idx.any { it.contains("next_refresh") || it.contains("refresh") }) shouldBe true
         }
 
-        test("FTS5 virtual tables are present") {
-            val names = tablesNamed()
-            names shouldContainAll setOf("metadata_fts", "media_link_fts")
-        }
-
         test("inserting a setting row with unknown tier is rejected by CHECK constraint") {
             val ex = runCatching {
                 db.execute(

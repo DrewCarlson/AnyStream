@@ -174,7 +174,7 @@ class BookDao(
             .where(
                 READING_STATE.USER_ID.eq(userId),
                 READING_STATE.IS_FINISHED.isFalse,
-                READING_STATE.METADATA_ID.`in`(playableTitleIds(access)),
+                hasTitleFile(access, titleId = READING_STATE.METADATA_ID),
             ).orderBy(READING_STATE.UPDATED_AT.desc())
             .limit(limit)
             .awaitInto<MetadataId>()

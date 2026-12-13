@@ -25,8 +25,14 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
 import org.jooq.DSLContext
+import org.jooq.ExecuteContext
+import org.jooq.ExecuteListener
+import org.jooq.Query
+import org.jooq.impl.DSL
 import kotlin.time.Clock
 
 class SearchableContentDaoTest :
@@ -145,6 +151,34 @@ class SearchableContentDaoTest :
 
             metadataDao.deleteById(movie.id)
             indexed() shouldBe 0
+        }
+
+        test("only the files of the matches are searched") {
+            val queries = mutableListOf<Query>()
+            val listener = object : ExecuteListener {
+                override fun executeStart(ctx: ExecuteContext) {
+                    ctx.query()?.let(queries::add)
+                }
+            }
+            val recorded = SearchableContentDao(DSL.using(db.configuration().derive(listener)))
+            val types = listOf(MediaType.MOVIE, MediaType.TV_EPISODE, MediaType.MUSIC_ARTIST, MediaType.MUSIC_TRACK, MediaType.BOOK)
+            types.forEach { recorded.search("test*", it, limit = 10, access = ContentAccess.All) }
+            recorded.searchPeople("test*", limit = 10, access = ContentAccess.All)
+            queries.forEach { query ->
+                val plan = db.fetch("EXPLAIN QUERY PLAN " + db.renderInlined(query)).getValues("detail", String::class.java)
+                plan.filter { "media_link" in it }.shouldNotBeEmpty().forEach { it shouldNotContain "SCAN" }
+            }
+        }
+
+        test("artists and tracks are found when they have a file") {
+            val album = library.addAlbum("Blue", artist = "Some Band")
+            search("some", MediaType.MUSIC_ARTIST) shouldBe listOf(MetadataId("Some Band"))
+            search("blue", MediaType.MUSIC_TRACK) shouldBe listOf(MetadataId("Blue-1"))
+            search("blue", MediaType.MUSIC_ALBUM) shouldBe listOf(album)
+            db.execute("UPDATE media_link SET missing_since = 1")
+            listOf(MediaType.MUSIC_ARTIST, MediaType.MUSIC_TRACK, MediaType.MUSIC_ALBUM).forEach { type ->
+                (search("some", type) + search("blue", type)).shouldBeEmpty()
+            }
         }
 
         test("search with prefix matching") {

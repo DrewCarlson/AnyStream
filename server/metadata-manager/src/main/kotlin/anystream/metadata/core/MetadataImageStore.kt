@@ -239,7 +239,10 @@ class MetadataImageStore(
                 .executeAsync()
                 .await()
             if (deleted > 0) {
-                withContext(Dispatchers.IO) { image.path.deleteIfExists() }
+                withContext(Dispatchers.IO) {
+                    image.path.deleteIfExists()
+                    deleteScaled(image.path)
+                }
             } else {
                 db
                     .update(METADATA_IMAGE)

@@ -18,6 +18,7 @@
 package anystream.integration
 
 import anystream.db.TestLibrary
+import anystream.metadata.core.readPicture
 import anystream.metadata.testing.testPicture
 import anystream.models.ContentAccess
 import anystream.models.ImageType
@@ -209,6 +210,34 @@ class MediaEditIntegrationTest :
                     setBody(ChooseImageBody(id = older.id))
                 }.status shouldBe HttpStatusCode.NoContent
                 load(secondTag).bodyAsBytes() shouldBe first
+            }
+        }
+
+        test("pictures are sent in the size that is needed, and kept by browsers") {
+            integrationTest {
+                val admin = signupAdmin()
+                addMemento()
+                val original = testPicture(width = 1000, height = 1500)
+                send(HttpMethod.Post, "media/memento/images/poster", admin) { setBody(original) }.status shouldBe HttpStatusCode.NoContent
+
+                suspend fun load(query: String) = client.get("/api/image/memento/poster.jpg$query") { withSession(admin) }
+
+                val tag = load("").run {
+                    bodyAsBytes() shouldBe original
+                    headers[HttpHeaders.ETag]
+                }
+                load("?width=200").run {
+                    readPicture(bodyAsBytes())!!.width shouldBe 300
+                    headers[HttpHeaders.ETag] shouldNotBe tag
+                    headers[HttpHeaders.CacheControl] shouldBe "private, max-age=600, stale-while-revalidate=86400"
+                }
+                load("?width=1200").bodyAsBytes() shouldBe original
+                val id = send(HttpMethod.Get, "media/memento/images", admin)
+                    .body<ImageOptionsResponse>()
+                    .options
+                    .single { it.isShown }
+                    .id
+                load("?width=300&image=$id").headers[HttpHeaders.CacheControl] shouldBe "private, max-age=31536000, immutable"
             }
         }
 

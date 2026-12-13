@@ -193,6 +193,23 @@ class PreviewSchedulerTest :
             store.file(id).readText() shouldBe "pictures of another film"
         }
 
+        test("finished videos are only read again when a scan finds another version") {
+            val id = addVideo("a.mkv")
+            val file = fs.getPath("/movies/a.mkv")
+
+            fun saveVersion() {
+                val (size, time) = file.fileVersion().split("-")
+                db.execute("UPDATE media_link SET size_bytes = ?, modified_at = ?", size.toLong(), time.toLong())
+            }
+            saveVersion()
+            runScheduler { awaitGenerated("a.mkv") }
+            file.writeText("another film")
+            runScheduler { awaitGenerated("a.mkv") }
+            saveVersion()
+            runScheduler { awaitGenerated("a.mkv", "a.mkv") }
+            hasPreviews(id) shouldBe true
+        }
+
         test("a failed video is only tried again when it changed or a user asks for it") {
             val id = addVideo("broken.mkv")
             addVideo("good.mkv", age = 1)

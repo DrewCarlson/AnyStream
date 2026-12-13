@@ -24,6 +24,7 @@ import anystream.db.TagsDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.jobs.PreviewStore
+import anystream.metadata.core.ImageScaler
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.PersonImageStore
 import anystream.models.ContentAccess
@@ -52,6 +53,14 @@ import io.ktor.server.routing.*
 import io.ktor.server.sessions.*
 import io.ktor.utils.io.ClosedByteChannelException
 import kotlin.io.path.exists
+import kotlin.io.path.extension
+import kotlin.io.path.nameWithoutExtension
+
+/** Changes are noticed after ten minutes, meanwhile lists of posters need no requests. */
+private const val SHOWN_IMAGE_CACHING = "private, max-age=600, stale-while-revalidate=86400"
+
+/** For addresses with the hash of a picture, whose content never changes. */
+private const val EXACT_IMAGE_CACHING = "private, max-age=31536000, immutable"
 
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -64,6 +73,7 @@ class ImageRoutes(
     val imageStore: MetadataImageStore,
     val metadataDao: MetadataDao,
     val personImages: PersonImageStore,
+    private val imageScaler: ImageScaler,
     private val mediaLinkDao: MediaLinkDao,
     private val tagsDao: TagsDao,
     private val userAccessDao: UserAccessDao,
@@ -120,33 +130,45 @@ class ImageRoutes(
         val imageKey = call.parameters["imageKey"] ?: return call.respond(NotFound)
         val imageTypeRaw = call.parameters["imageType"]
             ?: return call.respond(UnprocessableEntity, "url param 'imageType' is required")
-
-        @Suppress("UNUSED_VARIABLE")
         val width = call.parameters["width"]?.toIntOrNull() ?: 0
 
         val accesses = findAccesses()
-        call.response.header(HttpHeaders.CacheControl, "private")
         if (imageTypeRaw == "people") {
             val personId = TagId(imageKey)
-            if (accesses.none { tagsDao.isPersonVisible(personId, it) }) return call.respond(NotFound)
-            val imagePath = personImages.get(personId) ?: return call.respond(NotFound)
-            return call.respondPath(imagePath)
+            if (accesses.none { tagsDao.isPersonVisible(personId, it) }) return respondNotFound()
+            val imagePath = personImages.get(personId) ?: return respondNotFound()
+            call.response.header(HttpHeaders.CacheControl, SHOWN_IMAGE_CACHING)
+            return call.respondPath(imageScaler.scale(imagePath, width))
         }
         val imageType = ImageType.fromLegacyString(imageTypeRaw)
             ?: return call.respond(UnprocessableEntity, "unknown imageType '$imageTypeRaw'")
         // The path has either the id or the remote id, but `metadata_image` only the id.
         val metadataId = accesses.firstNotNullOfOrNull { metadataDao.find(MetadataId(imageKey), it) }?.id
-            ?: return call.respond(NotFound)
-        val image = imageStore.get(metadataId, imageType, hash = call.parameters["image"]) ?: return call.respond(NotFound)
+            ?: return respondNotFound()
+        val hash = call.parameters["image"]
+        val image = imageStore.get(metadataId, imageType, hash) ?: return respondNotFound()
+        val file = imageScaler.scale(image.path, width)
+        val type = when {
+            file == image.path -> ContentType.parse(image.mimeType)
+            file.extension == "png" -> ContentType.Image.PNG
+            else -> ContentType.Image.JPEG
+        }
+        call.response.header(HttpHeaders.CacheControl, if (hash == null) SHOWN_IMAGE_CACHING else EXACT_IMAGE_CACHING)
         call.response.header("X-Content-Type-Options", "nosniff")
-        val content = LocalPathContent(image.path, ContentType.parse(image.mimeType)).apply {
+        val content = LocalPathContent(file, type).apply {
             // The time of the file says nothing, because users can choose an older picture again.
-            versions = listOf(EntityTagVersion(image.hash))
+            versions = listOf(EntityTagVersion(file.nameWithoutExtension))
         }
         try {
             call.respond(content)
         } catch (_: ClosedByteChannelException) {
             // request was cancelled while reading file
         }
+    }
+
+    /** Other users can have access. */
+    private suspend fun RoutingContext.respondNotFound() {
+        call.response.header(HttpHeaders.CacheControl, "private")
+        call.respond(NotFound)
     }
 }

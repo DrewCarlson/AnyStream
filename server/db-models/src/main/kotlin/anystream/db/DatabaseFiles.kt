@@ -53,7 +53,7 @@ class UnusableDatabaseException(
 
 /**
  * Copies the database [source], which can be in use, to the single file [target] without any sessions.
- * The rows keep their ids, unlike with `VACUUM INTO`. The search for people depends on that.
+ * The rows keep their ids, unlike with `VACUUM INTO`. The searches for titles and people depend on that.
  *
  * @throws UnusableDatabaseException when the copy is damaged or not from this application.
  */

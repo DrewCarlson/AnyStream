@@ -247,6 +247,22 @@ class MarkerSchedulerTest :
             runScheduler { awaitAnalyzed() }
         }
 
+        test("finished titles are only read again when a scan finds another version") {
+            library.addMovie("film")
+            val film = link("film").also { prepareFile(it, "film") }
+
+            fun saveVersion() {
+                val (size, time) = file(film).fileVersion().split("-")
+                db.execute("UPDATE media_link SET size_bytes = ?, modified_at = ?", size.toLong(), time.toLong())
+            }
+            saveVersion()
+            runScheduler { awaitAnalyzed("film") }
+            file(film).writeText("director's cut")
+            runScheduler { awaitAnalyzed("film") }
+            saveVersion()
+            runScheduler { awaitAnalyzed("film", "director's cut") }
+        }
+
         test("missing files are not analyzed or compared") {
             addSeason("a", episodes = 5)
             addSeason("b", episodes = 3)

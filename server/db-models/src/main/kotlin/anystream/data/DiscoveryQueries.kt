@@ -18,6 +18,7 @@
 package anystream.data
 
 import anystream.db.allowsTitle
+import anystream.db.hasTitleFile
 import anystream.db.playableTitleIds
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_GENRE
@@ -97,7 +98,7 @@ class DiscoveryQueries(
             .on(watched.ID.eq(WATCHED_MEDIA.METADATA_ID))
             .join(METADATA)
             .on(METADATA.ID.eq(titleId))
-            .where(WATCHED_MEDIA.USER_ID.eq(userId), METADATA.ID.`in`(playableTitleIds(access)))
+            .where(WATCHED_MEDIA.USER_ID.eq(userId), hasTitleFile(access))
             .groupBy(METADATA.ID)
             .orderBy(max(WATCHED_MEDIA.WATCHED_AT).desc(), METADATA.ID)
             .limit(limit)
@@ -218,7 +219,7 @@ class DiscoveryQueries(
         val titleId = coalesce(started.ROOT_ID, started.ID)
         return METADATA.MEDIA_TYPE
             .`in`(MediaType.MOVIE, MediaType.TV_SHOW)
-            .and(METADATA.ID.`in`(playableTitleIds(access)))
+            .and(hasTitleFile(access))
             .and(
                 METADATA.ID.notIn(
                     select(titleId)

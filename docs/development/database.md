@@ -92,7 +92,8 @@ The server will fail to start if any migration fails.
 Before it changes an existing database the server saves a copy, see `DatabaseBackups`. A prepared backup replaces the
 database even earlier, so nothing may connect to the database before `restorePrepared()` in `Application.module()`.
 
-Never run `VACUUM` or `VACUUM INTO`: `searchable_person` is connected with `tag` by the rowid, which SQLite may change.
+Never run `VACUUM` or `VACUUM INTO`: `searchable_content` is connected with `metadata` and `searchable_person` with `tag`
+by the rowid, which SQLite may change.
 Backups are made with the backup API of SQLite, which copies the pages as they are.
 
 ## Edited Metadata

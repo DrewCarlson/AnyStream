@@ -49,6 +49,8 @@ data class MarkerCandidate(
     val titleId: MetadataId,
     val isFilm: Boolean,
     val episodeNumber: Int,
+    /** The version at the last scan of the library, null when it isn't known. */
+    val scannedVersion: String?,
     /** Null when it wasn't analyzed yet. */
     val fileVersion: String?,
     val detectorVersion: Int?,
@@ -80,6 +82,7 @@ class MarkerDao(
                 titleId,
                 METADATA.MEDIA_TYPE,
                 METADATA.INDEX,
+                SCANNED_VERSION,
                 MARKER_SCAN.FILE_VERSION,
                 MARKER_SCAN.DETECTOR_VERSION,
                 MARKER_SCAN.TITLE_ID,
@@ -108,6 +111,7 @@ class MarkerDao(
                     titleId = row[titleId]!!,
                     isFilm = row[METADATA.MEDIA_TYPE] == MediaType.MOVIE,
                     episodeNumber = row[METADATA.INDEX] ?: 0,
+                    scannedVersion = row[SCANNED_VERSION],
                     fileVersion = row[MARKER_SCAN.FILE_VERSION],
                     detectorVersion = row[MARKER_SCAN.DETECTOR_VERSION],
                     comparedAs = row[MARKER_SCAN.TITLE_ID],

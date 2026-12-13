@@ -50,6 +50,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.Field
 import org.jooq.Record1
 import org.jooq.Select
 import org.jooq.impl.DSL.and
@@ -89,18 +90,19 @@ internal fun playableTitleIds(
         .where(isPlayable(access, libraryId))
 
 /**
- * Restricts a query of [METADATA] to the [playableTitleIds]. It is faster when only a few titles are needed, because
- * SQLite then doesn't read all files.
+ * Restricts a query to the titles [titleId] that are in [playableTitleIds]. It is faster when only a few titles are
+ * needed, because SQLite then doesn't read all files.
  */
 internal fun hasTitleFile(
     access: ContentAccess,
     libraryId: LibraryId? = null,
+    titleId: Field<MetadataId?> = METADATA.ID,
 ): Condition =
     exists(
         selectOne()
             .from(MEDIA_LINK)
             .where(
-                MEDIA_LINK.METADATA_ID.eq(METADATA.ID).or(MEDIA_LINK.ROOT_METADATA_ID.eq(METADATA.ID)),
+                MEDIA_LINK.METADATA_ID.eq(titleId).or(MEDIA_LINK.ROOT_METADATA_ID.eq(titleId)),
                 isPlayable(access, libraryId),
             ),
     )
@@ -208,7 +210,7 @@ class MetadataDao(
             .where(
                 METADATA.ID.`in`(ids),
                 METADATA.MEDIA_TYPE.`in`(MediaType.MOVIE, MediaType.TV_SHOW),
-                METADATA.ID.`in`(playableTitleIds(access)),
+                hasTitleFile(access),
             ).orderBy(METADATA.FIRST_AVAILABLE_AT.desc().nullsLast(), lower(METADATA.TITLE), METADATA.ID)
             .awaitInto()
     }
@@ -275,7 +277,7 @@ class MetadataDao(
         return db
             .select(METADATA)
             .from(METADATA)
-            .where(METADATA.MEDIA_TYPE.eq(type), METADATA.ID.`in`(playableTitleIds(access)))
+            .where(METADATA.MEDIA_TYPE.eq(type), hasTitleFile(access))
             .orderBy(METADATA.CREATED_AT.desc())
             .limit(limit)
             .awaitInto()

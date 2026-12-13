@@ -43,14 +43,16 @@ Storage is current state, not an audit trail:
   media link. Resolving a file replaces its previous issue; no error history is
   appended. Unmatched files remain available in Needs attention.
 - Queue rows and per-file run membership are temporary execution state. They are
-  deleted when all tasks settle. A completed dependency is retained only while
+  deleted once all tasks have settled. A completed dependency is retained only while
   another active task still needs it, then removed when that task settles.
 - Retry diagnostics come from the queue row's latest error. There is no job log
   table or durable per-task success history.
 - Removing a library or root folder removes its summaries.
 
-Compaction runs in the transaction that settles work, not on a timer. Startup
-reconciles interrupted work and compacts records from older versions. There are
+Compaction runs right after the transaction that settles work, not on a timer. It
+deletes in steps with a transaction each, so that a large scan doesn't keep others
+from writing. Startup reconciles interrupted work and finishes a compaction that
+was interrupted, also for records from older versions. There are
 no age or count retention settings. Idle storage scales with library scopes and
 current files, not scan frequency or library age. Active scans still need
 transient rows proportional to their work. SQLite reuses freed pages; compaction

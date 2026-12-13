@@ -34,6 +34,7 @@ import anystream.service.stream.fileVersion
 import anystream.service.stream.preview.PreviewException
 import anystream.service.stream.preview.PreviewGenerator
 import anystream.service.stream.preview.PreviewInterruptedException
+import anystream.service.stream.scannedVersion
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
@@ -122,6 +123,8 @@ class PreviewScheduler(
         processRequests()
         for (video in mediaLinkDao.findAnalyzedVideos()) {
             currentCoroutineContext().ensureActive()
+            // The disk is only read for the others, which would take long for a whole library.
+            if (video.scannedVersion?.let { store.isProcessed(video.id, it) } == true) continue
             val version = video.readVersion() ?: continue
             if (interrupted[video.id] == version) continue
             if (store.isProcessed(video.id, version)) continue

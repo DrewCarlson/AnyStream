@@ -65,6 +65,10 @@ internal data class RunActor(
 internal class LibraryRunStore(
     private val db: DSLContext,
 ) {
+    /** Whether a run was settled with this, its work can be deleted after the transaction. */
+    var hasSettledRun = false
+        private set
+
     suspend fun createRun(
         id: JobId,
         row: NewJobRow,
@@ -127,25 +131,26 @@ internal class LibraryRunStore(
             .awaitFirstOrNull()
             ?.let { RunActor(runId, RunCause.valueOf(it.value1()!!), it.value2()?.let(::UserId)) }
 
-    /** Moves one job between states in its run's counters; [from] is null for a new job. */
+    /** Moves [count] jobs between states in their run's counters; [from] is null for new ones. */
     suspend fun countJob(
         runId: JobId,
         stage: Stage,
         from: JobState?,
         to: JobState,
+        count: Int = 1,
     ) {
         if (from == to) return
         val id = runId.value.toInt()
-        val deltas = mutableMapOf(jobCounter(to) to 1)
-        if (from != null) deltas[jobCounter(from)] = -1
+        val deltas = mutableMapOf(jobCounter(to) to count)
+        if (from != null) deltas[jobCounter(from)] = -count
         if (stage == Stage.FETCH_IMAGE && (from == JobState.FAILED || to == JobState.FAILED)) {
-            deltas[LIBRARY_RUN.BACKGROUND_FAILED] = if (to == JobState.FAILED) 1 else -1
+            deltas[LIBRARY_RUN.BACKGROUND_FAILED] = if (to == JobState.FAILED) count else -count
         }
         val updated = adjust(id, deltas)
         if (updated == 0) return
-        val total = if (from == null) 1 else 0
-        val running = (if (to == JobState.RUNNING) 1 else 0) - (if (from == JobState.RUNNING) 1 else 0)
-        val finished = (if (to.terminal) 1 else 0) - (if (from?.terminal == true) 1 else 0)
+        val total = if (from == null) count else 0
+        val running = (if (to == JobState.RUNNING) count else 0) - (if (from == JobState.RUNNING) count else 0)
+        val finished = (if (to.terminal) count else 0) - (if (from?.terminal == true) count else 0)
         db
             .insertInto(LIBRARY_RUN_STAGE)
             .set(LIBRARY_RUN_STAGE.RUN_ID, id)
@@ -174,19 +179,13 @@ internal class LibraryRunStore(
             .awaitFirstOrNull()
     }
 
-    /** Adds a file to an unsettled run. Returns true when it was not part of the run yet. */
-    suspend fun addFile(
+    /** Adds the [files] that aren't part of the run yet, unless it is settled. */
+    suspend fun addFiles(
         runId: JobId,
-        file: MediaLinkId,
-    ): Boolean {
+        files: Collection<MediaLinkId>,
+    ) {
         val id = runId.value.toInt()
-        val open = anyRow(
-            selectOne()
-                .from(LIBRARY_RUN)
-                .where(LIBRARY_RUN.ID.eq(id))
-                .and(LIBRARY_RUN.SETTLED_AT.isNull),
-        )
-        if (!open) return false
+        val isOpen = exists(selectOne().from(LIBRARY_RUN).where(LIBRARY_RUN.ID.eq(id)).and(LIBRARY_RUN.SETTLED_AT.isNull))
         val inserted = db
             .insertInto(LIBRARY_RUN_ITEM, LIBRARY_RUN_ITEM.RUN_ID, LIBRARY_RUN_ITEM.MEDIA_LINK_ID, LIBRARY_RUN_ITEM.WAS_READY)
             .select(
@@ -196,38 +195,41 @@ internal class LibraryRunStore(
                         MEDIA_LINK.ID,
                         DSL.`when`(MEDIA_LINK.FIRST_READY_AT.isNotNull, inline(1)).otherwise(inline(0)),
                     ).from(MEDIA_LINK)
-                    .where(MEDIA_LINK.ID.eq(file)),
+                    .where(MEDIA_LINK.ID.`in`(files))
+                    .and(isOpen),
             ).onConflictDoNothing()
             .awaitFirstOrNull() ?: 0
-        if (inserted > 0) {
-            db
-                .update(LIBRARY_RUN)
-                .set(LIBRARY_RUN.FILES_TOTAL, LIBRARY_RUN.FILES_TOTAL.plus(1))
-                .where(LIBRARY_RUN.ID.eq(id))
-                .awaitFirstOrNull()
-        }
-        return inserted > 0
+        if (inserted > 0) adjust(id, mapOf(LIBRARY_RUN.FILES_TOTAL to inserted))
     }
 
     suspend fun recordRemoved(
         runId: JobId,
-        file: MediaLinkId,
+        files: Collection<MediaLinkId>,
     ) {
         val id = runId.value.toInt()
-        val inserted = db
-            .insertInto(LIBRARY_RUN_ITEM)
-            .set(LIBRARY_RUN_ITEM.RUN_ID, id)
-            .set(LIBRARY_RUN_ITEM.MEDIA_LINK_ID, file)
-            .onConflictDoNothing()
+        val inserted = files
+            .fold(db.insertInto(LIBRARY_RUN_ITEM, LIBRARY_RUN_ITEM.RUN_ID, LIBRARY_RUN_ITEM.MEDIA_LINK_ID)) { insert, file ->
+                insert.values(id, file)
+            }.onConflictDoNothing()
             .awaitFirstOrNull() ?: 0
-        if (inserted > 0) {
-            db
-                .update(LIBRARY_RUN)
-                .set(LIBRARY_RUN.FILES_TOTAL, LIBRARY_RUN.FILES_TOTAL.plus(1))
-                .where(LIBRARY_RUN.ID.eq(id))
-                .awaitFirstOrNull()
-        }
-        setOutcome(runId, file, ItemOutcome.REMOVED)
+        val isChanged = LIBRARY_RUN_ITEM.RUN_ID
+            .eq(id)
+            .and(LIBRARY_RUN_ITEM.MEDIA_LINK_ID.`in`(files))
+            .and(LIBRARY_RUN_ITEM.OUTCOME.ne(ItemOutcome.REMOVED.name))
+        val previous = db
+            .select(LIBRARY_RUN_ITEM.OUTCOME)
+            .from(LIBRARY_RUN_ITEM)
+            .where(isChanged)
+            .fetchAsync()
+            .await()
+            .map { ItemOutcome.valueOf(it.value1()!!) }
+        db
+            .update(LIBRARY_RUN_ITEM)
+            .set(LIBRARY_RUN_ITEM.OUTCOME, ItemOutcome.REMOVED.name)
+            .where(isChanged)
+            .awaitFirstOrNull()
+        if (inserted > 0) adjust(id, mapOf(LIBRARY_RUN.FILES_TOTAL to inserted))
+        countOutcomes(id, previous, List(previous.size) { ItemOutcome.REMOVED })
     }
 
     suspend fun markChanged(
@@ -242,88 +244,70 @@ internal class LibraryRunStore(
             .awaitFirstOrNull()
     }
 
-    suspend fun hasActiveJobs(
+    /** Records the outcome of [files], or of all in the run, once their last foreground job in it has finished. */
+    suspend fun finishFiles(
         runId: JobId,
-        file: MediaLinkId,
-    ): Boolean =
-        anyRow(
-            selectOne()
-                .from(JOB)
-                .where(JOB.ROOT_JOB_ID.eq(runId.value.toInt()))
-                .and(JOB.TARGET_ID.eq(file.value))
-                .and(JOB.STATE.`in`(JobState.PENDING.name, JobState.RUNNING.name)),
-        )
-
-    /** Records a file's outcome once its last foreground job in the run has finished. */
-    suspend fun finishFile(
-        runId: JobId,
-        file: MediaLinkId,
+        files: Collection<MediaLinkId>? = null,
         cancelled: Boolean = false,
     ) {
-        if (hasActiveJobs(runId, file)) return
-        val item = db
-            .select(LIBRARY_RUN_ITEM.WAS_READY, LIBRARY_RUN_ITEM.CHANGED, LIBRARY_RUN_ITEM.OUTCOME)
-            .from(LIBRARY_RUN_ITEM)
-            .where(LIBRARY_RUN_ITEM.RUN_ID.eq(runId.value.toInt()))
-            .and(LIBRARY_RUN_ITEM.MEDIA_LINK_ID.eq(file))
-            .awaitFirstOrNull() ?: return
-        if (item.value3() != ItemOutcome.PENDING.name) return
-        val outcome = when {
-            hasBlockingProblem(file) -> ItemOutcome.ISSUE
-            cancelled -> ItemOutcome.CANCELLED
-            lifecycleState(file) == LifecycleState.READY && item.value1() == 0 -> ItemOutcome.ADDED
-            item.value2() == 1 -> ItemOutcome.UPDATED
-            else -> ItemOutcome.UNCHANGED
-        }
-        setOutcome(runId, file, outcome)
-    }
-
-    private suspend fun setOutcome(
-        runId: JobId,
-        file: MediaLinkId,
-        outcome: ItemOutcome,
-    ) {
+        if (files?.isEmpty() == true) return
         val id = runId.value.toInt()
-        val previous = db
-            .select(LIBRARY_RUN_ITEM.OUTCOME)
-            .from(LIBRARY_RUN_ITEM)
-            .where(LIBRARY_RUN_ITEM.RUN_ID.eq(id))
-            .and(LIBRARY_RUN_ITEM.MEDIA_LINK_ID.eq(file))
-            .awaitFirstOrNull()
-            ?.value1()
-            ?.let(ItemOutcome::valueOf) ?: return
-        if (previous == outcome) return
-        db
-            .update(LIBRARY_RUN_ITEM)
-            .set(LIBRARY_RUN_ITEM.OUTCOME, outcome.name)
-            .where(LIBRARY_RUN_ITEM.RUN_ID.eq(id))
-            .and(LIBRARY_RUN_ITEM.MEDIA_LINK_ID.eq(file))
-            .awaitFirstOrNull()
-        val deltas = mutableMapOf<TableField<LibraryRunRecord, Int?>, Int>()
-        outcomeCounter(previous)?.let { deltas[it] = -1 }
-        outcomeCounter(outcome)?.let { deltas[it] = 1 }
-        if (previous == ItemOutcome.PENDING) deltas[LIBRARY_RUN.FILES_FINISHED] = 1
-        adjust(id, deltas)
-    }
-
-    private suspend fun hasBlockingProblem(file: MediaLinkId): Boolean =
-        anyRow(
+        val hasActiveJobs = exists(
+            selectOne()
+                .from(JOB)
+                .where(JOB.ROOT_JOB_ID.eq(id))
+                .and(JOB.TARGET_ID.eq(LIBRARY_RUN_ITEM.MEDIA_LINK_ID.coerce(JOB.TARGET_ID)))
+                .and(JOB.STATE.`in`(JobState.PENDING.name, JobState.RUNNING.name)),
+        )
+        val hasBlockingProblem = exists(
             selectOne()
                 .from(MEDIA_LINK_PROBLEM)
-                .where(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.eq(file))
+                .where(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.eq(LIBRARY_RUN_ITEM.MEDIA_LINK_ID))
                 .and(MEDIA_LINK_PROBLEM.CODE.`in`(BLOCKING_CODES)),
         )
+        val isReady = exists(
+            selectOne()
+                .from(MEDIA_LINK)
+                .where(MEDIA_LINK.ID.eq(LIBRARY_RUN_ITEM.MEDIA_LINK_ID))
+                .and(MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.READY.name)),
+        )
+        val hasIssue = DSL.`when`<String?>(hasBlockingProblem, ItemOutcome.ISSUE.name)
+        val outcome = if (cancelled) {
+            hasIssue.otherwise(ItemOutcome.CANCELLED.name)
+        } else {
+            hasIssue
+                .`when`(isReady.and(LIBRARY_RUN_ITEM.WAS_READY.eq(0)), ItemOutcome.ADDED.name)
+                .`when`(LIBRARY_RUN_ITEM.CHANGED.eq(1), ItemOutcome.UPDATED.name)
+                .otherwise(ItemOutcome.UNCHANGED.name)
+        }
+        val outcomes = db
+            .update(LIBRARY_RUN_ITEM)
+            .set(LIBRARY_RUN_ITEM.OUTCOME, outcome)
+            .where(LIBRARY_RUN_ITEM.RUN_ID.eq(id))
+            .and(files?.let { LIBRARY_RUN_ITEM.MEDIA_LINK_ID.`in`(it) } ?: DSL.noCondition())
+            .and(LIBRARY_RUN_ITEM.OUTCOME.eq(ItemOutcome.PENDING.name))
+            .andNot(hasActiveJobs)
+            .returningResult(LIBRARY_RUN_ITEM.OUTCOME)
+            .fetchAsync()
+            .await()
+            .map { ItemOutcome.valueOf(it.value1()!!) }
+        countOutcomes(id, List(outcomes.size) { ItemOutcome.PENDING }, outcomes)
+    }
+
+    private suspend fun countOutcomes(
+        runId: Int,
+        previous: List<ItemOutcome>,
+        outcomes: List<ItemOutcome>,
+    ) {
+        if (outcomes.isEmpty()) return
+        val deltas = mutableMapOf<TableField<LibraryRunRecord, Int?>, Int>()
+        previous.mapNotNull(::outcomeCounter).forEach { deltas[it] = (deltas[it] ?: 0) - 1 }
+        outcomes.mapNotNull(::outcomeCounter).forEach { deltas[it] = (deltas[it] ?: 0) + 1 }
+        deltas[LIBRARY_RUN.FILES_FINISHED] = previous.count { it == ItemOutcome.PENDING }
+        adjust(runId, deltas)
+    }
 
     private suspend fun fileExists(file: MediaLinkId): Boolean = anyRow(selectOne().from(MEDIA_LINK).where(MEDIA_LINK.ID.eq(file)))
-
-    private suspend fun lifecycleState(file: MediaLinkId): LifecycleState? =
-        db
-            .select(MEDIA_LINK.LIFECYCLE_STATE)
-            .from(MEDIA_LINK)
-            .where(MEDIA_LINK.ID.eq(file))
-            .awaitFirstOrNull()
-            ?.value1()
-            ?.let { runCatching { LifecycleState.valueOf(it) }.getOrNull() }
 
     suspend fun raiseProblem(
         file: MediaLinkId,
@@ -422,7 +406,7 @@ internal class LibraryRunStore(
         val active = run.jobsPending!! + run.jobsRunning!!
         val background = backgroundActive(run)
         if (run.completedAt == null && active == background) {
-            leftoverFiles(runId).forEach { finishFile(runId, it, cancelled = run.cancelRequested == 1) }
+            finishFiles(runId, cancelled = run.cancelRequested == 1)
             complete(runId, now)
         }
         if (active == 0) {
@@ -431,20 +415,9 @@ internal class LibraryRunStore(
                 .set(LIBRARY_RUN.SETTLED_AT, now)
                 .where(LIBRARY_RUN.ID.eq(id))
                 .awaitFirstOrNull()
-            db.deleteFrom(LIBRARY_RUN_ITEM).where(LIBRARY_RUN_ITEM.RUN_ID.eq(id)).awaitFirstOrNull()
-            compact()
+            hasSettledRun = true
         }
     }
-
-    private suspend fun leftoverFiles(runId: JobId): List<MediaLinkId> =
-        db
-            .select(LIBRARY_RUN_ITEM.MEDIA_LINK_ID)
-            .from(LIBRARY_RUN_ITEM)
-            .where(LIBRARY_RUN_ITEM.RUN_ID.eq(runId.value.toInt()))
-            .and(LIBRARY_RUN_ITEM.OUTCOME.eq(ItemOutcome.PENDING.name))
-            .fetchAsync()
-            .await()
-            .map { it.value1()!! }
 
     private suspend fun complete(
         runId: JobId,
@@ -570,14 +543,11 @@ internal class LibraryRunStore(
             .await()
             .map { JobId(it.value1()!!.toLong()) }
 
-    /**
-     * Drops the jobs of settled runs once nothing in another run waits on them,
-     * then keeps only the latest settled run per library, folder and kind.
-     */
-    suspend fun compact() {
+    /** Settled runs with jobs and files that nothing in another run waits on. */
+    suspend fun runsToCompact(): List<JobId> {
         val child = JOB.`as`("child")
         val parent = JOB.`as`("parent")
-        val releasable = db
+        return db
             .select(LIBRARY_RUN.ID)
             .from(LIBRARY_RUN)
             .where(LIBRARY_RUN.SETTLED_AT.isNotNull)
@@ -593,10 +563,34 @@ internal class LibraryRunStore(
                 ),
             ).fetchAsync()
             .await()
-            .map { it.value1()!! }
-        if (releasable.isNotEmpty()) {
-            db.deleteFrom(JOB).where(JOB.ROOT_JOB_ID.`in`(releasable)).awaitFirstOrNull()
-        }
+            .map { JobId(it.value1()!!.toLong()) }
+    }
+
+    /** Deletes up to [limit] files and jobs of a settled run, false when nothing was left. */
+    suspend fun deleteWork(
+        runId: JobId,
+        limit: Int,
+    ): Boolean {
+        val id = runId.value.toInt()
+        val files = DSL
+            .select(LIBRARY_RUN_ITEM.rowid())
+            .from(LIBRARY_RUN_ITEM)
+            .where(LIBRARY_RUN_ITEM.RUN_ID.eq(id))
+            .limit(limit)
+        // The root is the oldest and has to be the last, as the others are found by it.
+        val jobs = DSL
+            .select(JOB.ID)
+            .from(JOB)
+            .where(JOB.ROOT_JOB_ID.eq(id))
+            .orderBy(JOB.ID.desc())
+            .limit(limit)
+        val deletedFiles = db.deleteFrom(LIBRARY_RUN_ITEM).where(LIBRARY_RUN_ITEM.rowid().`in`(files)).awaitFirstOrNull() ?: 0
+        if (deletedFiles > 0) return true
+        return (db.deleteFrom(JOB).where(JOB.ID.`in`(jobs)).awaitFirstOrNull() ?: 0) > 0
+    }
+
+    /** Keeps only the latest settled run per library, folder and kind, and those whose jobs are still needed. */
+    suspend fun deleteReplacedRuns() {
         val newer = LIBRARY_RUN.`as`("newer")
         db
             .deleteFrom(LIBRARY_RUN)

@@ -59,6 +59,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldStartWith
 import io.ktor.client.call.body
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.websocket.WebSockets
@@ -246,7 +247,7 @@ class ContentAccessIntegrationTest :
                 ).forEach { tokens ->
                     getWithCookies(hidden, *tokens).run {
                         status shouldBe HttpStatusCode.OK
-                        headers[HttpHeaders.CacheControl] shouldBe "private"
+                        headers[HttpHeaders.CacheControl]!! shouldStartWith "private,"
                     }
                 }
                 listOf("foreign", restricted).forEach { getWithCookies(hidden, it).status shouldBe HttpStatusCode.NotFound }

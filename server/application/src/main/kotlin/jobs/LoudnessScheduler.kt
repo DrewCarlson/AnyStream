@@ -87,9 +87,11 @@ class LoudnessScheduler(
 
     private suspend fun processTracks() {
         if (!isEnabled()) return
-        val batches = dao.findCandidates().filter(::isPending).chunked(BATCH_SIZE)
-        if (batches.isEmpty() || !meter.isAvailable()) return
-        for (batch in batches) {
+        val candidates = dao.findCandidates(ANALYZER_VERSION)
+        if (candidates.isEmpty() || !meter.isAvailable()) return
+        for (files in candidates.chunked(BATCH_SIZE)) {
+            val batch = files.filter(::isPending)
+            if (batch.isEmpty()) continue
             work.run {
                 for (track in batch) {
                     work.awaitIdleProcessor()
