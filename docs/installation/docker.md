@@ -10,6 +10,26 @@ This image is based on [azul/zulu-openjdk:21-jre-latest](https://hub.docker.com/
 The image includes FFmpeg (via [jellyfin-ffmpeg](https://github.com/jellyfin/jellyfin-ffmpeg)) and runs as a
 non-root user (UID/GID 1000 by default).
 
+### Storage Folder
+
+Create the folder for the data of AnyStream before the first start. Docker would create it for root, and the server couldn't
+write to it:
+
+```shell
+mkdir -p /path/to/anystream && sudo chown 1000:1000 /path/to/anystream
+```
+
+The same user must be able to read your media. To run the server as another user, who owns the folder then, add
+`--user UID:GID` to `docker run` or this to `docker-compose.yml`:
+
+```yaml
+services:
+  anystream:
+    user: "UID:GID"
+```
+
+Setting `PUID` and `PGID` has no effect, they are only arguments for building the image.
+
 ### Docker CLI
 
 !!! example "Docker CLI example"

@@ -168,6 +168,8 @@ private fun SignupForm(
             leadingIcon = Res.drawable.ic_curved_password,
             error = generalError.takeIf { error?.reason == CreateUserResponse.ErrorReason.SignupDisabled },
             readOnly = model.isInputLocked || model.isInviteCodeLocked,
+            hint = "Not needed for the first account of a new server, which becomes its administrator."
+                .takeUnless { model.isInviteCodeLocked },
             imeAction = ImeAction.Done,
             onDone = {
                 focusManager.clearFocus(force = true)
@@ -202,6 +204,7 @@ private fun ColumnScope.SignupField(
     leadingIcon: DrawableResource,
     error: String?,
     readOnly: Boolean,
+    hint: String? = null,
     showSuccess: Boolean = false,
     autofill: ContentType? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
@@ -248,6 +251,14 @@ private fun ColumnScope.SignupField(
             }
         },
     )
+    if (error == null && hint != null) {
+        Text(
+            text = hint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.Start).padding(top = 4.dp),
+        )
+    }
     FieldError(error)
     Spacer(Modifier.height(16.dp))
 }

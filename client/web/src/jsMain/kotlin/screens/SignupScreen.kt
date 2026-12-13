@@ -69,9 +69,13 @@ fun SignupScreen(model: SignupScreenModel) {
                 onChange = {
                     if (!model.isInviteCodeLocked) model.onInviteCodeChanged(it)
                 },
-                placeholder = "Required to join",
+                placeholder = "Not needed for the first account",
                 disabled = model.isInputLocked || model.isInviteCodeLocked,
-                hint = if (model.isInviteCodeLocked) "Invite code was provided by your link." else null,
+                hint = if (model.isInviteCodeLocked) {
+                    "Invite code was provided by your link."
+                } else {
+                    "The first account of a new server becomes its administrator."
+                },
             )
 
             model.signupError

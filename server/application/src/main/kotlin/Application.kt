@@ -18,6 +18,7 @@
 package anystream
 
 import anystream.config.AnyStreamConfig
+import anystream.config.hasFfmpeg
 import anystream.data.UserSession
 import anystream.db.*
 import anystream.models.MediaKind
@@ -60,11 +61,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 import net.mamoe.yamlkt.Yaml
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
 import org.slf4j.event.Level
-import java.nio.file.FileSystems
+import java.io.IOException
 import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.Path
 import kotlin.io.path.absolutePathString
+import kotlin.io.path.createDirectories
+import kotlin.io.path.createParentDirectories
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
+import kotlin.io.path.isDirectory
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.time.Duration.Companion.minutes
@@ -83,30 +88,7 @@ private val yaml = Yaml {
 }
 
 suspend fun main() {
-    val configFile = System
-        .getenv("CONFIG_PATH")
-        ?.takeIf { it.isNotBlank() && configFileSuffixes.contains(it.substringAfterLast('.')) }
-        ?.let { FileSystems.getDefault().getPath(it) }
-
-    if (configFile != null && !configFile.exists()) {
-        println("AnyStream config file does not exist, creating at '${configFile.absolutePathString()}'")
-        try {
-            configFile.writeText(
-                yaml.encodeToString(
-                    AnyStreamConfig.serializer(),
-                    AnyStreamConfig(),
-                ),
-            )
-        } catch (e: Throwable) {
-            println("Failed to write config file:")
-            e.printStackTrace()
-        }
-    }
-
-    val config = configFile
-        ?.takeIf { it.exists() }
-        ?.let { yaml.decodeFromString(AnyStreamConfig.serializer(), it.readText()) }
-        ?: AnyStreamConfig()
+    val config = readConfig(System.getenv("CONFIG_PATH"))
 
     embeddedServer(
         Netty,
@@ -118,6 +100,34 @@ suspend fun main() {
         module(serverGraph)
         announce(serverGraph)
     }.startSuspend(wait = true)
+}
+
+/** Creates the file at [path] with the defaults when it doesn't exist. */
+internal fun readConfig(path: String?): AnyStreamConfig {
+    if (path.isNullOrBlank()) return AnyStreamConfig()
+    if (path.substringAfterLast('.') !in configFileSuffixes) {
+        println("The config file '$path' is ignored, CONFIG_PATH has to end with .yml or .yaml")
+        return AnyStreamConfig()
+    }
+    val configFile = Path(path)
+    if (!configFile.exists()) {
+        println("AnyStream config file does not exist, creating at '${configFile.absolutePathString()}'")
+        try {
+            configFile.createParentDirectories().writeText(
+                yaml.encodeToString(
+                    AnyStreamConfig.serializer(),
+                    AnyStreamConfig(),
+                ),
+            )
+        } catch (e: Throwable) {
+            println("Failed to write config file:")
+            e.printStackTrace()
+        }
+    }
+    return configFile
+        .takeIf { it.exists() }
+        ?.let { yaml.decodeFromString(AnyStreamConfig.serializer(), it.readText()) }
+        ?: AnyStreamConfig()
 }
 
 /** Not part of [module], so tests announce nothing in the real network. */
@@ -146,6 +156,18 @@ internal fun NettyApplicationEngine.Configuration.configureEngine(
     tcpKeepAlive = true
 }
 
+/** SQLite doesn't create missing folders. */
+internal fun createFolders(config: AnyStreamConfig) {
+    val database = Path(config.databaseUrl.removePrefix("jdbc:sqlite:"))
+    listOf(config.paths.data, database.toAbsolutePath().parent).filterNot { it.isDirectory() }.forEach { folder ->
+        try {
+            folder.createDirectories()
+        } catch (e: IOException) {
+            throw IOException("The folder $folder can't be created. The reason is: $e", e)
+        }
+    }
+}
+
 @OptIn(ExperimentalPathApi::class)
 fun Application.module(serverGraph: ServerGraph) {
     val config = serverGraph.config
@@ -153,6 +175,7 @@ fun Application.module(serverGraph: ServerGraph) {
 
     // Remembers messages from the time it is created.
     serverGraph.serverLogs
+    createFolders(config)
     serverGraph.databaseBackups.restorePrepared()
     check(serverGraph.databaseBackups.update { runMigrations(config.databaseUrl, log) }) {
         val copy = serverGraph.databaseBackups.findBeforeUpdate()
@@ -176,6 +199,9 @@ fun Application.module(serverGraph: ServerGraph) {
         // Age limits must not hide what an older version didn't know the age of.
         serverGraph.metadataDao.updateMinimumAges()
         serverGraph.dlnaSettings.createSettings()
+        if (serverGraph.userDao.countUsers() == 0) {
+            log.warn("Nobody has signed up yet. The first person who does becomes the administrator, so create your account now.")
+        }
     }
     applicationScope.launch {
         val plugins = launch(Dispatchers.IO) { serverGraph.plugins.start() }
@@ -322,6 +348,12 @@ private fun Application.logConfiguration(config: AnyStreamConfig) {
         log.info("OIDC: enabled (provider=${config.oidc.provider.name})")
     } else {
         log.info("OIDC: disabled")
+    }
+    if (!config.paths.ffmpeg.hasFfmpeg()) {
+        log.warn(
+            "FFmpeg: ffmpeg or ffprobe is missing in ${config.paths.ffmpeg}, so videos can't be analyzed or converted. " +
+                "Install FFmpeg or set FFMPEG_PATH to its folder.",
+        )
     }
     log.info(
         "Libraries: movies=${movieDirs.size} dirs, tv=${tvDirs.size} dirs, music=${musicDirs.size} dirs, books=${bookDirs.size} dirs",

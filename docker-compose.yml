@@ -12,6 +12,8 @@ services:
       QBT_URL: http://qbittorrent:9090
       QBT_USER: admin
       QBT_PASSWORD: adminadmin
+    # Create ./anystream-storage first, Docker would create it for root: mkdir -p anystream-storage
+    # It must belong to UID 1000, set "user: UID:GID" when yours is another one.
     volumes:
       - ./anystream-storage:/app/storage
       - ./qbittorrent/content:/content

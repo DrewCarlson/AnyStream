@@ -15,10 +15,17 @@
 
 ### Features
 
-- Track and organize your existing media library
-- Stream to all your favorite devices
-- Securely share your library with friends and family
-- Find missing and newly released content for your collection
+- **Your library**: movies, shows, [music](docs/2-library-management.md#music), audiobooks, books and comics, with artwork,
+  cast, collections, extras and NFO files
+- **Playback**: the original file whenever the device can play it, otherwise only what it can't play is
+  [converted](docs/6-streaming.md), with HLS or DASH, hardware encoders, HDR and automatic quality
+- **Subtitles and audio**: embedded, external and online subtitles in your own style, and tracks that are remembered per show
+- **Continue watching** on every device, skip intros and credits, ratings, watchlists, playlists and new episodes
+- **Apps** for Android, Android TV and iOS, and a web client, with [downloads](docs/3-clients-and-mobile.md), watching together
+  and control of other devices
+- **Your household**: profiles, age limits, libraries and limits per user, invites, two-step login and OIDC
+- **Open**: [import from Plex and Jellyfin](docs/8-moving-from-plex-and-jellyfin.md),
+  [API keys and webhooks](docs/8-api-and-webhooks.md), [plugins](docs/9-plugins.md) and DLNA
 
 ### Project Structure
 

@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y wget bash \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 ENV DATA_PATH=/app/storage/
-ENV CONFIG_PATH=/app/storage/anystream.conf
+ENV CONFIG_PATH=/app/storage/anystream.yml
 ENV DATABASE_URL=/app/storage/anystream.db
 ENV FFMPEG_PATH=/usr/lib/jellyfin-ffmpeg
 ENV WEB_PATH=/app/client-web
@@ -27,7 +27,9 @@ ARG PGID=1000
 ARG user=anystream
 
 RUN addgroup --gid "$PGID" "$user" \
-    && adduser  --gecos '' --uid "$PUID" --gid "$PGID" --disabled-password --shell /bin/bash "$user"
+    && adduser  --gecos '' --uid "$PUID" --gid "$PGID" --disabled-password --shell /bin/bash "$user" \
+    && mkdir -p /app/storage \
+    && chown "$PUID:$PGID" /app/storage
 USER $user
 
 # Backups before an update can take a while before the server answers.

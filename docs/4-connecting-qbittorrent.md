@@ -23,14 +23,11 @@ qBittorrent integration is configured using three settings that point to the qBi
 
 These can also be set in the config file:
 
-```hocon
-app {
-    qbittorrent {
-        url = "http://localhost:9090"
-        user = "admin"
-        password = "adminadmin"
-    }
-}
+```yaml
+qbittorrent:
+  url: http://localhost:9090
+  user: admin
+  password: adminadmin
 ```
 
 If qBittorrent credentials are not configured, the torrent management features are disabled and will not appear
@@ -58,7 +55,7 @@ built-in VPN support.
 
 ## Using qBittorrent in AnyStream
 
-Once connected, users with the **Manage Torrents** permission can:
+Once connected, users with the permission **Manage downloads** can:
 
 - View all active torrents and their progress
 - Add new torrents
@@ -66,4 +63,4 @@ Once connected, users with the **Manage Torrents** permission can:
 - Delete torrents (with or without downloaded files)
 - Monitor global transfer statistics (upload/download speeds)
 
-Torrent management is available in the AnyStream web client under the torrents section.
+Torrent management is available under **Requests** in the menu of the web client.

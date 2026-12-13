@@ -266,7 +266,9 @@ class OperationsIntegrationTest :
                 val entries = logs("").filter { it.logger == "OperationsTest" }
                 entries.map { it.message } shouldBe listOf("Session *** started", "Broken")
                 entries.last().stackTrace.orEmpty() shouldNotContain admin
-                logs("onlyProblems=true").map { it.message } shouldContain "Broken"
+                val problems = logs("onlyProblems=true").map { it.message }
+                problems shouldContain "Broken"
+                problems.count { it.startsWith("Nobody has signed up yet") } shouldBe 1
                 logs("after=${entries.last().id}").none { it.logger == "OperationsTest" } shouldBe true
             }
         }

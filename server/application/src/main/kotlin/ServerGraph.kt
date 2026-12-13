@@ -20,6 +20,7 @@ package anystream
 import anystream.config.AnyStreamConfig
 import anystream.db.MetadataDao
 import anystream.db.SettingsDao
+import anystream.db.UserDao
 import anystream.db.converter.JooqConverterProvider
 import anystream.db.createDataSource
 import anystream.di.DATA_PATH
@@ -111,6 +112,7 @@ interface ServerGraph {
     val encoderDetector: EncoderDetector
     val processRegistry: ProcessRegistry
     val metadataDao: MetadataDao
+    val userDao: UserDao
     val serverAnnouncer: ServerAnnouncer
     val dlnaSettings: DlnaSettings
     val ssdpServer: SsdpServer

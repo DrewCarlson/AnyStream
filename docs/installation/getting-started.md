@@ -72,7 +72,7 @@ AnyStream requires Java 21 or later. Any compatible JDK or JRE distribution will
 when streaming to certain devices and analyzing media files. Version 6.1 or newer is required, some Linux
 distributions still provide older versions.
 
-AnyStream will automatically search for FFmpeg in common installation directories.
+AnyStream will automatically search for FFmpeg in the directories of your PATH and other common ones.
 If it cannot be found, set the `FFMPEG_PATH` environment variable or config option to the directory containing the
 `ffmpeg` and `ffprobe` binaries.
 
@@ -180,8 +180,9 @@ Newer versions of Windows 10 include `curl` and `tar`, if you're running an olde
     ```shell
     > curl -LO https://github.com/DrewCarlson/AnyStream/releases/download/v{{ as_version }}/anystream-server-{{ as_version }}.tar
     > tar -xvf anystream-server-{{ as_version }}.tar
-    > cd anystream-{{ as_version }}/bin
-    > anystream -port=8888
+    > cd anystream-server-{{ as_version }}/bin
+    > set PORT=8888
+    > anystream
     ```
 
     AnyStream will be running and printing log messages until you close the window or press `ctrl + c`.
@@ -193,8 +194,8 @@ Newer versions of Windows 10 include `curl` and `tar`, if you're running an olde
     ```shell
     $ curl -LO https://github.com/DrewCarlson/AnyStream/releases/download/v{{ as_version }}/anystream-server-{{ as_version }}.tar
     $ tar -xvf anystream-server-{{ as_version }}.tar
-    $ cd anystream-{{ as_version }}/bin
-    $ ./anystream -port=8888
+    $ cd anystream-server-{{ as_version }}/bin
+    $ PORT=8888 ./anystream
     ```
 
 ## Configure Server

@@ -18,8 +18,11 @@
 package anystream.config
 
 import net.mamoe.yamlkt.Yaml
+import java.io.File
 import kotlin.io.path.Path
-import kotlin.io.path.absolute
+import kotlin.io.path.createDirectory
+import kotlin.io.path.createFile
+import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -106,13 +109,57 @@ class AnyStreamConfigTest {
     }
 
     @Test
-    fun `PORT and HOST env still work with a generated file`() {
+    fun `env still works with a generated file`() {
+        fakeEnv["DATA_PATH"] = "/old/data"
+        fakeEnv["QBT_URL"] = "http://old:9090"
+        fakeEnv["QBT_PASSWORD"] = "secret"
         val generated = yaml.encodeToString(AnyStreamConfig.serializer(), AnyStreamConfig())
+        assertFalse("secret" in generated)
         fakeEnv["PORT"] = "9000"
         fakeEnv["HOST"] = "127.0.0.1"
+        fakeEnv["BASE_URL"] = "https://stream.example.com"
+        fakeEnv["WEB_PATH"] = "/srv/web"
+        fakeEnv["DATA_PATH"] = "/new/data"
+        fakeEnv["TRANSCODE_PATH"] = "/new/transcode"
+        fakeEnv["FFMPEG_PATH"] = "/new/ffmpeg"
+        fakeEnv["DATABASE_URL"] = "/new/anystream.db"
+        fakeEnv["QBT_URL"] = "http://new:9090"
         val config = yaml.decodeFromString(AnyStreamConfig.serializer(), generated)
         assertEquals(9000, config.port)
         assertEquals("127.0.0.1", config.host)
+        assertEquals("https://stream.example.com", config.baseUrl)
+        assertEquals(Path("/srv/web"), config.web.path)
+        assertEquals(Path("/new/data"), config.paths.data)
+        assertEquals(Path("/new/transcode"), config.paths.transcode)
+        assertEquals(Path("/new/ffmpeg"), config.paths.ffmpeg)
+        assertEquals("jdbc:sqlite:/new/anystream.db", config.databaseUrl)
+        assertEquals("http://new:9090", config.qbittorrent?.url)
+    }
+
+    @Test
+    fun `QBT env configures qbittorrent when there is a url`() {
+        fakeEnv["QBT_USER"] = "admin"
+        fakeEnv["QBT_PASSWORD"] = "secret"
+        assertNull(AnyStreamConfig().qbittorrent)
+        fakeEnv["QBT_URL"] = "http://qbittorrent:9090"
+        val expected = AnyStreamConfig.QbittorrentCredentials("http://qbittorrent:9090", "admin", "secret")
+        assertEquals(expected, AnyStreamConfig().qbittorrent)
+    }
+
+    @Test
+    fun `ffmpeg is found in the PATH when ffprobe is there too`() {
+        val root = createTempDirectory("anystream-ffmpeg")
+        try {
+            val incomplete = root.resolve("incomplete").createDirectory()
+            incomplete.resolve("ffmpeg").createFile()
+            val complete = root.resolve("complete").createDirectory()
+            complete.resolve("ffmpeg").createFile()
+            complete.resolve("ffprobe").createFile()
+            fakeEnv["PATH"] = listOf("", root.resolve("missing"), incomplete, complete).joinToString(File.pathSeparator)
+            assertEquals(complete, AnyStreamConfig().paths.ffmpeg)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
     }
 
     @Test

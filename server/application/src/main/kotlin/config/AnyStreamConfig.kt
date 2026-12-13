@@ -22,6 +22,7 @@ import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Path
 import kotlin.io.path.Path
@@ -46,20 +47,27 @@ class AnyStreamConfig(
     val port: Int = env("PORT")?.toIntOrNull() ?: 8888,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val host: String = env("HOST") ?: "0.0.0.0",
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     @SerialName("base_url")
     val baseUrl: String? = env("BASE_URL"),
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val web: WebConfig = WebConfig(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val paths: PathsConfig = PathsConfig(),
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val transcoding: TranscodingConfig = TranscodingConfig(),
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val network: NetworkConfig = NetworkConfig(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     @Serializable(DatabaseUrlSerializer::class)
     @SerialName("database_url")
     val databaseUrl: String = env("DATABASE_URL")
         ?.let { "jdbc:sqlite:${getPath(it).normalize().absolutePathString()}" }
         ?: "jdbc:sqlite:${paths.data.resolve("anystream.db")}",
-    val qbittorrent: QbittorrentCredentials? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val qbittorrent: QbittorrentCredentials? = env("QBT_URL")?.let {
+        QbittorrentCredentials(url = it, user = env("QBT_USER").orEmpty(), password = env("QBT_PASSWORD").orEmpty())
+    },
     val oidc: Oidc = Oidc(enable = false),
     val libraries: LibrariesConfig = LibrariesConfig(),
 ) {
@@ -144,7 +152,15 @@ class AnyStreamConfig(
     ) {
         /** Only used by this server, others on the same computer can have the same [transcode] path. */
         val streams: Path
-            get() = transcode.resolve("anystream-streams-%08x".format(data.toAbsolutePath().normalize().toString().hashCode()))
+            get() = transcode.resolve(
+                "anystream-streams-%08x".format(
+                    data
+                        .toAbsolutePath()
+                        .normalize()
+                        .toString()
+                        .hashCode(),
+                ),
+            )
     }
 
     @Poko
@@ -178,17 +194,20 @@ internal val PRIVATE_NETWORKS = listOf(
     "fc00::/7",
 )
 
-private fun findInstalledFfmpeg(): Path? {
-    return sequenceOf(
-        "/usr/bin",
-        "/usr/local/bin",
-        "/usr/lib/jellyfin-ffmpeg",
-        "C:\\Program Files\\ffmpeg\\bin",
-    ).map(getPath)
-        .firstOrNull { path ->
-            path.exists() && (
-                path.resolve("ffmpeg").exists() ||
-                    path.resolve("ffmpeg.exe").exists()
-            )
-        }
-}
+private val FFMPEG_FOLDERS = listOf(
+    "/usr/bin",
+    "/usr/local/bin",
+    "/opt/homebrew/bin",
+    "/opt/local/bin",
+    "/usr/lib/jellyfin-ffmpeg",
+    "C:\\Program Files\\ffmpeg\\bin",
+    "C:\\ProgramData\\chocolatey\\bin",
+)
+
+private fun findInstalledFfmpeg(): Path? =
+    (env("PATH").orEmpty().split(File.pathSeparator).filter(String::isNotBlank) + FFMPEG_FOLDERS)
+        // The PATH can contain anything.
+        .mapNotNull { runCatching { getPath(it) }.getOrNull() }
+        .firstOrNull(Path::hasFfmpeg)
+
+internal fun Path.hasFfmpeg(): Boolean = listOf("ffmpeg", "ffprobe").all { resolve(it).exists() || resolve("$it.exe").exists() }

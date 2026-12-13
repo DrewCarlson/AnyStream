@@ -53,9 +53,9 @@ Material for MkDocs [Reference](https://squidfunk.github.io/mkdocs-material/refe
     Some dynamic variables are made available, they can be used with the `{{ name }}` syntax.
     Below are the available variables.
     
-    | Name    | Value                                                            |
-    |---------|------------------------------------------------------------------|
-    | version | The current release version, for example `2.3.5` (No `v` prefix) |
+    | Name       | Value                                                            |
+    |------------|------------------------------------------------------------------|
+    | as_version | The current release version, for example `2.3.5` (No `v` prefix) |
 
 ## View docs locally
 

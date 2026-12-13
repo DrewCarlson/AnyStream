@@ -17,8 +17,8 @@ global permissions.
 
 ## Config File
 
-AnyStream supports configuration through a YAML config file in addition to environment variables and CLI arguments.
-The config file path is set with the `CONFIG_PATH` environment variable or the `-config=` CLI argument.
+AnyStream supports configuration through a YAML config file in addition to environment variables.
+The config file path is set with the `CONFIG_PATH` environment variable.
 
 Supported file extensions: `.yml` or `.yaml`.
 
@@ -89,6 +89,14 @@ and YAML keys is:
 | `HARDWARE_ENCODING`  | `transcoding.hardware_encoding` |
 | `EFFICIENT_CODECS`   | `transcoding.efficient_codecs` |
 | `TRUSTED_PROXIES`    | `network.trusted_proxies` |
+| `QBT_URL`            | `qbittorrent.url`    |
+| `QBT_USER`           | `qbittorrent.user`   |
+| `QBT_PASSWORD`       | `qbittorrent.password` |
+
+The variables for qBittorrent only count together, when the file has no `qbittorrent` section.
+
+The files that older versions created contain `base_url`, `web`, `paths`, `database_url` and `qbittorrent`, some also `port`
+and `host`. Remove what you want to set with environment variables.
 
 ## Importing Media
 
@@ -98,19 +106,21 @@ Before adding a library directory, ensure your media files follow the guidelines
 [File and Directory Naming](../2-library-management.md#file-and-directory-naming).
 
 1. Navigate to Settings > Libraries
-2. Click "Edit" on the desired Library
-3. Click "Add Folder"
-4. Select or paste the folder path and click "Add"
+2. Click the pencil ("Manage folders") next to the desired library
+3. Click "Add folder"
+4. Select or type the folder path and click "Add this folder". With Docker this is the path inside the container, such as
+   `/app/media/Movies`.
 
 That's it! All the media files will be scanned and metadata will be downloaded.
 You can navigate to the home page to see your library populate in real time.
 
 ### Pre-configuring Library Directories
 
-Library directories can also be set in the config file or environment, which is useful for Docker deployments
-where the media paths are known ahead of time. See the `libraries` section in the config file examples above.
+Library directories can also be set in the config file, which is useful for Docker deployments
+where the media paths are known ahead of time. See the `libraries` section in the config file example above.
 
-Directories configured this way are added automatically on startup.
+Directories configured this way are added on startup when their library doesn't contain them yet. One that you remove in
+the web client is added again with the next start, until you remove it from the file too.
 
 ## Inviting Users
 
@@ -230,9 +240,27 @@ Nginx needs:
 proxy_set_header Host $host;
 proxy_set_header X-Forwarded-For $remote_addr;
 proxy_set_header X-Forwarded-Proto $scheme;
+
+proxy_http_version 1.1;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection $connection_upgrade;
+proxy_read_timeout 1h;
+client_max_body_size 25m;
 ```
 
-This replaces an address that the visitor sent. Use `$proxy_add_x_forwarded_for` instead only when there is another proxy
+and in the `http` block:
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+}
+```
+
+Every proxy has to forward WebSockets, or nothing can be played and pairing codes don't appear. Caddy and Traefik do. The
+body size allows [your own pictures](../2-library-management.md#editing-titles) with up to 20 MB.
+
+`$remote_addr` replaces an address that the visitor sent. Use `$proxy_add_x_forwarded_for` instead only when there is another proxy
 in front of Nginx.
 
 These headers are only believed when they come from a trusted proxy. By default these are all private addresses, which

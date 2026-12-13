@@ -23,12 +23,12 @@ import anystream.models.MediaKind
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import java.nio.file.Path
-import kotlin.io.path.absolutePathString
 
 /**
- * One-shot helper invoked from [Application.module] on startup. Inserts the
- * default `(MediaKind, Library)` rows the first time the database boots, then
- * dispatches `AddLibraryRoot` commands for every preconfigured directory.
+ * Invoked from [Application.module] on startup. Inserts the default
+ * `(MediaKind, Library)` rows the first time the database boots, then
+ * dispatches `AddLibraryRoot` commands for every preconfigured directory
+ * that its library doesn't contain yet.
  */
 @SingleIn(ServerScope::class)
 @Inject
@@ -37,13 +37,15 @@ class LibraryBootstrap(
     private val coordinator: LibraryCoordinator,
 ) {
     suspend fun initializeLibraries(preconfiguredDirectories: Map<MediaKind, List<Path>>) {
-        if (!libraryDao.insertDefaultLibraries()) return
+        libraryDao.insertDefaultLibraries()
         libraryDao.all().forEach { library ->
             val directories = preconfiguredDirectories[library.mediaKind] ?: return@forEach
-            directories.forEach { directory ->
+            val roots = libraryDao.fetchLibraryRootDirectories(library.id)
+            directories.map { it.toAbsolutePath().normalize() }.forEach { directory ->
+                if (roots.any { directory.startsWith(directory.fileSystem.getPath(it.filePath)) }) return@forEach
                 coordinator.addLibraryRoot(
                     library.id,
-                    directory.normalize().absolutePathString(),
+                    directory.toString(),
                     cause = anystream.models.RunCause.STARTUP,
                 )
             }
