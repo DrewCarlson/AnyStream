@@ -339,6 +339,8 @@ doesn't ask for them. All together use up to 50 GB, which **Space for converted 
 ## Transcode Path
 
 Temporary transcode output files are written to the directory specified by `TRANSCODE_PATH` (default: `/tmp`).
+They are deleted when a stream ends, and those that a crash left behind when the server starts. Your own files in this
+directory are never touched.
 For best performance, use a fast storage device (such as an SSD or tmpfs) for this directory.
 
 In Docker, you can mount a dedicated volume for transcode output:

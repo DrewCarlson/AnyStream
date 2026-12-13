@@ -31,11 +31,14 @@ import anystream.models.api.BooksResponse
 import anystream.models.api.OpenBookResponse
 import anystream.models.api.ReadingProgress
 import anystream.models.api.SaveReadingProgress
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
+import java.io.IOException
+import kotlin.time.Instant
 
 class BookApiClientTest :
     FunSpec({
@@ -75,12 +78,46 @@ class BookApiClientTest :
                 respondJson(if (request.url.encodedPath.endsWith("progress")) json.encodeToString(ReadingProgress(3)) else "")
             }
             val client = BookApiClient(core, InMemoryDataStore())
-            client.saveProgress(id, SaveReadingProgress(MediaLinkId("l"), 3)).position shouldBe 3
+            client.saveProgress(id, SaveReadingProgress(MediaLinkId("l"), 3), previous = null).position shouldBe 3
             client.revision.value shouldBe 1
             client.setFinished(id, isFinished = false)
             client.revision.value shouldBe 2
             engine.requestHistory.map { it.method to it.url.encodedPath } shouldBe
                 listOf(HttpMethod.Put to "/api/books/b-1/progress", HttpMethod.Put to "/api/books/b-1/finished")
+        }
+
+        test("a position that couldn't be saved is sent when the book is opened again, unless another device was faster") {
+            val file = BookFile(MediaLinkId("l"), BookFormat.COMIC, "a.cbz", length = 50)
+            val previous = ReadingProgress(4, mediaLinkId = file.mediaLinkId, updatedAt = Instant.parse("2026-01-01T00:00:00Z"))
+            var current = previous
+            var isConnected = false
+            var saves = 0
+            val (core, _) = fakeCore { request ->
+                when {
+                    !isConnected -> throw IOException("No connection")
+
+                    request.url.encodedPath.endsWith("progress") -> {
+                        saves += 1
+                        current = previous.copy(position = 40, updatedAt = Instant.parse("2026-01-02T00:00:00Z"))
+                        respondJson(json.encodeToString(current))
+                    }
+
+                    else -> respondJson(json.encodeToString(OpenBookResponse(book.copy(progress = current), file, "/file")))
+                }
+            }
+            val client = BookApiClient(core, InMemoryDataStore())
+            val position = SaveReadingProgress(file.mediaLinkId, 40)
+            shouldThrow<Exception> { client.saveProgress(id, position, previous) }
+            isConnected = true
+            repeat(2) { client.open(id).book.progress?.position shouldBe 40 }
+            saves shouldBe 1
+
+            isConnected = false
+            shouldThrow<Exception> { client.saveProgress(id, position, current) }
+            isConnected = true
+            current = previous.copy(position = 45, updatedAt = Instant.parse("2026-01-03T00:00:00Z"))
+            client.open(id).book.progress?.position shouldBe 45
+            saves shouldBe 1
         }
 
         test("the direction is remembered for each book") {

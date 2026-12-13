@@ -23,11 +23,26 @@ import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
 import anystream.service.stream.ProcessRegistry
 import anystream.service.stream.encoding.chooseAudioOutput
+import anystream.service.stream.prepared.MIN_CONVERTED_SHARE
+import anystream.service.stream.prepared.MIN_FREE_SPACE
 import anystream.service.stream.prepared.PreparedVersionException
 import anystream.service.stream.runInBackground
+import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.nio.file.FileStore
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import kotlin.io.path.exists
+import kotlin.io.path.fileStore
+import kotlin.io.path.getLastModifiedTime
 import kotlin.time.Duration.Companion.microseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /** Of `-progress`, all other lines are errors. */
 private val PROGRESS_LINE = Regex("\\w+=.*")
@@ -39,6 +54,10 @@ class DownloadRemuxer(
     private val probe: MediaFileProbe,
     private val processRegistry: ProcessRegistry,
 ) {
+    /** How long ffmpeg may write nothing, it waits forever for a network drive that is gone. */
+    internal var stallTimeout = 10.minutes
+    internal var getFreeSpace: (FileStore) -> Long = FileStore::getUsableSpace
+
     /**
      * Write an MP4 with the same video and all audio tracks in AAC to [target]. Takes little of the processor, so it is
      * never paused.
@@ -58,26 +77,60 @@ class DownloadRemuxer(
         if (info.audioTracks.withIndex().any { (position, track) -> track.index != position }) {
             throw PreparedVersionException("The file has audio in an unknown format")
         }
-        val (exitCode, message) = runInBackground(
-            command = createCommand(file, info, video, target),
-            errors = ProcessBuilder.Redirect.PIPE,
-            onStart = { processRegistry.add(it.toHandle()) },
-        ) { output ->
-            var lastError: String? = null
-            output.bufferedReader().forEachLine { line ->
-                if (!PROGRESS_LINE.matches(line)) {
-                    lastError = line
-                } else if (line.startsWith(POSITION_KEY)) {
-                    line.removePrefix(POSITION_KEY).toLongOrNull()?.microseconds?.let {
-                        onProgress((it / info.runtime).toFloat().coerceIn(0f, 1f))
+        val (exitCode, message) = coroutineScope {
+            val watching = launch(IO) { failWhenStalled(target) }
+            val result = runInBackground(
+                command = createCommand(file, info, video, target),
+                errors = ProcessBuilder.Redirect.PIPE,
+                onStart = { processRegistry.add(it.toHandle()) },
+            ) { output ->
+                var lastError: String? = null
+                output.bufferedReader().forEachLine { line ->
+                    if (!PROGRESS_LINE.matches(line)) {
+                        lastError = line
+                    } else if (line.startsWith(POSITION_KEY)) {
+                        line.removePrefix(POSITION_KEY).toLongOrNull()?.microseconds?.let {
+                            onProgress((it / info.runtime).toFloat().coerceIn(0f, 1f))
+                        }
                     }
                 }
+                lastError
             }
-            lastError
+            watching.cancel()
+            result
         }
         if (exitCode in INTERRUPTED_EXIT_CODES) throw IOException("ffmpeg was ended with exit code $exitCode")
-        if (exitCode != 0) throw PreparedVersionException(message ?: "ffmpeg failed with exit code $exitCode")
-        if (probe.probeFile(target)?.video == null) throw PreparedVersionException("The converted file can't be read")
+        if (exitCode != 0) {
+            // ffmpeg can't tell a full disk from a broken video.
+            if (withContext(IO) { getFreeSpace(target.parent.fileStore()) } < MIN_FREE_SPACE) {
+                throw IOException("There isn't enough space in ${target.parent}")
+            }
+            throw PreparedVersionException(message ?: "ffmpeg failed with exit code $exitCode")
+        }
+        val converted = probe.probeFile(target)?.takeIf { it.video != null }
+            ?: throw PreparedVersionException("The converted file can't be read")
+        // ffmpeg takes a file that can't be read any further for its end.
+        if (converted.runtime < info.runtime * MIN_CONVERTED_SHARE) {
+            val (convertedSeconds, seconds) = listOf(converted, info).map { it.runtime.inWholeSeconds.seconds }
+            throw PreparedVersionException("Only $convertedSeconds of $seconds could be converted")
+        }
+    }
+
+    /** Looks at the file instead of the position, which is at the end while the index of a large file moves to its start. */
+    private suspend fun failWhenStalled(target: Path) {
+        var lastModified: FileTime? = null
+        var lastChange = TimeSource.Monotonic.markNow()
+        while (true) {
+            delay(stallTimeout / 10)
+            val modified = if (target.exists()) target.getLastModifiedTime() else null
+            if (modified != lastModified) {
+                lastModified = modified
+                lastChange = TimeSource.Monotonic.markNow()
+            } else if (lastChange.elapsedNow() > stallTimeout) {
+                // Also ends the process.
+                throw IOException("ffmpeg wrote nothing for $stallTimeout")
+            }
+        }
     }
 
     private fun createCommand(

@@ -81,6 +81,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -380,6 +381,15 @@ class WebhooksTest :
             active = listOf(operation(1))
             val now = Clock.System.now()
             createEvents().sendAddedTitles(now - 20.minutes, now) shouldBe now - 10.seconds
+        }
+
+        test("titles are sent again after a clock that was ahead is corrected") {
+            addWebhook(WebhookEvent.TITLES_ADDED)
+            val events = createEvents()
+            val now = Clock.System.now()
+            // Within the time that a file needs to be stored.
+            events.sendAddedTitles(now - 5.seconds, now) shouldBe now - 5.seconds
+            events.sendAddedTitles(now + 30.days, now) shouldBe now
         }
 
         test("failures from before and repeated ones are not sent") {

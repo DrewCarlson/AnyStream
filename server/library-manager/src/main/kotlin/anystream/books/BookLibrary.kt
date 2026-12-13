@@ -121,7 +121,7 @@ class BookLibrary(
         describe(bookId, libraryId)
         if (old != null && old != bookId) {
             describe(old, libraryId)
-            dao.removeUnused(old)
+            dao.removeUnused(old, replacement = bookId)
         }
         return bookId
     }

@@ -141,7 +141,11 @@ class AnyStreamConfig(
         val ffmpeg: Path = env("FFMPEG_PATH")?.let(getPath)
             ?: findInstalledFfmpeg()
             ?: data.resolve("ffmpeg"),
-    )
+    ) {
+        /** Only used by this server, others on the same computer can have the same [transcode] path. */
+        val streams: Path
+            get() = transcode.resolve("anystream-streams-%08x".format(data.toAbsolutePath().normalize().toString().hashCode()))
+    }
 
     @Poko
     @Serializable

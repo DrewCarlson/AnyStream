@@ -120,6 +120,7 @@ interface StreamServiceQueries {
 
     suspend fun insertPlaybackState(playbackState: PlaybackState): Boolean
 
+    /** False when there is no such state. */
     suspend fun updatePlaybackState(
         stateId: PlaybackStateId,
         position: Duration,
@@ -146,6 +147,6 @@ interface StreamServiceQueries {
         titleIds: List<MetadataId>,
     ): Instant?
 
-    /** Mark the media as watched, with all episodes in its file, and forget its position. */
+    /** Mark the media as watched, with all episodes in its file, and forget its position. False when that failed. */
     suspend fun completePlayback(playbackState: PlaybackState): Boolean
 }

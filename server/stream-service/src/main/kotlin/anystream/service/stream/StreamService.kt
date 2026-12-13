@@ -53,6 +53,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.jooq.exception.DataAccessException
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.FileSystem
@@ -817,7 +818,8 @@ class StreamService(
 
     private suspend fun storeOffline(state: PlaybackState) {
         if (state.isComplete) {
-            queries.completePlayback(state)
+            // The device sends it again then.
+            check(queries.completePlayback(state)) { "Failed to mark '${state.metadataId}' as watched" }
             return
         }
         val stored = queries.fetchPlaybackState(state.mediaLinkId, state.userId)
@@ -914,9 +916,15 @@ class StreamService(
         position: Duration,
     ): Boolean {
         if (!position.isPastThreshold()) return false
-        if (queries.updatePlaybackState(state.id, position)) return true
-        val current = state.withCurrentTitle() ?: return false
-        return queries.insertPlaybackState(current.copy(position = position, updatedAt = Clock.System.now()))
+        return try {
+            if (queries.updatePlaybackState(state.id, position)) return true
+            val current = state.withCurrentTitle() ?: return false
+            queries.insertPlaybackState(current.copy(position = position, updatedAt = Clock.System.now()))
+        } catch (e: DataAccessException) {
+            // The next position tries it again.
+            logger.error("Failed to store the position in file '${state.mediaLinkId}'", e)
+            false
+        }
     }
 
     /** End [session] when its player is gone. */

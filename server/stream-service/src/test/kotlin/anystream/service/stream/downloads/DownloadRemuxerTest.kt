@@ -33,7 +33,13 @@ import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.longs.shouldBeInRange
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import java.io.IOException
+import java.nio.file.Path
+import kotlin.io.path.readBytes
+import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
+import kotlin.time.Duration.Companion.milliseconds
 
 @EnabledIf(FFmpegInstalled::class)
 class DownloadRemuxerTest :
@@ -71,6 +77,40 @@ class DownloadRemuxerTest :
             info.audioTracks.map { it.codec to it.channels } shouldBe listOf("aac" to 2, "aac" to 1)
             info.audioTracks.last().language shouldBe "eng"
             (progress > 0.9f) shouldBe true
+        }
+
+        fun fakeFfmpeg(script: String): Path =
+            dir.resolve("ffmpeg-${script.hashCode()}").apply {
+                writeText("#!/bin/sh\n$script\n")
+                toFile().setExecutable(true)
+            }
+
+        fun createVideo(name: String): Path {
+            val file = dir.resolve(name)
+            val video = "-f lavfi -i testsrc2=s=320x180:r=24:d=20 -c:v libx264 -preset ultrafast -pix_fmt yuv420p"
+            run(*video.split(" ").toTypedArray(), "$file")
+            return file
+        }
+
+        test("a film whose end can't be read isn't taken for the whole one") {
+            val file = createVideo("cut.mkv")
+            file.writeBytes(file.readBytes().run { copyOf(size / 2) })
+            probe
+                .probeFile(file)
+                .shouldNotBeNull()
+                .runtime.inWholeSeconds shouldBeInRange 19L..21L
+            shouldThrow<PreparedVersionException> { remuxer.remux(file, dir.resolve("3.mp4")) {} }.message shouldContain "Only"
+        }
+
+        test("problems of the disk are none of the file") {
+            val file = createVideo("fine.mkv")
+            val failing = DownloadRemuxer(fakeFfmpeg("exit 1"), probe, registry)
+            shouldThrow<PreparedVersionException> { failing.remux(file, dir.resolve("4.mp4")) {} }
+            failing.getFreeSpace = { 1000 }
+            shouldThrow<IOException> { failing.remux(file, dir.resolve("4.mp4")) {} }.message shouldContain "space"
+
+            val hanging = DownloadRemuxer(fakeFfmpeg("exec sleep 60"), probe, registry).apply { stallTimeout = 500.milliseconds }
+            shouldThrow<IOException> { hanging.remux(file, dir.resolve("5.mp4")) {} }.message shouldContain "nothing"
         }
 
         test("files without usable video are reported as such") {

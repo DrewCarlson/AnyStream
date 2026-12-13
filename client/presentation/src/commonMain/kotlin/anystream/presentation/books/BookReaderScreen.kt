@@ -45,6 +45,7 @@ import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.seconds
 
 private val SAVE_DEBOUNCE = 1.seconds
+private val MAX_RETRY_DELAY = 30.seconds
 
 data class BookReaderScreenProps(
     val bookId: MetadataId,
@@ -125,7 +126,7 @@ class BookReaderScreenPresenter(
         )
     }
 
-    /** Also saves the last position when the reader is closed. */
+    /** Also saves the last position when the reader is closed. If that fails, it is saved when the book is opened again. */
     private suspend fun savePositions(
         opened: OpenBookResponse,
         position: MutableStateFlow<ReadingPosition>,
@@ -133,23 +134,30 @@ class BookReaderScreenPresenter(
         // A comic of one page is read as soon as it is open, there is no other position to save.
         val isRead = opened.file.length == 1 && opened.file.format == BookFormat.COMIC
         var saved: ReadingPosition? = position.value.takeUnless { isRead }
+        var progress = opened.book.progress
 
-        suspend fun save(new: ReadingPosition) {
-            if (new == saved) return
-            try {
+        suspend fun save(new: ReadingPosition): Boolean {
+            if (new == saved) return true
+            // The server can have it even when there is no answer.
+            saved = null
+            return try {
                 val body = SaveReadingProgress(opened.file.mediaLinkId, new.position, new.part)
-                client.books.saveProgress(opened.book.id, body)
+                progress = client.books.saveProgress(opened.book.id, body, previous = progress)
                 saved = new
+                true
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                // The next position is saved instead.
+                false
             }
         }
         try {
             position.collectLatest {
-                delay(SAVE_DEBOUNCE)
-                save(it)
+                var retryDelay = SAVE_DEBOUNCE
+                do {
+                    delay(retryDelay)
+                    retryDelay = (retryDelay * 2).coerceAtMost(MAX_RETRY_DELAY)
+                } while (!save(it))
             }
         } finally {
             withContext(NonCancellable) { save(position.value) }

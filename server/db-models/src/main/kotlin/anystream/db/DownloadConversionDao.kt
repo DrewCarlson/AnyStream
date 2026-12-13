@@ -32,7 +32,13 @@ import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.coroutines.reactive.awaitSingle
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.field
+import org.jooq.impl.DSL.name
+import org.jooq.impl.DSL.not
 import org.jooq.impl.DSL.sum
+import org.jooq.impl.DSL.table
+import org.jooq.impl.SQLDataType
+import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -54,7 +60,7 @@ data class DownloadConversionOrder(
 class DownloadConversionDao(
     private val db: DSLContext,
 ) {
-    /** Another order with the same id is replaced. */
+    /** Another order with the same id is replaced, unless it is the same request and still waits. */
     suspend fun insert(
         userId: UserId,
         orderId: String,
@@ -62,30 +68,49 @@ class DownloadConversionDao(
         fileVersion: String,
         quality: VideoQuality,
         usedAt: Instant = Clock.System.now(),
-    ): DownloadConversionOrder {
-        delete(userId, orderId)
-        db
-            .insertInto(DOWNLOAD_CONVERSION)
-            .set(DOWNLOAD_CONVERSION.USER_ID, userId)
-            .set(DOWNLOAD_CONVERSION.ORDER_ID, orderId)
-            .set(DOWNLOAD_CONVERSION.MEDIA_LINK_ID, mediaLinkId)
-            .set(DOWNLOAD_CONVERSION.FILE_VERSION, fileVersion)
-            .set(DOWNLOAD_CONVERSION.HEIGHT, quality.height)
-            .set(DOWNLOAD_CONVERSION.BITRATE, quality.bitrate)
-            .set(DOWNLOAD_CONVERSION.USED_AT, usedAt)
+    ): DownloadConversionOrder =
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val isRepeated = isQueued()
+                .and(DOWNLOAD_CONVERSION.MEDIA_LINK_ID.eq(mediaLinkId))
+                .and(DOWNLOAD_CONVERSION.FILE_VERSION.eq(fileVersion))
+                .and(DOWNLOAD_CONVERSION.HEIGHT.eq(quality.height))
+                .and(DOWNLOAD_CONVERSION.BITRATE.eq(quality.bitrate))
+            tx.deleteFrom(DOWNLOAD_CONVERSION).where(isOrder(userId, orderId), not(isRepeated)).awaitFirstOrNull()
+            tx.find(isOrder(userId, orderId))?.let { return@transactionCoroutine it }
+            tx
+                .insertInto(DOWNLOAD_CONVERSION)
+                .set(DOWNLOAD_CONVERSION.ID, tx.createId(usedAt))
+                .set(DOWNLOAD_CONVERSION.USER_ID, userId)
+                .set(DOWNLOAD_CONVERSION.ORDER_ID, orderId)
+                .set(DOWNLOAD_CONVERSION.MEDIA_LINK_ID, mediaLinkId)
+                .set(DOWNLOAD_CONVERSION.FILE_VERSION, fileVersion)
+                .set(DOWNLOAD_CONVERSION.HEIGHT, quality.height)
+                .set(DOWNLOAD_CONVERSION.BITRATE, quality.bitrate)
+                .set(DOWNLOAD_CONVERSION.USED_AT, usedAt)
+                .awaitFirstOrNull()
+            checkNotNull(tx.find(isOrder(userId, orderId)))
+        }
+
+    /** Contains the time, as the database doesn't know the last ids any more after a backup was restored. */
+    private suspend fun DSLContext.createId(now: Instant): Int {
+        val lastId = select(field(name("seq"), SQLDataType.INTEGER))
+            .from(table(name("sqlite_sequence")))
+            .where(field(name("name"), SQLDataType.VARCHAR).eq(DOWNLOAD_CONVERSION.name))
             .awaitFirstOrNull()
-        return checkNotNull(find(userId, orderId))
+            ?.value1() ?: 0
+        return maxOf(lastId + 1, now.epochSeconds.toInt())
     }
 
     suspend fun find(
         userId: UserId,
         orderId: String,
-    ): DownloadConversionOrder? = find(DOWNLOAD_CONVERSION.USER_ID.eq(userId).and(DOWNLOAD_CONVERSION.ORDER_ID.eq(orderId)))
+    ): DownloadConversionOrder? = db.find(isOrder(userId, orderId))
 
-    suspend fun find(id: Int): DownloadConversionOrder? = find(DOWNLOAD_CONVERSION.ID.eq(id))
+    suspend fun find(id: Int): DownloadConversionOrder? = db.find(DOWNLOAD_CONVERSION.ID.eq(id))
 
-    private suspend fun find(condition: Condition): DownloadConversionOrder? =
-        db
+    private suspend fun DSLContext.find(condition: Condition): DownloadConversionOrder? =
+        this
             .selectFrom(DOWNLOAD_CONVERSION)
             .where(condition)
             .awaitFirstOrNull()
@@ -146,7 +171,7 @@ class DownloadConversionDao(
     ): Boolean =
         db
             .deleteFrom(DOWNLOAD_CONVERSION)
-            .where(DOWNLOAD_CONVERSION.USER_ID.eq(userId), DOWNLOAD_CONVERSION.ORDER_ID.eq(orderId))
+            .where(isOrder(userId, orderId))
             .awaitFirstOrNull() == 1
 
     suspend fun delete(id: Int) {
@@ -174,6 +199,11 @@ class DownloadConversionDao(
             .awaitSingle()
             .value1()
             ?.toLong() ?: 0
+
+    private fun isOrder(
+        userId: UserId,
+        orderId: String,
+    ): Condition = DOWNLOAD_CONVERSION.USER_ID.eq(userId).and(DOWNLOAD_CONVERSION.ORDER_ID.eq(orderId))
 
     private fun isQueued(): Condition = DOWNLOAD_CONVERSION.SIZE_BYTES.isNull.and(DOWNLOAD_CONVERSION.PROBLEM.isNull)
 

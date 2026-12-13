@@ -169,7 +169,8 @@ class WebhookEvents(
         now: Instant,
     ): Instant {
         val until = now - STORE_TIME
-        if (until <= sentUntil) return sentUntil
+        // The clock was set back when that is in the future.
+        if (until <= sentUntil) return minOf(sentUntil, now)
         if (!isWanted(WebhookEvent.TITLES_ADDED)) return until
         val isScanning = jobDao.activeOperations().any { it.kind == OperationKind.SCAN }
         if (isScanning && until - sentUntil < MAX_TITLES_WAIT) return sentUntil

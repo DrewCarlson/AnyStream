@@ -237,19 +237,13 @@ class StreamServiceQueriesJooq(
         stateId: PlaybackStateId,
         position: Duration,
         updatedAt: Instant,
-    ): Boolean {
-        return try {
-            db
-                .update(PLAYBACK_STATE)
-                .set(PLAYBACK_STATE.POSITION, position)
-                .set(PLAYBACK_STATE.UPDATED_AT, updatedAt)
-                .where(PLAYBACK_STATE.ID.eq(stateId))
-                .awaitFirstOrNull() == 1
-        } catch (e: Throwable) {
-            logger.error("Failed to update PlaybackState position", e)
-            false
-        }
-    }
+    ): Boolean =
+        db
+            .update(PLAYBACK_STATE)
+            .set(PLAYBACK_STATE.POSITION, position)
+            .set(PLAYBACK_STATE.UPDATED_AT, updatedAt)
+            .where(PLAYBACK_STATE.ID.eq(stateId))
+            .awaitFirstOrNull() == 1
 
     override suspend fun fetchAudiobookPosition(
         mediaLinkId: MediaLinkId,
@@ -294,7 +288,7 @@ class StreamServiceQueriesJooq(
                         ),
                 ).awaitFirstOrNull()
             true
-        } catch (e: Throwable) {
+        } catch (e: DataAccessException) {
             logger.error("Failed to complete playback, id='${playbackState.id}'", e)
             false
         }

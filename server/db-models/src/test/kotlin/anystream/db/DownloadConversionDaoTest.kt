@@ -69,6 +69,25 @@ class DownloadConversionDaoTest :
             (dao.insert(user, "order", file, "2-2", quality).id > second.id) shouldBe true
         }
 
+        test("the same request continues with the order that already waits") {
+            val user = library.addUser("user")
+            val file = addFile("movie")
+            val first = dao.insert(user, "order", file, "1-1", quality)
+            dao.insert(user, "order", file, "1-1", quality) shouldBe first
+            dao.markFailed(first.id, "Broken")
+            (dao.insert(user, "order", file, "1-1", quality).id > first.id) shouldBe true
+        }
+
+        test("ids from after a backup are not used again when it was restored") {
+            val user = library.addUser("user")
+            val file = addFile("movie")
+            val now = Clock.System.now()
+            val lost = dao.insert(user, "order", file, "1-1", quality, now)
+            db.execute("DELETE FROM download_conversion")
+            db.execute("DELETE FROM sqlite_sequence")
+            (dao.insert(user, "order", file, "1-1", quality, now + 1.hours).id > lost.id) shouldBe true
+        }
+
         test("orders end with their user or file, and when nobody asks for them") {
             val (user, other) = listOf("user", "other").map { library.addUser(it) }
             val (movie, removed) = listOf("movie", "removed").map { addFile(it) }

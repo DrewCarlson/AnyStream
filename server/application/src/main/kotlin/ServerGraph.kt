@@ -215,7 +215,7 @@ interface ServerGraph {
     @Named(TRANSCODE_PATH)
     @Provides
     fun provideTranscodePath(config: AnyStreamConfig): Path {
-        return config.paths.transcode
+        return config.paths.streams
     }
 
     @SingleIn(ServerScope::class)

@@ -155,6 +155,36 @@ class BookLibraryTest :
             MetadataDao(db).find(one).shouldBeNull()
         }
 
+        test("users go on in the book that a file moves to, unless they have read that one later") {
+            TestLibrary(db).addUser("other")
+
+            suspend fun MetadataId.readTo(
+                position: Int,
+                user: UserId = USER,
+            ) = bookDao.saveProgress(user, this, bookDao.findFiles(this, ContentAccess.All).first(), position, part = 0f)
+
+            val wrong = BookInfo(BookFormat.EPUB, "Wrong", length = 10)
+            val right = wrong.copy(title = "Right")
+            val book = add("b.epub", right)
+            book.readTo(2)
+            add("a.epub", wrong).run {
+                readTo(6)
+                readTo(7, UserId("other"))
+            }
+            add("a.epub", right) shouldBe book
+            all().single().progress?.position shouldBe 6
+            bookDao
+                .findBooksById(listOf(book), UserId("other"))
+                .single()
+                .progress
+                ?.position shouldBe 7
+
+            add("c.epub", wrong).readTo(1)
+            book.readTo(8)
+            add("c.epub", right) shouldBe book
+            all().single().progress?.position shouldBe 8
+        }
+
         test("the issues of a comic are sorted by their number") {
             listOf("10", "9", "1.5").forEach { number ->
                 add("$number.cbz", BookInfo(BookFormat.COMIC, "Saga #$number", series = "Saga", number = number))

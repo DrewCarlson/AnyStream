@@ -17,6 +17,8 @@
  */
 package anystream.integration
 
+import anystream.config.AnyStreamConfig.PathsConfig
+import anystream.config.getPath
 import anystream.db.PlaybackStatesDao
 import anystream.db.TestLibrary
 import anystream.db.WatchedMediaDao
@@ -27,11 +29,34 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import java.nio.file.Path
+import kotlin.io.path.createDirectories
+import kotlin.io.path.exists
+import kotlin.io.path.writeText
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 class InterruptedPlaybackIntegrationTest :
     FunSpec({
+        test("the files of streams that were interrupted are deleted, and nothing else") {
+            lateinit var streams: Path
+            lateinit var other: Path
+            integrationTest(
+                prepare = {
+                    streams = PathsConfig(getPath("/anystream"), getPath("/transcode"), getPath("/anystream/ffmpeg")).streams
+                    streams
+                        .resolve("state/session")
+                        .createDirectories()
+                        .resolve("link-0.ts")
+                        .writeText("segment")
+                    other = getPath("/transcode/file").apply { writeText("other") }
+                },
+            ) {
+                streams.exists() shouldBe false
+                other.exists() shouldBe true
+            }
+        }
+
         test("the server marks what was watched to the end before it died") {
             val user = UserId("user")
             val (finished, started) = listOf("finished", "started").map(::MetadataId)

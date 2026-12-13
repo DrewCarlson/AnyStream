@@ -53,6 +53,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 import kotlin.io.path.readAttributes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * Filesystem watcher that translates `WatchService` events into debounced
@@ -95,7 +98,7 @@ class FileSystemWatcher(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val rootWatches = ConcurrentHashMap<DirectoryId, RootWatch>()
-    private val ignoredUntil = ConcurrentHashMap<Path, Long>()
+    private val ignoredUntil = ConcurrentHashMap<Path, TimeMark>()
 
     /** @param fileKey Identifies the directory that is watched, null if the file system has no such key. */
     private class RootWatch(
@@ -183,12 +186,11 @@ class FileSystemWatcher(
 
     /** The server is about to write the [file] itself, which is nothing to scan for. */
     fun ignore(file: Path) {
-        ignoredUntil[file] = System.currentTimeMillis() + IGNORE_MS
+        ignoredUntil[file] = TimeSource.Monotonic.markNow() + IGNORE_TIME
     }
 
     private fun isIgnored(file: Path): Boolean {
-        val now = System.currentTimeMillis()
-        ignoredUntil.values.removeIf { it < now }
+        ignoredUntil.values.removeIf { it.hasPassedNow() }
         return ignoredUntil.containsKey(file)
     }
 
@@ -301,18 +303,17 @@ class FileSystemWatcher(
         debounceMs: Long,
     ) {
         val pending = LinkedHashSet<Path>()
-        var lastEventAt = 0L
+        var lastEventAt = TimeSource.Monotonic.markNow()
 
         while (true) {
             if (pending.isEmpty()) {
                 // Block until something arrives or the channel closes.
                 val first = events.receiveCatching().getOrNull() ?: break
                 pending.add(affectedDirectory(first, root))
-                lastEventAt = System.currentTimeMillis()
+                lastEventAt = TimeSource.Monotonic.markNow()
             }
 
-            val sinceLast = System.currentTimeMillis() - lastEventAt
-            val remaining = debounceMs - sinceLast
+            val remaining = debounceMs - lastEventAt.elapsedNow().inWholeMilliseconds
             if (remaining <= 0) {
                 emitRescans(pending, directory)
                 pending.clear()
@@ -323,7 +324,7 @@ class FileSystemWatcher(
             val drained = events.tryReceive().getOrNull()
             if (drained != null) {
                 pending.add(affectedDirectory(drained, root))
-                lastEventAt = System.currentTimeMillis()
+                lastEventAt = TimeSource.Monotonic.markNow()
             } else {
                 delay(minOf(remaining, 50L))
             }
@@ -420,6 +421,6 @@ class FileSystemWatcher(
 
     private companion object {
         /** Long enough for file systems that are polled for changes. */
-        const val IGNORE_MS = 30_000L
+        val IGNORE_TIME = 30.seconds
     }
 }

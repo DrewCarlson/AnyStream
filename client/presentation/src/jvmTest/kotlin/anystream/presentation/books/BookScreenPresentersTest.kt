@@ -136,6 +136,46 @@ class BookScreenPresentersTest :
             client.books.isRightToLeft(MetadataId("a")) shouldBe false
         }
 
+        test("a position is saved as soon as there is a connection again") {
+            val isSaved = CompletableDeferred<Unit>()
+            var attempts = 0
+            val server = FakeServer().apply {
+                bodies["/api/books/a/open"] = { json.encodeToString(opened()) }
+                statuses["/api/books/a/progress"] = HttpStatusCode.BadGateway
+                bodies["/api/books/a/progress"] = {
+                    attempts += 1
+                    if (attempts == 3) {
+                        statuses.clear()
+                        isSaved.complete(Unit)
+                    }
+                    json.encodeToString(ReadingProgress(6))
+                }
+            }
+            val presenter = BookReaderScreenPresenter(server.client())
+            present({ presenter.model(BookReaderScreenProps(MetadataId("a"))) }) { models ->
+                models.awaitModel<BookReaderScreenModel.Loaded>().onPositionChange(ReadingPosition(6))
+                isSaved.await()
+            }
+        }
+
+        test("a position that couldn't be saved until the reader was closed is used when it opens again") {
+            val server = FakeServer().apply { bodies["/api/books/a/open"] = { json.encodeToString(opened()) } }
+            val presenter = BookReaderScreenPresenter(server.client())
+            var isOpen by mutableStateOf(true)
+            present({ if (isOpen) presenter.model(BookReaderScreenProps(MetadataId("a"))) else "closed" }) { models ->
+                val reader = models.awaitModel<BookReaderScreenModel.Loaded>()
+                reader.onPositionChange(ReadingPosition(6))
+                reader.onRightToLeftChange(false)
+                models.awaitModel<BookReaderScreenModel.Loaded> { !it.isRightToLeft }
+                isOpen = false
+                models.awaitModel<String>()
+            }
+            server.bodies["/api/books/a/progress"] = { json.encodeToString(ReadingProgress(6, mediaLinkId = file.mediaLinkId)) }
+            present({ presenter.model(BookReaderScreenProps(MetadataId("a"))) }) { models ->
+                models.awaitModel<BookReaderScreenModel.Loaded>().start shouldBe ReadingPosition(6)
+            }
+        }
+
         test("looking at a book doesn't change where the user was") {
             val server = FakeServer().apply { bodies["/api/books/a/open"] = { json.encodeToString(opened()) } }
             val presenter = BookReaderScreenPresenter(server.client())

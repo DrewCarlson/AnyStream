@@ -61,7 +61,9 @@ import net.mamoe.yamlkt.Yaml
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
 import org.slf4j.event.Level
 import java.nio.file.FileSystems
+import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.absolutePathString
+import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
@@ -144,6 +146,7 @@ internal fun NettyApplicationEngine.Configuration.configureEngine(
     tcpKeepAlive = true
 }
 
+@OptIn(ExperimentalPathApi::class)
 fun Application.module(serverGraph: ServerGraph) {
     val config = serverGraph.config
     val applicationScope = this as CoroutineScope
@@ -157,6 +160,8 @@ fun Application.module(serverGraph: ServerGraph) {
     }
     logConfiguration(config)
     runCatching { serverGraph.processRegistry.killOrphans() }
+    // What a crash left behind.
+    runCatching { config.paths.streams.deleteRecursively() }
     runBlocking {
         serverGraph.libraryBootstrap.initializeLibraries(
             buildMap {

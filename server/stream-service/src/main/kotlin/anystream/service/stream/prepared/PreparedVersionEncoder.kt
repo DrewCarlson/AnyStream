@@ -66,13 +66,13 @@ private val KEYFRAME_INTERVAL = 5.seconds
 private const val MAX_FRAME_RATE = 60
 
 /** ffmpeg can't tell a full disk from a broken video. */
-private const val MIN_FREE_SPACE = 500L * 1024 * 1024
+internal const val MIN_FREE_SPACE = 500L * 1024 * 1024
 
 /** Timestamps and the index of the file. */
 private const val CONTAINER_SHARE = 0.02
 
 /** The end of damaged files is missing, and some containers tell a wrong runtime. */
-private const val MIN_CONVERTED_SHARE = 0.9
+internal const val MIN_CONVERTED_SHARE = 0.9
 
 /** Of `-progress`, all other lines are errors. */
 private val PROGRESS_LINE = Regex("\\w+=.*")

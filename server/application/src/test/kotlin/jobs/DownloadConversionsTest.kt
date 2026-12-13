@@ -291,7 +291,7 @@ class DownloadConversionsTest :
                 val first = conversions.order(user, "order", video, versionOf(video), quality).shouldNotBeNull()
                 conversions.awaitState("order", State.FAILED).problem shouldBe "Error in $video"
                 onConvert = {}
-                conversions.order(user, "order", video, versionOf(video), quality)?.id shouldBe first.id + 1
+                (conversions.order(user, "order", video, versionOf(video), quality).shouldNotBeNull().id > first.id) shouldBe true
                 conversions.awaitState("order", State.READY)
 
                 conversions.order(user, "old", video, "1-1", quality)

@@ -22,6 +22,7 @@ import anystream.db.tables.references.BOOK_LINK
 import anystream.db.tables.references.BOOK_TITLE
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.READING_STATE
 import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
@@ -42,7 +43,11 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
+import org.jooq.impl.DSL.exists
+import org.jooq.impl.DSL.notExists
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 
@@ -205,10 +210,39 @@ class BookFileDao(
             firstAvailableAt = info.year?.let { LocalDate(it, 1, 1).atStartOfDayIn(TimeZone.UTC) },
         )
 
-    /** Removes a book that no file is left of. */
-    suspend fun removeUnused(bookId: MetadataId) {
+    /** Removes a book that no file is left of. Users go on in its [replacement], unless they have read that one later. */
+    suspend fun removeUnused(
+        bookId: MetadataId,
+        replacement: MetadataId? = null,
+    ) {
         if (countFiles(bookId) > 0) return
-        db.deleteFrom(METADATA).where(METADATA.ID.eq(bookId), METADATA.MEDIA_TYPE.eq(MediaType.BOOK)).awaitFirstOrNull()
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            replacement?.let { tx.moveReadingStates(bookId, it) }
+            tx.deleteFrom(METADATA).where(METADATA.ID.eq(bookId), METADATA.MEDIA_TYPE.eq(MediaType.BOOK)).awaitFirstOrNull()
+        }
+    }
+
+    private suspend fun DSLContext.moveReadingStates(
+        from: MetadataId,
+        to: MetadataId,
+    ) {
+        val other = READING_STATE.`as`("other_state")
+
+        fun ofSameUser(condition: Condition) =
+            DSL
+                .selectOne()
+                .from(other)
+                .where(other.USER_ID.eq(READING_STATE.USER_ID), condition)
+        deleteFrom(READING_STATE)
+            .where(
+                READING_STATE.METADATA_ID.eq(to),
+                exists(ofSameUser(other.METADATA_ID.eq(from).and(other.UPDATED_AT.gt(READING_STATE.UPDATED_AT)))),
+            ).awaitFirstOrNull()
+        update(READING_STATE)
+            .set(READING_STATE.METADATA_ID, to)
+            .where(READING_STATE.METADATA_ID.eq(from), notExists(ofSameUser(other.METADATA_ID.eq(to))))
+            .awaitFirstOrNull()
     }
 
     /** The version of the file that the cover was read from. */

@@ -18,10 +18,12 @@
 package anystream.client.api
 
 import anystream.client.SessionDataStore
+import anystream.client.json
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.api.Book
 import anystream.models.api.BookResponse
 import anystream.models.api.BookSeriesResponse
 import anystream.models.api.BooksResponse
@@ -37,12 +39,23 @@ import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.Serializable
+import kotlin.time.Instant
 
 private const val DIRECTION_KEY = "book-right-to-left-"
+private const val UNSAVED_KEY = "book-unsaved-"
+
+/** @param previousUpdate of what the server had before, null when that was nothing. */
+@Serializable
+private data class UnsavedPosition(
+    val progress: SaveReadingProgress,
+    val previousUpdate: Instant?,
+)
 
 /** Older servers answer all of this with the web client. */
 class BookApiClient(
@@ -88,7 +101,7 @@ class BookApiClient(
 
     suspend fun getBook(bookId: MetadataId): BookResponse = core.http.get("/api/books/${bookId.value}").bodyOrThrow()
 
-    /** With absolute addresses, which work without the session of the user. */
+    /** With absolute addresses, which work without the session of the user. Also sends a position that couldn't be saved before. */
     suspend fun open(
         bookId: MetadataId,
         mediaLinkId: MediaLinkId? = null,
@@ -99,22 +112,56 @@ class BookApiClient(
                 setBody(OpenBookBody(mediaLinkId))
             }.bodyOrThrow<OpenBookResponse>()
         return response.copy(
+            book = response.book.copy(progress = sendUnsaved(response.book)),
             fileUrl = core.absoluteUrl(response.fileUrl),
             pageUrl = response.pageUrl?.let(core::absoluteUrl),
             chapters = response.chapters.map { it.copy(url = core.absoluteUrl(it.url)) },
         )
     }
 
+    /**
+     * When this fails, [open] tries it again.
+     *
+     * @param previous what the server had until now.
+     */
     suspend fun saveProgress(
         bookId: MetadataId,
         progress: SaveReadingProgress,
-    ): ReadingProgress =
-        core.http
+        previous: ReadingProgress?,
+    ): ReadingProgress {
+        val key = unsavedKey(bookId)
+        val unsaved = json.encodeToString(UnsavedPosition(progress, previous?.updatedAt))
+        // Before the request, as the app can be closed while it waits for the connection.
+        dataStore.write(key, unsaved)
+        val saved = core.http
             .put("/api/books/${bookId.value}/progress") {
                 contentType(ContentType.Application.Json)
                 setBody(progress)
             }.bodyOrThrow<ReadingProgress>()
-            .also { mutableRevision.update { it + 1 } }
+        if (dataStore.read(key) == unsaved) dataStore.remove(key)
+        mutableRevision.update { it + 1 }
+        return saved
+    }
+
+    /** Returns where the user continues, which another device can have changed since. */
+    private suspend fun sendUnsaved(book: Book): ReadingProgress? {
+        val key = unsavedKey(book.id)
+        val unsaved = dataStore.read(key)?.let { runCatching { json.decodeFromString<UnsavedPosition>(it) }.getOrNull() }
+            ?: return book.progress
+        if (unsaved.previousUpdate != book.progress?.updatedAt) {
+            dataStore.remove(key)
+            return book.progress
+        }
+        return try {
+            saveProgress(book.id, unsaved.progress, book.progress)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            book.progress
+        }
+    }
+
+    private fun unsavedKey(bookId: MetadataId) = "$UNSAVED_KEY${core.sessionManager.fetchUser()?.id?.value}-${bookId.value}"
 
     /** False forgets where the user was. */
     suspend fun setFinished(

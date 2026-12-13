@@ -17,6 +17,7 @@
  */
 package anystream.service.stream
 
+import anystream.db.PlaybackHistoryDao
 import anystream.db.TitleTracks
 import anystream.models.AudioFormat
 import anystream.models.AudioMode
@@ -48,6 +49,7 @@ import anystream.models.UserStreamLimits
 import anystream.models.VideoFormat
 import anystream.models.VideoQuality
 import anystream.models.api.DownloadedSubtitle
+import anystream.models.api.PlaybackProgress
 import anystream.service.stream.encoding.EfficientEncoder
 import anystream.service.stream.encoding.FrameSize
 import anystream.service.stream.encoding.ImageSubtitle
@@ -82,6 +84,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.jooq.exception.DataAccessException
 import java.nio.file.FileSystems
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
@@ -210,6 +213,14 @@ private class FakeQueries(
         return rows.firstOrNull { it.mediaLinkId == mediaLinkId && it.userId == userId }
     }
 
+    @Volatile
+    var isDatabaseFull = false
+
+    override suspend fun fetchLastDecision(
+        userId: UserId,
+        titleIds: List<MetadataId>,
+    ): Instant? = null
+
     override suspend fun insertPlaybackState(playbackState: PlaybackState) = rows.add(playbackState)
 
     override suspend fun updatePlaybackState(
@@ -217,6 +228,7 @@ private class FakeQueries(
         position: Duration,
         updatedAt: Instant,
     ): Boolean {
+        if (isDatabaseFull) throw DataAccessException("The disk is full")
         val index = rows.indexOfFirst { it.id == stateId }
         delay(5.milliseconds)
         if (index != -1) rows[index] = rows[index].copy(position = position, updatedAt = updatedAt)
@@ -227,9 +239,11 @@ private class FakeQueries(
     val watched = CopyOnWriteArrayList<MetadataId>()
 
     override suspend fun completePlayback(playbackState: PlaybackState): Boolean {
+        if (isDatabaseFull) return false
         completed += playbackState.id
         watched += playbackState.metadataId
-        return rows.removeIf { it.id == playbackState.id }
+        rows.removeIf { it.id == playbackState.id }
+        return true
     }
 }
 
@@ -282,6 +296,7 @@ class StreamServiceTest :
             queries.additionalEpisodes = emptyList()
             queries.access = ContentAccess.All
             queries.limits = UserStreamLimits()
+            queries.isDatabaseFull = false
         }
 
         val playsOriginal = PlaybackRequest(
@@ -294,12 +309,13 @@ class StreamServiceTest :
             encoder: FakeEncoder = FakeEncoder(),
             storage: StreamServiceQueries = queries,
             fileProbe: MediaFileProbe = probe,
+            historyDao: PlaybackHistoryDao = mockk(relaxed = true),
         ) = StreamService(
             queries = storage,
             mediaFileProbe = fileProbe,
             transcodeSessionManager = TranscodeSessionManager(encoder),
             subtitleExtractor = extractor,
-            recorder = PlaybackRecorder(mockk(relaxed = true)),
+            recorder = PlaybackRecorder(historyDao),
             transcodePath = tempdir().toPath(),
             fs = FileSystems.getDefault(),
         ).apply { freeStreamTimeout = 500.milliseconds }
@@ -544,6 +560,33 @@ class StreamServiceTest :
             }
             rows.single().position shouldBe 2.minutes
             service.stopAll()
+        }
+
+        test("playing goes on when a position can't be stored, and the next one is") {
+            val service = serviceFor()
+            val session = service.start()
+            queries.isDatabaseFull = true
+            service.updatePosition(session, 6.minutes)
+            service.isSessionActive(session) shouldBe true
+            queries.isDatabaseFull = false
+            service.updatePosition(session, 7.minutes)
+            rows.single().position shouldBe 7.minutes
+            service.stopAll()
+        }
+
+        test("a device sends what was watched offline again when it couldn't be marked") {
+            val historyDao = mockk<PlaybackHistoryDao>(relaxed = true) {
+                coEvery { findOfflineUpdate(any(), any(), any()) } returns null
+            }
+            val service = serviceFor(historyDao = historyDao)
+            val now = Clock.System.now()
+            val progress = PlaybackProgress(linkId, now - 90.minutes, now, 99.minutes, 100.minutes, watched = 90.minutes)
+            queries.isDatabaseFull = true
+            shouldThrow<IllegalStateException> { service.addOfflineProgress(userId, emptySet(), listOf(progress)) }
+            queries.watched.shouldBeEmpty()
+            queries.isDatabaseFull = false
+            service.addOfflineProgress(userId, emptySet(), listOf(progress))
+            queries.watched shouldBe listOf(savedState.metadataId)
         }
 
         test("a new player continues at the stored position, not that of a paused player") {

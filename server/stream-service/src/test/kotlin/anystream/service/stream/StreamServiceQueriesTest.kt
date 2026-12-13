@@ -26,12 +26,15 @@ import anystream.db.WatchedMediaDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.models.MetadataId
+import anystream.models.PlaybackStateId
 import anystream.models.UserStreamLimits
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import org.jooq.DSLContext
+import org.jooq.exception.DataAccessException
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -58,6 +61,7 @@ class StreamServiceQueriesTest :
                 mockk(),
                 mockk(),
                 mockk(),
+                mockk(),
             )
         })
 
@@ -80,6 +84,16 @@ class StreamServiceQueriesTest :
             limits(isAtHome = false) shouldBe (3_000_000 to false)
             setRemoteLimit("many")
             limits(isAtHome = false) shouldBe (3_000_000 to false)
+        }
+
+        test("a position that can't be stored isn't taken for one that doesn't exist") {
+            val movie = library.addMovie("movie")
+            library.addPosition(library.addUser("user"), movie, 5.minutes, Clock.System.now())
+            val state = playbackStatesDao.all().single()
+            queries.updatePlaybackState(state.id, 6.minutes) shouldBe true
+            queries.updatePlaybackState(PlaybackStateId("other"), 6.minutes) shouldBe false
+            db.execute("CREATE TRIGGER fail_update BEFORE UPDATE ON playback_state BEGIN SELECT RAISE(ABORT, 'full'); END")
+            shouldThrow<DataAccessException> { queries.updatePlaybackState(state.id, 7.minutes) }
         }
 
         test("finishing a file marks all of its episodes") {
