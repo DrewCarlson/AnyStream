@@ -17,19 +17,24 @@
  */
 package anystream.integration
 
+import anystream.db.CollectionDao
+import anystream.db.PlaylistDao
 import anystream.db.TagsDao
 import anystream.db.TestLibrary
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_RATING
 import anystream.models.ContentAccess
+import anystream.models.LibraryQuery
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.TagType
+import anystream.models.api.CollectionFilter
 import anystream.models.api.DiscoveryRow
 import anystream.models.api.HomeLayout
 import anystream.models.api.HomeResponse
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
+import anystream.models.api.PinnedRowId
 import anystream.models.api.RandomTitle
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -274,6 +279,98 @@ class HomeDiscoveryIntegrationTest :
 
                 val other = signupInvited(session, "other", ContentAccess.All)
                 home(other).layout.none(HomeRow::isHidden) shouldBe true
+            }
+        }
+
+        test("collections, playlists and libraries are rows for those who add them") {
+            integrationTest {
+                val session = signupAdmin()
+                val library = TestLibrary(db)
+                val collections = CollectionDao(db)
+                val playlists = PlaylistDao(db)
+                val user = currentUserId(session)
+                listOf("one", "two").forEach { library.addMovie(it) }
+                library.addShow("show", mapOf(1 to 2))
+                val best = collections.create("Best", null, null)
+                listOf("two", "show").forEach { collections.add(best, MetadataId(it)) }
+                val movies = library.libraryId(MediaKind.MOVIE)
+                val smart = collections.create("Unseen", null, CollectionFilter(movies, LibraryQuery(watched = false)))
+                val list = playlists.create(user, "Weekend").id
+                listOf("show", "one").forEach { playlists.add(user, list, MetadataId(it), ContentAccess.All) }
+                val empty = playlists.create(user, "Later").id
+
+                suspend fun pin(
+                    id: String,
+                    by: String = session,
+                ) = client.put("/api/home/rows/$id") { withSession(by) }.status
+
+                suspend fun unpin(id: String) = client.delete("/api/home/rows/$id") { withSession(session) }.status
+
+                suspend fun pinned(by: String = session) =
+                    home(by).discovery.filter { PinnedRowId.parse(it.id) != null }.associate { it.id to it.ids() }
+
+                val ids = listOf("collection:$best", "playlist:$list", "library:$movies", "collection:$smart", "playlist:$empty")
+                ids.forEach { pin(it) shouldBe HttpStatusCode.NoContent }
+                pinned().run {
+                    keys shouldBe ids.take(4).toSet()
+                    getValue(ids[0]) shouldContainExactly listOf("two", "show")
+                    getValue(ids[1]) shouldContainExactly listOf("show", "one")
+                    ids.slice(2..3).forEach { id -> getValue(id).toSet() shouldBe setOf("one", "two") }
+                }
+                val home = home(session)
+                home.layout.filter(HomeRow::isPinned).map(HomeRow::id) shouldContainExactly ids
+                val titles = home.layout.filter(HomeRow::isPinned).map(HomeRow::title)
+                titles.filterIndexed { index, _ -> index != 2 } shouldContainExactly listOf("Best", "Weekend", "Unseen", "Later")
+                titles[2].startsWith("Recently added in ") shouldBe true
+                home.userStates[MetadataId("show")]?.unwatchedCount shouldBe 2
+
+                listOf("one", "two").forEach { markWatched(session, it) }
+                pinned().keys shouldBe ids.take(3).toSet()
+
+                listOf("collection:unknown", "playlist:unknown", "library:unknown", "watchlist", "collection:").forEach {
+                    pin(it) shouldBe HttpStatusCode.NotFound
+                }
+                library.addAlbum("album")
+                pin("library:${library.libraryId(MediaKind.MUSIC)}") shouldBe HttpStatusCode.NotFound
+
+                // What is hidden or gone isn't shown, but only a user removes a row.
+                val hidden = HomeLayout(home.layout.map { it.copy(isHidden = it.id == ids[0]) })
+                val saved = client
+                    .put("/api/home/layout") {
+                        withSession(session)
+                        contentType(ContentType.Application.Json)
+                        setBody(hidden)
+                    }.body<HomeLayout>()
+                saved shouldBe hidden
+                collections.delete(smart)
+                pinned().keys shouldBe setOf(ids[1], ids[2])
+                home(session).layout.filter(HomeRow::isPinned).map(HomeRow::id) shouldContainExactly ids - ids[3]
+                unpin(ids[1]) shouldBe HttpStatusCode.NoContent
+                unpin("watchlist") shouldBe HttpStatusCode.NotFound
+                pinned().keys shouldBe setOf(ids[2])
+
+                val other = signupInvited(session, "other", ContentAccess(setOf(library.libraryId(MediaKind.TV))))
+                pinned(other).keys.shouldBeEmpty()
+                pin(ids[1], other) shouldBe HttpStatusCode.NotFound
+                pin(ids[2], other) shouldBe HttpStatusCode.NotFound
+                pin(ids[0], other) shouldBe HttpStatusCode.NoContent
+                pinned(other).values.single() shouldContainExactly listOf("show")
+            }
+        }
+
+        test("rows whose target is gone make room for new ones") {
+            integrationTest {
+                val session = signupAdmin()
+                val playlists = PlaylistDao(db)
+                val user = currentUserId(session)
+                val lists = List(PinnedRowId.MAX_COUNT + 1) { playlists.create(user, "List $it").id }
+
+                suspend fun pin(index: Int) = client.put("/api/home/rows/playlist:${lists[index]}") { withSession(session) }.status
+                repeat(PinnedRowId.MAX_COUNT) { pin(it) shouldBe HttpStatusCode.NoContent }
+                pin(PinnedRowId.MAX_COUNT) shouldBe HttpStatusCode.Conflict
+                playlists.delete(user, lists.first())
+                pin(PinnedRowId.MAX_COUNT) shouldBe HttpStatusCode.NoContent
+                home(session).layout.count(HomeRow::isPinned) shouldBe PinnedRowId.MAX_COUNT
             }
         }
     })

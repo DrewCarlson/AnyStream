@@ -187,6 +187,8 @@ class ContentAccessIntegrationTest :
                     "media/hidden-by-age/watched" to HttpMethod.Put,
                     "media/hidden-by-age/watched" to HttpMethod.Delete,
                     "media/hidden-by-age/progress" to HttpMethod.Delete,
+                    "home/rows/collection:${content.hiddenCollection}" to HttpMethod.Put,
+                    "home/rows/playlist:$unlimitedPlaylist" to HttpMethod.Put,
                     "watchlist/hidden-by-age" to HttpMethod.Put,
                     "watchlist/hidden-by-age" to HttpMethod.Delete,
                     "new-episodes/shows/hidden-show" to HttpMethod.Put,

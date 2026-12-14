@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import anystream.components.ContextMenuItem
 import anystream.components.ContextMenuState
 import anystream.components.Dialog
+import anystream.components.HomePinMenu
 import anystream.components.LinkedText
 import anystream.components.WatchedOverlay
 import anystream.components.media.MediaArtwork
@@ -92,6 +93,7 @@ private fun PlaylistPage(model: PlaylistScreenModel.Loaded) {
                         }
                         PlaylistButton("Rename", "pencil") { isRenaming = true }
                         PlaylistButton("Delete", "trash") { isDeleting = true }
+                        model.homePin?.let { HomePinMenu(it) }
                     }
                 }
             }

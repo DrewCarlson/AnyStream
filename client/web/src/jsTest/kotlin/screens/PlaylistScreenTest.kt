@@ -38,8 +38,10 @@ import anystream.models.api.PlaylistItem
 import anystream.models.api.PlaylistResponse
 import anystream.playerMediaLinkId
 import anystream.playerPlaylist
+import anystream.presentation.home.HomePin
 import anystream.presentation.media.WatchedChanges
 import anystream.presentation.playlist.PlaylistPickerModel
+import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistScreenPresenter
 import anystream.presentation.playlist.PlaylistScreenProps
 import anystream.settle
@@ -108,6 +110,25 @@ class PlaylistScreenTest {
             assertEquals(id, playerPlaylist.value?.playlistId)
             startOver(MediaLinkId("file-B"))
             assertEquals(null, playerPlaylist.value)
+        }
+
+    @Test
+    fun aPlaylistIsShownOnHomeInItsMenu() =
+        runTest {
+            val changes = mutableListOf<Boolean>()
+            val model = PlaylistScreenModel.Loaded(
+                id = UserListId("list"),
+                name = "List",
+                cards = emptyList(),
+                play = null,
+                homePin = HomePin(isPinned = false, onChange = { changes += it }),
+            )
+            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { PlaylistScreen(model) } }
+            waitUntil { root.all("[aria-label='More options']").isNotEmpty() }
+            root.all("[aria-label='More options']").single().click()
+            waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+            root.all("[role=menuitem]").single { it.textContent == "Show on home" }.click()
+            assertEquals(listOf(true), changes)
         }
 
     @Test

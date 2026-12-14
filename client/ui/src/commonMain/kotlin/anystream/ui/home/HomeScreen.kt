@@ -179,7 +179,7 @@ private fun HomeScreenContent(
                 }
 
                 model.sections.forEachIndexed { index, section ->
-                    key(section.title) {
+                    key(section.rowId, section.title) {
                         CardSection(
                             section = section,
                             isFirst = index == 0,

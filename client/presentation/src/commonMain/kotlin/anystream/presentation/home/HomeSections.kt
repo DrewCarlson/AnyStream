@@ -25,6 +25,8 @@ import anystream.models.api.DiscoveryRow
 import anystream.models.api.HomeResponse
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
+import anystream.models.api.PinnedRowId
+import anystream.models.api.PinnedRowType
 import anystream.presentation.media.CardFactory
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.isPartOf
@@ -68,7 +70,14 @@ internal fun HomeResponse.toSections(
             books = recentBooks,
             rowId = HomeRowType.RECENTLY_ADDED_BOOKS.id,
         ),
-    ) + discovery.map { row -> HomeSection(row.title, row.items.mapNotNull(cards::suggestion), rowId = row.id) }
+    ) + discovery.map { row ->
+        HomeSection(
+            title = row.title,
+            cards = row.items.mapNotNull(cards::suggestion),
+            library = libraries.firstOrNull { PinnedRowId(PinnedRowType.LIBRARY, it.id.value).toString() == row.id },
+            rowId = row.id,
+        )
+    }
     val places = layout.withIndex().associate { (index, row) -> row.id to index }
     val hiddenIds = layout.filter(HomeRow::isHidden).map(HomeRow::id)
     val popularSections = listOf(
@@ -138,7 +147,8 @@ internal fun HomeResponse.withLayout(rows: List<HomeRow>): HomeResponse =
         watchlist = watchlist,
         recentAlbums = recentAlbums,
         layout = rows,
-        discovery = discovery,
+        // What the user has just removed is still in the response.
+        discovery = discovery.filter { row -> PinnedRowId.parse(row.id) == null || rows.any { it.id == row.id } },
         audiobooks = audiobooks,
         currentlyReading = currentlyReading,
         recentBooks = recentBooks,

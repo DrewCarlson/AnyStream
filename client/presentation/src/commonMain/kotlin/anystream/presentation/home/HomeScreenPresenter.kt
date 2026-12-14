@@ -35,6 +35,7 @@ import anystream.models.MediaLinkId
 import anystream.models.api.HomeResponse
 import anystream.models.api.HomeRow
 import anystream.models.api.Notification
+import anystream.models.api.PinnedRowId
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.media.WatchedChanges
@@ -133,6 +134,9 @@ class HomeScreenPresenter(
         }
 
         fun changeRows(rows: List<HomeRow>) {
+            val shownRows = newRows ?: (state as? LoadState.Loaded)?.home?.layout.orEmpty()
+            val keptIds = rows.map(HomeRow::id)
+            val removedIds = shownRows.map(HomeRow::id).filterNot(keptIds::contains).mapNotNull { PinnedRowId.parse(it) }
             newRows = rows
             areRowsSaved = false
             scope.launch {
@@ -140,7 +144,10 @@ class HomeScreenPresenter(
                     // One after the other, so that the last change also is the last for the server.
                     // Leaving the screen must not lose it.
                     withContext(NonCancellable) {
-                        saving.withLock { if (newRows === rows) client.library.saveHomeLayout(rows) }
+                        saving.withLock {
+                            removedIds.forEach { client.library.setPinned(it, false) }
+                            if (newRows === rows) client.library.saveHomeLayout(rows)
+                        }
                     }
                     if (newRows === rows) {
                         areRowsSaved = true

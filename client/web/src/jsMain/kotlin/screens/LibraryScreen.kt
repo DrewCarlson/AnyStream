@@ -297,6 +297,7 @@ private fun LibraryHeader(
             }
             // Older servers have neither filters nor this.
             if (filters != null) PlaySomethingButton { randomPlayer.play(library.id, query) }
+            LibraryPinMenu(library)
         }
         if (filters != null || query != LibraryQuery()) {
             LibraryControls(library.mediaKind, query, filters ?: LibraryFilters(), onQueryChange)

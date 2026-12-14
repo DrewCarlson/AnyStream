@@ -298,6 +298,32 @@ class HomeScreenPresenterTest :
             }
         }
 
+        test("rows that were added are shown in their place, and removed when they are missing") {
+            val rows = usualRows.take(1) + listOf(HomeRow("collection:a", "Kids"), HomeRow("library:movies", "New")) + usualRows.drop(1)
+            val added = rows.slice(1..2).map { DiscoveryRow(it.id, it.title, listOf(WatchlistItem(tvShow = show(it.title)))) }
+            val server = FakeServer().apply { answerHome(home(layout = rows, discovery = because("a") + added)) }
+            server.bodies["/api/home/rows/collection:a"] = { "" }
+            server.bodies["/api/home/layout"] = { "" }
+            val presenter = HomeScreenPresenter(server.client())
+            val props = HomeScreenProps(server.changes())
+            present({ presenter.model(props) }) { models ->
+                val loaded = models.awaitModel<HomeScreenModel.Loaded>()
+                loaded.sections.map { it.title } shouldContainExactly
+                    listOf("Continue Watching", "Kids", "New", "Recently Added TV", "Because You Watched a")
+                loaded.sections.map { it.library?.id?.value } shouldContainExactly listOf(null, null, "movies", null, null)
+
+                val others = rows.filterNot { it.id == "collection:a" }
+                server.answerHome(home(layout = others, discovery = because("b") + added.drop(1)))
+                loaded.onRowsChange(others)
+                models
+                    .awaitModel<HomeScreenModel.Loaded> { it.discovery.first() == because("b").first() }
+                    .sections
+                    .map { it.title } shouldContainExactly listOf("Continue Watching", "New", "Recently Added TV", "Because You Watched b")
+            }
+            server.requests.filter { it.method != HttpMethod.Get }.map { "${it.method.value} ${it.url.encodedPath}" } shouldContainExactly
+                listOf("DELETE /api/home/rows/collection:a", "PUT /api/home/layout")
+        }
+
         test("rows that can't be saved return to their places with a message") {
             val server = FakeServer().apply { answerHome(home(layout = usualRows)) }
             val answer = CompletableDeferred<Unit>()

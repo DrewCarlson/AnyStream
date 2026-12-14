@@ -26,6 +26,7 @@ import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.home.HomePin
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
 
@@ -56,6 +57,8 @@ sealed interface LibraryScreenModel : ScreenModel {
         val onChange: (MediaCardAction.Change) -> Unit = {},
         /** Keeps the [query] as a smart collection, null when the user can't or nothing is filtered. */
         val onSaveAsCollection: ((name: String) -> Unit)? = null,
+        /** To show what was added last on the home screen, null when that isn't possible. */
+        val homePin: HomePin? = null,
         /** Something that failed and was undone. */
         val message: String? = null,
         val onMessageShown: () -> Unit = {},

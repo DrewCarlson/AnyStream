@@ -31,17 +31,22 @@ import anystream.models.*
 import anystream.models.api.DiscoveryRow
 import anystream.models.api.HomeLayout
 import anystream.models.api.HomeResponse
+import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
 import anystream.models.api.NextUp
+import anystream.models.api.PinnedRowId
 import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
 import anystream.models.api.WatchlistItem
 import anystream.service.DiscoveryService
+import anystream.service.PinnedRows
 import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.ktor.http.HttpStatusCode.Companion.Conflict
+import io.ktor.http.HttpStatusCode.Companion.NoContent
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.server.auth.*
@@ -70,6 +75,7 @@ class HomeRoutes(
     private val libraryReader: LibraryReader,
     private val audiobookDao: AudiobookDao,
     private val bookDao: BookDao,
+    private val pinnedRows: PinnedRows,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/home") {
@@ -79,8 +85,10 @@ class HomeRoutes(
                     get("watching") { getWatching() }
                     get("popular") { getPopular() }
                     get("random") { getRandomTitle() }
-                    get("layout") { call.respond(HomeLayout(homeLayoutDao.find(checkNotNull(currentUserId())))) }
+                    get("layout") { respondLayout(homeLayoutDao.find(checkNotNull(currentUserId()))) }
                     put("layout") { updateLayout() }
+                    put("rows/{rowId}") { pinRow() }
+                    delete("rows/{rowId}") { unpinRow() }
                 }
             }
         }
@@ -105,7 +113,10 @@ class HomeRoutes(
             if (HomeRowType.RECENTLY_ADDED_BOOKS in visible) bookDao.findRecentBooks(20, access, userId) else emptyList()
         val watchlist = if (HomeRowType.WATCHLIST in visible) queries.findWatchlist(userId, access) else emptyList()
         val continuedShows = currentlyWatching.tvShows.values.map { (_, show) -> show } + watching.nextUp.map(NextUp::show)
-        val discovery = discoveryService.findRows(userId, access, visible, continuedShows.mapTo(mutableSetOf(), TvShow::id))
+        val pinned = pinnedRows.findRows(userId, access, layout)
+        val hiddenIds = layout.filter(HomeRow::isHidden).map(HomeRow::id)
+        val discovery = discoveryService.findRows(userId, access, visible, continuedShows.mapTo(mutableSetOf(), TvShow::id)) +
+            pinned.filter { it.id !in hiddenIds && it.items.isNotEmpty() }
         val suggestions = discovery.flatMap(DiscoveryRow::items) + watchlist
 
         /*// Popular movies
@@ -141,7 +152,7 @@ class HomeRoutes(
                 userStates = userStates,
                 watchlist = watchlist,
                 recentAlbums = recentAlbums,
-                layout = layout,
+                layout = pinnedRows.nameRows(layout, pinned),
                 discovery = discovery,
                 audiobooks = audiobookDao.findInProgress(userId, access, CURRENTLY_WATCHING_ITEM_LIMIT),
                 currentlyReading = currentlyReading,
@@ -169,8 +180,31 @@ class HomeRoutes(
 
     suspend fun RoutingContext.updateLayout() {
         val layout = runCatching { call.receive<HomeLayout>() }.getOrNull() ?: return call.respond(UnprocessableEntity)
-        call.respond(HomeLayout(homeLayoutDao.save(checkNotNull(currentUserId()), layout.rows)))
+        respondLayout(homeLayoutDao.save(checkNotNull(currentUserId()), layout.rows))
     }
+
+    private suspend fun RoutingContext.respondLayout(rows: List<HomeRow>) {
+        val pinned = pinnedRows.findRows(checkNotNull(currentUserId()), contentAccess(userAccessDao), rows)
+        call.respond(HomeLayout(pinnedRows.nameRows(rows, pinned)))
+    }
+
+    suspend fun RoutingContext.pinRow() {
+        val id = pinnedRowId() ?: return call.respond(NotFound)
+        val status = when (pinnedRows.pin(checkNotNull(currentUserId()), contentAccess(userAccessDao), id)) {
+            null -> NotFound
+            true -> NoContent
+            false -> Conflict
+        }
+        call.respond(status)
+    }
+
+    suspend fun RoutingContext.unpinRow() {
+        val id = pinnedRowId() ?: return call.respond(NotFound)
+        homeLayoutDao.unpin(checkNotNull(currentUserId()), setOf(id))
+        call.respond(NoContent)
+    }
+
+    private fun RoutingContext.pinnedRowId(): PinnedRowId? = PinnedRowId.parse(call.parameters["rowId"].orEmpty())
 
     suspend fun RoutingContext.getWatching() {
         val watching = watchingQueries.findWatching(

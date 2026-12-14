@@ -73,6 +73,7 @@ import anystream.ui.components.WatchedOverlay
 import anystream.ui.components.navigationBarHeight
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_play
+import anystream.ui.home.HomePinMenuItem
 import anystream.ui.media.CardColor
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.media.contentWidth
@@ -249,6 +250,7 @@ internal fun PlaylistOptions(
                 },
                 modifier = Modifier.takesFocus(),
             )
+            model.homePin?.let { HomePinMenuItem(it, onDismiss = { isOpen = false }) }
             DropdownMenuItem(
                 text = { Text("Delete") },
                 onClick = {

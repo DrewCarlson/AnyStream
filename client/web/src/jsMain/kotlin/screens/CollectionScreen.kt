@@ -28,6 +28,7 @@ import anystream.components.CardImage
 import anystream.components.ContextMenuItem
 import anystream.components.ContextMenuState
 import anystream.components.Dialog
+import anystream.components.HomePinMenu
 import anystream.components.LocalToaster
 import anystream.components.PosterCard
 import anystream.components.ToastLevel
@@ -108,6 +109,7 @@ private fun CollectionPage(model: CollectionScreenModel.Loaded) {
                             PlaylistButton("Edit", "pencil") { isEditing = true }
                             PlaylistButton("Delete", "trash") { isDeleting = true }
                         }
+                        model.homePin?.let { HomePinMenu(it) }
                     }
                 }
             }

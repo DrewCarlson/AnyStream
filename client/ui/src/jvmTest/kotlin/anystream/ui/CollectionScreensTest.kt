@@ -30,6 +30,7 @@ import anystream.models.PersonalRating
 import anystream.models.VideoResolution
 import anystream.presentation.collection.CollectionScreenModel
 import anystream.presentation.collection.CollectionsScreenModel
+import anystream.presentation.home.HomePin
 import anystream.ui.collection.CollectionScreen
 import anystream.ui.collection.CollectionsScreen
 import anystream.ui.media.LibraryScreen
@@ -82,6 +83,20 @@ class CollectionScreensTest :
             }
             ScreenFixture { CollectionScreen(model.copy(cards = emptyList(), canEdit = true), {}, {}, {}) }.use {
                 it.focused shouldBe "Collection options"
+            }
+        }
+
+        test("everybody can show a collection on their home screen") {
+            val changes = mutableListOf<Boolean>()
+            val pin = HomePin(isPinned = false, onChange = { changes += it })
+            val model = CollectionScreenModel.Loaded(collection("Best"), emptyList(), homePin = pin)
+            ScreenFixture { CollectionScreen(model, {}, {}, {}) }.use { screen ->
+                screen.focused shouldBe "Collection options"
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "Show on home"
+                screen.names shouldNotContain "Delete"
+                screen.press(Key.DirectionCenter)
+                changes shouldBe listOf(true)
             }
         }
 

@@ -54,6 +54,7 @@ import anystream.ui.components.ScreenHeader
 import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.components.StatusScreen
 import anystream.ui.components.navigationBarHeight
+import anystream.ui.home.LibraryOptions
 
 @Composable
 fun LibraryScreen(
@@ -79,6 +80,7 @@ fun LibraryScreen(
                         .padding(horizontal = 16.dp)
                         .semantics { liveRegion = LiveRegionMode.Polite },
                 )
+                model.homePin?.let { LibraryOptions(it) }
             }
         }
 

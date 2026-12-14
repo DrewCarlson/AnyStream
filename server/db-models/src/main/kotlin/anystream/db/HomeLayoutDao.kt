@@ -22,6 +22,7 @@ import anystream.di.ServerScope
 import anystream.models.UserId
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
+import anystream.models.api.PinnedRowId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
@@ -29,6 +30,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import org.jooq.DSLContext
+import org.jooq.kotlin.coroutines.transactionCoroutine
 import org.slf4j.LoggerFactory
 
 /** Titles aren't stored, as they can change with every version. */
@@ -40,6 +42,11 @@ private class StoredRow(
 
 private val json = Json { ignoreUnknownKeys = true }
 
+private val USUAL_ROWS = HomeRowType.entries.map { HomeRow(it.id, it.title) }
+
+/** What the user chose themselves, unlike the rest. */
+private val PERSONAL_ROW_IDS = setOf(HomeRowType.CONTINUE_WATCHING.id, HomeRowType.WATCHLIST.id)
+
 /** The rows of the home screen in the order of each user. */
 @SingleIn(ServerScope::class)
 @Inject
@@ -48,51 +55,110 @@ class HomeLayoutDao(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
-    suspend fun find(userId: UserId): List<HomeRow> {
-        val stored = db
-            .select(USER_HOME_LAYOUT.ROWS)
+    /** Every known row once, and what the user has added. Those have no title, their targets may be gone. */
+    suspend fun find(userId: UserId): List<HomeRow> = db.findRows(userId)
+
+    /**
+     * Orders and hides rows, but neither adds nor removes any. Rows that are missing in [rows] keep their place, they
+     * can be from a newer version or another device.
+     *
+     * @return what is stored.
+     */
+    suspend fun save(
+        userId: UserId,
+        rows: List<HomeRow>,
+    ): List<HomeRow> =
+        change(userId) { stored ->
+            val storedById = stored.associateBy(HomeRow::id)
+            rows
+                .distinctBy(HomeRow::id)
+                .mapNotNull { row -> storedById[row.id]?.copy(isHidden = row.isHidden) }
+                .withMissing(USUAL_ROWS)
+                .withMissing(stored)
+        }
+
+    /**
+     * Adds a row after those that the user has added already, or shows it again.
+     *
+     * @return false when there are too many.
+     */
+    suspend fun pin(
+        userId: UserId,
+        id: PinnedRowId,
+    ): Boolean {
+        val rowId = id.toString()
+        val rows = change(userId) { stored ->
+            when {
+                stored.any { it.id == rowId } -> {
+                    stored.map { if (it.id == rowId) it.copy(isHidden = false) else it }
+                }
+
+                stored.count(HomeRow::isPinned) >= PinnedRowId.MAX_COUNT -> {
+                    stored
+                }
+
+                else -> {
+                    val place = stored.indexOfLast { it.isPinned || it.id in PERSONAL_ROW_IDS } + 1
+                    stored.take(place) + HomeRow(rowId) + stored.drop(place)
+                }
+            }
+        }
+        return rows.any { it.id == rowId }
+    }
+
+    suspend fun unpin(
+        userId: UserId,
+        ids: Set<PinnedRowId>,
+    ) {
+        val rowIds = ids.map(PinnedRowId::toString)
+        change(userId) { stored -> stored.filterNot { it.id in rowIds } }
+    }
+
+    private suspend fun change(
+        userId: UserId,
+        transform: (List<HomeRow>) -> List<HomeRow>,
+    ): List<HomeRow> =
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val rows = transform(tx.findRows(userId))
+            val value = json.encodeToString(rows.map { StoredRow(it.id, it.isHidden) })
+            tx
+                .insertInto(USER_HOME_LAYOUT)
+                .set(USER_HOME_LAYOUT.USER_ID, userId)
+                .set(USER_HOME_LAYOUT.ROWS, value)
+                .onConflict(USER_HOME_LAYOUT.USER_ID)
+                .doUpdate()
+                .set(USER_HOME_LAYOUT.ROWS, value)
+                .awaitFirstOrNull()
+            rows
+        }
+
+    private suspend fun DSLContext.findRows(userId: UserId): List<HomeRow> {
+        val value = select(USER_HOME_LAYOUT.ROWS)
             .from(USER_HOME_LAYOUT)
             .where(USER_HOME_LAYOUT.USER_ID.eq(userId))
             .awaitFirstOrNull()
             ?.value1()
-            ?: return complete(emptyList())
-        return try {
-            complete(json.decodeFromString<List<StoredRow>>(stored))
+            ?: return USUAL_ROWS
+        val stored = try {
+            json.decodeFromString<List<StoredRow>>(value)
         } catch (e: SerializationException) {
             logger.error("The home layout of {} can't be read", userId, e)
-            complete(emptyList())
+            return USUAL_ROWS
         }
+        return stored
+            .map { row -> HomeRow(row.id, USUAL_ROWS.find { it.id == row.id }?.title.orEmpty(), row.isHidden) }
+            .filter { it.title.isNotEmpty() || it.isPinned }
+            .withMissing(USUAL_ROWS)
     }
 
-    /** @return what is stored, which always has every known row once. */
-    suspend fun save(
-        userId: UserId,
-        rows: List<HomeRow>,
-    ): List<HomeRow> {
-        val completed = complete(rows.map { StoredRow(it.id, it.isHidden) })
-        val value = json.encodeToString(completed.map { StoredRow(it.id, it.isHidden) })
-        db
-            .insertInto(USER_HOME_LAYOUT)
-            .set(USER_HOME_LAYOUT.USER_ID, userId)
-            .set(USER_HOME_LAYOUT.ROWS, value)
-            .onConflict(USER_HOME_LAYOUT.USER_ID)
-            .doUpdate()
-            .set(USER_HOME_LAYOUT.ROWS, value)
-            .awaitFirstOrNull()
-        return completed
-    }
-
-    /** Rows that the user doesn't know yet come after the one that they usually follow. */
-    private fun complete(stored: List<StoredRow>): List<HomeRow> {
-        val types = HomeRowType.entries
-        val rows = stored
-            .distinctBy(StoredRow::id)
-            .mapNotNull { row -> types.find { it.id == row.id }?.let { HomeRow(it.id, it.title, row.isHidden) } }
-            .toMutableList()
-        types.forEachIndexed { index, type ->
-            if (rows.any { it.id == type.id }) return@forEachIndexed
-            val previous = types.getOrNull(index - 1)
-            rows.add(rows.indexOfFirst { it.id == previous?.id } + 1, HomeRow(type.id, type.title))
+    /** Those of [others] that are missing come after the one that they follow there. */
+    private fun List<HomeRow>.withMissing(others: List<HomeRow>): List<HomeRow> {
+        val rows = toMutableList()
+        others.forEachIndexed { index, row ->
+            if (rows.any { it.id == row.id }) return@forEachIndexed
+            val previousId = others.getOrNull(index - 1)?.id
+            rows.add(rows.indexOfFirst { it.id == previousId } + 1, row)
         }
         return rows
     }

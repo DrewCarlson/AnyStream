@@ -29,11 +29,14 @@ import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.AnyStreamClientException
 import anystream.models.UserListId
+import anystream.models.api.PinnedRowId
+import anystream.models.api.PinnedRowType
 import anystream.models.api.Playlist
 import anystream.models.api.PlaylistItem
 import anystream.models.api.PlaylistResponse
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
+import anystream.presentation.home.rememberHomePin
 import anystream.presentation.media.CardFactory
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.PlayModel
@@ -80,6 +83,7 @@ class PlaylistScreenPresenter(
         val changes = props.changes
         val scope = rememberCoroutineScope()
         val edits = remember { ListEdits<PlaylistResponse>(scope, "Couldn't change the playlist.") }
+        val homePin = rememberHomePin(client.library, PinnedRowId(PinnedRowType.PLAYLIST, id.value), onFailure = { edits.message = it })
         var loads by remember { mutableIntStateOf(0) }
         var state by remember { mutableStateOf<State?>(props.lastLoaded.content as? State.Loaded) }
         LaunchedEffect(loads, edits.settled, changes.settledRevision) {
@@ -142,6 +146,7 @@ class PlaylistScreenPresenter(
                             }
                         }
                     },
+                    homePin = homePin,
                     onRefresh = { loads += 1 },
                     message = edits.message ?: changes.message,
                     onMessageShown = { if (edits.message != null) edits.message = null else changes.message = null },

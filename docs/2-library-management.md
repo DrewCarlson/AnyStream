@@ -444,6 +444,18 @@ The first two leave out what you have started or watched. New titles can take 15
 "Customize" hides rows or changes their order. This is stored on the server for every user, so all your devices show the
 same. Older versions of the apps keep the usual order.
 
+### Your Own Rows
+
+Choose "Show on home" in the menu of a collection, a playlist, or a library of movies or shows to add it as a row to your
+home screen. "Remove from home" in the same menu takes it away again. A library shows what was added to it last, a
+collection or playlist its first 20 titles. For the episodes of a playlist the row has their shows.
+
+You can have up to 20 rows of your own. New ones come after "Continue watching", the watchlist and the rows that you added
+before, and can be moved, hidden and removed like the others. Only you see them, on all your devices. A row is left out
+while nothing in it can be played, for example when its smart collection is empty or was deleted.
+
+### Something Random
+
 "Play something" plays a random title that you haven't watched. In a library it only chooses from what matches the
 current filters. Of a show it plays the next episode.
 

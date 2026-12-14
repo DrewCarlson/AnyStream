@@ -45,6 +45,7 @@ sealed interface HomeScreenModel : ScreenModel {
         /** All rows in the order of the user, also hidden ones. Empty for older servers. */
         val rows: List<HomeRow> = emptyList(),
         val discovery: List<DiscoveryRow> = emptyList(),
+        /** Those that the user has added are removed when they are missing in the new list. */
         val onRowsChange: (List<HomeRow>) -> Unit = {},
         /** Null when the server can't choose. */
         val onPlaySomething: (() -> Unit)? = null,

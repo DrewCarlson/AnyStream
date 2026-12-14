@@ -20,6 +20,7 @@ package anystream.presentation.playlist
 import anystream.models.UserListId
 import anystream.models.api.Playlist
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.home.HomePin
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.PlayModel
@@ -54,6 +55,8 @@ sealed interface PlaylistScreenModel : ScreenModel {
         val onEdit: (MediaCardAction.EditPlaylist) -> Unit = {},
         val onRename: (name: String) -> Unit = {},
         val onDelete: () -> Unit = {},
+        /** To show it on the home screen, null when that isn't possible. */
+        val homePin: HomePin? = null,
         val onRefresh: () -> Unit = {},
         /** Something that failed. */
         val message: String? = null,

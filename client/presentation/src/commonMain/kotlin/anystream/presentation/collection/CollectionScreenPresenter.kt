@@ -37,10 +37,13 @@ import anystream.models.UserListId
 import anystream.models.UserMediaState
 import anystream.models.api.CollectionItem
 import anystream.models.api.CollectionResponse
+import anystream.models.api.PinnedRowId
+import anystream.models.api.PinnedRowType
 import anystream.models.api.PlaylistItem
 import anystream.models.api.PlaylistResponse
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
+import anystream.presentation.home.rememberHomePin
 import anystream.presentation.library.Paging
 import anystream.presentation.media.CardFactory
 import anystream.presentation.media.MediaCardAction
@@ -102,6 +105,11 @@ class CollectionScreenPresenter(
         val scope = rememberCoroutineScope()
         val canEdit = client.canEditCollections()
         val edits = remember { ListEdits<Content>(scope, "Couldn't change the collection.") }
+        val homePin = rememberHomePin(
+            library = client.library,
+            id = PinnedRowId(PinnedRowType.COLLECTION, id.value),
+            onFailure = { edits.message = it },
+        )
         var loads by remember { mutableIntStateOf(0) }
         var state by remember { mutableStateOf<State?>(props.lastLoaded.content as? State.Loaded) }
         var isLoadingMore by remember { mutableStateOf(false) }
@@ -239,6 +247,8 @@ class CollectionScreenPresenter(
                         }
                     },
                     onDelete = ::delete,
+                    // The server doesn't show an empty one to anybody.
+                    homePin = homePin?.takeIf { it.isPinned || content.total > 0 },
                     onRefresh = { loads += 1 },
                     message = edits.message ?: changes.message,
                     onMessageShown = { if (edits.message != null) edits.message = null else changes.message = null },

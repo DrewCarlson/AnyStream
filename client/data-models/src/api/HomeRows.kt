@@ -39,13 +39,49 @@ enum class HomeRowType(
     UNFINISHED_SHOWS("unfinished-shows", "Unfinished Shows"),
 }
 
-/** A row of the home screen as the user wants it. Newer servers can have others than [HomeRowType]. */
+/** What users can add to their home screen. The prefixes are stored and sent, so they must not change. */
+enum class PinnedRowType(
+    val prefix: String,
+) {
+    COLLECTION("collection"),
+    PLAYLIST("playlist"),
+
+    /** What was added to the library last. */
+    LIBRARY("library"),
+}
+
+/** The [HomeRow.id] of a row that the user has added, like `collection:abc`. */
+data class PinnedRowId(
+    val type: PinnedRowType,
+    /** Of the collection, playlist or library. */
+    val targetId: String,
+) {
+    override fun toString(): String = "${type.prefix}:$targetId"
+
+    companion object {
+        /** For each user. */
+        const val MAX_COUNT = 20
+        private const val MAX_TARGET_LENGTH = 64
+
+        /** Null for all other rows. */
+        fun parse(rowId: String): PinnedRowId? {
+            val type = PinnedRowType.entries.find { it.prefix == rowId.substringBefore(':') } ?: return null
+            val targetId = rowId.substringAfter(':', missingDelimiterValue = "")
+            return PinnedRowId(type, targetId).takeIf { targetId.isNotBlank() && targetId.length <= MAX_TARGET_LENGTH }
+        }
+    }
+}
+
+/** A row of the home screen as the user wants it. Newer servers can have others than [HomeRowType] and [PinnedRowType]. */
 @Serializable
 data class HomeRow(
     val id: String,
     val title: String = "",
     val isHidden: Boolean = false,
-)
+) {
+    /** Whether the user has added it and can remove it again. */
+    val isPinned: Boolean get() = PinnedRowId.parse(id) != null
+}
 
 /** All rows in the order of the user. */
 @Serializable

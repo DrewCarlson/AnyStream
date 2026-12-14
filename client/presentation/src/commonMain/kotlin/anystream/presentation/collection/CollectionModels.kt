@@ -20,6 +20,7 @@ package anystream.presentation.collection
 import anystream.models.CollectionType
 import anystream.models.MediaCollection
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.home.HomePin
 import anystream.presentation.library.Paging
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
@@ -62,6 +63,8 @@ sealed interface CollectionScreenModel : ScreenModel {
         val onEdit: (MediaCardAction.EditPlaylist) -> Unit = {},
         val onRename: (name: String, description: String) -> Unit = { _, _ -> },
         val onDelete: () -> Unit = {},
+        /** To show it on the home screen, null when that isn't possible. */
+        val homePin: HomePin? = null,
         val onRefresh: () -> Unit = {},
         /** Something that failed. */
         val message: String? = null,

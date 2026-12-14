@@ -47,6 +47,7 @@ import anystream.models.api.MediaScanRequest
 import anystream.models.api.MissingFilesResponse
 import anystream.models.api.MoviesResponse
 import anystream.models.api.PersonResponse
+import anystream.models.api.PinnedRowId
 import anystream.models.api.Popular
 import anystream.models.api.RandomTitle
 import anystream.models.api.RefreshMetadataRequest
@@ -137,12 +138,24 @@ class LibraryApiClient(
 
     suspend fun getHomeData(): HomeResponse = core.http.get("/api/home").bodyOrThrow()
 
+    suspend fun getHomeLayout(): List<HomeRow> = core.http.get("/api/home/layout").bodyOrThrow<HomeLayout>().rows
+
+    /** Orders and hides rows, see [setPinned] to add or remove them. */
     suspend fun saveHomeLayout(rows: List<HomeRow>) {
         core.http
             .put("/api/home/layout") {
                 contentType(ContentType.Application.Json)
                 setBody(HomeLayout(rows))
             }.orThrow()
+    }
+
+    /** Adds a collection, playlist or library to the home screen or removes it. The server refuses more than [PinnedRowId.MAX_COUNT]. */
+    suspend fun setPinned(
+        id: PinnedRowId,
+        isPinned: Boolean,
+    ) {
+        val path = "/api/home/rows/$id"
+        (if (isPinned) core.http.put(path) else core.http.delete(path)).orThrow()
     }
 
     /** An unwatched title that matches the filters of [query], in one library or in all of them. */

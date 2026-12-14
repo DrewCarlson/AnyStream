@@ -64,6 +64,7 @@ import anystream.ui.components.StatusScreen
 import anystream.ui.components.navigationBarHeight
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_play
+import anystream.ui.home.HomePinMenuItem
 import anystream.ui.media.CardColor
 import anystream.ui.media.ExpandableText
 import anystream.ui.media.MediaItemGrid
@@ -88,7 +89,7 @@ fun CollectionScreen(
     Box(modifier.fillMaxSize()) {
         Column {
             ScreenHeader(loaded?.collection?.name.orEmpty(), onBackClick) {
-                if (loaded?.canEdit == true) CollectionOptions(loaded)
+                if (loaded != null && (loaded.canEdit || loaded.homePin != null)) CollectionOptions(loaded)
             }
             when (model) {
                 CollectionScreenModel.Loading -> StatusScreen()
@@ -197,21 +198,26 @@ private fun CollectionOptions(model: CollectionScreenModel.Loaded) {
             Icon(Icons.Default.MoreVert, contentDescription = "Collection options")
         }
         DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }, containerColor = CardColor) {
-            DropdownMenuItem(
-                text = { Text("Edit name and description") },
-                onClick = {
-                    isOpen = false
-                    isEditing = true
-                },
-                modifier = Modifier.takesFocus(),
-            )
-            DropdownMenuItem(
-                text = { Text("Delete") },
-                onClick = {
-                    isOpen = false
-                    isDeleting = true
-                },
-            )
+            if (model.canEdit) {
+                DropdownMenuItem(
+                    text = { Text("Edit name and description") },
+                    onClick = {
+                        isOpen = false
+                        isEditing = true
+                    },
+                    modifier = Modifier.takesFocus(),
+                )
+            }
+            model.homePin?.let { HomePinMenuItem(it, onDismiss = { isOpen = false }, modifier = Modifier.takesFocus(!model.canEdit)) }
+            if (model.canEdit) {
+                DropdownMenuItem(
+                    text = { Text("Delete") },
+                    onClick = {
+                        isOpen = false
+                        isDeleting = true
+                    },
+                )
+            }
         }
     }
     if (isEditing) {

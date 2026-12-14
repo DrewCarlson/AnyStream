@@ -42,10 +42,13 @@ import anystream.models.UserMediaState
 import anystream.models.api.CollectionBody
 import anystream.models.api.CollectionFilter
 import anystream.models.api.Notification
+import anystream.models.api.PinnedRowId
+import anystream.models.api.PinnedRowType
 import anystream.models.toMediaItems
 import anystream.presentation.collection.canEditCollections
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
+import anystream.presentation.home.rememberHomePin
 import anystream.presentation.home.rememberRandomPlayer
 import anystream.presentation.media.CardFactory
 import anystream.presentation.media.WatchedChanges
@@ -160,6 +163,7 @@ class LibraryScreenPresenter(
         var isUpToDate by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf<String?>(null) }
         val randomPlayer = rememberRandomPlayer(client.library, onPlay, onMessage = { message = it })
+        val homePin = rememberHomePin(client.library, PinnedRowId(PinnedRowType.LIBRARY, library.id.value), onFailure = { message = it })
         var hasFailed by remember { mutableStateOf(false) }
         var isRefreshing by remember { mutableStateOf(false) }
         var isLoadingMore by remember { mutableStateOf(false) }
@@ -279,6 +283,7 @@ class LibraryScreenPresenter(
             } else {
                 null
             },
+            homePin = homePin,
             message = message ?: changes.message,
             onMessageShown = { if (message != null) message = null else changes.message = null },
         )

@@ -58,6 +58,7 @@ import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
 import anystream.models.api.TvShowsResponse
 import anystream.service.DiscoveryService
+import anystream.service.PinnedRows
 import anystream.service.search.SearchService
 import anystream.service.stream.StreamService
 import anystream.service.stream.WatchedStateService
@@ -106,6 +107,7 @@ class WatchedRoutesTest :
                 val musicDao = MusicDao(db, metadataDao, TagsDao(db), mediaLinkDao)
                 val audiobookDao = AudiobookDao(db, TagsDao(db), mediaLinkDao)
                 val bookDao = BookDao(db, metadataDao, TagsDao(db), mediaLinkDao)
+                val homeLayoutDao = HomeLayoutDao(db)
                 val controllers = listOf(
                     HomeRoutes(
                         queries,
@@ -113,11 +115,12 @@ class WatchedRoutesTest :
                         states,
                         access,
                         musicDao,
-                        HomeLayoutDao(db),
+                        homeLayoutDao,
                         DiscoveryService(DiscoveryQueries(db), queries),
                         reader,
                         audiobookDao,
                         bookDao,
+                        PinnedRows(homeLayoutDao, collections, PlaylistDao(db), metadataDao, queries, reader),
                     ),
                     MediaRoutes(queries, metadataDao, WatchedStateService(streamService, states, watchedMediaDao), access),
                     LibraryRoutes(reader, mockk(), queries, mockk(), access),
