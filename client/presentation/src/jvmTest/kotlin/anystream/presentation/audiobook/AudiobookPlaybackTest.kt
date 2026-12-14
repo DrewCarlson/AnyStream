@@ -31,6 +31,7 @@ import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -51,10 +52,13 @@ private val content = AudiobookResponse(
 class AudiobookPlaybackTest :
     FunSpec({
         test("a finished book starts again") {
-            fun resume(progress: AudiobookProgress?) = content.copy(book = content.book.copy(progress = progress)).resumePosition
             val now = Instant.fromEpochSeconds(0)
+
+            fun resume(progress: AudiobookProgress?) = content.copy(book = content.book.copy(progress = progress)).resumePosition(now)
             resume(null) shouldBe ZERO
             resume(AudiobookProgress(70.minutes, now)) shouldBe 70.minutes
+            // After a break it goes back a little, also into the file before.
+            resume(AudiobookProgress(60.minutes, now - 1.hours)) shouldBe 60.minutes - 5.seconds
             resume(AudiobookProgress(119.minutes, now, isFinished = true)) shouldBe ZERO
         }
 

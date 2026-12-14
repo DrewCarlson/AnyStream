@@ -384,7 +384,8 @@ class MusicPlayerTest {
             player.continueBook(MetadataId("book"), onFailure = { error("Not loaded") })
             awaitPlay(1)
             assertEquals(MediaLinkId("two"), player.queue?.current?.mediaLinkId)
-            assertEquals(70.minutes, player.shownPosition)
+            // The last time was long ago.
+            assertEquals(70.minutes - 10.seconds, player.shownPosition)
             waitUntil { "Second" in root.querySelector(".as-music-bar")?.textContent.orEmpty() }
             assertTrue("Second" in root.querySelector(".as-music-bar")?.textContent.orEmpty())
 

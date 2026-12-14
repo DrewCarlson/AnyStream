@@ -59,6 +59,7 @@ import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.BURNED_SUBTITLES
 import anystream.presentation.player.PLAYBACK_SPEEDS
 import anystream.presentation.player.PlayNext
+import anystream.presentation.player.STILL_WATCHING
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
 import anystream.presentation.player.UpNextOffer
@@ -115,7 +116,9 @@ internal class PlayerScreenFixture(
     private val scheduler = TestCoroutineScheduler()
     private val timerScope = CoroutineScope(StandardTestDispatcher(scheduler))
     val sleepTimer = SleepTimer(timerScope, onSleep = player::pause)
-    private val nextOffer = UpNextOffer()
+    val nextOffer = UpNextOffer()
+    var inputs = 0
+    var automaticStarts = 0
     private val lifecycleOwner = object : LifecycleOwner {
         override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
     }
@@ -130,6 +133,11 @@ internal class PlayerScreenFixture(
                     onClose = { closes++ },
                     onPlayEpisode = { playedEpisodes += it },
                     onPlayOther = { playedOthers += it },
+                    onStartNext = {
+                        playedEpisodes += it
+                        automaticStarts++
+                    },
+                    onInput = { inputs++ },
                     continueWatching = continueWatching,
                     sleepTimer = sleepTimer,
                     nextOffer = nextOffer,
@@ -552,6 +560,29 @@ class PlayerScreenTest :
                 screen.playedEpisodes.shouldBeEmpty()
                 screen.advance(2.seconds)
                 screen.playedEpisodes shouldBe listOf(MediaLinkId("3"))
+                screen.automaticStarts shouldBe 1
+                screen.inputs shouldBe 0
+            }
+        }
+
+        test("the next episode waits for the user when nobody seems to be watching") {
+            listOf(Key.DirectionCenter, Key.MediaPlay, Key.MediaPlayPause).forEach { key ->
+                PlayerScreenFixture(isTelevision = true).use { screen ->
+                    screen.player.stateFlow.value = PlayerHandle.State.ENDED
+                    screen.advance(1.seconds)
+                    screen.nextOffer.ask()
+                    screen.advance(15.seconds)
+                    screen.names shouldContain STILL_WATCHING
+                    screen.focused shouldBe "Continue"
+                    screen.playedEpisodes.shouldBeEmpty()
+                    screen.inputs shouldBe 0
+
+                    screen.press(key)
+                    screen.playedEpisodes shouldBe listOf(MediaLinkId("3"))
+                    screen.automaticStarts shouldBe 0
+                    (screen.inputs > 0) shouldBe true
+                    screen.player.seeks.shouldBeEmpty()
+                }
             }
         }
 

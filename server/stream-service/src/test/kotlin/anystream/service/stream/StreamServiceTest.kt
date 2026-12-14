@@ -613,7 +613,7 @@ class StreamServiceTest :
             queries.latestPosition = other.copy(updatedAt = savedState.updatedAt + 1.minutes)
             val session = service.start()
             // Both files keep their own row.
-            session.state shouldBe savedState.copy(position = 40.minutes)
+            session.state shouldBe savedState.copy(position = 40.minutes, updatedAt = savedState.updatedAt + 1.minutes)
             // A retry doesn't go back to the stored position of the file, nor to a player of the other one.
             queries.latestPosition = other.copy(position = 50.minutes, updatedAt = savedState.updatedAt + 2.minutes)
             service.start(PlaybackRequest(replaces = session.token)).state.position shouldBe 40.minutes
@@ -624,6 +624,7 @@ class StreamServiceTest :
             serviceFor().run {
                 start().state.run {
                     position shouldBe 40.minutes
+                    updatedAt shouldBe other.updatedAt
                     mediaLinkId shouldBe linkId
                 }
                 stopAll()

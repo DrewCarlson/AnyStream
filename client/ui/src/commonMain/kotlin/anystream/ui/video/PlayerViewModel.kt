@@ -28,11 +28,13 @@ import anystream.models.MediaLinkId
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.SleepTimer
+import anystream.presentation.player.StillWatching
 import anystream.presentation.player.UpNextOffer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -56,7 +58,7 @@ internal data class PlayedMedia(
  * It also decides what is played next while the app isn't visible, as nothing is composed then.
  *
  * @param findContinueWatching what the user can choose from after this media.
- * @param onSleep before the sleep timer pauses the player.
+ * @param onSleep before the player pauses because the user is probably asleep.
  * @param connect lets other devices control the player, as long as it exists.
  * @param reloadEpisodes what is around the media now, null when that doesn't change while it is playing.
  */
@@ -66,13 +68,11 @@ internal class PlayerViewModel(
     private val findArtworkUrl: (MediaItem) -> String?,
     private val findContinueWatching: suspend (MediaItem?) -> List<MediaCardModel> = { emptyList() },
     private val reloadEpisodes: (suspend (MediaLinkId, PlayedMedia) -> AdjacentEpisodes)? = null,
+    val stillWatching: StillWatching = StillWatching(),
     private val onSleep: () -> Unit = {},
     connect: suspend (PlayerViewModel) -> Unit = {},
 ) : ViewModel() {
-    val sleepTimer = SleepTimer(viewModelScope) {
-        onSleep()
-        playerHandle.pause()
-    }
+    val sleepTimer = SleepTimer(viewModelScope, ::sleep)
 
     var media by mutableStateOf(PlayedMedia())
         private set
@@ -101,9 +101,18 @@ internal class PlayerViewModel(
             playerHandle.stateFlow,
             playerHandle.mediaLinkIdFlow,
             playerHandle.isInBackground,
+            playerHandle.isInPictureInPicture,
             sleepTimer.state,
-        ) { _, _, _, _ -> }
+        ) { _, _, _, _, _ -> }
             .onEach { if (hasEnded()) onEnded() }
+            .launchIn(viewModelScope)
+        playerHandle.playWhenReadyFlow
+            .drop(1)
+            .onEach(::onPlayingChanged)
+            .launchIn(viewModelScope)
+        playerHandle.userSeeks
+            // Intros can be skipped without the user.
+            .onEach { position -> if (playerHandle.markersFlow.value.none { it.end == position }) stillWatching.onInput() }
             .launchIn(viewModelScope)
         // Again at the end, as there can be more by then.
         combine(snapshotFlow { nextOffer.isVisible }, playerHandle.stateFlow) { isOffered, state ->
@@ -128,10 +137,29 @@ internal class PlayerViewModel(
 
     private fun onEnded() {
         sleepTimer.onEnded()
+        if (!playerHandle.playWhenReadyFlow.value || nextOffer.isDismissed) return
+        if (stillWatching.isUnsure) nextOffer.ask()
+        val isInBackground = playerHandle.isInBackground.value
+        if (nextOffer.isAsking) {
+            // The question can't be seen there.
+            if (isInBackground || playerHandle.isInPictureInPicture.value) sleep()
+            return
+        }
         // Otherwise the user sees the offer and can object.
-        if (!playerHandle.isInBackground.value || !playerHandle.playWhenReadyFlow.value || nextOffer.isDismissed) return
+        if (!isInBackground) return
         if (reloadEpisodes != null && !isReloadedAtEnd) return reload()
-        media.episodes.next?.let { playEpisode(it.mediaLinkId) }
+        media.episodes.next?.let { startNextEpisode(it.mediaLinkId) }
+    }
+
+    private fun sleep() {
+        onSleep()
+        playerHandle.pause()
+    }
+
+    /** By the user, also with the buttons of the system. */
+    private fun onPlayingChanged(isPlaying: Boolean) {
+        stillWatching.onInput()
+        if (isPlaying && nextOffer.isAsking) media.episodes.next?.let { playEpisode(it.mediaLinkId) }
     }
 
     private fun reload() {
@@ -161,6 +189,17 @@ internal class PlayerViewModel(
 
     /** Doesn't wait for the navigation, which only changes what is played while the app is visible. */
     fun playEpisode(mediaLinkId: MediaLinkId) {
+        stillWatching.onInput()
+        open(mediaLinkId)
+    }
+
+    /** Like [playEpisode], but without the user. */
+    fun startNextEpisode(mediaLinkId: MediaLinkId) {
+        stillWatching.onAutomaticStart()
+        open(mediaLinkId)
+    }
+
+    private fun open(mediaLinkId: MediaLinkId) {
         load(mediaLinkId)
         onPlayEpisode(mediaLinkId)
     }

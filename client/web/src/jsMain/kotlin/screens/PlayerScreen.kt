@@ -38,7 +38,6 @@ import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
-import anystream.models.PlaybackState
 import anystream.models.UserListId
 import anystream.models.api.toPlayedItem
 import anystream.models.findCreditsStart
@@ -52,11 +51,13 @@ import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SkipOffer
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
+import anystream.presentation.player.StillWatching
 import anystream.presentation.player.UpNextOffer
 import anystream.presentation.player.delayLabel
 import anystream.presentation.player.findAdjacentEpisodes
 import anystream.presentation.player.findAdjacentTitles
 import anystream.presentation.player.findContinueWatching
+import anystream.presentation.player.rewindAfterBreak
 import anystream.presentation.player.upNextCards
 import anystream.presentation.problem.ProblemTarget
 import anystream.presentation.problem.produceProblemForm
@@ -95,6 +96,7 @@ import org.w3c.dom.Node
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.KeyboardEvent
 import org.w3c.dom.get
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.seconds
@@ -183,6 +185,9 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
             isAsleep.value = true
         }
     }
+    val playbackPreferences = LocalAnyStreamClient.current.playbackPreferences
+    val stillWatching = remember { StillWatching(isOn = { playbackPreferences.asksIfStillWatching }) }
+    WatchInput(stillWatching)
     val connectedPlayer = remember { WebConnectedPlayer(onStop = { playerMediaLinkId.value = null }) }
     LaunchedEffect(Unit) { together.connectPlayer(connectedPlayer) }
     val startOver = playerStartOver.collectAsState().value?.takeIf { it.mediaLinkId == mediaLinkId }
@@ -241,6 +246,7 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                     onSpeedChange = { speed = it },
                     sleepTimer = sleepTimer,
                     isAsleep = isAsleep,
+                    stillWatching = stillWatching,
                     upNextOffer = upNextOffer,
                     skipOffer = skipOffer,
                     lastSubtitles = lastSubtitles,
@@ -349,6 +355,7 @@ private fun Player(
     onSpeedChange: (Float) -> Unit,
     sleepTimer: SleepTimer,
     isAsleep: MutableState<Boolean>,
+    stillWatching: StillWatching,
     upNextOffer: UpNextOffer,
     skipOffer: SkipOffer,
     lastSubtitles: MutableState<String?>,
@@ -427,7 +434,7 @@ private fun Player(
     }
     var hasStarted by remember { mutableStateOf(false) }
     var check by remember { mutableStateOf<PlaybackCheck?>(null) }
-    var playbackState by remember { mutableStateOf<PlaybackState?>(null) }
+    var startPosition by remember { mutableStateOf(ZERO) }
     var source by remember { mutableStateOf<PlaybackSource?>(null) }
     var lastPosition by remember { mutableStateOf<Duration?>(null) }
     var pictureSize by remember { mutableStateOf(0 to 0) }
@@ -463,7 +470,11 @@ private fun Player(
     // Nothing is composed in the background, where the sound continues.
     LaunchedEffect(Unit) {
         launch { snapshotFlow { isAsleep.value }.collect { if (it) player?.pause() } }
-        combine(snapshotFlow { hasEnded }, sleepTimer.state) { ended, _ -> ended }.collect { if (it) sleepTimer.onEnded() }
+        combine(snapshotFlow { hasEnded }, sleepTimer.state) { ended, _ -> ended }.collect { ended ->
+            if (!ended) return@collect
+            sleepTimer.onEnded()
+            if (stillWatching.isUnsure) upNextOffer.ask()
+        }
     }
     val cues by remember {
         tracks.visibleCues(snapshotFlow { lastPosition ?: ZERO }, snapshotFlow { playerIsPlaying }, snapshotFlow { currentSpeed })
@@ -521,8 +532,14 @@ private fun Player(
         try {
             val state = session.initialPlaybackState.await()
             val newSource = session.source.await()
-            playbackState = state
-            val startPosition = resumePosition ?: state.position
+            startPosition = when {
+                resumePosition != null -> resumePosition
+
+                // The others are at the same position.
+                client.together.group.value != null -> state.position
+
+                else -> rewindAfterBreak(state.position, state.updatedAt, Clock.System.now())
+            }
             if (attempts.begin(newSource, startPosition)) {
                 tracks.begin(mediaLinkId, session.token, newSource) { lastPosition ?: startPosition }
                 onQualityChange(QualityState(newSource))
@@ -562,10 +579,17 @@ private fun Player(
             if (skipped != null) skipTo(skipped.end)
         }
     }
-    val togglePlayback = {
-        if (errorMessage == null) {
-            if (player?.paused() == true) player?.play() else player?.pause()
+    val play = {
+        val next = episodes.next?.takeIf { upNextOffer.isAsking }
+        when {
+            errorMessage != null -> Unit
+            next != null -> onPlayEpisode(next)
+            else -> player?.play()
         }
+        Unit
+    }
+    val togglePlayback: () -> Unit = {
+        if (player?.paused() == true) play() else if (errorMessage == null) player?.pause()
     }
     val reportProblem = {
         player?.pause()
@@ -676,7 +700,6 @@ private fun Player(
                 var hasPicture = false
                 element.onloadedmetadata = {
                     element.awaitFrame { hasPicture = true }
-                    val startPosition = resumePosition ?: playbackState?.position ?: ZERO
                     element.currentTime = startPosition.toDouble(SECONDS)
                     lastPosition = startPosition
                     true
@@ -918,9 +941,10 @@ private fun Player(
         speed = speed,
         isPlaying = playerIsPlaying,
         seeker = seeker,
-        onPlay = { if (errorMessage == null) player?.play() },
+        onPlay = play,
         onPause = { player?.pause() },
         onPlayEpisode = onPlayEpisode,
+        onAction = stillWatching::onInput,
     )
 
     if (!isInMiniMode && !isUpNext) {
@@ -1021,7 +1045,10 @@ private fun Player(
         CountDownEffect(
             offer = upNextOffer,
             canCountDown = hasEnded && canShowUpNext && isVisible && !isAsleep.value && sleep?.time != SleepTime.END,
-            onPlay = { onPlayEpisode(next) },
+            onPlay = {
+                stillWatching.onAutomaticStart()
+                onPlayEpisode(next)
+            },
         )
         if (isInMiniMode && canShowUpNext) NextEpisodePrompt(upNextOffer, next) { onPlayEpisode(next) }
     }
@@ -1031,6 +1058,7 @@ private fun Player(
             cards = upNext,
             secondsLeft = upNextOffer.secondsLeft,
             startsNext = sleep?.time != SleepTime.END,
+            isAsking = upNextOffer.isAsking,
             onPlayNext = { episodes.next?.let(onPlayEpisode) },
             onPlay = { card ->
                 val next = episodes.next
@@ -1138,9 +1166,10 @@ private fun NowPlaying(
     onPlay: () -> Unit,
     onPause: () -> Unit,
     onPlayEpisode: (PlayNext) -> Unit,
+    onAction: () -> Unit,
 ) {
     val client = LocalAnyStreamClient.current
-    val session = remember { BrowserMediaSession() }
+    val session = remember { BrowserMediaSession(onAction = onAction) }
     val currentOnPlayEpisode by rememberUpdatedState(onPlayEpisode)
     DisposableEffect(Unit) {
         val offsetOf = { details: dynamic -> (details.seekOffset as? Double)?.seconds ?: SEEK_STEP }

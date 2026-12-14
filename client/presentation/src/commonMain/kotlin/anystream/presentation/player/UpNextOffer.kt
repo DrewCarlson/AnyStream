@@ -42,6 +42,10 @@ class UpNextOffer {
     /** Trailers and other extras play to their end, nothing follows them. */
     var isBonusFile by mutableStateOf(false)
 
+    /** Whether the user has to confirm that something follows, nothing is counted down then. */
+    var isAsking by mutableStateOf(false)
+        private set
+
     val isVisible: Boolean get() = isNearEnd && !isDismissed && !isBonusFile
 
     /** Until the next episode starts, null while nothing is counted down. */
@@ -63,11 +67,20 @@ class UpNextOffer {
         val isKnown = duration.isPositive()
         isNearEnd = hasEnded || (isKnown && position >= (creditsStart ?: (duration * COMPLETE_PERCENT.toDouble())))
         // The user went back to watch the end again.
-        if (isKnown && !isNearEnd) isDismissed = false
+        if (isKnown && !isNearEnd) {
+            isDismissed = false
+            isAsking = false
+        }
     }
 
     fun dismiss() {
         isDismissed = true
+        isAsking = false
+    }
+
+    /** Has to be called at the end when nobody seems to be watching, see [StillWatching]. */
+    fun ask() {
+        if (!isDismissed && !isBonusFile) isAsking = true
     }
 
     /** Returns when the next episode has to start. */

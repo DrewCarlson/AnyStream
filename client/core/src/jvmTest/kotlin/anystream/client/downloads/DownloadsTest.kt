@@ -451,7 +451,7 @@ class DownloadsTest :
             positions[file] =
                 PlaybackState(PlaybackStateId("state"), file, title.mediaId, adult.id, 60.minutes, 100.minutes, now, now)
             downloads.playbackSession(scope, file, null)!!.run {
-                initialPlaybackState.await().position shouldBe 60.minutes
+                initialPlaybackState.await().run { position to updatedAt } shouldBe (60.minutes to now)
                 close()
             }
             isOnline = false

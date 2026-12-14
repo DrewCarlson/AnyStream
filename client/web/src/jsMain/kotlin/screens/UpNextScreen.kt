@@ -26,12 +26,14 @@ import anystream.components.wideImages
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.NEXT_EPISODE_COUNTDOWN
 import anystream.presentation.player.PlayNext
+import anystream.presentation.player.STILL_WATCHING
 import org.jetbrains.compose.web.dom.*
 
 /**
  * What to watch after the credits have started, around the picture, which is small then.
  *
  * @param next starts by itself at the end when [startsNext].
+ * @param isAsking nothing starts then until the user wants it.
  * @param cards with [next] as the first one.
  */
 @Composable
@@ -40,6 +42,7 @@ internal fun UpNextScreen(
     cards: List<MediaCardModel>,
     secondsLeft: Int?,
     startsNext: Boolean,
+    isAsking: Boolean,
     onPlayNext: () -> Unit,
     onPlay: (MediaCardModel) -> Unit,
     onClose: () -> Unit,
@@ -50,11 +53,16 @@ internal fun UpNextScreen(
         attr("aria-label", "Up next")
     }) {
         Div({ classes("as-up-next-details") }) {
-            H1 { Text("Up next") }
+            H1 { Text(if (isAsking) STILL_WATCHING else "Up next") }
             if (next != null) {
                 val title = listOfNotNull(next.card?.title.takeIf { next.kind == "episode" }, next.title).joinToString(" · ")
                 Div({ classes("as-up-next-title") }) { Text(title) }
-                if (startsNext) {
+                if (isAsking) {
+                    Div({
+                        classes("visually-hidden")
+                        attr("role", "status")
+                    }) { Text(STILL_WATCHING) }
+                } else if (startsNext) {
                     Div({
                         // Screen readers would read every second.
                         attr("aria-hidden", "true")
@@ -68,7 +76,7 @@ internal fun UpNextScreen(
                     classes("btn", "btn-primary")
                     attr("type", "button")
                     onClick { onPlayNext() }
-                }) { Text("Play now") }
+                }) { Text(if (isAsking) "Continue" else "Play now") }
             }
         }
         Button({

@@ -75,6 +75,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlin.time.TimeSource
 
 private const val RECORD_FILE = "record.json"
@@ -354,8 +355,9 @@ class Downloads(
             try {
                 withTimeoutOrNull(REFRESH_TIMEOUT) { trySending(content.userId) { checkFiles(content.userId) } }
                 if (choice != null) saveTracks(content.userId, mediaLinkId, choice)
-                val position = contentOf(content.userId)?.progress?.positionOf(mediaLinkId) ?: ZERO
-                initialState.complete(record.toPlaybackState(content.userId, position))
+                val latest = contentOf(content.userId)?.progress?.findLatest(mediaLinkId)
+                val position = latest?.position ?: ZERO
+                initialState.complete(record.toPlaybackState(content.userId, position, latest?.updatedAt ?: clock.now()))
                 source.complete(createSource(key, record, choice))
                 record(content.userId, record, position, latestPosition, closeRequested)
                 playing.update { it - mediaLinkId }
@@ -993,6 +995,7 @@ class Downloads(
     private fun DownloadRecord.toPlaybackState(
         userId: UserId,
         position: Duration,
+        updatedAt: Instant,
     ) = PlaybackState(
         id = PlaybackStateId("offline"),
         mediaLinkId = mediaLinkId,
@@ -1000,8 +1003,8 @@ class Downloads(
         userId = userId,
         position = position,
         runtime = info.runtime,
-        createdAt = clock.now(),
-        updatedAt = clock.now(),
+        createdAt = updatedAt,
+        updatedAt = updatedAt,
     )
 
     private fun DownloadRecord.keyOf(userId: UserId) = DownloadKey(userId, mediaLinkId, info.version)

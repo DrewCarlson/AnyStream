@@ -28,6 +28,7 @@ private const val NIGHT_MODE_KEY = "NIGHT_MODE"
 private const val LEAVE_ACTION_KEY = "LEAVE_ACTION"
 private const val SKIP_MODE_KEY = "SKIP_MODE"
 private const val REFRESH_RATE_MODE_KEY = "REFRESH_RATE_MODE"
+private const val STILL_WATCHING_KEY = "STILL_WATCHING"
 private const val THEME_MUSIC_KEY = "THEME_MUSIC"
 
 private val MAX_QUALITIES = listOf(
@@ -134,6 +135,11 @@ class PlaybackPreferences(
     var skipMode: SkipMode
         get() = dataStore.read(SKIP_MODE_KEY).let { value -> SkipMode.entries.find { it.name == value } } ?: SkipMode.BUTTON
         set(value) = dataStore.write(SKIP_MODE_KEY, value.name)
+
+    /** Whether the player asks before another episode starts when nobody has used it for long. */
+    var asksIfStillWatching: Boolean
+        get() = dataStore.read(STILL_WATCHING_KEY) != false.toString()
+        set(value) = dataStore.write(STILL_WATCHING_KEY, value.toString())
 
     var refreshRateMode: RefreshRateMode
         get() = dataStore.read(REFRESH_RATE_MODE_KEY).let { value ->

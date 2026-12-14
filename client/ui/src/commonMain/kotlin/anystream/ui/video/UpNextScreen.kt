@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.NEXT_EPISODE_COUNTDOWN
 import anystream.presentation.player.PlayNext
+import anystream.presentation.player.STILL_WATCHING
 import anystream.ui.components.WatchingCard
 import anystream.ui.util.FocusRings
 import anystream.ui.util.FocusedInPlace
@@ -95,6 +96,7 @@ private val PICTURE_SHAPE = RoundedCornerShape(12.dp)
  * What to watch after the credits have started, around the small picture of what is still playing.
  *
  * @param next starts by itself at the end when [startsNext].
+ * @param isAsking nothing starts then until the user wants it.
  * @param cards with [next] as the first one.
  * @param takesFocus for keys and remote controls.
  * @param onPlacePicture tells where the picture belongs, it isn't drawn here.
@@ -106,6 +108,7 @@ internal fun UpNextScreen(
     cards: List<MediaCardModel>,
     secondsLeft: Int?,
     startsNext: Boolean,
+    isAsking: Boolean,
     isTelevision: Boolean,
     takesFocus: Boolean,
     onPlacePicture: (LayoutCoordinates) -> Unit,
@@ -160,7 +163,7 @@ internal fun UpNextScreen(
                     if (isNarrow) {
                         Spacer(Modifier.weight(1f))
                     } else {
-                        UpNextDetails(next, secondsLeft, startsNext, firstFocus, onPlayNext, Modifier.weight(1f))
+                        UpNextDetails(next, secondsLeft, startsNext, isAsking, firstFocus, onPlayNext, Modifier.weight(1f))
                     }
                     PlayerButton(
                         icon = rememberVectorPainter(Icons.Rounded.Close),
@@ -170,7 +173,7 @@ internal fun UpNextScreen(
                     )
                 }
                 if (isNarrow) {
-                    UpNextDetails(next, secondsLeft, startsNext, firstFocus, onPlayNext, Modifier.padding(horizontal = 16.dp))
+                    UpNextDetails(next, secondsLeft, startsNext, isAsking, firstFocus, onPlayNext, Modifier.padding(horizontal = 16.dp))
                 }
                 FocusRings(isShown = takesFocus) {
                     FocusedInPlace {
@@ -200,13 +203,14 @@ private fun UpNextDetails(
     next: PlayNext?,
     secondsLeft: Int?,
     startsNext: Boolean,
+    isAsking: Boolean,
     playFocus: FocusRequester,
     onPlayNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            text = "Up next",
+            text = if (isAsking) STILL_WATCHING else "Up next",
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.semantics {
                 heading()
@@ -221,7 +225,7 @@ private fun UpNextDetails(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-        if (startsNext) {
+        if (startsNext && !isAsking) {
             // Screen readers would read every second.
             val announcement = if (secondsLeft == null) "Starts at the end" else "Starts in $NEXT_EPISODE_COUNTDOWN seconds"
             Text(
@@ -235,7 +239,7 @@ private fun UpNextDetails(
             )
         }
         Button(onClick = onPlayNext, modifier = Modifier.focusRequester(playFocus).focusBorder(ButtonDefaults.shape)) {
-            Text("Play now", color = Color.White)
+            Text(if (isAsking) "Continue" else "Play now", color = Color.White)
         }
     }
 }

@@ -130,6 +130,14 @@ class PlaybackPreferencesTest :
             PlaybackPreferences(store).playsThemeMusic shouldBe true
         }
 
+        test("the player asks if someone is still watching until it is turned off") {
+            preferences.asksIfStillWatching shouldBe true
+            preferences.asksIfStillWatching = false
+            PlaybackPreferences(store).asksIfStillWatching shouldBe false
+            preferences.asksIfStillWatching = true
+            preferences.asksIfStillWatching shouldBe true
+        }
+
         test("leaving the app does what was chosen, if the device can") {
             preferences.leaveAction shouldBe LeaveAction.PICTURE_IN_PICTURE
             preferences.leaveAction = LeaveAction.SOUND

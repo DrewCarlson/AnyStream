@@ -144,7 +144,7 @@ class TogetherClient internal constructor(
 
     /** Short messages about the group and other devices. */
     val notices: SharedFlow<String> = _notices.asSharedFlow()
-    internal val commands: SharedFlow<PlayerCommand> = playerCommands.asSharedFlow()
+    val commands: SharedFlow<PlayerCommand> = playerCommands.asSharedFlow()
 
     /** Where the next player has to start. */
     internal val startRequest = MutableStateFlow<OpenRequest?>(null)

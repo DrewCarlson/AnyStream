@@ -134,7 +134,8 @@ internal fun PlayerPrompt(
     val isInForeground = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     val offered = next?.takeIf { nextOffer.isVisible && !isBlocked }
     val skipped = skipOffer.marker?.takeIf { !isUpNextShown && !isBlocked }
-    val isCountingDown = offered != null && startsNext && playerState == PlayerHandle.State.ENDED && isPlaying && isInForeground
+    val canStart = startsNext && !nextOffer.isAsking && isInForeground
+    val isCountingDown = offered != null && canStart && playerState == PlayerHandle.State.ENDED && isPlaying
     val currentOnPlay by rememberUpdatedState(onPlayNext)
     LaunchedEffect(isCountingDown) {
         if (isCountingDown) {

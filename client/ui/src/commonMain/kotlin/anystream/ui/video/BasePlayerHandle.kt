@@ -36,11 +36,13 @@ import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.VideoQuality
 import anystream.presentation.music.NEXT_TRACK_LEAD
+import anystream.presentation.player.rewindAfterBreak
 import anystream.ui.util.MobileData
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.*
 import kotlin.concurrent.Volatile
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
@@ -493,7 +495,14 @@ abstract class BasePlayerHandle(
             launch { failWith(newSession) }
             try {
                 val state = newSession.initialPlaybackState.await()
-                val startPosition = resumeAt ?: state.position
+                val startPosition = when {
+                    resumeAt != null -> resumeAt
+
+                    // The others are at the same position.
+                    client.together.group.value != null -> state.position
+
+                    else -> rewindAfterBreak(state.position, state.updatedAt, Clock.System.now())
+                }
                 emitDuration(state.runtime)
                 emitProgress(startPosition)
                 val source = newSession.source.await()

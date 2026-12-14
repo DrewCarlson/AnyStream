@@ -20,6 +20,7 @@ package anystream.screens
 import androidx.compose.runtime.Composable
 import anystream.models.MediaLinkId
 import anystream.presentation.player.PlayNext
+import anystream.presentation.player.STILL_WATCHING
 import anystream.presentation.player.UpNextOffer
 import kotlinx.browser.document
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -56,6 +57,13 @@ class NextEpisodePromptTest {
             assertTrue("S1 E2 · The Second One" in root.textContent.orEmpty())
             root.buttons().first { it.textContent == "Play now" }.click()
             assertEquals(1, starts)
+
+            offer.ask()
+            delay(100.milliseconds)
+            assertEquals(null, offer.secondsLeft)
+            assertTrue(STILL_WATCHING in root.textContent.orEmpty())
+            root.buttons().first { it.textContent == "Continue" }.click()
+            assertEquals(2, starts)
             offer.dismiss()
             delay(100.milliseconds)
             assertEquals(null, offer.secondsLeft)
@@ -68,7 +76,16 @@ class NextEpisodePromptTest {
     @Test
     fun offersTheNextEpisodeInTheLargePlayer() =
         checkPrompt { offer, onPlay ->
-            UpNextScreen(episode, emptyList(), offer.secondsLeft, startsNext = true, onPlayNext = onPlay, onPlay = {}, onClose = {})
+            UpNextScreen(
+                next = episode,
+                cards = emptyList(),
+                secondsLeft = offer.secondsLeft,
+                startsNext = true,
+                isAsking = offer.isAsking,
+                onPlayNext = onPlay,
+                onPlay = {},
+                onClose = {},
+            )
         }
 
     @Test

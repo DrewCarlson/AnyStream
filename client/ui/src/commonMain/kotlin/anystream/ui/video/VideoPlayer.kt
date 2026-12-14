@@ -65,6 +65,7 @@ import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
+import anystream.presentation.player.StillWatching
 import anystream.presentation.player.UpNextOffer
 import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.player.findAdjacentEpisodes
@@ -87,9 +88,11 @@ import anystream.ui.util.asImageProvider
 import anystream.ui.util.isScreenReaderOn
 import anystream.ui.util.isTelevision
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.ZERO
 
 /** After seeking with a key. */
@@ -122,6 +125,7 @@ private fun VideoPlayerContent(
     val playerViewModel = viewModel(viewModelStoreOwner) {
         val client = appGraph.client
         val images = client.asImageProvider()
+        val stillWatching = StillWatching(isOn = { client.playbackPreferences.asksIfStillWatching })
         PlayerViewModel(
             playerHandle = appGraph.playerHandle(),
             loadMedia = { client.loadPlayedMedia(it, model.playlistId, model.downloads) },
@@ -131,9 +135,15 @@ private fun VideoPlayerContent(
             reloadEpisodes = model.playlistId?.let { playlistId ->
                 { id, media -> client.playlists.findAdjacentTitles(playlistId, id, media.item?.mediaId, media.episodes) }
             },
+            stillWatching = stillWatching,
             // The others are still awake.
             onSleep = client.together::leaveGroup,
-            connect = { client.together.connectPlayer(it.asConnectedPlayer()) },
+            connect = { connected ->
+                coroutineScope {
+                    launch { client.together.commands.collect { stillWatching.onInput() } }
+                    client.together.connectPlayer(connected.asConnectedPlayer())
+                }
+            },
         )
     }
     val playerHandle = playerViewModel.playerHandle
@@ -164,6 +174,8 @@ private fun VideoPlayerContent(
         onClose = model.onClose,
         onPlayEpisode = playerViewModel::playEpisode,
         onPlayOther = model.onPlayOther,
+        onStartNext = playerViewModel::startNextEpisode,
+        onInput = playerViewModel.stillWatching::onInput,
         modifier = modifier,
         continueWatching = playerViewModel.continueWatching,
         sleepTimer = playerViewModel.sleepTimer,
@@ -201,6 +213,8 @@ private fun VideoPlayerContent(
 }
 
 /**
+ * @param onStartNext plays the next episode without the user.
+ * @param onInput whenever the user does something with the player.
  * @param continueWatching what else can be watched next.
  * @param subtitleFinder calls `onDone` when it has added subtitles.
  * @param onShowDevices for other players and users, null when the server doesn't know them.
@@ -218,6 +232,8 @@ internal fun PlayerScreen(
     sleepTimer: SleepTimer,
     nextOffer: UpNextOffer,
     modifier: Modifier = Modifier,
+    onStartNext: (MediaLinkId) -> Unit = onPlayEpisode,
+    onInput: () -> Unit = {},
     continueWatching: List<MediaCardModel> = emptyList(),
     skipMode: SkipMode = SkipMode.BUTTON,
     subtitleFinder: @Composable (onDone: () -> Unit) -> SubtitleFinderModel = { SubtitleFinderModel() },
@@ -270,6 +286,10 @@ internal fun PlayerScreen(
 
     LaunchedEffect(hasEnded) {
         if (hasEnded) requestedControls = Controls.ALL
+    }
+
+    LaunchedEffect(interactions) {
+        if (interactions > 0) onInput()
     }
 
     val isScrubbing = scrubbed != null
@@ -339,12 +359,20 @@ internal fun PlayerScreen(
         isRepeat: Boolean = false,
     ) = keySeek.move(isForward, isRepeat, playerHandle.progressFlow.value, playerHandle.durationFlow.value)
 
+    /** @return false when the player isn't asking whether to play it. */
+    fun playNextWhenAsked(): Boolean {
+        val next = episodes.next?.takeIf { nextOffer.isAsking } ?: return false
+        onPlayEpisode(next.mediaLinkId)
+        return true
+    }
+
     fun onAction(
         action: PlayerAction,
         isRepeat: Boolean,
     ) {
         when (action) {
             PlayerAction.TOGGLE_PLAYING -> {
+                if (playNextWhenAsked()) return
                 // Confirms a position that was just chosen.
                 keySeek.take()?.let { return playerHandle.seekByUser(it) }
                 playerHandle.togglePlayingOrReplay()
@@ -352,7 +380,7 @@ internal fun PlayerScreen(
             }
 
             PlayerAction.PLAY -> {
-                playerHandle.playOrReplay()
+                if (!playNextWhenAsked()) playerHandle.playOrReplay()
             }
 
             PlayerAction.PAUSE -> {
@@ -531,7 +559,7 @@ internal fun PlayerScreen(
                     keySeek.take()
                     playerHandle.seekByUser(it)
                 },
-                onPlayNext = { episodes.next?.let { onPlayEpisode(it.mediaLinkId) } },
+                onPlayNext = { episodes.next?.let { onStartNext(it.mediaLinkId) } },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = controlsHeight),
             )
         }
@@ -542,6 +570,7 @@ internal fun PlayerScreen(
                 cards = upNext,
                 secondsLeft = nextOffer.secondsLeft,
                 startsNext = sleep?.time != SleepTime.END,
+                isAsking = nextOffer.isAsking,
                 isTelevision = isTelevision,
                 takesFocus = usesKeysForUpNext,
                 onPlacePicture = { picture ->

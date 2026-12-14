@@ -318,7 +318,7 @@ internal class MusicPlayer(
     /** @param newPosition in the whole book. */
     fun playBook(
         newBook: AudiobookResponse,
-        newPosition: Duration = newBook.resumePosition,
+        newPosition: Duration = newBook.resumePosition(),
     ) {
         if (newBook.parts.isEmpty()) return
         val index = newBook.partAt(newPosition)

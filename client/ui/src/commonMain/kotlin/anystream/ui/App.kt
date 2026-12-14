@@ -117,6 +117,7 @@ import anystream.ui.settings.MobileQualityRow
 import anystream.ui.settings.PlaybackSettingsScreen
 import anystream.ui.settings.RefreshRateRow
 import anystream.ui.settings.SkipModeRow
+import anystream.ui.settings.StillWatchingRow
 import anystream.ui.settings.SubtitleStyleSettings
 import anystream.ui.settings.ThemeMusicRow
 import anystream.ui.theme.AppTheme
@@ -565,6 +566,7 @@ private fun DisplayScreenModel(
                     MobileQualityRow()
                     AutomaticQualityRow()
                     SkipModeRow()
+                    StillWatchingRow()
                     LeaveActionRow()
                     RefreshRateRow()
                     ThemeMusicRow()

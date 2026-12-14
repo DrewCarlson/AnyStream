@@ -24,10 +24,13 @@ import anystream.models.api.MusicTrack
 import anystream.presentation.music.MusicQueue
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
+import anystream.presentation.player.rewindAfterBreak
 import kotlin.math.roundToInt
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 val AUDIOBOOK_SKIP = 30.seconds
 
@@ -37,8 +40,8 @@ private const val SPEED_STEP = 0.1f
 private val RESTART_POSITION = 3.seconds
 
 /** Where the user goes on, a finished book starts again. */
-val AudiobookResponse.resumePosition: Duration
-    get() = book.progress?.takeUnless { it.isFinished }?.position ?: ZERO
+fun AudiobookResponse.resumePosition(now: Instant = Clock.System.now()): Duration =
+    book.progress?.takeUnless { it.isFinished }?.run { rewindAfterBreak(position, updatedAt, now) } ?: ZERO
 
 /** The files as tracks, so that the player for music plays them one after the other. */
 fun AudiobookResponse.toQueue(partIndex: Int): MusicQueue =

@@ -26,6 +26,7 @@ import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SleepTime
+import anystream.presentation.player.StillWatching
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CompletableDeferred
@@ -34,9 +35,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 private fun episode(number: Int) = PlayNext(MediaLinkId("$number"), "S1 E$number · Episode $number")
 
@@ -49,6 +52,9 @@ class PlayerViewModelTest :
 
             /** The model adds to it on its own thread. */
             val opened = CopyOnWriteArrayList<String>()
+
+            val time = TestTimeSource()
+            var sleeps = 0
 
             /** For the episodes of what is played. */
             var canLoad = CompletableDeferred(Unit)
@@ -65,6 +71,8 @@ class PlayerViewModelTest :
                 findArtworkUrl = { null },
                 findContinueWatching = { listOf(MediaCardModel(MetadataId("other"), "Other")) },
                 reloadEpisodes = reloadEpisodes,
+                stillWatching = StillWatching(time),
+                onSleep = { sleeps++ },
             ).also {
                 store.put("player", it)
                 it.onPlayEpisode = { id -> opened += id.value }
@@ -80,6 +88,15 @@ class PlayerViewModelTest :
 
             fun end() {
                 player.stateFlow.value = PlayerHandle.State.ENDED
+            }
+
+            /** Three episodes have followed without any input. */
+            suspend fun leaveAlone() {
+                repeat(3) {
+                    model.startNextEpisode(MediaLinkId("${it + 2}"))
+                    awaitEpisodes()
+                }
+                time += 2.hours
             }
 
             fun clear() = store.clear()
@@ -227,6 +244,54 @@ class PlayerViewModelTest :
                 player.calls shouldBe listOf("load 1", "audio 1", "subtitles null")
                 remote.stop()
                 closes shouldBe 1
+            }
+        }
+
+        test("the player only pauses in the background when nobody seems to listen, and playing goes on with the next episode") {
+            withModel {
+                leaveAlone()
+                end()
+                player.playWhenReadyFlow.first { !it }
+                delay(200.milliseconds)
+                opened shouldBe listOf("2", "3", "4")
+                sleeps shouldBe 1
+                // It is still there when the user comes back.
+                model.nextOffer.isAsking shouldBe true
+
+                player.play()
+                waitUntil { opened.last() == "5" }
+                awaitEpisodes()
+                end()
+                waitUntil { opened.last() == "6" }
+            }
+        }
+
+        test("a player in a small window pauses instead of asking") {
+            withModel(isInBackground = false) {
+                player.isInPictureInPicture.value = true
+                leaveAlone()
+                end()
+                player.playWhenReadyFlow.first { !it }
+                model.nextOffer.isAsking shouldBe true
+            }
+        }
+
+        test("a visible player asks without pausing, and doesn't after any input") {
+            withModel(isInBackground = false) {
+                leaveAlone()
+                end()
+                waitUntil { model.nextOffer.isAsking }
+                player.playWhenReadyFlow.value shouldBe true
+                sleeps shouldBe 0
+            }
+            withModel(isInBackground = false) {
+                leaveAlone()
+                player.pause()
+                delay(100.milliseconds)
+                player.play()
+                end()
+                delay(200.milliseconds)
+                model.nextOffer.isAsking shouldBe false
             }
         }
 

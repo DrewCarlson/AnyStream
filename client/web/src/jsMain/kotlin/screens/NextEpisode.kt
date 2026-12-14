@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import anystream.presentation.player.NEXT_EPISODE_COUNTDOWN
 import anystream.presentation.player.PlayNext
+import anystream.presentation.player.STILL_WATCHING
 import anystream.presentation.player.UpNextOffer
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.css.*
@@ -35,7 +36,7 @@ fun CountDownEffect(
     canCountDown: Boolean,
     onPlay: () -> Unit,
 ) {
-    val isCountingDown = canCountDown && offer.isVisible
+    val isCountingDown = canCountDown && offer.isVisible && !offer.isAsking
     val currentOnPlay by rememberUpdatedState(onPlay)
     LaunchedEffect(isCountingDown) {
         if (isCountingDown) {
@@ -66,11 +67,16 @@ fun NextEpisodePrompt(
         }
     }) {
         val secondsLeft = offer.secondsLeft
+        val heading = when {
+            offer.isAsking -> STILL_WATCHING
+            secondsLeft == null -> "Next ${next.kind}"
+            else -> "Next ${next.kind} in $secondsLeft s"
+        }
         Div({
             classes("small", "opacity-75")
             // Screen readers would read every second.
             attr("aria-hidden", "true")
-        }) { Text(if (secondsLeft == null) "Next ${next.kind}" else "Next ${next.kind} in $secondsLeft s") }
+        }) { Text(heading) }
         Div({
             classes("fw-bold", "text-truncate")
             title(next.title)
@@ -80,7 +86,7 @@ fun NextEpisodePrompt(
             classes("visually-hidden")
             attr("role", "status")
         }) {
-            Text(if (secondsLeft == null) "Next ${next.kind}: ${next.title}" else "${next.title} starts in $NEXT_EPISODE_COUNTDOWN seconds")
+            Text(if (secondsLeft == null) "$heading: ${next.title}" else "${next.title} starts in $NEXT_EPISODE_COUNTDOWN seconds")
         }
         Div({
             classes("d-flex", "mt-2")
@@ -89,7 +95,7 @@ fun NextEpisodePrompt(
             Button({
                 classes("btn", "btn-sm", "btn-primary")
                 onClick { onPlay() }
-            }) { Text("Play now") }
+            }) { Text(if (offer.isAsking) "Continue" else "Play now") }
             Button({
                 classes("btn", "btn-sm", "btn-secondary")
                 onClick { offer.dismiss() }

@@ -57,9 +57,10 @@ private class Prompt(
     isInPictureInPicture: Boolean = false,
     mediaLinkId: MediaLinkId = PLAYED_LINK,
     startsNext: Boolean = true,
+    isAsking: Boolean = false,
 ) {
     var starts = 0
-    private val nextOffer = UpNextOffer()
+    private val nextOffer = UpNextOffer().apply { if (isAsking) ask() }
     private val playerHandle = StubPlayerHandle(position).apply {
         stateFlow.value = state
         playWhenReadyFlow.value = playWhenReady
@@ -105,6 +106,7 @@ class PlayerPromptTest :
                     Prompt(isBlocked = true),
                     // The sleep timer is about to pause.
                     Prompt(startsNext = false),
+                    Prompt(isAsking = true),
                     // It still reports the end of the previous episode.
                     Prompt(mediaLinkId = MediaLinkId("3")),
                 )
@@ -123,7 +125,7 @@ class PlayerPromptTest :
                     renderUntil(13.seconds)
                     watched.starts shouldBe 1
                     inSmallWindow.starts shouldBe 1
-                    others.map { it.starts } shouldBe listOf(0, 0, 0, 0, 0, 0)
+                    others.map { it.starts } shouldBe List(others.size) { 0 }
                 } finally {
                     all.forEach { it.scene.close() }
                 }

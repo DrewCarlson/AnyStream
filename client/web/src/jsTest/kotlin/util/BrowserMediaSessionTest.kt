@@ -38,12 +38,13 @@ class BrowserMediaSessionTest {
 
     @Test
     fun goesOnWithoutTheActionsThatTheBrowserDoesNotKnow() {
-        val session = BrowserMediaSession(browser)
+        var actions = 0
+        val session = BrowserMediaSession(browser, onAction = { actions += 1 })
         var plays = 0
         session.setHandler("seekto") {}
         session.setHandler("play") { plays += 1 }
         handlers["play"](null)
-        assertEquals(1, plays)
+        assertEquals(1 to 1, plays to actions)
 
         session.clear()
         assertEquals(mapOf<String, dynamic>("play" to null), handlers)

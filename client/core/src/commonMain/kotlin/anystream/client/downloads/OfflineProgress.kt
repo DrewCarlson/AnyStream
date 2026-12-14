@@ -65,9 +65,12 @@ internal data class OfflineProgress(
 
     fun onlyUnsent() = OfflineProgress(entries.filterNot(Entry::isSent))
 
-    fun positionOf(mediaLinkId: MediaLinkId): Duration? {
+    fun positionOf(mediaLinkId: MediaLinkId): Duration? = findLatest(mediaLinkId)?.position
+
+    /** Null when it was never played or was watched to the end. */
+    fun findLatest(mediaLinkId: MediaLinkId): Position? {
         val own = unsent.filter { it.mediaLinkId == mediaLinkId }.maxByOrNull(PlaybackProgress::updatedAt)
-        return if (own == null) positions[mediaLinkId]?.position else own.position.takeUnless { own.isComplete }
+        return if (own == null) positions[mediaLinkId] else Position(own.position, own.updatedAt).takeUnless { own.isComplete }
     }
 
     fun findContinuable(

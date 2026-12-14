@@ -98,6 +98,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import io.ktor.client.plugins.websocket.WebSockets as ClientWebSockets
 
 private val SAVED_POSITION = 5.minutes
@@ -294,6 +295,8 @@ class BasePlayerHandleTest :
             previewRequests: Channel<String> = Channel(Channel.UNLIMITED),
             previews: suspend (id: String) -> ByteArray? = { null },
             isDownloaded: Boolean = false,
+            updatedAt: Instant = Clock.System.now(),
+            startPosition: Duration = SAVED_POSITION,
             block: suspend TestPlayer.() -> Unit,
         ) = testApplication {
             val requests = Channel<PlaybackRequest>(Channel.UNLIMITED)
@@ -338,8 +341,8 @@ class BasePlayerHandleTest :
                             userId = UserId("user"),
                             position = SAVED_POSITION,
                             runtime = 1.hours,
-                            createdAt = Clock.System.now(),
-                            updatedAt = Clock.System.now(),
+                            createdAt = updatedAt,
+                            updatedAt = updatedAt,
                         )
                         val source = json.encodeToJsonElement(
                             PlaybackSource(
@@ -411,7 +414,7 @@ class BasePlayerHandleTest :
                             quality shouldBe maxQuality
                         }
                         val method = if (limits == null) PlaybackMethod.DIRECT else PlaybackMethod.HLS_FULL
-                        player.opened.receive() shouldBe (method to SAVED_POSITION)
+                        player.opened.receive() shouldBe (method to startPosition)
                     }
                     TestPlayer(player, requests, ended, client.playbackPreferences, isOnMobileData) { isReachable = it }.block()
                 }
@@ -442,6 +445,15 @@ class BasePlayerHandleTest :
                 requests.receive().failedMethod shouldBe null
                 player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
                 player.playWhenReadyFlow.value shouldBe true
+            }
+        }
+
+        test("it goes back a little after a break, but not again for another quality") {
+            val startPosition = SAVED_POSITION - 5.seconds
+            withPlayer(updatedAt = Clock.System.now() - 1.hours, startPosition = startPosition) {
+                player.selectQuality(QUALITIES[1])
+                requests.receive().quality shouldBe QUALITIES[1]
+                player.opened.receive() shouldBe (PlaybackMethod.HLS_FULL to startPosition)
             }
         }
 

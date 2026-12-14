@@ -370,7 +370,8 @@ On Windows, only the FFmpeg builds of Jellyfin can be paused. Others are stopped
 
 ## Playback State
 
-AnyStream tracks your playback position so you can resume where you left off. Playback state is saved after
+AnyStream tracks your playback position so you can resume where you left off. After a break of ten minutes, videos and
+audiobooks continue 5 seconds earlier, and 10 seconds earlier after a day. Playback state is saved after
 60 seconds of viewing. When you finish watching (when the credits start, or at 90% of the media when the server
 [doesn't know where they are](#skipping-intros-and-credits)), the playback state is cleared
 and the media is marked as watched. TV shows then continue with the next episode,
@@ -382,6 +383,12 @@ of the playlist, and everything under "Continue watching". The next one starts 1
 player to watch the rest in full size, then nothing starts by itself. Nothing starts by itself while the player is paused or in the background, except when you let phones
 [continue in the background](#playing-on-phones-and-tablets). The buttons next to the playback controls skip to the
 previous and next episode.
+
+After at least three episodes that started by themselves and two hours without any input, the player asks **Are you still
+watching?** at the end instead of starting another one. Choose **Continue** or press play to go on. Every key, touch or
+movement of the mouse counts as input, and so do media keys and what you do from another device. In a small window or in the
+background the video only pauses. Turn this off for each device in **Settings > Playback** of the web client, or in
+**Profile > Playback** of the apps.
 
 When a movie or episode has several [versions](2-library-management.md#versions-and-editions), every file has its own
 position. Another version of the same cut continues where you stopped last, for example in 1080p what you started in 4K.

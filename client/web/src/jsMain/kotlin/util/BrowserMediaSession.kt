@@ -31,6 +31,8 @@ private external class MediaMetadata(
 class BrowserMediaSession(
     /** Undefined in older browsers and without https in some. */
     private val session: dynamic = window.navigator.asDynamic().mediaSession,
+    /** Before the handler of any action. */
+    private val onAction: () -> Unit = {},
 ) {
     private val actions = mutableSetOf<String>()
 
@@ -54,7 +56,13 @@ class BrowserMediaSession(
         handler: ((details: dynamic) -> Unit)?,
     ) = attempt {
         // Browsers throw for actions they don't know.
-        session.setActionHandler(action, handler)
+        val listener: ((dynamic) -> Unit)? = handler?.let {
+            { details: dynamic ->
+                onAction()
+                it(details)
+            }
+        }
+        session.setActionHandler(action, listener)
         if (handler == null) actions -= action else actions += action
     }
 

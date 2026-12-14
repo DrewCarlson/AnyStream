@@ -316,7 +316,7 @@ class StreamService(
                 )
             // Another version was watched last.
             val state = if (latest != null && (stored == null || latest.updatedAt > stored.updatedAt)) {
-                own.copy(position = latest.position)
+                own.copy(position = latest.position, updatedAt = latest.updatedAt)
             } else {
                 own
             }

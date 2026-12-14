@@ -222,7 +222,7 @@ class MusicPlayer(
     /** @param position in the whole book. */
     fun playBook(
         book: AudiobookResponse,
-        position: Duration = book.resumePosition,
+        position: Duration = book.resumePosition(),
     ) {
         if (book.parts.isEmpty()) return
         val index = book.partAt(position)

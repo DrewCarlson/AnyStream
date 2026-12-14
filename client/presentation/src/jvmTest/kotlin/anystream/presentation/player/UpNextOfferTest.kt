@@ -70,6 +70,23 @@ class UpNextOfferTest :
             offer.isVisible shouldBe true
         }
 
+        test("a question stays until the user answers it or goes back") {
+            val offer = UpNextOffer()
+            offer.update(300.seconds, 300.seconds, hasEnded = true)
+            offer.ask()
+            offer.update(300.seconds, 300.seconds, hasEnded = true)
+            offer.run { isVisible to isAsking } shouldBe (true to true)
+            offer.update(100.seconds, 300.seconds, hasEnded = false)
+            offer.isAsking shouldBe false
+
+            offer.update(300.seconds, 300.seconds, hasEnded = true)
+            offer.ask()
+            offer.dismiss()
+            offer.isAsking shouldBe false
+            offer.ask()
+            offer.isAsking shouldBe false
+        }
+
         test("the credits decide when they are known, also before and after the last tenth") {
             val offer = UpNextOffer()
 

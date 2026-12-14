@@ -89,6 +89,7 @@ fun PlaybackSection() {
         MaxQualityRow()
         AutomaticQualityRow()
         SkipModeRow()
+        StillWatchingRow()
         ThemeMusicRow()
         SubtitleStyleRows()
         MusicRows()
