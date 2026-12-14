@@ -72,10 +72,12 @@ data class MusicDetailsProps(
 
 data class AlbumScreenModel(
     val state: MusicState<MusicAlbumResponse>,
+    val adding: AddToMusicPlaylistModel = AddToMusicPlaylistModel(),
 ) : ScreenModel
 
 data class ArtistScreenModel(
     val state: MusicState<MusicArtistResponse>,
+    val adding: AddToMusicPlaylistModel = AddToMusicPlaylistModel(),
 ) : ScreenModel
 
 @SingleIn(AppScope::class)
@@ -87,6 +89,7 @@ class AlbumScreenPresenter(
     override fun model(props: MusicDetailsProps) =
         AlbumScreenModel(
             loadDetails(client, props.id, props.lastLoaded, MusicAlbumResponse::libraryId) { client.music.getAlbum(props.id) },
+            produceAddToMusicPlaylist(client),
         )
 }
 
@@ -99,6 +102,7 @@ class ArtistScreenPresenter(
     override fun model(props: MusicDetailsProps) =
         ArtistScreenModel(
             loadDetails(client, props.id, props.lastLoaded, MusicArtistResponse::libraryId) { client.music.getArtist(props.id) },
+            produceAddToMusicPlaylist(client),
         )
 }
 

@@ -86,12 +86,12 @@ class PlaylistRoutes(
     }
 
     private suspend fun RoutingContext.createPlaylist() {
-        val name = receiveName() ?: return call.respond(UnprocessableEntity)
+        val name = receivePlaylistName() ?: return call.respond(UnprocessableEntity)
         call.respond(playlistDao.create(userId(), name))
     }
 
     private suspend fun RoutingContext.renamePlaylist() {
-        val name = receiveName() ?: return call.respond(UnprocessableEntity)
+        val name = receivePlaylistName() ?: return call.respond(UnprocessableEntity)
         respondDone(playlistDao.rename(userId(), playlistId(), name))
     }
 
@@ -105,14 +105,6 @@ class PlaylistRoutes(
         respondDone(playlistDao.move(userId(), playlistId(), metadataId(), body.before))
     }
 
-    /** Null when it can't be used. */
-    private suspend fun RoutingContext.receiveName(): String? =
-        runCatching { call.receive<PlaylistBody>() }
-            .getOrNull()
-            ?.name
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() && it.length <= PlaylistBody.MAX_NAME_LENGTH }
-
     private suspend inline fun <reified T : Any> RoutingContext.respondOrNotFound(response: T?) {
         if (response == null) call.respond(NotFound) else call.respond(response)
     }
@@ -125,3 +117,11 @@ class PlaylistRoutes(
 
     private fun RoutingContext.metadataId() = MetadataId(call.parameters["metadataId"]!!)
 }
+
+/** Null when it can't be used. */
+internal suspend fun RoutingContext.receivePlaylistName(): String? =
+    runCatching { call.receive<PlaylistBody>() }
+        .getOrNull()
+        ?.name
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() && it.length <= PlaylistBody.MAX_NAME_LENGTH }

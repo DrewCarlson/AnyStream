@@ -22,6 +22,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import anystream.client.api.UserPlaylistsApiClient
+import anystream.models.MetadataId
+import anystream.models.UserListId
+import anystream.presentation.media.PlaylistEdit
+import anystream.presentation.media.targetOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
@@ -76,4 +81,26 @@ internal class ListEdits<T : Any>(
             }
         }
     }
+}
+
+/** Moves the title with [id] in [items], or removes it. */
+internal fun <T : Any, I> ListEdits<T>.edit(
+    playlists: UserPlaylistsApiClient,
+    playlistId: UserListId,
+    items: List<I>,
+    id: MetadataId,
+    edit: PlaylistEdit,
+    idOf: (I) -> MetadataId,
+    toResult: (List<I>) -> T,
+) {
+    val index = items.indexOfFirst { idOf(it) == id }
+    if (index == -1) return
+    val others = items.filterIndexed { place, _ -> place != index }
+    if (edit == PlaylistEdit.REMOVE) {
+        submit(toResult(others)) { playlists.remove(playlistId, id) }
+        return
+    }
+    val target = edit.targetOf(index, items.size) ?: return
+    val before = others.getOrNull(target)?.let(idOf)
+    submit(toResult(others.take(target) + items[index] + others.drop(target))) { playlists.move(playlistId, id, before) }
 }

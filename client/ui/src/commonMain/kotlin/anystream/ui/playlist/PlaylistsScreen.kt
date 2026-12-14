@@ -81,10 +81,11 @@ fun PlaylistsScreen(
     onPlaylistClick: (UserListId) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    title: String = "Playlists",
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.contentWidth()) {
-            ScreenHeader("Playlists", onBackClick)
+            ScreenHeader(title, onBackClick)
             when (model) {
                 PlaylistsScreenModel.Loading -> StatusScreen()
                 is PlaylistsScreenModel.LoadingFailed -> StatusScreen(message = model.message, onRetry = model.onRetry)

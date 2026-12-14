@@ -57,6 +57,8 @@ import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
+import anystream.presentation.music.MusicPlaylistScreenModel
+import anystream.presentation.music.MusicPlaylistsScreenModel
 import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
@@ -305,6 +307,14 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                 string { id -> currentRoute = Routes.Playlist(UserListId(id)) }
                 noMatch { currentRoute = Routes.Playlists }
             }
+            route("music") {
+                route("playlists") {
+                    isWebExclusiveRoute = false
+                    string { id -> currentRoute = Routes.MusicPlaylist(UserListId(id)) }
+                    noMatch { currentRoute = Routes.MusicPlaylists }
+                }
+                noMatch { redirect("/home") }
+            }
             route("album") {
                 isWebExclusiveRoute = false
                 string { id -> currentRoute = Routes.Album(MetadataId(id)) }
@@ -398,6 +408,14 @@ private fun ContentContainer(appGraph: JsAppGraph) {
 
                     is ArtistScreenModel -> {
                         ArtistScreen(screenModel)
+                    }
+
+                    is MusicPlaylistsScreenModel -> {
+                        PlaylistsScreen(screenModel.playlists, "Music playlists", Routes.MusicPlaylists.path)
+                    }
+
+                    is MusicPlaylistScreenModel -> {
+                        MusicPlaylistScreen(screenModel)
                     }
 
                     is AudiobookScreenModel -> {

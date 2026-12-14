@@ -117,19 +117,26 @@ private fun PlaylistPage(model: PlaylistScreenModel.Loaded) {
     }
     menu.Render()
     if (isRenaming) PlaylistNameDialog("Rename playlist", "Rename", model.onRename, onClose = { isRenaming = false }, name = model.name)
-    if (isDeleting) {
-        Dialog("Delete ${model.name}?", onClose = { isDeleting = false }) {
-            P { Text("The titles stay in your library.") }
-            Div({ classes("as-dialog-actions") }) {
-                CancelButton { isDeleting = false }
-                Button({
-                    classes("as-btn-primary")
-                    onClick {
-                        isDeleting = false
-                        model.onDelete()
-                    }
-                }) { Text("Delete") }
-            }
+    if (isDeleting) DeletePlaylistDialog(model.name, model.onDelete, onClose = { isDeleting = false })
+}
+
+@Composable
+internal fun DeletePlaylistDialog(
+    name: String,
+    onDelete: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Dialog("Delete $name?", onClose) {
+        P { Text("The titles stay in your library.") }
+        Div({ classes("as-dialog-actions") }) {
+            CancelButton(onClose)
+            Button({
+                classes("as-btn-primary")
+                onClick {
+                    onClose()
+                    onDelete()
+                }
+            }) { Text("Delete") }
         }
     }
 }

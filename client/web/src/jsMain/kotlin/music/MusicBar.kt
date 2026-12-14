@@ -52,6 +52,8 @@ import kotlin.time.DurationUnit.SECONDS
 /** Like the steps in the apps. */
 private val SPEEDS = (5..30).map { it / 10f }
 
+private enum class MusicPanel { LYRICS, QUEUE }
+
 /** What is playing, below every page. A video takes its place. */
 @Composable
 internal fun MusicBar(player: MusicPlayer) {
@@ -59,7 +61,7 @@ internal fun MusicBar(player: MusicPlayer) {
     val video by playerMediaLinkId.collectAsState()
     if (video != null) return
     val track = queue.current
-    var showsLyrics by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf<MusicPanel?>(null) }
     val book = player.book
     val url = if (book == null) "/album/${track.albumId}" else "/audiobook/${book.book.id}"
     Div({
@@ -67,7 +69,11 @@ internal fun MusicBar(player: MusicPlayer) {
         attr("role", "region")
         attr("aria-label", "Music player")
     }) {
-        if (showsLyrics && book == null) LyricsPanel(player)
+        when (panel.takeIf { book == null }) {
+            MusicPanel.LYRICS -> LyricsPanel(player)
+            MusicPanel.QUEUE -> QueuePanel(player, queue)
+            null -> Unit
+        }
         SeekInput(player)
         Div({
             classes("as-music-controls")
@@ -90,7 +96,8 @@ internal fun MusicBar(player: MusicPlayer) {
             }
             if (book == null) {
                 TrackControls(player, queue)
-                ControlButton("bi-card-text", "Lyrics", isPressed = showsLyrics) { showsLyrics = !showsLyrics }
+                PanelButton("bi-card-text", "Lyrics", MusicPanel.LYRICS, panel) { panel = it }
+                PanelButton("bi-music-note-list", "Up next", MusicPanel.QUEUE, panel) { panel = it }
             } else {
                 BookControls(player, book)
             }
@@ -98,6 +105,19 @@ internal fun MusicBar(player: MusicPlayer) {
             ControlButton("bi-x-lg", if (book == null) "Stop the music" else "Close the player") { player.stop() }
         }
     }
+}
+
+/** Only one panel is open at a time. */
+@Composable
+private fun PanelButton(
+    icon: String,
+    label: String,
+    panel: MusicPanel,
+    openPanel: MusicPanel?,
+    onChange: (MusicPanel?) -> Unit,
+) {
+    val isOpen = panel == openPanel
+    ControlButton(icon, label, isPressed = isOpen) { onChange(if (isOpen) null else panel) }
 }
 
 @Composable

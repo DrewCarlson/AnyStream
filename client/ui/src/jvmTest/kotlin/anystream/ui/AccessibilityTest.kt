@@ -48,6 +48,7 @@ import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicAlbumResponse
 import anystream.models.api.MusicArtist
 import anystream.models.api.MusicArtistResponse
+import anystream.models.api.MusicPlaylistResponse
 import anystream.models.api.MusicTrack
 import anystream.models.api.NewEpisode
 import anystream.models.api.OpenBookResponse
@@ -74,6 +75,7 @@ import anystream.presentation.media.TitleModel
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
 import anystream.presentation.music.MusicLibraryScreenModel
+import anystream.presentation.music.MusicPlaylistScreenModel
 import anystream.presentation.music.MusicState
 import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.person.PersonScreenModel
@@ -101,6 +103,7 @@ import anystream.ui.media.MediaScreen
 import anystream.ui.music.AlbumScreen
 import anystream.ui.music.ArtistScreen
 import anystream.ui.music.MusicLibraryScreen
+import anystream.ui.music.MusicPlaylistScreen
 import anystream.ui.person.PersonScreen
 import anystream.ui.playlist.PlaylistScreen
 import anystream.ui.playlist.PlaylistsScreen
@@ -208,7 +211,11 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     },
     "collections" to { CollectionsScreen(CollectionsScreenModel.Loaded(listOf(collection), onCreate = { _, _ -> }), {}, {}) },
     "collection" to { CollectionScreen(CollectionScreenModel.Loaded(collection, libraryModel.cards, canEdit = true), {}, {}, {}) },
-    "music library" to { MusicLibraryScreen(MusicLibraryScreenModel.Loaded(libraryModel.library, albums = listOf(album)), {}, {}, {}) },
+    "music library" to { MusicLibraryScreen(MusicLibraryScreenModel.Loaded(libraryModel.library, albums = listOf(album)), {}, {}, {}, {}) },
+    "music playlist" to {
+        val playlist = MusicPlaylistResponse(Playlist(UserListId("a"), "Road trip", tracks.size), tracks)
+        MusicPlaylistScreen(MusicPlaylistScreenModel(MusicState.Loaded(playlist)), null, { _, _ -> }, {}, {})
+    },
     "album" to {
         AlbumScreen(AlbumScreenModel(MusicState.Loaded(MusicAlbumResponse(album, tracks))), null, { _, _ -> }, {}, {}, {})
     },

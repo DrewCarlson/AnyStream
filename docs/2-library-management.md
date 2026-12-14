@@ -340,10 +340,21 @@ An album plays as a queue with next, previous, shuffle and repeat. The music goe
 Android and iOS also in the background and with the buttons of the lock screen, headphones and cars. A bar shows what is
 playing. Starting a video pauses the music, which can be continued afterwards.
 
+The menu (⋮) of an album or a track has **Play next** and **Add to queue**. **Up next** in the player lists what is still
+to come: choose a track to go there, and its menu to move or remove it. The queue stays on this device when you close the
+app or the tab, with the position in the current track, and waits paused until you continue. At most 500 tracks are kept.
+It is deleted when you sign out or change the profile.
+
 The bar also shows the **lyrics** of the track. When they have times, the current line is highlighted, and choosing
 another one continues there. How music sounds is explained under [Music](6-streaming.md#music).
 
-Music isn't listed under "Continue watching", has no watched state and can't be added to playlists.
+The menu of an album, artist or track adds it to a **music playlist**, or to a new one, at the end. Albums and artists are
+added track by track in the order of their pages, and a track is in a playlist only once. "Playlists" in a music library
+lists your music playlists, apart from those with [movies and episodes](#playlists). A playlist can be played in order or
+shuffled, and the menu of a track moves or removes it. Tracks whose files are missing are hidden and come back to their place.
+Nobody else can see your playlists.
+
+Music isn't listed under "Continue watching" and has no watched state.
 
 ### Audiobooks
 
@@ -451,7 +462,7 @@ playlist only once. The web client lists the playlists in its menu, the apps lis
 The menu of a title in a playlist moves it up, down or to an end, or removes it. "Play" continues with the first title
 that you haven't watched, and the player then goes on with the next title of the playlist instead of the next episode.
 Titles whose files are missing keep their place and are skipped. When you change a playlist while it is playing, the
-player notices it near the end of the current title. Nobody else can see your playlists.
+player notices it near the end of the current title. Nobody else can see your playlists. Music has [playlists of its own](#music-1).
 
 ## Collections
 

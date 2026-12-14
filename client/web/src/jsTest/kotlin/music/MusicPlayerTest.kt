@@ -40,6 +40,7 @@ import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
 import anystream.models.TrackLoudness
 import anystream.models.UserId
+import anystream.models.UserPublic
 import anystream.models.api.Audiobook
 import anystream.models.api.AudiobookChapter
 import anystream.models.api.AudiobookPart
@@ -398,5 +399,106 @@ class MusicPlayerTest {
             assertEquals(ZERO, player.shownPosition)
             assertEquals(MediaLinkId("one"), player.queue?.current?.mediaLinkId)
             assertEquals(1.5f, player.book?.speed)
+        }
+
+    @Test
+    fun aTrackThatWasAddedIsPreparedInstead() =
+        runTest {
+            prepareSecondTrack()
+            player.playNext(listOf(tracks[2]))
+            waitUntil { decks[1].oncanplay != null }
+            decks[1].dispatchEvent(Event("canplay"))
+            audio.playTo(179.99)
+            waitUntil { player.queue?.current?.title == "Song c" }
+            assertEquals("Song c", player.queue?.current?.title)
+            assertEquals(listOf("Song b", "Song c"), player.queue?.upcoming?.map { it.value.title })
+        }
+
+    @Test
+    fun addingToTheEndKeepsThePreparedTrack() =
+        runTest {
+            prepareSecondTrack()
+            val sessions = server.requests.count { "/api/ws/stream/" in it }
+            player.addToQueue(listOf(tracks[0]))
+            audio.playTo(179.99)
+            waitUntil { player.queue?.current?.title == "Song b" }
+            assertEquals(listOf("Song c", "Song a"), player.queue?.upcoming?.map { it.value.title })
+            assertEquals(sessions, server.requests.count { "/api/ws/stream/" in it })
+        }
+
+    @Test
+    fun theQueueIsRestoredPausedForItsUser() =
+        runTest {
+            ignoreSources()
+            player.addToQueue(tracks)
+            awaitPlay(1)
+            player.next()
+            awaitPlay(2)
+            audio.playTo(100.0)
+            val sessions = server.requests.count { "/api/ws/stream/" in it }
+
+            val restored = MusicPlayer(server.client)
+            assertEquals("Song b", restored.queue?.current?.title)
+            assertEquals(100.seconds, restored.shownPosition)
+            assertEquals(3.minutes, restored.shownDuration)
+            assertFalse(restored.isPlaying)
+            assertTrue(restored.isRestored)
+            settle()
+            assertEquals(1, decks.size)
+            assertEquals(sessions, server.requests.count { "/api/ws/stream/" in it })
+
+            player.stop()
+            assertNull(MusicPlayer(server.client).queue)
+            restored.togglePlaying()
+            awaitPlay(3)
+            assertFalse(restored.isRestored)
+            assertEquals(100.seconds, restored.shownPosition)
+
+            server.session.writeUser(UserPublic(UserId("other"), "other", "Other"))
+            waitUntil { restored.queue == null }
+            assertNull(restored.queue)
+            assertNull(MusicPlayer(server.client).queue)
+        }
+
+    @Test
+    fun theQueueIsChangedInItsPanel() =
+        runTest {
+            ignoreSources()
+            show { AlbumScreen(AlbumScreenModel(MusicState.Loaded(MusicAlbumResponse(album, tracks)))) }
+            waitUntil { root.all(".as-music-row").size == 3 }
+            player.play(tracks)
+            waitUntil { root.all(".as-music-bar").isNotEmpty() }
+
+            suspend fun choose(
+                button: HTMLElement,
+                entry: String,
+            ) {
+                button.click()
+                waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+                root.all("[role=menuitem]").single { it.textContent == entry }.click()
+                waitUntil { root.all("[role=menuitem]").isEmpty() }
+            }
+
+            fun titles() = root.all(".as-music-queue .as-music-title").map { it.textContent }
+
+            fun menuOf(title: String): HTMLElement {
+                val buttons = root.all(".as-music-queue button")
+                return buttons.single { it.getAttribute("aria-label") == "More options for $title" }
+            }
+
+            choose(button("More options for Song a"), "Add to queue")
+            button("Up next").click()
+            waitUntil { titles().size == 3 }
+            assertEquals(listOf<String?>("Song b", "Song c", "Song a"), titles())
+            choose(menuOf("Song a"), "Play next")
+            waitUntil { titles().first() == "Song a" }
+            assertEquals(listOf<String?>("Song a", "Song b", "Song c"), titles())
+            choose(menuOf("Song b"), "Remove from queue")
+            waitUntil { titles().size == 2 }
+            assertEquals(listOf<String?>("Song a", "Song c"), titles())
+            root.all(".as-music-queue .as-music-row").last().click()
+            waitUntil { titles().isEmpty() }
+            assertEquals("Song c", player.queue?.current?.title)
+            assertTrue("Nothing comes after this track" in root.querySelector(".as-music-queue")?.textContent.orEmpty())
         }
 }

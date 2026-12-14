@@ -23,18 +23,32 @@ import java.util.prefs.Preferences
 internal class DesktopSessionDataStore(
     private val prefs: Preferences = Preferences.userRoot().node("anystream.client"),
 ) : SessionDataStore {
+    /** The length of a value is limited, so longer ones are continued under the next of these keys. */
+    private fun keysOf(key: String): Sequence<String> {
+        val firstKey = key.lowercase()
+        return generateSequence(0) { it + 1 }.map { if (it == 0) firstKey else "$firstKey#$it" }
+    }
+
     override fun write(
         key: String,
         value: String,
     ) {
-        prefs.put(key.lowercase(), value)
+        val parts = value.chunked(Preferences.MAX_VALUE_LENGTH).ifEmpty { listOf("") }
+        keysOf(key).zip(parts.asSequence()).forEach { (partKey, part) -> prefs.put(partKey, part) }
+        removeParts(key, first = parts.size)
     }
 
     override fun read(key: String): String? {
-        return prefs.get(key.lowercase(), null)
+        val parts = keysOf(key).map { prefs.get(it, null) }.takeWhile { it != null }.toList()
+        return if (parts.isEmpty()) null else parts.joinToString("")
     }
 
-    override fun remove(key: String) {
-        prefs.remove(key.lowercase())
+    override fun remove(key: String) = removeParts(key, first = 0)
+
+    private fun removeParts(
+        key: String,
+        first: Int,
+    ) {
+        keysOf(key).drop(first).takeWhile { prefs.get(it, null) != null }.forEach(prefs::remove)
     }
 }

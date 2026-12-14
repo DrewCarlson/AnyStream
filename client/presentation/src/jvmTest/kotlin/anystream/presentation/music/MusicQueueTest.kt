@@ -17,6 +17,7 @@
  */
 package anystream.presentation.music
 
+import anystream.client.StoredMusicQueue
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.api.MusicTrack
@@ -38,13 +39,16 @@ internal fun track(id: String) =
 
 private val tracks = listOf("a", "b", "c", "d").map(::track)
 
-private fun MusicQueue.upcoming(): List<String> = generateSequence(this) { it.next }.map { it.current.title }.toList()
+/** From the current track to the end. */
+private fun MusicQueue.titles(): List<String> = generateSequence(this) { it.next }.map { it.current.title }.toList()
+
+private val new = listOf("x", "y").map(::track)
 
 class MusicQueueTest :
     FunSpec({
         test("tracks play in their order from the chosen one until the end") {
             val queue = MusicQueue.of(tracks, startIndex = 2)
-            queue.upcoming() shouldContainExactly listOf("c", "d")
+            queue.titles() shouldContainExactly listOf("c", "d")
             queue.previous?.current?.title shouldBe "b"
             MusicQueue.of(tracks).previous shouldBe null
             MusicQueue.of(tracks, startIndex = 3).following shouldBe null
@@ -69,11 +73,11 @@ class MusicQueueTest :
             repeat(20) { seed ->
                 val shuffled = MusicQueue.of(tracks, startIndex = 1).withShuffle(true, Random(seed))
                 shuffled.current.title shouldBe "b"
-                shuffled.upcoming() shouldContainExactlyInAnyOrder listOf("a", "b", "c", "d")
+                shuffled.titles() shouldContainExactlyInAnyOrder listOf("a", "b", "c", "d")
                 // The album goes on after the track that plays when it is turned off.
                 val ordered = shuffled.next!!.withShuffle(false)
                 ordered.current shouldBe shuffled.next!!.current
-                ordered.upcoming() shouldContainExactly listOf("a", "b", "c", "d").dropWhile { it != ordered.current.title }
+                ordered.titles() shouldContainExactly listOf("a", "b", "c", "d").dropWhile { it != ordered.current.title }
             }
         }
 
@@ -85,5 +89,109 @@ class MusicQueueTest :
                 .following
                 ?.current
                 ?.title shouldBe "a"
+        }
+
+        test("tracks are added after the current one or at the end") {
+            val queue = MusicQueue.of(tracks, startIndex = 1)
+            queue.playNext(new).titles() shouldContainExactly listOf("b", "x", "y", "c", "d")
+            queue.append(new).titles() shouldContainExactly listOf("b", "c", "d", "x", "y")
+            queue
+                .playNext(new)
+                .previous
+                ?.current
+                ?.title shouldBe "a"
+            queue.playNext(tracks.take(2)).titles() shouldContainExactly listOf("b", "a", "b", "c", "d")
+
+            val last = MusicQueue.of(tracks, startIndex = 3).copy(repeat = RepeatMode.ALL)
+            last.append(new).following?.current?.title shouldBe "x"
+            last
+                .copy(repeat = RepeatMode.ONE)
+                .playNext(new)
+                .following
+                ?.current
+                ?.title shouldBe "d"
+        }
+
+        test("added tracks are played where they were added while shuffled") {
+            repeat(20) { seed ->
+                val shuffled = MusicQueue.of(tracks, startIndex = 1).withShuffle(true, Random(seed)).next!!
+                val rest = shuffled.titles().drop(1)
+                val current = shuffled.current.title
+                shuffled.playNext(new).titles() shouldContainExactly listOf(current, "x", "y") + rest
+                shuffled.append(new).titles() shouldContainExactly listOf(current) + rest + listOf("x", "y")
+                val ordered = shuffled.playNext(new).withShuffle(false)
+                ordered.titles() shouldContainExactly listOf(current, "x", "y") + tracks.map { it.title }.takeLastWhile { it != current }
+            }
+        }
+
+        test("tracks are removed, but never the current one") {
+            val queue = MusicQueue.of(tracks, startIndex = 1)
+            queue.without(0).titles() shouldContainExactly listOf("b", "c", "d")
+            queue.without(0).previous shouldBe null
+            queue.without(2).titles() shouldContainExactly listOf("b", "d")
+            listOf(-1, 1, 4).forEach { queue.without(it) shouldBe queue }
+            // Only one of the same tracks.
+            queue.append(tracks.take(3)).without(2).titles() shouldContainExactly listOf("b", "d", "a", "b", "c")
+
+            repeat(20) { seed ->
+                val shuffled = queue.withShuffle(true, Random(seed)).next!!
+                (0..3).forEach { index ->
+                    val expected = shuffled.titles().filterIndexed { i, _ -> i == 0 || i != index - shuffled.position }
+                    shuffled.without(index).titles() shouldContainExactly expected
+                }
+            }
+        }
+
+        test("moving a track never changes the current one") {
+            val queues = listOf(false, true).flatMap { isShuffled ->
+                (0..3).map { index -> MusicQueue.of(tracks).withShuffle(isShuffled, Random(1)).startingAt(index)!! }
+            }
+            queues.forEach { queue ->
+                val before = queue.startingAt(0)!!.titles()
+                for (from in 0..3) {
+                    for (to in 0..3) {
+                        val moved = queue.moved(from, to)
+                        moved.current shouldBe queue.current
+                        moved.startingAt(0)!!.titles() shouldContainExactly before.toMutableList().apply { add(to, removeAt(from)) }
+                        if (queue.isShuffled) moved.withShuffle(false).startingAt(0)!!.titles() shouldContainExactly tracks.map { it.title }
+                    }
+                }
+                queue.moved(0, 4) shouldBe queue
+                queue.moved(-1, 0) shouldBe queue
+            }
+        }
+
+        test("the upcoming tracks know their index") {
+            val queue = MusicQueue.of(tracks, startIndex = 1).playNext(tracks.take(1))
+            queue.upcoming.map { it.index to it.value.title } shouldContainExactly listOf(2 to "a", 3 to "c", 4 to "d")
+            queue.startingAt(3)?.current?.title shouldBe "c"
+            queue.startingAt(5) shouldBe null
+            queue.endNote shouldBe null
+            MusicQueue.of(tracks, startIndex = 3).endNote shouldBe "Nothing comes after this track"
+        }
+
+        test("a queue can be stored, a long one only around the current track") {
+            val shuffled = MusicQueue.of(tracks).withShuffle(true, Random(3)).copy(repeat = RepeatMode.ALL)
+            MusicQueue.of(shuffled.toStored()) shouldBe shuffled
+
+            val long = MusicQueue.of((0..<2000).map { track("$it") })
+            listOf(0 to 0, 50 to 0, 1000 to 900, 1999 to 1500).forEach { (index, first) ->
+                val restored = MusicQueue.of(long.startingAt(index)!!.toStored())!!
+                restored.current.title shouldBe "$index"
+                restored.tracks.map { it.title } shouldContainExactly (first..<first + 500).map { "$it" }
+            }
+            val longShuffled = long.withShuffle(true, Random(1)).startingAt(700)!!
+            val restored = MusicQueue.of(longShuffled.toStored())!!
+            restored.titles() shouldContainExactly longShuffled.titles().take(400)
+        }
+
+        test("a stored queue that makes no sense is ignored") {
+            listOf(
+                StoredMusicQueue(emptyList(), emptyList(), 0),
+                StoredMusicQueue(tracks, listOf(0, 1, 2, 3), 4),
+                StoredMusicQueue(tracks, listOf(0, 1, 2), 0),
+                StoredMusicQueue(tracks, listOf(0, 1, 1, 2), 0),
+            ).forEach { MusicQueue.of(it) shouldBe null }
+            MusicQueue.of(StoredMusicQueue(tracks, listOf(0, 1, 2, 3), 1, repeat = "SOMETIMES"))?.repeat shouldBe RepeatMode.OFF
         }
     })

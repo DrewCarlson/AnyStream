@@ -21,7 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
-import anystream.client.AnyStreamClient
+import anystream.client.api.UserPlaylistsApiClient
 import anystream.client.util.CommandFeedback
 import anystream.client.util.FeedbackLevel
 import anystream.models.MetadataId
@@ -36,15 +36,17 @@ import kotlinx.coroutines.withContext
 /**
  * Loads the playlists of the user, who then chooses one for [mediaId].
  *
+ * @param titlesName what several added titles are called.
  * @param onDismiss once nothing is left to choose. The title is added in the background.
  */
 @Composable
 internal fun producePlaylistPicker(
-    client: AnyStreamClient,
+    playlists: UserPlaylistsApiClient,
     mediaId: MetadataId,
     isOpen: Boolean,
     onDismiss: () -> Unit,
     onFeedback: (CommandFeedback) -> Unit,
+    titlesName: String = "episodes",
 ): PlaylistPickerModel? {
     val scope = rememberCoroutineScope()
     if (!isOpen) return null
@@ -58,7 +60,7 @@ internal fun producePlaylistPicker(
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
                 val feedback = try {
-                    addedFeedback(name, client.playlists.add(findPlaylist().id, mediaId))
+                    addedFeedback(name, playlists.add(findPlaylist().id, mediaId), titlesName)
                 } catch (_: Throwable) {
                     CommandFeedback("Couldn't add to $name", "Check your connection and try again.", FeedbackLevel.Error)
                 }
@@ -69,7 +71,7 @@ internal fun producePlaylistPicker(
 
     val model by produceState(PlaylistPickerModel()) {
         value = try {
-            PlaylistPickerModel(client.playlists.list())
+            PlaylistPickerModel(playlists.list())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -78,7 +80,7 @@ internal fun producePlaylistPicker(
     }
     return model.copy(
         onSelect = { addTo(it.name) { it } },
-        onCreate = { name -> addTo(name) { client.playlists.create(name) } },
+        onCreate = { name -> addTo(name) { playlists.create(name) } },
         onDismiss = onDismiss,
     )
 }
@@ -86,11 +88,12 @@ internal fun producePlaylistPicker(
 private fun addedFeedback(
     name: String,
     added: Int,
+    titlesName: String,
 ): CommandFeedback =
     when (added) {
         0 -> CommandFeedback("Nothing new to add to $name", level = FeedbackLevel.Info)
         1 -> CommandFeedback("Added to $name", level = FeedbackLevel.Success)
-        else -> CommandFeedback("Added $added episodes to $name", level = FeedbackLevel.Success)
+        else -> CommandFeedback("Added $added $titlesName to $name", level = FeedbackLevel.Success)
     }
 
 /** Older servers answer unknown paths with the web client. */

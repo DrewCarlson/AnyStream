@@ -120,6 +120,20 @@ enum class PlaylistEdit(
     REMOVE("Remove from playlist"),
 }
 
+/** What can be done with the title at [index] in a list of [size] titles. */
+fun playlistEdits(
+    index: Int,
+    size: Int,
+    canMoveToEnd: Boolean = index < size - 2,
+): List<PlaylistEdit> =
+    listOfNotNull(
+        PlaylistEdit.MOVE_UP.takeIf { index > 0 },
+        PlaylistEdit.MOVE_DOWN.takeIf { index < size - 1 },
+        PlaylistEdit.MOVE_TO_TOP.takeIf { index > 1 },
+        PlaylistEdit.MOVE_TO_END.takeIf { canMoveToEnd },
+        PlaylistEdit.REMOVE,
+    )
+
 /** Returns the new position in a list of [size] titles, null for one that doesn't exist. The menu can be older than the list. */
 internal fun PlaylistEdit.targetOf(
     index: Int,
@@ -257,19 +271,6 @@ internal class CardFactory(
             ) + changeWatched(id) + edits.map { MediaCardAction.EditPlaylist(id, it) },
         )
     }
-
-    private fun playlistEdits(
-        index: Int,
-        size: Int,
-        canMoveToEnd: Boolean = index < size - 2,
-    ): List<PlaylistEdit> =
-        listOfNotNull(
-            PlaylistEdit.MOVE_UP.takeIf { index > 0 },
-            PlaylistEdit.MOVE_DOWN.takeIf { index < size - 1 },
-            PlaylistEdit.MOVE_TO_TOP.takeIf { index > 1 },
-            PlaylistEdit.MOVE_TO_END.takeIf { canMoveToEnd },
-            PlaylistEdit.REMOVE,
-        )
 
     fun resumedMovie(
         movie: Movie,

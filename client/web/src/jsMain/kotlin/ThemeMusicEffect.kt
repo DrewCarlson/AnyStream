@@ -57,7 +57,7 @@ internal fun ThemeMusicEffect(screen: ScreenModel) {
     val client = LocalAnyStreamClient.current
     val playingId by playerMediaLinkId.collectAsState()
     // It can also be paused.
-    val hasMusic = LocalMusicPlayer.current.queue != null
+    val hasMusic = LocalMusicPlayer.current.run { queue != null && !isRestored }
     var lastTitleId by remember { mutableStateOf<MetadataId?>(null) }
     val titleId = when (screen) {
         is MediaScreenModel.Loaded -> remember(screen.response) { MediaDetails(screen.response).rootId }

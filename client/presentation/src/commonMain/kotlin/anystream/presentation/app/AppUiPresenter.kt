@@ -71,6 +71,9 @@ import anystream.presentation.music.MusicDetailsProps
 import anystream.presentation.music.MusicLibraryScreenPresenter
 import anystream.presentation.music.MusicLibraryScreenProps
 import anystream.presentation.music.MusicLibrarySessions
+import anystream.presentation.music.MusicPlaylistScreenPresenter
+import anystream.presentation.music.MusicPlaylistScreenProps
+import anystream.presentation.music.MusicPlaylistsScreenPresenter
 import anystream.presentation.newepisodes.NewEpisodesScreenPresenter
 import anystream.presentation.newepisodes.NewEpisodesScreenProps
 import anystream.presentation.pairing.PairingScannerScreenPresenter
@@ -138,6 +141,8 @@ class AppUiPresenter(
     private val authScreenPresenter: AuthScreenPresenter,
     private val mediaScreenPresenter: MediaScreenPresenter,
     private val musicLibraryScreenPresenter: MusicLibraryScreenPresenter,
+    private val musicPlaylistScreenPresenter: MusicPlaylistScreenPresenter,
+    private val musicPlaylistsScreenPresenter: MusicPlaylistsScreenPresenter,
     private val newEpisodesScreenPresenter: NewEpisodesScreenPresenter,
     private val pairingScannerScreenPresenter: PairingScannerScreenPresenter,
     private val personScreenPresenter: PersonScreenPresenter,
@@ -481,6 +486,20 @@ class AppUiPresenter(
                         changes = changes,
                         lastLoaded = lastLoaded,
                         onDeleted = { router.replaceStack(listOf(Routes.Home, Routes.Profile, Routes.Playlists)) },
+                    ),
+                )
+            }
+
+            Routes.MusicPlaylists -> {
+                musicPlaylistsScreenPresenter.model(PlaylistsScreenProps(lastLoaded))
+            }
+
+            is Routes.MusicPlaylist -> {
+                musicPlaylistScreenPresenter.model(
+                    MusicPlaylistScreenProps(
+                        playlistId = route.playlistId,
+                        lastLoaded = lastLoaded,
+                        onDeleted = { router.replaceStack(listOf(Routes.Home, Routes.MusicPlaylists)) },
                     ),
                 )
             }

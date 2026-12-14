@@ -137,6 +137,16 @@ sealed class Routes {
         override val path: String = "playlists/$playlistId"
     }
 
+    data object MusicPlaylists : Routes() {
+        override val path: String = "music/playlists"
+    }
+
+    data class MusicPlaylist(
+        val playlistId: UserListId,
+    ) : Routes() {
+        override val path: String = "music/playlists/$playlistId"
+    }
+
     /** Those with titles of the library. */
     data class Collections(
         val libraryId: LibraryId,
@@ -206,6 +216,8 @@ sealed class Routes {
                 History,
                 Home,
                 is Library,
+                is MusicPlaylist,
+                MusicPlaylists,
                 NewEpisodes,
                 PairingScanner,
                 is Person,

@@ -20,6 +20,8 @@ package anystream.screens
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.components.LibraryControls
+import anystream.components.LinkedText
+import anystream.components.media.MediaIcon
 import anystream.components.rememberContextMenuState
 import anystream.models.Library
 import anystream.models.LibraryFilters
@@ -30,6 +32,7 @@ import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicArtist
 import anystream.models.api.Notification
 import anystream.presentation.music.albumCountLabel
+import anystream.routing.Routes
 import anystream.state.LibraryPage
 import anystream.state.LibraryTitles
 import anystream.util.ARTISTS
@@ -107,6 +110,10 @@ internal fun MusicLibraryScreen(library: Library) {
                     classes("as-library-count")
                     attr("role", "status")
                 }) { Text(total?.let { countLabel(it, showsArtists) }.orEmpty()) }
+                LinkedText("/${Routes.MusicPlaylists.path}", attrs = { classes("as-library-link") }) {
+                    MediaIcon("music-note-list")
+                    Text(" Playlists")
+                }
             }
             Div({
                 classes("as-library-views")

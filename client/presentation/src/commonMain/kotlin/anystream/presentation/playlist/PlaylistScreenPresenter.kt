@@ -28,7 +28,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.AnyStreamClientException
-import anystream.models.MetadataId
 import anystream.models.UserListId
 import anystream.models.api.Playlist
 import anystream.models.api.PlaylistItem
@@ -36,13 +35,10 @@ import anystream.models.api.PlaylistResponse
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.media.CardFactory
-import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.PlayModel
-import anystream.presentation.media.PlaylistEdit
 import anystream.presentation.media.WatchedChanges
 import anystream.presentation.media.applyTo
-import anystream.presentation.media.targetOf
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -125,7 +121,12 @@ class PlaylistScreenPresenter(
                     cards = cards,
                     play = remember(cards) { cards.findPlay() },
                     onChange = changes::submit,
-                    onEdit = { action -> edits.apply(action, edits.edited ?: current.response) },
+                    onEdit = { action ->
+                        val shown = edits.edited ?: current.response
+                        edits.edit(client.playlists, id, shown.items, action.metadataId, action.edit, PlaylistItem::metadataId) {
+                            shown.with(items = it)
+                        }
+                    },
                     onRename = { name ->
                         edits.submit((edits.edited ?: current.response).with(name = name)) { client.playlists.rename(id, name) }
                     },
@@ -164,26 +165,6 @@ class PlaylistScreenPresenter(
                 State.Failed(e.playlistFailure("Couldn't load this playlist."))
             }
         }
-
-    private fun ListEdits<PlaylistResponse>.apply(
-        action: MediaCardAction.EditPlaylist,
-        response: PlaylistResponse,
-    ) {
-        val playlistId = response.playlist.id
-        val index = response.items.indexOfFirst { it.metadataId == action.metadataId }
-        if (index == -1) return
-        val item = response.items[index]
-        val others = response.items - item
-        if (action.edit == PlaylistEdit.REMOVE) {
-            submit(response.with(items = others)) { client.playlists.remove(playlistId, item.metadataId) }
-            return
-        }
-        val target = action.edit.targetOf(index, response.items.size) ?: return
-        val before: MetadataId? = others.getOrNull(target)?.metadataId
-        submit(response.with(items = others.take(target) + item + others.drop(target))) {
-            client.playlists.move(playlistId, item.metadataId, before)
-        }
-    }
 }
 
 private fun PlaylistResponse.with(

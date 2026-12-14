@@ -57,6 +57,8 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
 import anystream.presentation.music.MusicLibraryScreenModel
+import anystream.presentation.music.MusicPlaylistScreenModel
+import anystream.presentation.music.MusicPlaylistsScreenModel
 import anystream.presentation.music.MusicState
 import anystream.presentation.music.rememberMusicSettings
 import anystream.presentation.newepisodes.NewEpisodesScreenModel
@@ -95,6 +97,7 @@ import anystream.ui.music.AlbumScreen
 import anystream.ui.music.ArtistScreen
 import anystream.ui.music.MusicBar
 import anystream.ui.music.MusicLibraryScreen
+import anystream.ui.music.MusicPlaylistScreen
 import anystream.ui.person.PersonScreen
 import anystream.ui.playlist.PlaylistScreen
 import anystream.ui.playlist.PlaylistsScreen
@@ -189,7 +192,7 @@ fun App(
     )
     val hasBottomNavigation = appUiModel.showBottomNavigation && !hasSideTabs
     val music by appGraph.musicPlayer.state.collectAsState()
-    ThemeMusicEffect(client, appUiModel.screen, hasMusic = music != null)
+    ThemeMusicEffect(client, appUiModel.screen, hasMusic = music?.isRestored == false)
     val isWatching = appUiModel.screen is VideoPlayerModel
     val shownMusic = music.takeUnless { isWatching || appUiModel.screen is PairingScannerScreenModel }
     val barInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).union(sideInsets.only(WindowInsetsSides.Horizontal))
@@ -676,6 +679,33 @@ private fun DisplayScreenModel(
                     .consumeWindowInsets(topPadding),
                 onAlbumClick = { appUiModel.navigate(Routes.Album(it)) },
                 onArtistClick = { appUiModel.navigate(Routes.Artist(it)) },
+                onPlaylistsClick = { appUiModel.navigate(Routes.MusicPlaylists) },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is MusicPlaylistsScreenModel -> {
+            PlaylistsScreen(
+                model = screenModel.playlists,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                title = "Music playlists",
+                onPlaylistClick = { appUiModel.navigate(Routes.MusicPlaylist(it)) },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is MusicPlaylistScreenModel -> {
+            val music by musicPlayer.state.collectAsState()
+            MusicPlaylistScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                playingId = music?.queue?.current?.mediaLinkId,
+                onPlay = musicPlayer::play,
+                onShuffle = musicPlayer::shuffle,
                 onBackClick = { appUiModel.goBack() },
             )
         }
@@ -692,6 +722,8 @@ private fun DisplayScreenModel(
                 onShuffle = musicPlayer::shuffle,
                 onArtistClick = { appUiModel.navigate(Routes.Artist(it)) },
                 onBackClick = { appUiModel.goBack() },
+                onPlayNext = musicPlayer::playNext,
+                onAddToQueue = musicPlayer::addToQueue,
             )
         }
 

@@ -84,16 +84,35 @@ private object NoStorage : SessionDataStore {
     override fun remove(key: String) = Unit
 }
 
-private class Fixture {
+private class MemoryStorage : SessionDataStore {
+    private val values = mutableMapOf<String, String>()
+
+    override fun read(key: String): String? = values[key]
+
+    override fun write(
+        key: String,
+        value: String,
+    ) {
+        values[key] = value
+    }
+
+    override fun remove(key: String) {
+        values.remove(key)
+    }
+}
+
+private class Fixture(
+    data: SessionDataStore = NoStorage,
+    val session: SessionManager = SessionManager(data),
+) {
     val handles = mutableListOf<StubPlayerHandle>()
     val handle get() = handles.last()
-    val session = SessionManager(NoStorage)
     val player = MusicPlayer(
         client = AnyStreamClient(
             serverUrl = "http://localhost",
             httpClient = HttpClient { install(WebSockets) },
             sessionManager = session,
-            dataStore = NoStorage,
+            dataStore = data,
         ),
         dispatcher = Dispatchers.Unconfined,
         createPlayer = { StubPlayerHandle().also(handles::add) },
@@ -313,5 +332,97 @@ class MusicPlayerTest :
                 player.stop()
                 state shouldBe null
             }
+        }
+
+        test("tracks are added without interrupting the current one, and the next one is prepared again") {
+            Fixture().run {
+                player.addToQueue(tracks.take(2))
+                handle.calls shouldContainExactly listOf("load a")
+                handle.next?.mediaLinkId shouldBe MediaLinkId("b")
+                player.playNext(listOf(tracks[2]))
+                handle.next?.mediaLinkId shouldBe MediaLinkId("c")
+                player.addToQueue(listOf(tracks[2]))
+                state?.queue?.upcoming?.map { it.value.title } shouldBe listOf("c", "b", "c")
+
+                player.moveTo(2, 1)
+                handle.next?.mediaLinkId shouldBe MediaLinkId("b")
+                player.removeAt(1)
+                handle.next?.mediaLinkId shouldBe MediaLinkId("c")
+                handle.calls shouldContainExactly listOf("load a")
+                player.jumpTo(2)
+                handle.calls shouldContainExactly listOf("load a", "load c")
+                handle.next shouldBe null
+            }
+        }
+
+        test("the same track can follow itself") {
+            Fixture().run {
+                player.play(tracks.take(1))
+                player.playNext(tracks.take(1))
+                handle.next shouldBe null
+                end()
+                state?.queue?.position shouldBe 1
+                handle.calls shouldContainExactly listOf("load a")
+                handle.seeks shouldContainExactly listOf(ZERO)
+            }
+        }
+
+        test("what is added after the end plays at once, and also ends a book") {
+            Fixture().run {
+                player.play(tracks.take(1))
+                end()
+                state?.isPlaying shouldBe false
+                player.addToQueue(tracks.drop(1))
+                handle.calls shouldContainExactly listOf("load a", "load b")
+                state?.isPlaying shouldBe true
+
+                player.playBook(book)
+                player.playNext(listOf(tracks[2]))
+                state?.book shouldBe null
+                state?.queue?.tracks shouldBe listOf(tracks[2])
+            }
+        }
+
+        test("the music is restored paused, only for its user") {
+            val data = MemoryStorage()
+            Fixture(data).run {
+                session.writeUser(UserPublic(UserId("a"), "a", "Name"))
+                player.play(tracks)
+                player.setRepeat(RepeatMode.ALL)
+                player.next()
+                handle.seekTo(2.minutes)
+            }
+            Fixture(data).run {
+                state?.queue?.current?.title shouldBe "b"
+                state?.queue?.repeat shouldBe RepeatMode.ALL
+                state?.isPlaying shouldBe false
+                state?.isRestored shouldBe true
+                player.progress.value.position shouldBe 2.minutes
+                handles.size shouldBe 0
+                // Nothing is loaded before the user continues.
+                player.addToQueue(tracks.take(1))
+                handles.size shouldBe 0
+
+                player.togglePlaying()
+                handle.calls shouldContainExactly listOf("load b")
+                handle.progressFlow.value shouldBe 2.minutes
+                state?.isRestored shouldBe false
+            }
+            Fixture(data).run {
+                state?.queue?.tracks?.size shouldBe 4
+                session.writeUser(UserPublic(UserId("b"), "b", "Other"))
+                state shouldBe null
+            }
+            Fixture(data).state shouldBe null
+        }
+
+        test("a book is not restored, and replaces the music") {
+            val data = MemoryStorage()
+            Fixture(data).run {
+                session.writeUser(UserPublic(UserId("a"), "a", "Name"))
+                player.play(tracks)
+                player.playBook(book)
+            }
+            Fixture(data).state shouldBe null
         }
     })

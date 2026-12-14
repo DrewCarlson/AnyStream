@@ -21,6 +21,9 @@ import anystream.config.getPath
 import anystream.db.AudiobookDao
 import anystream.db.CollectionDao
 import anystream.db.MediaLinkDao
+import anystream.db.MetadataDao
+import anystream.db.MusicDao
+import anystream.db.MusicPlaylistDao
 import anystream.db.PlaylistDao
 import anystream.db.TagsDao
 import anystream.db.TestLibrary
@@ -128,6 +131,8 @@ class ContentAccessIntegrationTest :
                         "/api/music/tracks/{mediaLinkId}/lyrics",
                         "/api/music/library/{libraryId}/albums",
                         "/api/music/library/{libraryId}/artists",
+                        "/api/music/playlists",
+                        "/api/music/playlists/{playlistId}",
                         "/api/audiobooks/library/{libraryId}",
                         "/api/audiobooks/{bookId}",
                         "/api/books/{bookId}",
@@ -143,9 +148,9 @@ class ContentAccessIntegrationTest :
                     setOf(content.audiobookLibrary, content.bookLibrary)
                 val restricted = signupInvited(admin, "restricted", ContentAccess(libraryIds, maxAge = 12))
                 val unlimited = signupInvited(admin, "unlimited", ContentAccess.All)
-                val (restrictedPlaylist, unlimitedPlaylist) = listOf(restricted, unlimited).map { content.addHistory(currentUserId(it)) }
+                val (restrictedPlaylists, unlimitedPlaylists) = listOf(restricted, unlimited).map { content.addHistory(currentUserId(it)) }
 
-                val shown = crawl(routes, content, restricted, restrictedPlaylist)
+                val shown = crawl(routes, content, restricted, restrictedPlaylists)
                 shown.filter { (_, body) -> body.contains(HIDDEN) || content.hiddenIds.any { it in body } }.map { it.first }.shouldBeEmpty()
                 // An empty answer is as good as none.
                 shown
@@ -156,14 +161,15 @@ class ContentAccessIntegrationTest :
                 shown.flatMap { (path, body) -> content.visibleIds.filter { it in body || it in path } }.toSet() shouldBe content.visibleIds
 
                 // The same requests would have found them.
-                val everything = crawl(routes, content, unlimited, unlimitedPlaylist)
+                val everything = crawl(routes, content, unlimited, unlimitedPlaylists)
                 withClue("ids that no route shows") {
                     content.hiddenIds.filter { id -> everything.none { (_, body) -> id in body } }.shouldBeEmpty()
                 }
                 everything.map { it.first }.shouldContainAll(
                     listOf(
                         "/api/media/hidden-by-age",
-                        "/api/playlists/$unlimitedPlaylist",
+                        "/api/playlists/${unlimitedPlaylists.first()}",
+                        "/api/music/playlists/${unlimitedPlaylists.last()}",
                         "/api/collections/${content.hiddenCollection}",
                         "/api/playlists/${content.hiddenCollection}",
                         "/api/image/hidden-by-age/poster.jpg",
@@ -269,6 +275,7 @@ class ContentAccessIntegrationTest :
                     "new-episodes",
                     "problems",
                     "playlists",
+                    "music/playlists",
                     "collections",
                     "library",
                     "media/visible",
@@ -367,8 +374,8 @@ private class Content(
     val hiddenIds: Set<String>,
     val visibleIds: Set<String>,
 ) {
-    /** The user has started, watched and listed something of every title. Returns their playlist. */
-    suspend fun addHistory(user: UserId): UserListId {
+    /** The user has started, watched and listed something of every title. Returns their playlists of videos and of music. */
+    suspend fun addHistory(user: UserId): List<UserListId> {
         listOf("visible", "visible-show-s1e2", "hidden-by-age", "hidden-by-library", "hidden-unrated", "hidden-show-s1e2").forEach {
             library.addPosition(user, MetadataId(it), 20.minutes)
         }
@@ -404,7 +411,12 @@ private class Content(
         listOf("visible", "visible-show", "hidden-by-age", "hidden-by-library", "hidden-unrated", "hidden-show").forEach {
             playlists.add(user, playlist, MetadataId(it), ContentAccess.All)
         }
-        return playlist
+        val musicPlaylists = MusicPlaylistDao(db, MusicDao(db, MetadataDao(db), TagsDao(db), files))
+        val musicPlaylist = musicPlaylists.create(user, "Music").id
+        listOf("visible-album", "hidden-album", "hidden-other-album").forEach {
+            musicPlaylists.add(user, musicPlaylist, MetadataId(it), ContentAccess.All)
+        }
+        return listOf(playlist, musicPlaylist)
     }
 }
 
@@ -577,9 +589,9 @@ private suspend fun IntegrationTestScope.crawl(
     routes: List<String>,
     content: Content,
     session: String,
-    playlist: UserListId,
+    playlists: List<UserListId>,
 ): List<Pair<String, String>> {
-    val ids = content.visibleIds + content.hiddenIds + playlist.value
+    val ids = content.visibleIds + content.hiddenIds + playlists.map { it.value }
     val words = ImageType.entries.map { it.name.lowercase() } + listOf("people", "video.mkv", "0") + content.hiddenIds.take(1)
     val queries = listOf("visible", HIDDEN).map { "query=$it&includeLinks=true&includeMetadata=true&limit=50" }
     val client = app.createClient { followRedirects = false }

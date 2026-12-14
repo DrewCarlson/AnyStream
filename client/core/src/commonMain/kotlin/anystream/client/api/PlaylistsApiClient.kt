@@ -17,78 +17,13 @@
  */
 package anystream.client.api
 
-import anystream.models.MetadataId
 import anystream.models.UserListId
-import anystream.models.api.AddToPlaylistResponse
-import anystream.models.api.MovePlaylistItemBody
-import anystream.models.api.Playlist
-import anystream.models.api.PlaylistBody
 import anystream.models.api.PlaylistResponse
-import io.ktor.client.request.delete
 import io.ktor.client.request.get
-import io.ktor.client.request.post
-import io.ktor.client.request.put
-import io.ktor.client.request.setBody
-import io.ktor.http.ContentType
-import io.ktor.http.contentType
 
-/** The playlists of the current user. */
+/** The playlists of the current user with movies and episodes. */
 class PlaylistsApiClient(
-    private val core: AnyStreamApiCore,
-) {
-    suspend fun list(): List<Playlist> = core.http.get("/api/playlists").bodyOrThrow()
-
-    suspend fun get(id: UserListId): PlaylistResponse = core.http.get("/api/playlists/$id").bodyOrThrow()
-
-    suspend fun create(name: String): Playlist =
-        core.http
-            .post("/api/playlists") {
-                contentType(ContentType.Application.Json)
-                setBody(PlaylistBody(name))
-            }.bodyOrThrow()
-
-    suspend fun rename(
-        id: UserListId,
-        name: String,
-    ) {
-        core.http
-            .put("/api/playlists/$id") {
-                contentType(ContentType.Application.Json)
-                setBody(PlaylistBody(name))
-            }.orThrow()
-    }
-
-    suspend fun delete(id: UserListId) {
-        core.http.delete("/api/playlists/$id").orThrow()
-    }
-
-    /** Seasons and shows stand for their episodes. Returns how many titles are new in the playlist. */
-    suspend fun add(
-        id: UserListId,
-        mediaId: MetadataId,
-    ): Int =
-        core.http
-            .put("/api/playlists/$id/items/$mediaId")
-            .bodyOrThrow<AddToPlaylistResponse>()
-            .added
-
-    suspend fun remove(
-        id: UserListId,
-        mediaId: MetadataId,
-    ) {
-        core.http.delete("/api/playlists/$id/items/$mediaId").orThrow()
-    }
-
-    /** @param before the title that then follows, null to move it to the end. */
-    suspend fun move(
-        id: UserListId,
-        mediaId: MetadataId,
-        before: MetadataId?,
-    ) {
-        core.http
-            .put("/api/playlists/$id/items/$mediaId/position") {
-                contentType(ContentType.Application.Json)
-                setBody(MovePlaylistItemBody(before))
-            }.orThrow()
-    }
+    core: AnyStreamApiCore,
+) : UserPlaylistsApiClient(core, "/api/playlists") {
+    suspend fun get(id: UserListId): PlaylistResponse = core.http.get("$path/$id").bodyOrThrow()
 }

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +71,7 @@ internal fun MusicLibraryScreen(
     model: MusicLibraryScreenModel,
     onAlbumClick: (MetadataId) -> Unit,
     onArtistClick: (MetadataId) -> Unit,
+    onPlaylistsClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -91,7 +93,7 @@ internal fun MusicLibraryScreen(
         // Updates of the same kind of content must not reset the scroll position.
         AnimatedContent(targetState = model, contentKey = { it::class }) { targetState ->
             when (targetState) {
-                is MusicLibraryScreenModel.Loaded -> MusicLibrary(targetState, onAlbumClick, onArtistClick)
+                is MusicLibraryScreenModel.Loaded -> MusicLibrary(targetState, onAlbumClick, onArtistClick, onPlaylistsClick)
 
                 MusicLibraryScreenModel.Loading -> StatusScreen()
 
@@ -109,11 +111,12 @@ private fun MusicLibrary(
     model: MusicLibraryScreenModel.Loaded,
     onAlbumClick: (MetadataId) -> Unit,
     onArtistClick: (MetadataId) -> Unit,
+    onPlaylistsClick: () -> Unit,
 ) {
     val query = model.loadedSelection.query
     val shownCount = model.albums.size + model.artists.size
     Column {
-        MusicControls(model)
+        MusicControls(model, onPlaylistsClick)
         Box(Modifier.fillMaxWidth().height(2.dp)) {
             if (model.selection != model.loadedSelection) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Updating titles" })
@@ -147,7 +150,10 @@ private fun MusicLibraryScreenModel.Loaded.changeQuery(query: LibraryQuery) = on
 
 /** Shows how the library is sorted and filtered, and opens a sheet to change it. */
 @Composable
-private fun MusicControls(model: MusicLibraryScreenModel.Loaded) {
+private fun MusicControls(
+    model: MusicLibraryScreenModel.Loaded,
+    onPlaylistsClick: () -> Unit,
+) {
     val selection = model.selection
     val query = selection.query
     var isSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -165,6 +171,12 @@ private fun MusicControls(model: MusicLibraryScreenModel.Loaded) {
         ChoiceChip("Artists", isSelected = selection.showsArtists, onClick = {
             model.onSelectionChange(selection.copy(showsArtists = true))
         })
+        ChoiceChip(
+            label = "Playlists",
+            isSelected = false,
+            icon = Icons.AutoMirrored.Filled.QueueMusic,
+            onClick = onPlaylistsClick,
+        )
         val order = if (selection.showsArtists) {
             if (selection.isArtistsDescending) "Z to A" else "A to Z"
         } else {

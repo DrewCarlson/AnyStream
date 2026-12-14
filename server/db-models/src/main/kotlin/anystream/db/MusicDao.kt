@@ -72,6 +72,8 @@ internal fun hasPoster() =
         ),
     )
 
+private val ALBUM_ORDER = compareBy(nullsFirst(), MusicTrack::disc).thenBy(nullsLast()) { it.number }.thenBy { it.title.toSortText() }
+
 /** @param limit 0 for all after [offset]. */
 internal fun <T> List<T>.page(
     limit: Int,
@@ -144,7 +146,7 @@ class MusicDao(
     ): MusicAlbumResponse? {
         val album = findAlbumsById(listOf(albumId)).firstOrNull() ?: return null
         val tracks = findTracks(METADATA.PARENT_ID.eq(albumId), access)
-            .sortedWith(compareBy(nullsFirst(), MusicTrack::disc).thenBy(nullsLast()) { it.number }.thenBy { it.title.toSortText() })
+            .sortedWith(ALBUM_ORDER)
         if (tracks.isEmpty()) return null
         return MusicAlbumResponse(
             album = album,
@@ -188,6 +190,16 @@ class MusicDao(
         if (ids.isEmpty()) return emptyList()
         val tracks = findTracks(METADATA.ID.`in`(ids), access).associateBy(MusicTrack::id)
         return ids.mapNotNull(tracks::get)
+    }
+
+    /** A track, or those of an album or artist in the order of their pages. Empty for anything else. */
+    suspend fun findTracksOf(
+        id: MetadataId,
+        access: ContentAccess,
+    ): List<MusicTrack> {
+        val albumIds = findArtist(id, access)?.albums?.map(MusicAlbum::id) ?: listOf(id)
+        return findTracks(METADATA.ID.eq(id).or(METADATA.PARENT_ID.`in`(albumIds)), access)
+            .sortedWith(compareBy<MusicTrack> { albumIds.indexOf(it.albumId) }.then(ALBUM_ORDER))
     }
 
     private suspend fun findAlbums(condition: Condition): List<MusicAlbum> {

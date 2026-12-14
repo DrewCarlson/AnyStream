@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.api.UserPlaylistsApiClient
 import anystream.models.api.Playlist
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
@@ -45,50 +46,56 @@ class PlaylistsScreenPresenter(
     private val client: AnyStreamClient,
 ) : Presenter<PlaylistsScreenProps, PlaylistsScreenModel> {
     @Composable
-    override fun model(props: PlaylistsScreenProps): PlaylistsScreenModel {
-        val scope = rememberCoroutineScope()
-        var loads by remember { mutableIntStateOf(0) }
-        var failure by remember { mutableStateOf<String?>(null) }
-        var message by remember { mutableStateOf<String?>(null) }
+    override fun model(props: PlaylistsScreenProps): PlaylistsScreenModel = producePlaylists(client.playlists, props.lastLoaded)
+}
 
-        @Suppress("UNCHECKED_CAST")
-        var playlists by remember { mutableStateOf(props.lastLoaded.content as? List<Playlist>) }
-        LaunchedEffect(loads) {
-            failure = null
-            try {
-                playlists = client.playlists.list()
-                props.lastLoaded.content = playlists
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                failure = e.playlistFailure("Couldn't load your playlists.")
-            }
+@Composable
+internal fun producePlaylists(
+    api: UserPlaylistsApiClient,
+    lastLoaded: LastLoaded,
+): PlaylistsScreenModel {
+    val scope = rememberCoroutineScope()
+    var loads by remember { mutableIntStateOf(0) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    @Suppress("UNCHECKED_CAST")
+    var playlists by remember { mutableStateOf(lastLoaded.content as? List<Playlist>) }
+    LaunchedEffect(loads) {
+        failure = null
+        try {
+            playlists = api.list()
+            lastLoaded.content = playlists
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            failure = e.playlistFailure("Couldn't load your playlists.")
         }
+    }
 
-        val loaded = playlists
-        val currentFailure = failure
-        return when {
-            loaded != null -> PlaylistsScreenModel.Loaded(
-                playlists = loaded,
-                onCreate = { name ->
-                    scope.launch {
-                        try {
-                            playlists = playlists.orEmpty() + client.playlists.create(name)
-                            loads += 1
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Throwable) {
-                            message = "Couldn't create $name."
-                        }
+    val loaded = playlists
+    val currentFailure = failure
+    return when {
+        loaded != null -> PlaylistsScreenModel.Loaded(
+            playlists = loaded,
+            onCreate = { name ->
+                scope.launch {
+                    try {
+                        playlists = playlists.orEmpty() + api.create(name)
+                        loads += 1
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        message = "Couldn't create $name."
                     }
-                },
-                message = message ?: failure,
-                onMessageShown = { if (message != null) message = null else failure = null },
-            )
+                }
+            },
+            message = message ?: failure,
+            onMessageShown = { if (message != null) message = null else failure = null },
+        )
 
-            currentFailure != null -> PlaylistsScreenModel.LoadingFailed(currentFailure, onRetry = { loads += 1 })
+        currentFailure != null -> PlaylistsScreenModel.LoadingFailed(currentFailure, onRetry = { loads += 1 })
 
-            else -> PlaylistsScreenModel.Loading
-        }
+        else -> PlaylistsScreenModel.Loading
     }
 }

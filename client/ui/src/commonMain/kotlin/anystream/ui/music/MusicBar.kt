@@ -105,6 +105,7 @@ internal fun MusicBar(
     val book = state.book
     val isWide = windowSize >= WindowSize.MEDIUM
     var isSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var isQueueOpen by rememberSaveable { mutableStateOf(false) }
     Surface(color = BarColor, contentColor = Color.White, modifier = modifier.fillMaxWidth()) {
         Column {
             BarProgress(player)
@@ -160,6 +161,7 @@ internal fun MusicBar(
             }
         }
     }
+    if (isQueueOpen && book == null) QueueSheet(player, state.queue, onDismiss = { isQueueOpen = false })
     if (isSheetOpen) {
         BottomSheet(onDismiss = { isSheetOpen = false }) {
             if (book == null) {
@@ -169,6 +171,10 @@ internal fun MusicBar(
                     onAlbumClick = {
                         isSheetOpen = false
                         onAlbumClick(it)
+                    },
+                    onQueueClick = {
+                        isSheetOpen = false
+                        isQueueOpen = true
                     },
                 )
             } else {
@@ -207,6 +213,7 @@ private fun NowPlaying(
     player: MusicPlayer,
     state: MusicPlayerState,
     onAlbumClick: (MetadataId) -> Unit,
+    onQueueClick: () -> Unit,
 ) {
     val track = state.queue.current
     var showsLyrics by rememberSaveable { mutableStateOf(false) }
@@ -252,6 +259,7 @@ private fun NowPlaying(
             ControlButton(Icons.Default.SkipNext, "Next track", isEnabled = state.queue.next != null, onClick = player::next)
             RepeatButton(player, state)
         }
+        TextButton(onClick = onQueueClick) { Text("Up next") }
         TextButton(onClick = { showsLyrics = !showsLyrics }) { Text(if (showsLyrics) "Hide lyrics" else "Show lyrics") }
         TextButton(onClick = player::stop) { Text("Stop the music") }
     }

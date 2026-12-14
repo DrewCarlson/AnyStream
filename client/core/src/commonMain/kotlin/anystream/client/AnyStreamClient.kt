@@ -30,6 +30,7 @@ import anystream.client.api.LibraryApiClient
 import anystream.client.api.MediaEditApiClient
 import anystream.client.api.MetadataRefreshApiClient
 import anystream.client.api.MusicApiClient
+import anystream.client.api.MusicPlaylistsApiClient
 import anystream.client.api.NewEpisodesApiClient
 import anystream.client.api.NotificationsClient
 import anystream.client.api.PlaylistsApiClient
@@ -87,10 +88,13 @@ class AnyStreamClient(
     val themes = ThemeApiClient(core = core)
     val library = LibraryApiClient(core = core, dataStore = dataStore)
     val music = MusicApiClient(core = core)
+    val musicQueue = MusicQueueStore(dataStore = dataStore, sessionManager = sessionManager)
     val audiobooks = AudiobooksApiClient(core = core)
     val books = BookApiClient(core = core, dataStore = dataStore)
     val together = TogetherClient(core = core)
     val playlists = PlaylistsApiClient(core = core)
+
+    val musicPlaylists = MusicPlaylistsApiClient(core = core)
     val mediaEdit = MediaEditApiClient(core = core)
     val collections = CollectionsApiClient(core = core)
     val preparedVersions = PreparedVersionsApiClient(core = core)

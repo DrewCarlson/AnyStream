@@ -204,7 +204,7 @@ class MediaScreenPresenter(
         val details = remember(response) { response.toDetails() }
         var isChoosingPlaylist by remember { mutableStateOf(false) }
         val playlistPicker = producePlaylistPicker(
-            client = client,
+            playlists = client.playlists,
             mediaId = details.mediaId,
             isOpen = isChoosingPlaylist,
             onDismiss = { isChoosingPlaylist = false },

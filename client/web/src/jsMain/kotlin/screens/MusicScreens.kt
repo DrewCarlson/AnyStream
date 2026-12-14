@@ -21,8 +21,8 @@ import androidx.compose.runtime.Composable
 import anystream.components.CardImage
 import anystream.components.CardLink
 import anystream.components.ContextMenuState
+import anystream.components.LocalToaster
 import anystream.components.PosterCard
-import anystream.components.activity.BiIcon
 import anystream.components.media.MediaBackButton
 import anystream.components.media.MediaPageError
 import anystream.components.media.MediaPageLoading
@@ -36,6 +36,9 @@ import anystream.models.api.MusicTrack
 import anystream.models.asFriendlyString
 import anystream.music.Cover
 import anystream.music.LocalMusicPlayer
+import anystream.music.MusicMenuButton
+import anystream.music.queueItems
+import anystream.presentation.music.AddToMusicPlaylistModel
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
 import anystream.presentation.music.MusicState
@@ -46,10 +49,20 @@ import org.jetbrains.compose.web.dom.*
 import kotlin.time.Duration
 
 @Composable
-internal fun AlbumScreen(model: AlbumScreenModel) = MusicPage(model.state, "album") { AlbumPage(it) }
+internal fun AlbumScreen(model: AlbumScreenModel) {
+    val menu = rememberContextMenuState()
+    MusicPage(model.state, "album") { AlbumPage(it, menu, model.adding) }
+    menu.Render()
+    AddToMusicPlaylist(model.adding)
+}
 
 @Composable
-internal fun ArtistScreen(model: ArtistScreenModel) = MusicPage(model.state, "artist") { ArtistPage(it) }
+internal fun ArtistScreen(model: ArtistScreenModel) {
+    val menu = rememberContextMenuState()
+    MusicPage(model.state, "artist") { ArtistPage(it, menu, model.adding) }
+    menu.Render()
+    AddToMusicPlaylist(model.adding)
+}
 
 @Composable
 internal fun <T> MusicPage(
@@ -66,8 +79,13 @@ internal fun <T> MusicPage(
 }
 
 @Composable
-private fun AlbumPage(content: MusicAlbumResponse) {
+private fun AlbumPage(
+    content: MusicAlbumResponse,
+    menu: ContextMenuState,
+    adding: AddToMusicPlaylistModel,
+) {
     val player = LocalMusicPlayer.current
+    val toaster = LocalToaster.current
     val album = content.album
     Section({ classes("as-media-hero") }) {
         MediaBackButton()
@@ -77,23 +95,8 @@ private fun AlbumPage(content: MusicAlbumResponse) {
                 H1 { Text(album.title) }
                 CardLink("/artist/${album.artistId}", { classes("as-music-artist") }) { Text(album.artist) }
                 P({ classes("as-media-muted") }) { Text(content.summary()) }
-                if (content.tracks.isNotEmpty()) {
-                    Div({ classes("as-music-actions") }) {
-                        Button({
-                            classes("as-btn-primary")
-                            onClick { player.play(content.tracks) }
-                        }) {
-                            BiIcon("bi-play-fill")
-                            Text("Play")
-                        }
-                        Button({
-                            classes("as-btn-secondary")
-                            onClick { player.shuffle(content.tracks) }
-                        }) {
-                            BiIcon("bi-shuffle")
-                            Text("Shuffle")
-                        }
-                    }
+                MusicActions(content.tracks) {
+                    MusicMenuButton(album.title, menu) { player.queueItems(content.tracks, toaster) + adding.menuItem(album.id) }
                 }
             }
         }
@@ -103,9 +106,14 @@ private fun AlbumPage(content: MusicAlbumResponse) {
             if (disc != null) H2({ classes("as-media-section-title") }) { Text("Disc $disc") }
             Ol({ classes("as-music-tracks") }) {
                 tracks.forEach { track ->
-                    TrackRow(track, track.artist.takeIf { it != album.artist }) {
-                        player.play(content.tracks, content.tracks.indexOf(track))
-                    }
+                    TrackRow(
+                        track = track,
+                        subtitle = track.artist.takeIf { it != album.artist },
+                        options = {
+                            MusicMenuButton(track.title, menu) { player.queueItems(listOf(track), toaster) + adding.menuItem(track.id) }
+                        },
+                        onPlay = { player.play(content.tracks, content.tracks.indexOf(track)) },
+                    )
                 }
             }
         }
@@ -126,12 +134,14 @@ private fun MusicAlbumResponse.summary(): String {
 internal fun TrackRow(
     track: MusicTrack,
     subtitle: String?,
+    number: Int? = track.number,
+    options: @Composable () -> Unit = {},
     onPlay: () -> Unit,
 ) {
     val isCurrent = LocalMusicPlayer.current.queue
         ?.current
         ?.id == track.id
-    Li {
+    Li({ classes("as-music-item") }) {
         Button({
             classes("as-music-row")
             attr("type", "button")
@@ -139,25 +149,30 @@ internal fun TrackRow(
             if (isCurrent) attr("aria-current", "true")
             onClick { onPlay() }
         }) {
-            Span({ classes("as-music-number") }) { Text(track.number?.toString().orEmpty()) }
+            Span({ classes("as-music-number") }) { Text(number?.toString().orEmpty()) }
             Span({ classes("as-music-names") }) {
                 Span({ classes("as-music-title") }) { Text(track.title) }
                 if (subtitle != null) Span({ classes("as-music-muted") }) { Text(subtitle) }
             }
             if (track.duration > Duration.ZERO) Span({ classes("as-music-muted") }) { Text(track.duration.formatted()) }
         }
+        options()
     }
 }
 
 @Composable
-private fun ArtistPage(content: MusicArtistResponse) {
-    val menu = rememberContextMenuState()
+private fun ArtistPage(
+    content: MusicArtistResponse,
+    menu: ContextMenuState,
+    adding: AddToMusicPlaylistModel,
+) {
     Section({ classes("as-media-hero") }) {
         MediaBackButton()
         Div({ classes("as-music-header") }) {
             Div {
                 H1 { Text(content.artist.name) }
                 P({ classes("as-media-muted") }) { Text(albumCountLabel(content.albums.size)) }
+                MusicMenuButton(content.artist.name, menu) { listOf(adding.menuItem(content.artist.id)) }
             }
         }
     }

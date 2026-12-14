@@ -30,6 +30,7 @@ import anystream.presentation.audiobook.previousChapterStart
 import anystream.presentation.audiobook.resumePosition
 import anystream.presentation.audiobook.toQueue
 import anystream.presentation.music.MusicQueue
+import anystream.presentation.music.MusicQueueKeeper
 import anystream.presentation.music.RepeatMode
 import anystream.presentation.music.findCrossfade
 import anystream.presentation.player.SleepTime
@@ -71,6 +72,8 @@ data class MusicPlayerState(
     val isPlaying: Boolean = false,
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
+    /** Nothing was played yet, it is only what the user heard before the app was closed. */
+    val isRestored: Boolean = false,
 )
 
 /** Of the current track or the whole book. */
@@ -92,6 +95,7 @@ class MusicPlayer(
     private val createPlayer: (isBook: Boolean) -> PlayerHandle,
 ) {
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
+    private val keeper = MusicQueueKeeper(client.musicQueue)
 
     private val _state = MutableStateFlow<MusicPlayerState?>(null)
 
@@ -117,6 +121,13 @@ class MusicPlayer(
     private var preparedQueue: MusicQueue? = null
 
     init {
+        keeper.restore()?.let { (queue, position) ->
+            _state.value = MusicPlayerState(queue, isRestored = true)
+            _progress.value = MusicProgress(position, queue.current.duration)
+        }
+        combine(_state, _progress) { state, progress ->
+            keeper.update(state?.takeIf { it.book == null }?.queue, progress.position)
+        }.launchIn(scope)
         // The next user of this device must not hear or see it.
         client.user.user
             .map { it?.id }
@@ -137,6 +148,49 @@ class MusicPlayer(
     ) = start(MusicQueue.of(tracks, startIndex).copy(repeat = repeat))
 
     fun shuffle(tracks: List<MusicTrack>) = start(MusicQueue.shuffled(tracks).copy(repeat = repeat))
+
+    /** After the current track, or at once when no music is there. */
+    fun playNext(tracks: List<MusicTrack>) = add(tracks) { it.playNext(tracks) }
+
+    /** At the end of the queue, or at once when no music is there. */
+    fun addToQueue(tracks: List<MusicTrack>) = add(tracks) { it.append(tracks) }
+
+    private fun add(
+        tracks: List<MusicTrack>,
+        extend: (MusicQueue) -> MusicQueue,
+    ) {
+        if (tracks.isEmpty()) return
+        val queue = _state.value?.takeIf { it.book == null }?.queue ?: return play(tracks)
+        val newQueue = extend(queue)
+        val isOver = player?.stateFlow?.value == PlayerHandle.State.ENDED && queue.following == null
+        newQueue.next?.takeIf { isOver }?.let { return start(it) }
+        change(newQueue)
+    }
+
+    /** @param index see [MusicQueue.position], like in the functions below. */
+    fun jumpTo(index: Int) {
+        _state.value
+            ?.queue
+            ?.startingAt(index)
+            ?.let { start(it) }
+    }
+
+    fun removeAt(index: Int) {
+        _state.value?.queue?.let { change(it.without(index)) }
+    }
+
+    fun moveTo(
+        from: Int,
+        to: Int,
+    ) {
+        _state.value?.queue?.let { change(it.moved(from, to)) }
+    }
+
+    /** The current track goes on. */
+    private fun change(queue: MusicQueue) {
+        show(queue)
+        prepareNext()
+    }
 
     private val repeat: RepeatMode get() = _state.value?.queue?.repeat ?: RepeatMode.OFF
 
@@ -190,7 +244,7 @@ class MusicPlayer(
             // The system has other controls for books.
             if (shown.book == null || book == null) release()
         }
-        _state.update { it?.copy(queue = queue, book = book) ?: MusicPlayerState(queue, book, isLoading = true) }
+        _state.update { it?.copy(queue = queue, book = book, isRestored = false) ?: MusicPlayerState(queue, book, isLoading = true) }
         val player = player ?: createPlayer(book != null).also(::observe)
         val speed = book?.speed ?: 1f
         if (player.speedFlow.value != speed) player.setSpeed(speed)
@@ -455,13 +509,11 @@ class MusicPlayer(
     }
 
     fun setShuffled(isShuffled: Boolean) {
-        _state.value?.queue?.let { show(it.withShuffle(isShuffled)) }
-        prepareNext()
+        _state.value?.queue?.let { change(it.withShuffle(isShuffled)) }
     }
 
     fun setRepeat(repeat: RepeatMode) {
-        _state.value?.queue?.let { show(it.copy(repeat = repeat)) }
-        prepareNext()
+        _state.value?.queue?.let { change(it.copy(repeat = repeat)) }
     }
 
     /** Another player needs the sound and the controls of the system. The user can continue here later. */

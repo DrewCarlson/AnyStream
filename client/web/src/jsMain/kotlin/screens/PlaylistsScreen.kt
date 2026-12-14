@@ -53,17 +53,26 @@ import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.TextInput
 
+/** @param path where the pages of the playlists are. */
 @Composable
-fun PlaylistsScreen(model: PlaylistsScreenModel) {
+fun PlaylistsScreen(
+    model: PlaylistsScreenModel,
+    title: String = "Playlists",
+    path: String = "playlists",
+) {
     when (model) {
         PlaylistsScreenModel.Loading -> MediaPageLoading("Loading playlists")
-        is PlaylistsScreenModel.LoadingFailed -> MediaPageError("Playlists", model.message, model.onRetry)
-        is PlaylistsScreenModel.Loaded -> PlaylistsPage(model)
+        is PlaylistsScreenModel.LoadingFailed -> MediaPageError(title, model.message, model.onRetry)
+        is PlaylistsScreenModel.Loaded -> PlaylistsPage(model, title, path)
     }
 }
 
 @Composable
-private fun PlaylistsPage(model: PlaylistsScreenModel.Loaded) {
+private fun PlaylistsPage(
+    model: PlaylistsScreenModel.Loaded,
+    title: String,
+    path: String,
+) {
     var isCreating by remember { mutableStateOf(false) }
     PlaylistMessage(model.message, model.onMessageShown)
     Div({ classes("as-media-page", "as-media-page-plain") }) {
@@ -71,7 +80,7 @@ private fun PlaylistsPage(model: PlaylistsScreenModel.Loaded) {
             MediaBackButton()
             Div({ classes("as-person-header") }) {
                 Div {
-                    H1 { Text("Playlists") }
+                    H1 { Text(title) }
                     Div({ classes("as-media-actions") }) {
                         PlaylistButton("New playlist", "plus-lg") { isCreating = true }
                     }
@@ -81,7 +90,7 @@ private fun PlaylistsPage(model: PlaylistsScreenModel.Loaded) {
         Div({ classes("as-person-titles") }) {
             if (model.playlists.isEmpty()) MediaEmpty("You have no playlists yet.")
             model.playlists.forEach { playlist ->
-                LinkedText("/playlists/${playlist.id}", attrs = { classes("as-playlist-choice") }) { PlaylistName(playlist) }
+                LinkedText("/$path/${playlist.id}", attrs = { classes("as-playlist-choice") }) { PlaylistName(playlist) }
             }
         }
     }

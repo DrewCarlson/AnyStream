@@ -17,8 +17,12 @@
  */
 package anystream.presentation.music
 
+import anystream.client.StoredMusicQueue
 import anystream.models.api.MusicTrack
 import kotlin.random.Random
+
+/** So many are kept for the next start of the app. */
+private const val STORED_TRACKS = 500
 
 enum class RepeatMode {
     OFF,
@@ -35,8 +39,8 @@ data class MusicQueue(
     val tracks: List<MusicTrack>,
     /** Indexes of [tracks] in the order they are played in. */
     private val order: List<Int>,
-    /** An index of [order]. */
-    private val position: Int,
+    /** The place of the current track in the order of playing. Every index below is such a place. */
+    val position: Int,
     val isShuffled: Boolean = false,
     val repeat: RepeatMode = RepeatMode.OFF,
 ) {
@@ -64,6 +68,69 @@ data class MusicQueue(
     /** What plays once the current track is over, null at the end. */
     val following: MusicQueue? get() = if (repeat == RepeatMode.ONE) this else next
 
+    /** What is still played after the current track, with its index. */
+    val upcoming: List<IndexedValue<MusicTrack>>
+        get() = (position + 1..order.lastIndex).map { IndexedValue(it, tracks[order[it]]) }
+
+    /** What happens after [upcoming], null when the music just ends. */
+    val endNote: String?
+        get() = when (repeat) {
+            RepeatMode.OFF -> "Nothing comes after this track".takeIf { position == order.lastIndex }
+            RepeatMode.ALL -> "Then everything is played again"
+            RepeatMode.ONE -> "This track is repeated until you skip it"
+        }
+
+    /** Null when there is no such index. */
+    fun startingAt(index: Int): MusicQueue? = if (index in order.indices) copy(position = index) else null
+
+    /** Without shuffle they also come after the current track in [tracks]. */
+    fun playNext(newTracks: List<MusicTrack>): MusicQueue = withInserted(newTracks, trackIndex = order[position] + 1, index = position + 1)
+
+    fun append(newTracks: List<MusicTrack>): MusicQueue = withInserted(newTracks, trackIndex = tracks.size, index = order.size)
+
+    private fun withInserted(
+        newTracks: List<MusicTrack>,
+        trackIndex: Int,
+        index: Int,
+    ): MusicQueue {
+        val shifted = order.map { if (it < trackIndex) it else it + newTracks.size }
+        return copy(
+            tracks = tracks.take(trackIndex) + newTracks + tracks.drop(trackIndex),
+            order = shifted.take(index) + newTracks.indices.map { trackIndex + it } + shifted.drop(index),
+        )
+    }
+
+    /** The current track always stays. */
+    fun without(index: Int): MusicQueue {
+        if (index == position || index !in order.indices) return this
+        val trackIndex = order[index]
+        return copy(
+            tracks = tracks.withoutIndex(trackIndex),
+            order = order.withoutIndex(index).map { if (it > trackIndex) it - 1 else it },
+            position = if (index < position) position - 1 else position,
+        )
+    }
+
+    /** The current track goes on, wherever it ends up. */
+    fun moved(
+        from: Int,
+        to: Int,
+    ): MusicQueue {
+        if (from !in order.indices || to !in order.indices) return this
+        val newPosition = when (position) {
+            from -> to
+            in from + 1..to -> position - 1
+            in to..<from -> position + 1
+            else -> position
+        }
+        // Turning shuffle off leads back to the order of the tracks, which stays the same.
+        return if (isShuffled) {
+            copy(order = order.withMoved(from, to), position = newPosition)
+        } else {
+            copy(tracks = tracks.withMoved(from, to), position = newPosition)
+        }
+    }
+
     fun restarted(): MusicQueue = copy(position = 0)
 
     /** The current track goes on, and every other one is played once after it. */
@@ -79,7 +146,30 @@ data class MusicQueue(
         }
     }
 
+    /** At most [limit] tracks around the current one. */
+    fun toStored(limit: Int = STORED_TRACKS): StoredMusicQueue {
+        // What was played already matters less.
+        val first = (position - limit / 5).coerceIn(0, maxOf(0, order.size - limit))
+        val kept = order.drop(first).take(limit)
+        val keptIndexes = kept.sorted()
+        val newIndexes = keptIndexes.withIndex().associate { (newIndex, index) -> index to newIndex }
+        return StoredMusicQueue(
+            tracks = keptIndexes.map(tracks::get),
+            order = kept.map(newIndexes::getValue),
+            position = position - first,
+            isShuffled = isShuffled,
+            repeat = repeat.name,
+        )
+    }
+
     companion object {
+        /** Null when something about it is wrong. */
+        fun of(stored: StoredMusicQueue): MusicQueue? {
+            val isValid = stored.position in stored.order.indices && stored.order.sorted() == stored.tracks.indices.toList()
+            val repeat = RepeatMode.entries.find { it.name == stored.repeat } ?: RepeatMode.OFF
+            return if (isValid) MusicQueue(stored.tracks, stored.order, stored.position, stored.isShuffled, repeat) else null
+        }
+
         fun of(
             tracks: List<MusicTrack>,
             startIndex: Int = 0,
@@ -92,3 +182,10 @@ data class MusicQueue(
         ): MusicQueue = of(tracks, random.nextInt(tracks.size)).withShuffle(true, random)
     }
 }
+
+private fun <T> List<T>.withoutIndex(index: Int): List<T> = take(index) + drop(index + 1)
+
+private fun <T> List<T>.withMoved(
+    from: Int,
+    to: Int,
+): List<T> = toMutableList().apply { add(to, removeAt(from)) }

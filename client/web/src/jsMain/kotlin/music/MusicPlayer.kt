@@ -43,6 +43,7 @@ import anystream.presentation.audiobook.previousChapterStart
 import anystream.presentation.audiobook.resumePosition
 import anystream.presentation.audiobook.toQueue
 import anystream.presentation.music.MusicQueue
+import anystream.presentation.music.MusicQueueKeeper
 import anystream.presentation.music.NEXT_TRACK_LEAD
 import anystream.presentation.music.RepeatMode
 import anystream.presentation.music.fade
@@ -122,7 +123,7 @@ private class Deck(
 
 /** What plays after the current track, on its own [deck]. */
 private class NextTrack(
-    val queue: MusicQueue,
+    var queue: MusicQueue,
     val deck: Deck,
     val crossfade: Duration,
 ) {
@@ -147,6 +148,8 @@ internal class MusicPlayer(
     private val mediaSession: BrowserMediaSession = BrowserMediaSession(),
     private val scope: CoroutineScope = MainScope(),
 ) {
+    private val keeper = MusicQueueKeeper(client.musicQueue)
+
     /** Null while there is no music. */
     var queue by mutableStateOf<MusicQueue?>(null)
         private set
@@ -157,6 +160,10 @@ internal class MusicPlayer(
     var isPlaying by mutableStateOf(false)
         private set
     var isLoading by mutableStateOf(false)
+        private set
+
+    /** Nothing was played yet, it is only what the user heard before the tab was closed. */
+    var isRestored by mutableStateOf(false)
         private set
 
     /** In the current file. */
@@ -205,6 +212,12 @@ internal class MusicPlayer(
     private var attempts = PlaybackAttempts()
 
     init {
+        keeper.restore()?.let { (restoredQueue, restoredPosition) ->
+            queue = restoredQueue
+            position = restoredPosition
+            duration = restoredQueue.current.duration
+            isRestored = true
+        }
         // The next user of this device must not hear or see it.
         client.user.user
             .map { it?.id }
@@ -229,6 +242,46 @@ internal class MusicPlayer(
     ) = start(MusicQueue.of(tracks, startIndex).copy(repeat = repeat))
 
     fun shuffle(tracks: List<MusicTrack>) = start(MusicQueue.shuffled(tracks).copy(repeat = repeat))
+
+    /** After the current track, or at once when no music is there. */
+    fun playNext(tracks: List<MusicTrack>) = add(tracks) { it.playNext(tracks) }
+
+    /** At the end of the queue, or at once when no music is there. */
+    fun addToQueue(tracks: List<MusicTrack>) = add(tracks) { it.append(tracks) }
+
+    private fun add(
+        tracks: List<MusicTrack>,
+        extend: (MusicQueue) -> MusicQueue,
+    ) {
+        if (tracks.isEmpty()) return
+        val oldQueue = queue?.takeIf { book == null } ?: return play(tracks)
+        val newQueue = extend(oldQueue)
+        val isOver = deck?.element?.ended == true && oldQueue.following == null
+        newQueue.next?.takeIf { isOver }?.let { return start(it) }
+        change(newQueue)
+    }
+
+    /** @param index see [MusicQueue.position], like in the functions below. */
+    fun jumpTo(index: Int) {
+        queue?.startingAt(index)?.let { start(it) }
+    }
+
+    fun removeAt(index: Int) {
+        queue?.let { change(it.without(index)) }
+    }
+
+    fun moveTo(
+        from: Int,
+        to: Int,
+    ) {
+        queue?.let { change(it.moved(from, to)) }
+    }
+
+    /** The current track goes on. */
+    private fun change(newQueue: MusicQueue) {
+        show(newQueue)
+        prepareNext()
+    }
 
     /** Of the current file in the book. */
     private val partStart: Duration
@@ -289,6 +342,7 @@ internal class MusicPlayer(
         val isSame = newQueue.current == queue?.current && sessionJob != null
         if (book?.book?.id != newBook?.book?.id) sleepTimer.choose(null)
         book = newBook
+        position = startAt
         show(newQueue)
         if (isSame) {
             seekInTrack(startAt)
@@ -341,6 +395,7 @@ internal class MusicPlayer(
         errorMessage = null
         isPlaying = true
         isLoading = true
+        isRestored = false
         player.pause()
         element.setSpeed(speed)
         sessionJob = scope.launch {
@@ -389,15 +444,20 @@ internal class MusicPlayer(
         // A book only goes on when the sleep timer allows it.
         val queue = queue?.takeIf { book == null } ?: return
         val following = queue.following
-        if (next?.queue != following) dropNext()
+        next?.let {
+            // What comes after the next track doesn't matter to it.
+            if (following != null && following.current == it.queue.current && findCrossfade(queue, following) == it.crossfade) {
+                it.queue = following
+            } else {
+                dropNext()
+            }
+        }
         if (next != null || following == null || following == failedNext || !canStartNext) return
         // A short track is still faded in, and the other player is needed for that.
         if (fadeJob != null) return
         // The same track starts again without loading it.
         if (following.current == queue.current || duration <= ZERO) return
-        val chosenCrossfade = client.music.preferences.value.crossfade
-            .takeIf { canChangeVolume } ?: ZERO
-        val crossfade = queue.findCrossfade(following, chosenCrossfade)
+        val crossfade = findCrossfade(queue, following)
         if (duration - position > NEXT_TRACK_LEAD + crossfade) return
         val token = session?.token ?: return
         endFade()
@@ -424,6 +484,15 @@ internal class MusicPlayer(
             }
             awaitCancellation()
         }
+    }
+
+    private fun findCrossfade(
+        queue: MusicQueue,
+        following: MusicQueue,
+    ): Duration {
+        val chosenCrossfade = client.music.preferences.value.crossfade
+            .takeIf { canChangeVolume } ?: ZERO
+        return queue.findCrossfade(following, chosenCrossfade)
     }
 
     private fun failNext() {
@@ -536,6 +605,7 @@ internal class MusicPlayer(
         element.ontimeupdate = {
             position = element.currentTime.seconds
             session.updatePosition(position)
+            keepQueue()
             book?.let { chapterSleep.update(it, shownPosition) }
             if (element.played.length > 0 && element.played.end(0) - element.played.start(0) >= CONFIRMATION_TIME.toDouble(SECONDS)) {
                 attempts.confirm()
@@ -658,6 +728,9 @@ internal class MusicPlayer(
 
     private fun show(newQueue: MusicQueue) {
         queue = newQueue
+        keepQueue()
+        // Shown by the browser once something plays.
+        if (deck == null) return
         val track = newQueue.current
         document.title = "${track.title} · ${track.artist} · $APP_TITLE"
         mediaSession.setMedia(
@@ -676,6 +749,8 @@ internal class MusicPlayer(
         }
     }
 
+    private fun keepQueue() = keeper.update(queue.takeIf { book == null }, position)
+
     private fun tellProgress() = mediaSession.setProgress(shownPosition, shownDuration, speed, isPlaying)
 
     private val speed: Float get() = book?.speed ?: 1f
@@ -687,6 +762,7 @@ internal class MusicPlayer(
                 playerMediaLinkId.value = null
                 attempts = PlaybackAttempts()
                 open(position, replaces = null)
+                if (book == null) updatePreferences()
             }
 
             deck?.element?.ended == true -> {
@@ -782,11 +858,11 @@ internal class MusicPlayer(
     }
 
     fun setShuffled(isShuffled: Boolean) {
-        queue?.let { show(it.withShuffle(isShuffled)) }
+        queue?.let { change(it.withShuffle(isShuffled)) }
     }
 
     fun setRepeat(repeat: RepeatMode) {
-        queue?.let { show(it.copy(repeat = repeat)) }
+        queue?.let { change(it.copy(repeat = repeat)) }
     }
 
     /** The queue stays, so the user can continue later. */
@@ -812,5 +888,7 @@ internal class MusicPlayer(
         book = null
         position = ZERO
         errorMessage = null
+        isRestored = false
+        keepQueue()
     }
 }

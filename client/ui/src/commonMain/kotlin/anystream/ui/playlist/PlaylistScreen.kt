@@ -96,7 +96,9 @@ fun PlaylistScreen(
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.contentWidth()) {
             ScreenHeader((model as? PlaylistScreenModel.Loaded)?.name.orEmpty(), onBackClick) {
-                if (model is PlaylistScreenModel.Loaded) PlaylistOptions(model)
+                if (model is PlaylistScreenModel.Loaded) {
+                    PlaylistOptions(model.name, isFirst = model.cards.isEmpty(), onRename = model.onRename, onDelete = model.onDelete)
+                }
             }
             when (model) {
                 PlaylistScreenModel.Loading -> StatusScreen()
@@ -223,13 +225,19 @@ private fun PlaylistRow(
     }
 }
 
+/** @param isFirst whether the focus starts here. */
 @Composable
-private fun PlaylistOptions(model: PlaylistScreenModel.Loaded) {
+internal fun PlaylistOptions(
+    name: String,
+    isFirst: Boolean,
+    onRename: (name: String) -> Unit,
+    onDelete: () -> Unit,
+) {
     var isOpen by remember { mutableStateOf(false) }
     var isRenaming by remember { mutableStateOf(false) }
     var isDeleting by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { isOpen = true }, modifier = Modifier.keepsFocus(isFirst = model.cards.isEmpty())) {
+        IconButton(onClick = { isOpen = true }, modifier = Modifier.keepsFocus(isFirst)) {
             Icon(Icons.Default.MoreVert, contentDescription = "Playlist options")
         }
         DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }, containerColor = CardColor) {
@@ -251,19 +259,19 @@ private fun PlaylistOptions(model: PlaylistScreenModel.Loaded) {
         }
     }
     if (isRenaming) {
-        PlaylistNameDialog("Rename playlist", "Rename", model.onRename, onDismiss = { isRenaming = false }, name = model.name)
+        PlaylistNameDialog("Rename playlist", "Rename", onRename, onDismiss = { isRenaming = false }, name = name)
     }
     if (isDeleting) {
         AlertDialog(
             onDismissRequest = { isDeleting = false },
             modifier = Modifier.arrowKeys(),
-            title = { Text("Delete ${model.name}?") },
+            title = { Text("Delete $name?") },
             text = { Text("The titles stay in your library.") },
             confirmButton = {
                 TextButton(
                     onClick = {
                         isDeleting = false
-                        model.onDelete()
+                        onDelete()
                     },
                 ) { Text("Delete") }
             },

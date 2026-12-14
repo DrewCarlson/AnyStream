@@ -275,8 +275,8 @@ Turn it on for each device in **Settings > Playback** of the web client or **Pro
 once, continues while you go on to a season or an episode of the same show, and stops when you leave, play something or
 switch to another app or tab.
 
-It stays silent as long as the music player of AnyStream is open, while other apps play music, and on iPhones that are
-muted. Nothing is loaded when the device saves data: **Data Saver** in mobile networks on Android, **Low Data Mode** on
+It stays silent while you use the music player of AnyStream, while other apps play music, and on iPhones that are muted.
+Nothing is loaded when the device saves data: **Data Saver** in mobile networks on Android, **Low Data Mode** on
 iOS, and the setting of browsers that have one. Browsers only allow sound after you have clicked something.
 
 ## Controlling Other Devices
