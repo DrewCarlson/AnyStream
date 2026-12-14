@@ -23,6 +23,7 @@ import anystream.client.downloads.Downloads
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.presentation.music.fade
+import anystream.ui.util.MobileData
 import anystream.ui.util.findSupportedLeaveActions
 import kotlinx.cinterop.readValue
 import kotlinx.cinterop.useContents
@@ -63,7 +64,8 @@ class AvPlayerHandle(
     downloads: Downloads? = null,
     internal val isMusic: Boolean = false,
     internal val isBook: Boolean = false,
-) : BasePlayerHandle(client, Dispatchers.Main, downloads) {
+    mobileData: MobileData? = null,
+) : BasePlayerHandle(client, Dispatchers.Main, downloads, mobileData) {
     /** Another one after two tracks were heard together. */
     var player: AVPlayer = createPlayer()
         private set

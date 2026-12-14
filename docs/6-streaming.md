@@ -62,6 +62,11 @@ smaller files still play unchanged, and nothing is made larger. It is remembered
 your phone can use less than your TV. It can also be set in **Settings > Playback** of the web app and in
 **Profile > Playback** of the other apps.
 
+Phones and tablets can use less on the way. Choose **Maximum quality on mobile data** in **Profile > Playback**, for
+example 720p at 3 Mbps. It also counts for hotspots and Wi-Fi networks that are marked as metered, and is the same as on
+Wi-Fi until you change it. What you choose in the player is only remembered for the kind of network that you are on. A
+video that is already playing keeps its quality when the network changes, the next one starts with the other.
+
 A lower quality is always transcoded, which needs more from the server than the original. HDR video that has to be
 converted to normal colors for a device is delivered in 1080p, unless you choose 4K.
 

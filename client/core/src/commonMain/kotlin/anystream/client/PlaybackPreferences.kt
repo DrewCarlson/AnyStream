@@ -19,8 +19,10 @@ package anystream.client
 
 import anystream.models.PlaybackLimits
 import anystream.models.VideoQuality
+import kotlinx.serialization.Serializable
 
 private const val MAX_QUALITY_KEY = "MAX_QUALITY"
+private const val MOBILE_QUALITY_KEY = "MOBILE_QUALITY"
 private const val AUTOMATIC_QUALITY_KEY = "AUTOMATIC_QUALITY"
 private const val NIGHT_MODE_KEY = "NIGHT_MODE"
 private const val LEAVE_ACTION_KEY = "LEAVE_ACTION"
@@ -61,6 +63,12 @@ enum class RefreshRateMode(
     OFF("Off"),
 }
 
+/** @param quality the most the video may use, null for the original. */
+@Serializable
+data class MobileQuality(
+    val quality: VideoQuality?,
+)
+
 /** What the user prefers on this device, as networks, screens and rooms differ. */
 class PlaybackPreferences(
     private val dataStore: SessionDataStore,
@@ -76,17 +84,36 @@ class PlaybackPreferences(
             }
         }
 
-    /** Remember what the user selected for a file that offers [options], best first. */
+    /** Used instead of [maxQuality] on mobile data, null when it is the same. */
+    var mobileQuality: MobileQuality?
+        get() = dataStore.readJson<MobileQuality>(MOBILE_QUALITY_KEY)
+        set(value) {
+            if (value == null) {
+                dataStore.remove(MOBILE_QUALITY_KEY)
+            } else {
+                dataStore.write(MOBILE_QUALITY_KEY, json.encodeToString(value))
+            }
+        }
+
+    /** The most the video may use on the current network, null for the original quality. */
+    fun qualityFor(isMobileData: Boolean): VideoQuality? {
+        val mobile = mobileQuality.takeIf { isMobileData } ?: return maxQuality
+        return mobile.quality
+    }
+
+    /** Remember for the current network what the user selected for a file that offers [options], best first. */
     fun chooseQuality(
         quality: VideoQuality?,
         options: List<VideoQuality>,
         limits: PlaybackLimits?,
+        isMobileData: Boolean = false,
     ) {
         // The best that is allowed is no wish for less, other networks and accounts can allow more.
-        maxQuality = quality.takeUnless { limits?.maxBitrate != null && it == options.firstOrNull() }
+        val ceiling = quality.takeUnless { limits?.maxBitrate != null && it == options.firstOrNull() }
+        if (isMobileData) mobileQuality = MobileQuality(ceiling) else maxQuality = ceiling
     }
 
-    /** Whether the player changes the quality by itself, up to [maxQuality]. */
+    /** Whether the player changes the quality by itself, up to what [qualityFor] allows. */
     var isQualityAutomatic: Boolean
         get() = dataStore.read(AUTOMATIC_QUALITY_KEY).toBoolean()
         set(value) = dataStore.write(AUTOMATIC_QUALITY_KEY, value.toString())
@@ -132,3 +159,6 @@ fun maxQualityOptions(stored: VideoQuality?): List<Pair<VideoQuality?, String>> 
         .sortedWith(compareByDescending(VideoQuality::height).thenByDescending(VideoQuality::bitrate))
     return listOf(null to "Original") + qualities.map { it to it.label }
 }
+
+fun mobileQualityOptions(stored: MobileQuality?): List<Pair<MobileQuality?, String>> =
+    listOf(null to "Same as on Wi-Fi") + maxQualityOptions(stored?.quality).map { (quality, label) -> MobileQuality(quality) to label }

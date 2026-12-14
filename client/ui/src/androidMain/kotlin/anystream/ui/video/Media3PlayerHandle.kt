@@ -58,6 +58,7 @@ import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.presentation.music.fade
 import anystream.ui.downloads.MediaTransfers
+import anystream.ui.util.MobileData
 import anystream.ui.util.findSupportedLeaveActions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -165,7 +166,8 @@ class Media3PlayerHandle(
     private val transfers: MediaTransfers? = null,
     private val isMusic: Boolean = false,
     internal val isBook: Boolean = false,
-) : BasePlayerHandle(client, Dispatchers.Main, downloads) {
+    mobileData: MobileData? = null,
+) : BasePlayerHandle(client, Dispatchers.Main, downloads, mobileData) {
     /** The settings can't be opened while the player exists. */
     private val refreshRateMode = client.playbackPreferences.refreshRateMode
     internal val refreshRate = RefreshRateMatcher(context, refreshRateMode)

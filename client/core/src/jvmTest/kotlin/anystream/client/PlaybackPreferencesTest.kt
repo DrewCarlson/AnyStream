@@ -56,6 +56,56 @@ class PlaybackPreferencesTest :
             preferences.maxQuality shouldBe null
         }
 
+        test("mobile data uses the same quality until it has its own") {
+            val wifi = VideoQuality(1080, 8_000_000)
+            val mobile = VideoQuality(720, 3_000_000)
+            preferences.maxQuality = wifi
+            preferences.mobileQuality shouldBe null
+            preferences.qualityFor(isMobileData = true) shouldBe wifi
+
+            preferences.mobileQuality = MobileQuality(mobile)
+            PlaybackPreferences(store).run {
+                qualityFor(isMobileData = true) shouldBe mobile
+                qualityFor(isMobileData = false) shouldBe wifi
+            }
+
+            // The original is a choice of its own.
+            preferences.mobileQuality = MobileQuality(null)
+            PlaybackPreferences(store).run {
+                mobileQuality shouldBe MobileQuality(null)
+                qualityFor(isMobileData = true) shouldBe null
+            }
+
+            store.write("MOBILE_QUALITY", "720p")
+            preferences.qualityFor(isMobileData = true) shouldBe wifi
+            preferences.mobileQuality = null
+            store.read("MOBILE_QUALITY") shouldBe null
+            preferences.maxQuality = null
+        }
+
+        test("a choice only changes the current network") {
+            val options = listOf(VideoQuality(1080, 6_000_000), VideoQuality(720, 3_000_000))
+            preferences.maxQuality = options[0]
+            preferences.chooseQuality(options[1], options, limits = null, isMobileData = true)
+            preferences.maxQuality shouldBe options[0]
+            preferences.mobileQuality shouldBe MobileQuality(options[1])
+
+            preferences.chooseQuality(null, options, limits = null)
+            preferences.maxQuality shouldBe null
+            preferences.mobileQuality shouldBe MobileQuality(options[1])
+
+            preferences.chooseQuality(options[0], options, PlaybackLimits(maxBitrate = 6_000_000), isMobileData = true)
+            preferences.mobileQuality shouldBe MobileQuality(null)
+            preferences.mobileQuality = null
+        }
+
+        test("the options for mobile data have the stored one and tell the original from the same") {
+            val stored = MobileQuality(VideoQuality(1080, 12_000_000))
+            val options = mobileQualityOptions(stored)
+            options.take(2) shouldBe listOf(null to "Same as on Wi-Fi", MobileQuality(null) to "Original")
+            options.count { it.first == stored } shouldBe 1
+        }
+
         test("automatic quality is off by default and keeps the maximum") {
             val quality = VideoQuality(720, 4_000_000)
             preferences.maxQuality = quality

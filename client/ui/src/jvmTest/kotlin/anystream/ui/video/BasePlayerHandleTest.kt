@@ -19,6 +19,7 @@ package anystream.ui.video
 
 import anystream.client.AnyStreamClient
 import anystream.client.AutomaticQuality
+import anystream.client.MobileQuality
 import anystream.client.PlaybackPreferences
 import anystream.client.PlayerTracks.SubtitleStatus
 import anystream.client.SessionDataStore
@@ -53,6 +54,7 @@ import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.VideoQuality
 import anystream.models.api.DownloadInfo
+import anystream.ui.util.MobileData
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -186,7 +188,8 @@ private class FakeDownloadPlatform :
 private class FakePlayerHandle(
     client: AnyStreamClient,
     downloads: Downloads?,
-) : BasePlayerHandle(client, Dispatchers.Default.limitedParallelism(1), downloads) {
+    mobileData: MobileData,
+) : BasePlayerHandle(client, Dispatchers.Default.limitedParallelism(1), downloads, mobileData) {
     /** The method and position of everything that was opened. */
     val opened = Channel<Pair<PlaybackMethod?, Duration>>(Channel.UNLIMITED)
 
@@ -277,6 +280,7 @@ class BasePlayerHandleTest :
             /** The last position of every media link, once its session has ended. */
             val ended: Channel<Pair<String, Duration?>>,
             val preferences: PlaybackPreferences,
+            val isOnMobileData: MutableStateFlow<Boolean>,
             /** Whether the server still delivers the stream. */
             val onReachableCheck: (suspend () -> Boolean) -> Unit,
         )
@@ -394,7 +398,8 @@ class BasePlayerHandleTest :
             client.playbackPreferences.maxQuality = maxQuality
             val downloads = if (isDownloaded) FakeDownloadPlatform().let { Downloads(client, it, it) } else null
             downloads?.items?.first { !it.isNullOrEmpty() }
-            val player = FakePlayerHandle(client, downloads)
+            val isOnMobileData = MutableStateFlow(false)
+            val player = FakePlayerHandle(client, downloads) { isOnMobileData.value }
             try {
                 withTimeout(30.seconds) {
                     player.loadMediaLink(MediaLinkId("link"))
@@ -408,7 +413,7 @@ class BasePlayerHandleTest :
                         val method = if (limits == null) PlaybackMethod.DIRECT else PlaybackMethod.HLS_FULL
                         player.opened.receive() shouldBe (method to SAVED_POSITION)
                     }
-                    TestPlayer(player, requests, ended, client.playbackPreferences) { isReachable = it }.block()
+                    TestPlayer(player, requests, ended, client.playbackPreferences, isOnMobileData) { isReachable = it }.block()
                 }
             } finally {
                 player.dispose()
@@ -781,6 +786,28 @@ class BasePlayerHandleTest :
                 player.opened.receive() shouldBe (PlaybackMethod.DIRECT to 6.minutes)
                 player.qualitiesFlow.value.selected shouldBe null
                 preferences.maxQuality shouldBe null
+            }
+        }
+
+        test("another network keeps the session, a retry and a choice use the quality for it") {
+            withPlayer {
+                preferences.maxQuality = QUALITIES[0]
+                preferences.mobileQuality = MobileQuality(QUALITIES[1])
+                isOnMobileData.value = true
+                requests.tryReceive().isFailure shouldBe true
+
+                player.retry()
+                requests.receive().quality shouldBe QUALITIES[1]
+                player.opened.receive()
+                player.selectQuality(null)
+                requests.receive().quality shouldBe null
+                player.opened.receive()
+                preferences.maxQuality shouldBe QUALITIES[0]
+                preferences.mobileQuality shouldBe MobileQuality(null)
+
+                isOnMobileData.value = false
+                player.retry()
+                requests.receive().quality shouldBe QUALITIES[0]
             }
         }
 

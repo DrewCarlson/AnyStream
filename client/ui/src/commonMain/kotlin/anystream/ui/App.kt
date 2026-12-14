@@ -113,6 +113,7 @@ import anystream.ui.search.SearchScreen
 import anystream.ui.settings.AutomaticQualityRow
 import anystream.ui.settings.LeaveActionRow
 import anystream.ui.settings.MaxQualityRow
+import anystream.ui.settings.MobileQualityRow
 import anystream.ui.settings.PlaybackSettingsScreen
 import anystream.ui.settings.RefreshRateRow
 import anystream.ui.settings.SkipModeRow
@@ -561,6 +562,7 @@ private fun DisplayScreenModel(
                 musicSettings = rememberMusicSettings(LocalAppGraph.current.client.music),
                 deviceSettings = {
                     MaxQualityRow()
+                    MobileQualityRow()
                     AutomaticQualityRow()
                     SkipModeRow()
                     LeaveActionRow()

@@ -23,6 +23,8 @@ import anystream.ui.downloads.StoredDownloadFiles
 import anystream.ui.downloads.UrlSessionTransfers
 import anystream.ui.downloads.downloadDirectory
 import anystream.ui.music.MusicPlayer
+import anystream.ui.util.IosMobileData
+import anystream.ui.util.MobileData
 import anystream.ui.video.AvPlayerHandle
 import anystream.ui.video.PlayerHandle
 import dev.zacsweers.metro.AppScope
@@ -38,17 +40,25 @@ object UiBindings {
     fun providePlayerHandle(
         client: AnyStreamClient,
         downloads: Downloads?,
+        mobileData: MobileData?,
     ): PlayerHandle {
         return AvPlayerHandle(
             client = client,
             downloads = downloads,
+            mobileData = mobileData,
         )
     }
 
     @SingleIn(AppScope::class)
     @Provides
-    fun provideMusicPlayer(client: AnyStreamClient): MusicPlayer =
-        MusicPlayer(client) { isBook -> AvPlayerHandle(client, isMusic = true, isBook = isBook) }
+    fun provideMobileData(): MobileData? = IosMobileData()
+
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideMusicPlayer(
+        client: AnyStreamClient,
+        mobileData: MobileData?,
+    ): MusicPlayer = MusicPlayer(client) { isBook -> AvPlayerHandle(client, isMusic = true, isBook = isBook, mobileData = mobileData) }
 
     @SingleIn(AppScope::class)
     @Provides

@@ -36,6 +36,7 @@ import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.VideoQuality
 import anystream.presentation.music.NEXT_TRACK_LEAD
+import anystream.ui.util.MobileData
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.*
@@ -61,6 +62,8 @@ abstract class BasePlayerHandle(
     dispatcher: CoroutineDispatcher,
     /** Null when this platform can't download. */
     private val downloads: Downloads? = null,
+    /** Null when this device has none. */
+    private val mobileData: MobileData? = null,
 ) : PlayerHandle {
     private val skipInterval = 10.seconds
 
@@ -422,7 +425,7 @@ abstract class BasePlayerHandle(
             val qualities = _qualitiesFlow.value
             if (quality == qualities.selected && qualities.automatic?.isOn != true) return@launch
             client.playbackPreferences.isQualityAutomatic = false
-            qualities.run { client.playbackPreferences.chooseQuality(quality, options, limits) }
+            qualities.run { client.playbackPreferences.chooseQuality(quality, options, limits, isOnMobileData) }
             _qualitiesFlow.value =
                 qualities.copy(selected = quality, automatic = qualities.automatic?.copy(isOn = false, ceiling = quality))
             restartSession(mediaLinkId, attempts.forNewVideo())
@@ -448,6 +451,9 @@ abstract class BasePlayerHandle(
             restartSession(mediaLinkId, attempts.forNewVideo())
         }
     }
+
+    /** A session keeps its quality when this changes, the next one uses the other. */
+    private val isOnMobileData: Boolean get() = mobileData?.isActive() == true
 
     /** It can be turned off before the server has told what is possible, as starting can fail because of it. */
     private fun initialNightMode(): Boolean? = true.takeIf { client.playbackPreferences.isNightModeOn }
@@ -531,7 +537,7 @@ abstract class BasePlayerHandle(
             failedMethod = attempts.failedMethod,
             streamFormat = attempts.streamFormat,
             tracks = choice,
-            quality = client.playbackPreferences.maxQuality,
+            quality = client.playbackPreferences.qualityFor(isOnMobileData),
             audioMode = AudioMode.NIGHT.takeIf { client.playbackPreferences.isNightModeOn },
             streamsSubtitles = streamsSubtitles,
             adaptsQuality = client.playbackPreferences.isQualityAutomatic,

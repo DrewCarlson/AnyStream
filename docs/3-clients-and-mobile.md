@@ -268,6 +268,11 @@ A button skips the intro, the recap or the credits when the server [knows where 
 On a TV it is selected when it appears, so **OK** is enough. In **Settings > Playback** you can choose to skip intros and
 recaps automatically, or to turn the button off. While a screen reader is on, the controls stay visible.
 
+### Quality on Mobile Data
+
+Set **Maximum quality on mobile data** in **Profile > Playback** on a phone or tablet to use less data on the way and
+still get the original at home. See [Quality](6-streaming.md#quality).
+
 ## Theme Music
 
 The pages of movies and shows can quietly play their music, if the library [has some](2-library-management.md#theme-music).

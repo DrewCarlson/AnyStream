@@ -22,6 +22,7 @@ import anystream.presentation.app.AppPresenter
 import anystream.presentation.auth.OidcLauncher
 import anystream.routing.DeepLinks
 import anystream.ui.music.MusicPlayer
+import anystream.ui.util.MobileData
 import anystream.ui.video.PlayerHandle
 
 interface AppGraph {
@@ -31,4 +32,7 @@ interface AppGraph {
     val appPresenter: AppPresenter
     val oidcLauncher: OidcLauncher
     val deepLinks: DeepLinks
+
+    /** Null on televisions and desktops. */
+    val mobileData: MobileData?
 }

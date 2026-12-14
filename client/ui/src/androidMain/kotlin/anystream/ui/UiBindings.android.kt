@@ -24,6 +24,8 @@ import anystream.ui.downloads.MediaTransfers
 import anystream.ui.downloads.StoredDownloadFiles
 import anystream.ui.music.MusicPlayer
 import anystream.ui.util.ActivityProvider
+import anystream.ui.util.AndroidMobileData
+import anystream.ui.util.MobileData
 import anystream.ui.util.isTelevision
 import anystream.ui.video.Media3PlayerHandle
 import anystream.ui.video.PlayerHandle
@@ -42,14 +44,20 @@ object UiBindings {
         client: AnyStreamClient,
         downloads: Downloads?,
         transfers: MediaTransfers?,
+        mobileData: MobileData?,
     ): PlayerHandle {
         return Media3PlayerHandle(
             context = context,
             client = client,
             downloads = downloads,
             transfers = transfers,
+            mobileData = mobileData,
         )
     }
+
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideMobileData(context: Context): MobileData? = if (context.packageManager.isTelevision) null else AndroidMobileData(context)
 
     /** Televisions are always connected and have little space. */
     @SingleIn(AppScope::class)
@@ -78,5 +86,9 @@ object UiBindings {
     fun provideMusicPlayer(
         context: Context,
         client: AnyStreamClient,
-    ): MusicPlayer = MusicPlayer(client) { isBook -> Media3PlayerHandle(context, client, isMusic = true, isBook = isBook) }
+        mobileData: MobileData?,
+    ): MusicPlayer =
+        MusicPlayer(client) { isBook ->
+            Media3PlayerHandle(context, client, isMusic = true, isBook = isBook, mobileData = mobileData)
+        }
 }
