@@ -30,6 +30,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.api.BookFormat
 import anystream.models.api.OpenBookResponse
+import anystream.models.api.ReaderStyle
 import anystream.models.api.SaveReadingProgress
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
@@ -71,6 +72,11 @@ sealed interface BookReaderScreenModel : ScreenModel {
         val onPositionChange: (ReadingPosition) -> Unit = {},
         val isRightToLeft: Boolean = false,
         val onRightToLeftChange: (Boolean) -> Unit = {},
+        /** Of the text of an EPUB. */
+        val style: ReaderStyle = ReaderStyle(),
+        val onStyleChange: (ReaderStyle) -> Unit = {},
+        /** For new addresses, they only work for some hours. */
+        val onReopen: () -> Unit = {},
     ) : BookReaderScreenModel
 
     data class LoadingFailed(
@@ -110,10 +116,11 @@ class BookReaderScreenPresenter(
             ?: return failure?.let { BookReaderScreenModel.LoadingFailed(it, onRetry) } ?: BookReaderScreenModel.Loading
         val start = remember(book) { book.startPosition() }
         val position = remember(book) { MutableStateFlow(start) }
-        LaunchedEffect(book) { savePositions(book, position) }
+        LaunchedEffect(book) { savePositions(book, start, position) }
         var isRightToLeft by remember(book) {
             mutableStateOf(client.books.isRightToLeft(props.bookId) ?: book.file.isRightToLeft)
         }
+        var style by remember { mutableStateOf(client.books.readerStyle()) }
         return BookReaderScreenModel.Loaded(
             opened = book,
             start = start,
@@ -123,17 +130,24 @@ class BookReaderScreenPresenter(
                 isRightToLeft = it
                 client.books.saveRightToLeft(props.bookId, it)
             },
+            style = style,
+            onStyleChange = {
+                style = it
+                client.books.saveReaderStyle(it)
+            },
+            onReopen = onRetry,
         )
     }
 
     /** Also saves the last position when the reader is closed. If that fails, it is saved when the book is opened again. */
     private suspend fun savePositions(
         opened: OpenBookResponse,
+        start: ReadingPosition,
         position: MutableStateFlow<ReadingPosition>,
     ) {
         // A comic of one page is read as soon as it is open, there is no other position to save.
         val isRead = opened.file.length == 1 && opened.file.format == BookFormat.COMIC
-        var saved: ReadingPosition? = position.value.takeUnless { isRead }
+        var saved = start.takeUnless { isRead }
         var progress = opened.book.progress
 
         suspend fun save(new: ReadingPosition): Boolean {

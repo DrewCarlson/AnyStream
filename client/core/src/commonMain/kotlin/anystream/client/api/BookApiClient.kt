@@ -30,6 +30,7 @@ import anystream.models.api.BooksResponse
 import anystream.models.api.MarkBookFinished
 import anystream.models.api.OpenBookBody
 import anystream.models.api.OpenBookResponse
+import anystream.models.api.ReaderStyle
 import anystream.models.api.ReadingProgress
 import anystream.models.api.SaveReadingProgress
 import io.ktor.client.request.get
@@ -56,6 +57,9 @@ private data class UnsavedPosition(
     val progress: SaveReadingProgress,
     val previousUpdate: Instant?,
 )
+
+private const val THEME_KEY = "reader-theme"
+private const val TEXT_SIZE_KEY = "reader-text-size"
 
 /** Older servers answer all of this with the web client. */
 class BookApiClient(
@@ -183,4 +187,12 @@ class BookApiClient(
         bookId: MetadataId,
         isRightToLeft: Boolean,
     ) = dataStore.write(DIRECTION_KEY + bookId.value, isRightToLeft.toString())
+
+    /** What the user chose on this device for all books. */
+    fun readerStyle(): ReaderStyle = ReaderStyle.parse(dataStore.read(THEME_KEY), dataStore.read(TEXT_SIZE_KEY)) ?: ReaderStyle()
+
+    fun saveReaderStyle(style: ReaderStyle) {
+        dataStore.write(THEME_KEY, style.theme.name)
+        dataStore.write(TEXT_SIZE_KEY, style.textSize.toString())
+    }
 }

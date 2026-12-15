@@ -22,11 +22,10 @@ import anystream.components.activity.BiIcon
 import anystream.components.media.MediaPageError
 import anystream.components.media.MediaPageLoading
 import anystream.models.api.BookFormat
+import anystream.models.api.ReaderTheme
 import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.books.ReadingPosition
 import anystream.util.EpubFrame
-import anystream.util.ReaderStyle
-import anystream.util.ReaderTheme
 import app.softwork.routingcompose.Router
 import kotlinx.browser.document
 import kotlinx.browser.window
@@ -121,7 +120,7 @@ private fun ReaderButton(
 private fun EpubReader(model: BookReaderScreenModel.Loaded) {
     val opened = model.opened
     val frame = remember { EpubFrame(opened.chapters.map { it.url }, model.start) }
-    var look by remember { mutableStateOf(ReaderStyle.load()) }
+    val look = model.style
     var showsContents by remember { mutableStateOf(false) }
     val currentModel by rememberUpdatedState(model)
     LaunchedEffect(frame) {
@@ -131,20 +130,17 @@ private fun EpubReader(model: BookReaderScreenModel.Loaded) {
             frame.findPosition()?.let { currentModel.onPositionChange(it) }
         }
     }
-    LaunchedEffect(look) {
-        look.save()
-        frame.setStyle(look.css)
-    }
+    LaunchedEffect(look) { frame.setStyle(look.css) }
     ReaderBar(model, isInHistory = { !frame.hasFollowedLinks }) {
         if (opened.contents.isNotEmpty()) {
             ReaderButton("Contents", "bi-list-ul", isPressed = showsContents) { showsContents = !showsContents }
         }
-        ReaderButton("Smaller text", "bi-dash-lg", look.canShrink) { look = look.resized(-1) }
-        ReaderButton("Larger text", "bi-plus-lg", look.canGrow) { look = look.resized(1) }
+        ReaderButton("Smaller text", "bi-dash-lg", look.canShrink) { model.onStyleChange(look.resized(-1)) }
+        ReaderButton("Larger text", "bi-plus-lg", look.canGrow) { model.onStyleChange(look.resized(1)) }
         Select({
             classes("as-reader-select")
             attr("aria-label", "Colors")
-            onChange { event -> event.value?.let { look = look.copy(theme = ReaderTheme.valueOf(it)) } }
+            onChange { event -> event.value?.let { model.onStyleChange(look.copy(theme = ReaderTheme.valueOf(it))) } }
         }) {
             ReaderTheme.entries.forEach { theme ->
                 Option(theme.name, { if (theme == look.theme) attr("selected", "") }) { Text(theme.label) }

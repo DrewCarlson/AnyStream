@@ -17,6 +17,7 @@
  */
 package anystream.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -38,6 +39,8 @@ import anystream.models.api.AudiobookPart
 import anystream.models.api.AudiobookResponse
 import anystream.models.api.AudiobooksResponse
 import anystream.models.api.Book
+import anystream.models.api.BookChapter
+import anystream.models.api.BookContentsEntry
 import anystream.models.api.BookFile
 import anystream.models.api.BookFormat
 import anystream.models.api.BookResponse
@@ -92,6 +95,7 @@ import anystream.ui.books.BookLibraryScreen
 import anystream.ui.books.BookReaderScreen
 import anystream.ui.books.BookScreen
 import anystream.ui.books.BookSeriesScreen
+import anystream.ui.books.EpubReader
 import anystream.ui.collection.CollectionScreen
 import anystream.ui.collection.CollectionsScreen
 import anystream.ui.home.HomeScreen
@@ -258,6 +262,18 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     "book reader" to {
         val opened = OpenBookResponse(comic, comicFile, "file:///missing", pageUrl = "file:///missing/")
         BookReaderScreen(BookReaderScreenModel.Loaded(opened, ReadingPosition(1)), {})
+    },
+    "EPUB reader" to {
+        val url = "https://test.local/api/books/content/t"
+        val opened = OpenBookResponse(
+            book = comic,
+            file = BookFile(MediaLinkId("epub"), BookFormat.EPUB, "book.epub", length = 2),
+            fileUrl = "$url/file/book.epub",
+            chapters = listOf(BookChapter("$url/epub/1.xhtml"), BookChapter("$url/epub/2.xhtml")),
+            contents = listOf(BookContentsEntry("One", chapter = 0)),
+        )
+        // There is no web view on a desktop.
+        EpubReader(BookReaderScreenModel.Loaded(opened, ReadingPosition(1)), { _, modifier -> Box(modifier) }, {})
     },
 )
 

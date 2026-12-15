@@ -35,6 +35,8 @@ import anystream.models.api.BookSeries
 import anystream.models.api.BookSeriesResponse
 import anystream.models.api.BooksResponse
 import anystream.models.api.OpenBookResponse
+import anystream.models.api.ReaderStyle
+import anystream.models.api.ReaderTheme
 import anystream.models.api.ReadingProgress
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
@@ -174,6 +176,23 @@ class BookScreenPresentersTest :
             present({ presenter.model(BookReaderScreenProps(MetadataId("a"))) }) { models ->
                 models.awaitModel<BookReaderScreenModel.Loaded>().start shouldBe ReadingPosition(6)
             }
+        }
+
+        test("the text keeps its look, and a book can be opened again") {
+            val server = FakeServer().apply { bodies["/api/books/a/open"] = { json.encodeToString(opened()) } }
+            val client = server.client()
+            val presenter = BookReaderScreenPresenter(client)
+            present({ presenter.model(BookReaderScreenProps(MetadataId("a"))) }) { models ->
+                val reader = models.awaitModel<BookReaderScreenModel.Loaded>()
+                reader.onStyleChange(reader.style.copy(theme = ReaderTheme.LIGHT).resized(2))
+                models.awaitModel<BookReaderScreenModel.Loaded> { it.style == ReaderStyle(ReaderTheme.LIGHT, 120) }
+                val progress = ReadingProgress(4, mediaLinkId = file.mediaLinkId)
+                server.bodies["/api/books/a/open"] = { json.encodeToString(opened(progress)) }
+                reader.onReopen()
+                val reopened = models.awaitModel<BookReaderScreenModel.Loaded> { it.start == ReadingPosition(4) }
+                reopened.style shouldBe ReaderStyle(ReaderTheme.LIGHT, 120)
+            }
+            client.books.readerStyle() shouldBe ReaderStyle(ReaderTheme.LIGHT, 120)
         }
 
         test("looking at a book doesn't change where the user was") {

@@ -102,6 +102,11 @@ internal fun BookReaderScreen(
         ComicReader(model, model.opened.pageUrl.orEmpty(), onBackClick, modifier)
         return
     }
+    val epubContent = epubContent()
+    if (model is BookReaderScreenModel.Loaded && model.opened.chapters.isNotEmpty() && epubContent != null) {
+        key(model.opened) { EpubReader(model, epubContent, onBackClick, modifier) }
+        return
+    }
     val uriHandler = LocalUriHandler.current
     Column(modifier.fillMaxSize()) {
         ScreenHeader(

@@ -44,3 +44,15 @@ They must never run a script. Three things prevent that, keep all of them:
 
 The web client asks the frame twice a second for its position, as not all browsers tell a page about events in a frame
 without scripts.
+
+The apps show the same addresses in a web view of the system, which also never runs a script and has no access to files.
+So `EpubPages` can't look into a chapter, and does everything from outside:
+
+- **Style**: `ReaderStyle.query` is added to the address of a chapter, and the server puts `ReaderStyle.css` and the width
+  of the screen into it. Only the names of the themes and a number are accepted. Another style loads the chapter again.
+- **Position**: from how far the view is scrolled, also twice a second. A part of a chapter is reached by its anchor in the
+  address.
+- **Links**: the view asks before it goes to another page. Only addresses of the open book are loaded, always with the
+  address that the app builds itself. Other links go to the browser, and only when the user has pressed them.
+
+`epubContent` is the web view of a platform. It is null on TVs and desktops, where another app has to open the file.

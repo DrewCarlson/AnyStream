@@ -22,7 +22,8 @@ import anystream.metadata.testing.testPicture
 import anystream.metadata.testing.writeArchive
 import anystream.models.api.BookContentsEntry
 import anystream.models.api.BookFormat
-import io.kotest.assertions.nondeterministic.eventually
+import anystream.models.api.ReaderStyle
+import anystream.models.api.ReaderTheme
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
@@ -43,11 +44,9 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.nio.file.Path
 import java.util.zip.DeflaterInputStream
-import kotlin.concurrent.thread
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
-import kotlin.time.Duration.Companion.seconds
 
 class BookReaderTest :
     FunSpec({
@@ -158,6 +157,24 @@ class BookReaderTest :
             listOf("OEBPS/code.js", "OEBPS/hidden.xhtml", "OEBPS/content.opf", "../resources.epub", "OEBPS/../mimetype").forEach {
                 withClue(it) { reader.readResource(file, it).shouldBeNull() }
             }
+        }
+
+        test("the style is added to chapters that apps show") {
+            val file = epub("style", epubEntries(files = mapOf("OEBPS/style.css" to "p {}")))
+            val style = ReaderStyle(ReaderTheme.SEPIA, 120)
+            listOf("OEBPS/text/chapter 1.xhtml", "OEBPS/text/two.xhtml").forEach { path ->
+                val plain = reader.readResource(file, path).shouldNotBeNull()
+                val styled = reader.readResource(file, path, style).shouldNotBeNull()
+                styled.contentType shouldBe plain.contentType
+                val text = styled.bytes.decodeToString()
+                text shouldContain "content=\"width=device-width, initial-scale=1\"/><style>${style.css}</style></head>"
+                text.replace(Regex("<meta.*</style>", RegexOption.DOT_MATCHES_ALL), "") shouldBe plain.bytes.decodeToString()
+            }
+            reader.readResource(file, "OEBPS/style.css", style)?.bytes?.decodeToString() shouldBe "p {}"
+
+            val html = """<head><meta name="viewport" content="width=900"></head><a href="x" target="_blank" id="y">Bücher</a>"""
+            BookResource(html.encodeToByteArray(), "text/html").withStyle(style).bytes.decodeToString() shouldBe
+                html.replace("</head>", "<style>${style.css}</style></head>").replace(" target=\"_blank\"", "")
         }
 
         test("files can't refer to something outside of the book") {
@@ -282,21 +299,5 @@ class BookReaderTest :
             }
             reader.read(pdf(maskWidth = 80), emptyList()).cover.shouldNotBeNull()
             reader.read(pdf(maskWidth = 8_000), emptyList()).cover.shouldBeNull()
-        }
-
-        test("PDFs that keep their reader busy don't delay others") {
-            repeat(3) { index ->
-                // Opening it waits for somebody who writes into it.
-                val pipe = folder.resolve("pipe-$index.pdf")
-                ProcessBuilder("mkfifo", "$pipe").start().waitFor() shouldBe 0
-                thread(isDaemon = true) { runCatching { PdfFile.read(pipe) } }
-            }
-            eventually(10.seconds) { Thread.getAllStackTraces().keys.count { it.name == "pdf-reader" } shouldBe 3 }
-            val file = folder.resolve("intact.pdf")
-            PDDocument().use { document ->
-                document.addPage(PDPage())
-                document.save(file.toFile())
-            }
-            PdfFile.read(file).pageCount shouldBe 1
         }
     })

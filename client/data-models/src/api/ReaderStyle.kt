@@ -15,16 +15,12 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-package anystream.util
+package anystream.models.api
 
-import kotlinx.browser.localStorage
-
-private const val THEME_KEY = "reader-theme"
-private const val SIZE_KEY = "reader-text-size"
 private const val SIZE_STEP = 10
 private val SIZES = 60..250
 
-internal enum class ReaderTheme(
+enum class ReaderTheme(
     val label: String,
     val background: String,
     val text: String,
@@ -35,14 +31,17 @@ internal enum class ReaderTheme(
     LIGHT("Light", "#ffffff", "#1b1b1b", "#0b57d0"),
 }
 
-/** How the text of books looks on this device. */
-internal data class ReaderStyle(
+/** How the text of books looks on a device. */
+data class ReaderStyle(
     val theme: ReaderTheme = ReaderTheme.DARK,
     /** In percent of the usual size. */
     val textSize: Int = 100,
 ) {
     val canShrink: Boolean get() = textSize > SIZES.first
     val canGrow: Boolean get() = textSize < SIZES.last
+
+    /** Asks the server for a chapter that already looks like this, see [parse]. */
+    val query: String get() = "theme=${theme.name}&size=$textSize"
 
     /** On top of the styles of the book, which rarely consider other colors. */
     val css: String
@@ -60,16 +59,14 @@ internal data class ReaderStyle(
 
     fun resized(steps: Int): ReaderStyle = copy(textSize = (textSize + steps * SIZE_STEP).coerceIn(SIZES))
 
-    fun save() {
-        localStorage.setItem(THEME_KEY, theme.name)
-        localStorage.setItem(SIZE_KEY, textSize.toString())
-    }
-
     companion object {
-        fun load(): ReaderStyle =
-            ReaderStyle(
-                theme = ReaderTheme.entries.find { it.name == localStorage.getItem(THEME_KEY) } ?: ReaderTheme.DARK,
-                textSize = localStorage.getItem(SIZE_KEY)?.toIntOrNull()?.coerceIn(SIZES) ?: 100,
-            )
+        /** Null without a known [theme]. */
+        fun parse(
+            theme: String?,
+            size: String?,
+        ): ReaderStyle? {
+            val found = ReaderTheme.entries.find { it.name == theme } ?: return null
+            return ReaderStyle(found, size?.toIntOrNull()?.coerceIn(SIZES) ?: 100)
+        }
     }
 }

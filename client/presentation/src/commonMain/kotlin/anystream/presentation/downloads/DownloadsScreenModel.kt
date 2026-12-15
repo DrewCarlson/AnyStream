@@ -140,6 +140,9 @@ fun DownloadTitle.toMediaItem(): MediaItem =
     )
 
 fun formatBytes(bytes: Long): String {
+    val kilobytes = (bytes / 1e3).roundToInt()
+    // Even the smallest file takes some space.
+    if (kilobytes < 1000) return "${if (bytes > 0) kilobytes.coerceAtLeast(1) else 0} KB"
     val megabytes = (bytes / 1e6).roundToInt()
     if (megabytes < 1000) return "$megabytes MB"
     val tenths = (megabytes / 1e2).roundToInt()

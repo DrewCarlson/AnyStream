@@ -375,6 +375,7 @@ class DownloadsPresenterTest :
             textOf(Failed(Failed.Reason.CONVERSION)) shouldBe ("The server couldn't convert it: Unknown problem" to true)
             textOf(Failed(Failed.Reason.OTHER)) shouldBe ("The download was interrupted at 34%." to true)
             listOf(999_499_999L, 999_999_999L, 2_960_000_000L).map(::formatBytes) shouldBe listOf("999 MB", "1.0 GB", "3.0 GB")
+            listOf(0L, 12L, 45_600L, 999_400L, 1_200_000L).map(::formatBytes) shouldBe listOf("0 KB", "1 KB", "46 KB", "999 KB", "1 MB")
         }
 
         test("the player knows the title and only the episodes that follow without a gap") {

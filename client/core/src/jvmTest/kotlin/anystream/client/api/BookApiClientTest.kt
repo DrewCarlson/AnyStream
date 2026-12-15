@@ -29,6 +29,8 @@ import anystream.models.api.BookFile
 import anystream.models.api.BookFormat
 import anystream.models.api.BooksResponse
 import anystream.models.api.OpenBookResponse
+import anystream.models.api.ReaderStyle
+import anystream.models.api.ReaderTheme
 import anystream.models.api.ReadingProgress
 import anystream.models.api.SaveReadingProgress
 import io.kotest.assertions.throwables.shouldThrow
@@ -94,7 +96,9 @@ class BookApiClientTest :
             var saves = 0
             val (core, _) = fakeCore { request ->
                 when {
-                    !isConnected -> throw IOException("No connection")
+                    !isConnected -> {
+                        throw IOException("No connection")
+                    }
 
                     request.url.encodedPath.endsWith("progress") -> {
                         saves += 1
@@ -102,21 +106,31 @@ class BookApiClientTest :
                         respondJson(json.encodeToString(current))
                     }
 
-                    else -> respondJson(json.encodeToString(OpenBookResponse(book.copy(progress = current), file, "/file")))
+                    else -> {
+                        respondJson(json.encodeToString(OpenBookResponse(book.copy(progress = current), file, "/file")))
+                    }
                 }
             }
             val client = BookApiClient(core, InMemoryDataStore())
             val position = SaveReadingProgress(file.mediaLinkId, 40)
             shouldThrow<Exception> { client.saveProgress(id, position, previous) }
             isConnected = true
-            repeat(2) { client.open(id).book.progress?.position shouldBe 40 }
+            repeat(2) {
+                client
+                    .open(id)
+                    .book.progress
+                    ?.position shouldBe 40
+            }
             saves shouldBe 1
 
             isConnected = false
             shouldThrow<Exception> { client.saveProgress(id, position, current) }
             isConnected = true
             current = previous.copy(position = 45, updatedAt = Instant.parse("2026-01-03T00:00:00Z"))
-            client.open(id).book.progress?.position shouldBe 45
+            client
+                .open(id)
+                .book.progress
+                ?.position shouldBe 45
             saves shouldBe 1
         }
 
@@ -126,5 +140,13 @@ class BookApiClientTest :
             client.saveRightToLeft(id, true)
             client.isRightToLeft(id) shouldBe true
             client.isRightToLeft(MetadataId("other")).shouldBeNull()
+        }
+
+        test("the look of the text is remembered for all books") {
+            val (core, _) = fakeCore { respondJson("") }
+            val store = InMemoryDataStore()
+            BookApiClient(core, store).readerStyle() shouldBe ReaderStyle()
+            BookApiClient(core, store).saveReaderStyle(ReaderStyle(ReaderTheme.SEPIA, 130))
+            BookApiClient(core, store).readerStyle() shouldBe ReaderStyle(ReaderTheme.SEPIA, 130)
         }
     })

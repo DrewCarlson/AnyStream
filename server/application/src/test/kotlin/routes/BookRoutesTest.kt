@@ -41,6 +41,8 @@ import anystream.models.api.BookResponse
 import anystream.models.api.MarkBookFinished
 import anystream.models.api.OpenBookBody
 import anystream.models.api.OpenBookResponse
+import anystream.models.api.ReaderStyle
+import anystream.models.api.ReaderTheme
 import anystream.models.api.ReadingProgress
 import anystream.models.api.SaveReadingProgress
 import anystream.service.book.BookSessions
@@ -52,6 +54,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldEndWith
+import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
@@ -91,6 +94,7 @@ class BookRoutesTest :
         fun bookTest(block: suspend (HttpClient) -> Unit) =
             testApplication {
                 val mediaLinkDao = MediaLinkDao(db)
+                val userDao = UserDao(db)
                 val routes = BookRoutes(
                     BookDao(db, MetadataDao(db), TagsDao(db), mediaLinkDao),
                     UserAccessDao(db),
@@ -149,6 +153,11 @@ class BookRoutesTest :
                     this shouldContain "sandbox allow-same-origin"
                 }
                 chapter.headers["X-Content-Type-Options"] shouldBe "nosniff"
+                chapter.bodyAsText() shouldNotContain "<style>"
+                val styled = client.content("${open.chapters.first().url}?${ReaderStyle(ReaderTheme.LIGHT, 150).query}")
+                styled.headers["Content-Security-Policy"] shouldBe chapter.headers["Content-Security-Policy"]
+                styled.bodyAsText() shouldContain "font-size: 150%"
+                client.content("${open.chapters.first().url}?theme=BLUE&size=1").bodyAsText() shouldBe chapter.bodyAsText()
                 val folderUrl = open.chapters
                     .first()
                     .url
@@ -194,6 +203,27 @@ class BookRoutesTest :
                 db.execute("INSERT INTO user_access (user_id, max_age, allows_unrated, all_libraries) VALUES ('user', 6, 0, 1)")
                 client.content(open.fileUrl).status shouldBe HttpStatusCode.NotFound
                 client.open("pdf").status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("an open book is hidden once its user loses the permission to see it") {
+            bookTest { client ->
+                val userDao = UserDao(db)
+                val user = UserId("user")
+                library.addBook("pdf", format = BookFormat.PDF)
+                useFile("pdf", folder.resolve("permission.pdf").apply { writeText("%PDF-") })
+                db.execute("INSERT INTO user_access (user_id, max_age, allows_unrated, all_libraries) VALUES ('user', 6, 0, 1)")
+                // Limits don't apply to those who manage the collection.
+                userDao.replacePermissions(user, setOf(Permission.ViewCollection, Permission.ManageCollection))
+                val open = client.open("pdf").body<OpenBookResponse>()
+                client.content(open.fileUrl).status shouldBe HttpStatusCode.OK
+                userDao.replacePermissions(user, setOf(Permission.ViewCollection))
+                client.content(open.fileUrl).status shouldBe HttpStatusCode.NotFound
+
+                db.execute("DELETE FROM user_access")
+                client.content(open.fileUrl).status shouldBe HttpStatusCode.OK
+                userDao.replacePermissions(user, setOf(Permission.ManageTorrents))
+                client.content(open.fileUrl).status shouldBe HttpStatusCode.NotFound
             }
         }
 

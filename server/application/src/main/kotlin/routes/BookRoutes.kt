@@ -35,6 +35,7 @@ import anystream.models.api.BookFormat
 import anystream.models.api.MarkBookFinished
 import anystream.models.api.OpenBookBody
 import anystream.models.api.OpenBookResponse
+import anystream.models.api.ReaderStyle
 import anystream.models.api.SaveReadingProgress
 import anystream.service.book.BookSession
 import anystream.service.book.BookSessions
@@ -221,15 +222,9 @@ class BookRoutes(
         val (_, path) = findContent()?.takeIf { (session, _) -> session.file.format == BookFormat.EPUB }
             ?: return call.respond(NotFound)
         call.response.header("Content-Security-Policy", EPUB_POLICY)
-        respondResource {
-            reader.readResource(
-                path,
-                call.parameters
-                    .getAll("path")
-                    .orEmpty()
-                    .joinToString("/"),
-            )
-        }
+        // The web client changes the style itself.
+        val style = ReaderStyle.parse(call.parameters["theme"], call.parameters["size"])
+        respondResource { reader.readResource(path, call.parameters.getAll("path").orEmpty().joinToString("/"), style) }
     }
 
     private suspend fun RoutingContext.respondResource(read: suspend () -> BookResource?) {

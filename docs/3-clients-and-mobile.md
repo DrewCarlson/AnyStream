@@ -51,9 +51,11 @@ Books and comics open with **Read** and continue where you stopped, also when th
 - **PDF** files use the viewer of the browser. It doesn't tell AnyStream which page it shows, so enter the page at the top
   before you close the book to continue there.
 
-The apps have the same reader for comics, where two fingers or a double tap zoom in. They open EPUB and PDF files in the
-browser or another app, which doesn't tell where you stopped. The address of an open book works without a login for a day,
-so don't share it.
+The apps have the same reader for comics, where two fingers or a double tap zoom in. On phones and tablets they also read
+EPUB files, with the same contents, text size and colors. There, a link to a website opens in the browser when you press
+it. PDF files, and EPUB files on a TV or in the desktop app, open in the browser or another app, which doesn't tell where
+you stopped. **Open in another app** is also in the menu of the EPUB reader. The address of an open book works without a
+login for a day, so don't share it.
 
 ### Installing the web app
 

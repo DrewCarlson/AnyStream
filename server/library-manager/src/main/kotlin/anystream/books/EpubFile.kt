@@ -18,6 +18,7 @@
 package anystream.books
 
 import anystream.models.api.BookContentsEntry
+import anystream.models.api.ReaderStyle
 import java.net.URLDecoder
 import java.nio.charset.Charset
 
@@ -255,11 +256,14 @@ internal class EpubFile(
     }
 
     /** Null for files that don't exist or that a reader has no use for, such as scripts. */
-    fun readResource(path: String): BookResource? {
+    fun readResource(
+        path: String,
+        style: ReaderStyle? = null,
+    ): BookResource? {
         val type = RESOURCE_TYPES[path.substringAfterLast('.', "").lowercase()]
         val isChapter = items.any { it.path == path && it.type in CHAPTER_TYPES }
         return when {
-            isChapter -> archive.read(path, MAX_METADATA_BYTES)?.let(::toChapter)
+            isChapter -> archive.read(path, MAX_METADATA_BYTES)?.let(::toChapter)?.let { if (style == null) it else it.withStyle(style) }
             type != null -> archive.read(path)?.let { BookResource(it, type) }
             else -> null
         }
@@ -280,6 +284,22 @@ internal fun toChapter(bytes: ByteArray): BookResource {
         // The rest of the chapter would be inside of an empty title otherwise.
         .replace(EMPTY_ELEMENT, "<$1$2></$1>")
     return BookResource(html.encodeToByteArray(), "text/html; charset=utf-8")
+}
+
+private val HEAD_END = Regex("</(?:head|body)\\s*>", RegexOption.IGNORE_CASE)
+private val VIEWPORT = Regex("<meta\\s[^<>]*viewport", RegexOption.IGNORE_CASE)
+private val LINK_TARGET = Regex("(<a(?:rea)?\\s[^<>]*?)\\starget\\s*=\\s*(?:\"[^\"]*\"|'[^']*')", RegexOption.IGNORE_CASE)
+
+/** For the web views of apps, which can't change a chapter themselves without running scripts. */
+internal fun BookResource.withStyle(style: ReaderStyle): BookResource {
+    // Keeps all bytes. What is looked for and added is the same in every common encoding.
+    val text = String(bytes, Charsets.ISO_8859_1)
+    val end = HEAD_END.find(text)?.range?.first ?: return this
+    // Phones show a page without it as small as on a desktop.
+    val viewport = if (VIEWPORT.containsMatchIn(text)) "" else "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>"
+    // The policy of the chapters doesn't let a link open a new window.
+    val styled = text.take(end) + "$viewport<style>${style.css}</style>" + text.drop(end).replace(LINK_TARGET, "$1")
+    return BookResource(styled.toByteArray(Charsets.ISO_8859_1), contentType)
 }
 
 /** The path in the archive that a link in the file [from] refers to, null for other addresses. */

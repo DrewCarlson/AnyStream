@@ -21,6 +21,7 @@ import anystream.db.BookInfo
 import anystream.di.ServerScope
 import anystream.metadata.core.readPicture
 import anystream.models.api.BookFormat
+import anystream.models.api.ReaderStyle
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
@@ -68,7 +69,8 @@ class BookReader {
     suspend fun readResource(
         file: Path,
         path: String,
-    ): BookResource? = reading(file) { BookArchive.open(file).use { EpubFile(it).readResource(path) } }
+        style: ReaderStyle? = null,
+    ): BookResource? = reading(file) { BookArchive.open(file).use { EpubFile(it).readResource(path, style) } }
 
     /** Null when the page doesn't exist or isn't a picture. */
     suspend fun readPage(
