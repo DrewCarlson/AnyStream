@@ -234,6 +234,9 @@ class CollectionDao(
             .where(TITLE_COLLECTION.ID.eq(id))
             .awaitFirstOrNull() == 1
 
+    /** Whether it exists and titles can be added to it. */
+    suspend fun isCustom(id: CollectionId): Boolean = db.isCustom(id)
+
     /** Adds a movie or show to the end of a custom collection, unless it is there already. */
     suspend fun add(
         id: CollectionId,

@@ -33,6 +33,23 @@ curl -H "Authorization: Bearer ask_0123…" https://media.example.com/api/home
 - A new password doesn't end your keys, and neither does two-step login. Revoke them yourself if somebody else could know
   them.
 
+### Changing Several Titles
+
+`POST /api/media/bulk` does the same with up to 500 titles:
+
+```shell
+curl -H "Authorization: Bearer ask_0123…" -H "Content-Type: application/json" \
+  -d '{"action": "WATCHED", "ids": ["69549ffac2a4b51d3e8f99e2", "6954a1f0c2a4b51d3e8f9a01"]}' \
+  https://media.example.com/api/media/bulk
+```
+
+- `action` is `WATCHED`, `UNWATCHED`, `ADD_TO_WATCHLIST`, `REMOVE_FROM_WATCHLIST`, `ADD_TO_PLAYLIST`, `ADD_TO_COLLECTION`
+  or `REFRESH_METADATA`. The last two need the permission to manage libraries.
+- `target` is the ID of the playlist or collection. The status is 404 if there is none.
+- The answer has the number of titles that are `changed`, and the IDs that were `notFound` or have `failed`. Titles are
+  also not found if you can't see them, or if the action doesn't fit to them, like music in a playlist. `failed` doesn't stop
+  the others.
+
 !!! note
 
     The API is the one of the clients, and can change with a new version of the server.

@@ -50,6 +50,10 @@ sealed interface LibraryScreenModel : ScreenModel {
         val onQueryChange: (LibraryQuery) -> Unit = {},
         val paging: Paging = Paging.COMPLETE,
         val onLoadMore: () -> Unit = {},
+        /** Where each letter starts, empty when there is no use for it. */
+        val letters: Map<String, Int> = emptyMap(),
+        /** Loads everything up to the title at this place. */
+        val onJumpTo: (offset: Int) -> Unit = {},
         /** Something that matches [query] and isn't watched, unless the query asks for it. */
         val onPlaySomething: () -> Unit = {},
         val isRefreshing: Boolean = false,
@@ -81,7 +85,7 @@ enum class Paging {
 }
 
 val LibraryQuery.filterCount: Int
-    get() = listOfNotNull(genre, decade, contentRating, watched, minRating, resolution, addedWithin).size
+    get() = listOfNotNull(genre, decade, contentRating, watched, minRating, resolution, addedWithin, isStarted, isHdr, audioLanguage).size
 
 fun LibraryQuery.withoutFilters(): LibraryQuery = LibraryQuery(sort, descending)
 
@@ -95,6 +99,8 @@ val LibrarySort.label: String
         LibrarySort.RELEASED -> "Release date"
         LibrarySort.RATING -> "Rating"
         LibrarySort.MY_RATING -> "My rating"
+        LibrarySort.LAST_WATCHED -> "Last watched"
+        LibrarySort.EPISODE_ADDED -> "Newest episode"
         LibrarySort.RUNTIME -> "Length"
         LibrarySort.ARTIST -> "Artist"
     }
@@ -102,7 +108,8 @@ val LibrarySort.label: String
 fun LibrarySort.directionLabel(isDescending: Boolean): String =
     when (this) {
         LibrarySort.TITLE, LibrarySort.ARTIST -> if (isDescending) "Z to A" else "A to Z"
-        LibrarySort.ADDED, LibrarySort.RELEASED -> if (isDescending) "Newest first" else "Oldest first"
+        LibrarySort.ADDED, LibrarySort.RELEASED, LibrarySort.EPISODE_ADDED -> if (isDescending) "Newest first" else "Oldest first"
+        LibrarySort.LAST_WATCHED -> if (isDescending) "Most recent first" else "Longest ago first"
         LibrarySort.RATING, LibrarySort.MY_RATING -> if (isDescending) "Highest first" else "Lowest first"
         LibrarySort.RUNTIME -> if (isDescending) "Longest first" else "Shortest first"
     }
@@ -112,6 +119,8 @@ fun Library.sorts(filters: LibraryFilters = LibraryFilters()): List<LibrarySort>
         when (sort) {
             LibrarySort.RUNTIME -> mediaKind == MediaKind.MOVIE
             LibrarySort.MY_RATING -> filters.hasCollections
+            LibrarySort.LAST_WATCHED -> filters.hasMoreFilters
+            LibrarySort.EPISODE_ADDED -> filters.hasMoreFilters && mediaKind == MediaKind.TV
             LibrarySort.ARTIST -> false
             else -> true
         }

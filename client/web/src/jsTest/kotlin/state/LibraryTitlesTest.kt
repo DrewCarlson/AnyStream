@@ -76,6 +76,16 @@ class LibraryTitlesTest {
         }
 
     @Test
+    fun knowsWhatIsLoadedInTheOrderOfTheList() =
+        runTest {
+            titles.refresh()
+            titles.show(130..150)
+            titles.show(60..61)
+            titles.show(190..199)
+            assertEquals(names, titles.loaded.map { it.contentTitle })
+        }
+
+    @Test
     fun doesNotRequestAPageTwiceWhileItLoads() =
         runTest {
             titles.refresh()

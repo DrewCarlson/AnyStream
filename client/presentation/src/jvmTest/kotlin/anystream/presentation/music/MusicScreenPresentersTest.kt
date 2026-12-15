@@ -25,6 +25,7 @@ import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
 import anystream.models.MediaKind
 import anystream.models.MetadataId
+import anystream.models.UserId
 import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicAlbumResponse
 import anystream.models.api.MusicAlbumsResponse
@@ -105,6 +106,35 @@ class MusicScreenPresentersTest :
             server.requests
                 .last { it.url.encodedPath == ALBUMS }
                 .url.parameters["sort"] shouldBe "ARTIST"
+        }
+
+        test("a letter loads the albums up to it, artists have none") {
+            val server = musicServer()
+            val ids = List(300) { "album-$it" }
+            server.bodies["/api/library/music/letters"] = { """{"A":0,"T":200}""" }
+            server.bodies[ALBUMS] = { albums(ids.take(120), total = 300) }
+            presentMusic(server) { models ->
+                val loaded = models.awaitModel<MusicLibraryScreenModel.Loaded> { it.letters.isNotEmpty() }
+                server.bodies[ALBUMS] = { albums(ids.drop(120), total = 300) }
+                loaded.onJumpTo(200)
+                val jumped = models.awaitModel<MusicLibraryScreenModel.Loaded> { it.paging == Paging.COMPLETE }
+                jumped.albums.map(MusicAlbum::title) shouldContainExactly ids
+                jumped.onSelectionChange(MusicSelection(showsArtists = true))
+                models.awaitModel<MusicLibraryScreenModel.Loaded> { it.artists.isNotEmpty() && it.letters.isEmpty() }
+            }
+            val jump = server.requests.first { it.url.encodedPath == ALBUMS && it.url.parameters["offset"] == "120" }
+            jump.url.parameters["limit"] shouldBe "200"
+        }
+
+        test("the list of artists is opened again") {
+            val server = musicServer()
+            val selections = server.client().librarySelections
+            val user = UserId("user")
+            presentMusic(server, MusicLibrarySessions(selections, user)[library.id]) { models ->
+                models.awaitModel<MusicLibraryScreenModel.Loaded>().onSelectionChange(MusicSelection(showsArtists = true))
+                models.awaitModel<MusicLibraryScreenModel.Loaded> { it.artists.isNotEmpty() }
+            }
+            MusicLibrarySessions(selections, user)[library.id].selection shouldBe MusicSelection(showsArtists = true)
         }
 
         test("a library of an older server is empty") {

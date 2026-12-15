@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -66,9 +67,9 @@ internal fun MediaItemGrid(
     modifier: Modifier = Modifier,
     selection: Any = Unit,
     header: (@Composable () -> Unit)? = null,
-) {
     // Another selection starts at the top.
-    val gridState = key(selection) { rememberLazyGridState() }
+    gridState: LazyGridState = key(selection) { rememberLazyGridState() },
+) {
     val isNearEnd by remember(gridState) {
         derivedStateOf {
             val layout = gridState.layoutInfo

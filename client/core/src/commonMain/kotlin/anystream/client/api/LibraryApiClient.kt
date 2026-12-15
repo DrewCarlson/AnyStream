@@ -219,10 +219,19 @@ class LibraryApiClient(
         parameter("minRating", query.minRating)
         parameter("resolution", query.resolution?.name)
         parameter("addedWithin", query.addedWithin)
+        parameter("isStarted", query.isStarted)
+        parameter("isHdr", query.isHdr)
+        parameter("audioLanguage", query.audioLanguage)
     }
 
     suspend fun getLibraryFilters(libraryId: LibraryId): LibraryFilters =
         core.http.get("/api/library/${libraryId.value}/filters").bodyOrThrow()
+
+    /** Where each letter starts among the titles that [query] lists, empty when they aren't sorted by title. */
+    suspend fun getLetters(
+        libraryId: LibraryId,
+        query: LibraryQuery,
+    ): Map<String, Int> = core.http.get("/api/library/${libraryId.value}/letters") { query(query) }.bodyOrThrow()
 
     suspend fun getPerson(personId: TagId): PersonResponse = core.http.get("/api/people/${personId.value}").bodyOrThrow()
 

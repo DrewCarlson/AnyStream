@@ -37,6 +37,9 @@ internal fun LibraryQuery.toAddressQuery(): String {
         minRating?.let { "minRating" to it.toString() },
         resolution?.let { "resolution" to it.name.lowercase() },
         addedWithin?.let { "addedWithin" to it.toString() },
+        isStarted?.let { "isStarted" to it.toString() },
+        isHdr?.let { "isHdr" to it.toString() },
+        audioLanguage?.let { "audioLanguage" to it },
     )
     return if (parameters.isEmpty()) "" else "?" + parameters.formUrlEncode()
 }
@@ -54,6 +57,9 @@ internal fun parseLibraryQuery(address: String): LibraryQuery {
         minRating = parameters["minRating"]?.toIntOrNull(),
         resolution = VideoResolution.entries.firstOrNull { it.name.equals(parameters["resolution"], ignoreCase = true) },
         addedWithin = parameters["addedWithin"]?.toIntOrNull(),
+        isStarted = parameters["isStarted"]?.toBooleanStrictOrNull(),
+        isHdr = parameters["isHdr"]?.toBooleanStrictOrNull(),
+        audioLanguage = parameters["audioLanguage"]?.takeIf(String::isNotBlank),
     )
 }
 

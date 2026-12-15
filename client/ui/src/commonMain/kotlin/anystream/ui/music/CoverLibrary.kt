@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -49,22 +47,24 @@ import anystream.presentation.library.isDescending
 import anystream.presentation.library.label
 import anystream.presentation.music.ALBUM_SORTS
 import anystream.ui.media.ChoiceGroup
+import anystream.ui.media.LetterGrid
 import anystream.ui.media.OptionalChoiceGroup
 import anystream.ui.media.RemovableChip
 
 /** More are loaded before this many covers are left to scroll to. */
 private const val PREFETCH_DISTANCE = 40
 
-/** Loads more while scrolling to the end. Another [selection] starts at the top. */
+/** Loads more while scrolling to the end. See [LetterGrid] for the parameters. */
 @Composable
 internal fun PagedCovers(
     selection: Any,
     itemCount: Int,
     paging: Paging,
     onLoadMore: () -> Unit,
+    letters: Map<String, Int>,
+    onJumpTo: (offset: Int) -> Unit,
     items: LazyGridScope.() -> Unit,
-) {
-    val gridState = key(selection) { rememberLazyGridState() }
+) = LetterGrid(selection, letters, onJumpTo, itemCount, paging) { gridState, modifier ->
     val isNearEnd by remember(gridState) {
         derivedStateOf {
             val layout = gridState.layoutInfo
@@ -76,7 +76,7 @@ internal fun PagedCovers(
     LaunchedEffect(isNearEnd, paging, itemCount) {
         if (isNearEnd && paging == Paging.READY) currentOnLoadMore()
     }
-    CoverGrid(state = gridState) {
+    CoverGrid(modifier, gridState) {
         items()
         if (paging != Paging.COMPLETE) {
             item(key = "paging", span = { GridItemSpan(maxLineSpan) }) {

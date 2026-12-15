@@ -86,8 +86,14 @@ internal class LibraryTitles<T>(
     /** Where to continue when returning to the list. */
     var scrollTop = 0
 
+    /** The index of the item to scroll to, null once it is there. */
+    var jumpTarget by mutableStateOf<Int?>(null)
+
     /** Null while it isn't loaded. */
     operator fun get(index: Int): T? = pages[index / PAGE_SIZE]?.getOrNull(index % PAGE_SIZE)
+
+    /** In the order of the list, without the pages that are missing in between. */
+    val loaded: List<T> get() = pages.entries.sortedBy { it.key }.flatMap { it.value }
 
     /** Load the visible pages again and forget the others. */
     suspend fun refresh() {

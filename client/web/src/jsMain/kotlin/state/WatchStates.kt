@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
+import anystream.components.media.count
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
 import anystream.playerMediaLinkId
@@ -87,18 +88,39 @@ internal class WatchStates(
         isWatched: Boolean,
         affected: Set<MetadataId> = setOf(id),
     ) {
-        val states = affected.associateWith {
-            if (isWatched) {
-                UserMediaState(watchedAt = Clock.System.now(), unwatchedCount = this[it]?.unwatchedCount?.let { 0 })
-            } else {
-                // Keeps the count until the server sends the new one.
-                UserMediaState(unwatchedCount = this[it]?.unwatchedCount?.takeIf { count -> count > 0 })
-            }
-        }
-        change(states, "Couldn't mark $title as ${if (isWatched) "watched" else "unwatched"}") {
+        change(affected.associateWith { stateAfter(it, isWatched) }, { "Couldn't mark $title as ${watchedText(isWatched)}" }) {
             sendWatched(id, isWatched)
+            emptySet()
         }
     }
+
+    /** @param send returns the titles that the server couldn't change, only those are undone. */
+    fun setWatched(
+        ids: Set<MetadataId>,
+        isWatched: Boolean,
+        send: suspend () -> Set<MetadataId>,
+    ) {
+        change(
+            states = ids.associateWith { stateAfter(it, isWatched) },
+            failure = { "Couldn't mark ${count(it, "title")} as ${watchedText(isWatched)}" },
+            request = send,
+        )
+    }
+
+    private fun stateAfter(
+        id: MetadataId,
+        isWatched: Boolean,
+    ): UserMediaState {
+        val unwatchedCount = this[id]?.unwatchedCount
+        return if (isWatched) {
+            UserMediaState(watchedAt = Clock.System.now(), unwatchedCount = unwatchedCount?.let { 0 })
+        } else {
+            // Keeps the count until the server sends the new one.
+            UserMediaState(unwatchedCount = unwatchedCount?.takeIf { it > 0 })
+        }
+    }
+
+    private fun watchedText(isWatched: Boolean) = if (isWatched) "watched" else "unwatched"
 
     /** [id] is a movie or show. */
     fun removeFromWatching(
@@ -106,30 +128,34 @@ internal class WatchStates(
         title: String,
     ) {
         val state = (this[id] ?: UserMediaState()).copy(progress = null)
-        change(mapOf(id to state), "Couldn't remove $title") { sendRemoval(id) }
+        change(mapOf(id to state), { "Couldn't remove $title" }) {
+            sendRemoval(id)
+            emptySet()
+        }
     }
 
+    /** @param request returns the titles that weren't changed, and [failure] a message for their number. */
     private fun change(
         states: Map<MetadataId, UserMediaState>,
-        failure: String,
-        request: suspend () -> Unit,
+        failure: (count: Int) -> String,
+        request: suspend () -> Set<MetadataId>,
     ) {
         changes += states
         pending += states
         scope.launch {
-            try {
+            val unchanged = try {
                 requests.withLock { request() }
-                states.forEach { (id, state) -> if (pending[id] === state) pending.remove(id) }
-                onChanged()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                states.forEach { (id, state) ->
-                    if (pending[id] === state) pending.remove(id)
-                    if (changes[id] === state) changes.remove(id)
-                }
-                onFailed(failure)
+                states.keys
             }
+            states.forEach { (id, state) ->
+                if (pending[id] === state) pending.remove(id)
+                if (id in unchanged && changes[id] === state) changes.remove(id)
+            }
+            if (unchanged.isNotEmpty()) onFailed(failure(unchanged.size))
+            if (unchanged.size < states.size) onChanged()
         }
     }
 }

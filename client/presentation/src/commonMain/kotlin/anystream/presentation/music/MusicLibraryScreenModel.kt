@@ -18,11 +18,14 @@
 package anystream.presentation.music
 
 import androidx.compose.runtime.Stable
+import anystream.client.LibrarySelection
+import anystream.client.LibrarySelections
 import anystream.models.Library
 import anystream.models.LibraryFilters
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
+import anystream.models.UserId
 import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicArtist
 import anystream.presentation.core.ScreenModel
@@ -54,6 +57,10 @@ sealed interface MusicLibraryScreenModel : ScreenModel {
         val filters: LibraryFilters = LibraryFilters(),
         val paging: Paging = Paging.COMPLETE,
         val onLoadMore: () -> Unit = {},
+        /** Where each letter starts, empty when there is no use for it. */
+        val letters: Map<String, Int> = emptyMap(),
+        /** Loads everything up to the title at this place. */
+        val onJumpTo: (offset: Int) -> Unit = {},
         val isRefreshing: Boolean = false,
         val onRefresh: () -> Unit = {},
         /** Something that failed. */
@@ -79,11 +86,23 @@ fun MusicLibraryScreenModel.Loaded.countLabel(): String =
 
 /** How the user browses music, kept while other screens are open. */
 @Stable
-class MusicLibrarySession : PagedSession<MusicSelection>(MusicSelection())
+class MusicLibrarySession(
+    selection: MusicSelection = MusicSelection(),
+    onLoaded: (MusicSelection) -> Unit = {},
+) : PagedSession<MusicSelection>(selection, onLoaded)
 
 @Stable
-class MusicLibrarySessions {
+class MusicLibrarySessions(
+    private val selections: LibrarySelections,
+    private val userId: UserId?,
+) {
     private val sessions = mutableMapOf<LibraryId, MusicLibrarySession>()
 
-    operator fun get(libraryId: LibraryId): MusicLibrarySession = sessions.getOrPut(libraryId, ::MusicLibrarySession)
+    operator fun get(libraryId: LibraryId): MusicLibrarySession =
+        sessions.getOrPut(libraryId) {
+            val selection = selections.find(userId, libraryId).run { MusicSelection(showsGroups, query, areGroupsDescending) }
+            MusicLibrarySession(selection) {
+                selections.save(userId, libraryId, LibrarySelection(it.query, it.showsArtists, it.isArtistsDescending))
+            }
+        }
 }

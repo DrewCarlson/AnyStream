@@ -235,10 +235,48 @@ class LibraryBrowsingRoutesTest :
             val music = addLibrary(MediaKind.MUSIC).value
             withServer {
                 read<LibraryFilters>("/library/$movies/filters") shouldBe
-                    LibraryFilters(decades = listOf(1990, 1980), contentRatings = listOf("PG"), hasCollections = true)
+                    LibraryFilters(
+                        decades = listOf(1990, 1980),
+                        contentRatings = listOf("PG"),
+                        hasCollections = true,
+                        hasMoreFilters = true,
+                    )
                 read<LibraryFilters>("/library/$music/filters") shouldBe LibraryFilters()
                 request("/library/$music").status shouldBe HttpStatusCode.NotFound
                 request("/library/unknown/filters").status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("letters lead to the titles that the same parameters list") {
+            val library = addLibrary(MediaKind.MOVIE, "Alien", "The Birds", "Blade", "Cube").value
+            db.execute("UPDATE metadata SET sort_title = 'Birds, The' WHERE id = 'The Birds'")
+            val genre = tagsDao.insertTag("Horror", TagType.GENRE, null)
+            listOf("The Birds", "Cube").forEach { tagsDao.insertMetadataGenreLink(MetadataId(it), genre) }
+            val audiobooks = addLibrary(MediaKind.AUDIOBOOK).value
+            withServer {
+                suspend fun letters(query: String) = read<Map<String, Int>>("/library/$library/letters?$query")
+
+                letters("") shouldBe mapOf("A" to 0, "B" to 1, "C" to 3)
+                letters("genre=${genre.value}") shouldBe mapOf("B" to 0, "C" to 1)
+                letters("sort=RATING") shouldBe emptyMap()
+                request("/library/$audiobooks/letters").status shouldBe HttpStatusCode.NotFound
+                request("/library/unknown/letters").status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("started titles and audio languages are filtered by the parameters") {
+            val library = addLibrary(MediaKind.MOVIE, "a", "b").value
+            val user = createUserObject(1).also { UserDao(db).insertUser(it, emptySet()) }.id
+            db.execute(
+                "INSERT INTO stream_encoding (id, \"index\", codec_name, type, language, media_link_id, \"default\") " +
+                    "VALUES ('s', 1, 'aac', 'AUDIO', 'ger', 'b', 1)",
+            )
+            withServer {
+                suspend fun movies(query: String) = read<MoviesResponse>("/library/$library?$query", user.value).movies.map(Movie::title)
+                movies("audioLanguage=deu").shouldContainExactly("b")
+                movies("isStarted=true").shouldBeEmpty()
+                movies("isHdr=true").shouldBeEmpty()
+                movies("isStarted=2&isHdr=&audioLanguage=").shouldContainExactly("a", "b")
             }
         }
 
@@ -294,7 +332,7 @@ class LibraryBrowsingRoutesTest :
             val library = addLibrary(MediaKind.MOVIE, "a").value
             val person = tagsDao.insertTag("Some One", TagType.PERSON, 1).value
             withServer {
-                listOf("/library/$library", "/library/$library/filters", "/people/$person").forEach { path ->
+                listOf("/library/$library", "/library/$library/filters", "/library/$library/letters", "/people/$person").forEach { path ->
                     get(path).status shouldBe HttpStatusCode.Unauthorized
                     request(path, "stranger").status shouldBe HttpStatusCode.Forbidden
                 }

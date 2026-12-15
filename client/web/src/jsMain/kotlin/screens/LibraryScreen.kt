@@ -19,6 +19,7 @@ package anystream.screens
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.client.LibrarySelection
 import anystream.components.*
 import anystream.components.activity.BiIcon
 import anystream.models.*
@@ -29,8 +30,11 @@ import anystream.playerMediaLinkId
 import anystream.routing.Routes
 import anystream.state.LibraryTitles
 import anystream.state.PlaybackEndEffect
+import anystream.state.Selection
 import anystream.state.WatchStates
 import anystream.state.getPage
+import anystream.state.keepSelection
+import anystream.state.rememberLibraryAddress
 import anystream.state.rememberWatchStates
 import anystream.util.isFiltered
 import anystream.util.parseLibraryQuery
@@ -77,7 +81,7 @@ fun LibraryScreen(libraryId: LibraryId) {
         key(libraryId) { BookLibraryScreen(library) }
         return
     }
-    val address by Router.current.getPath("/")
+    val address = rememberLibraryAddress(libraryId)
     val query = remember(address) { parseLibraryQuery(address) }
     val titlesKey = TitlesKey(client.user.authedUser()?.id, libraryId, query)
     val titles = remember(titlesKey) {
@@ -149,6 +153,7 @@ private fun LibraryContent(
     val scope = rememberCoroutineScope()
     val refresh: () -> Unit = { scope.launch { titles.refresh() } }
     val states = rememberWatchStates(titles.userStates, load = titles to titles.loads, onChanged = refresh)
+    val selection = remember(titles) { Selection() }
     PlaybackEndEffect(refresh)
     LaunchedEffect(titles) {
         launch { titles.refresh() }
@@ -164,6 +169,7 @@ private fun LibraryContent(
     val total = titles.total
 
     fun setQuery(newQuery: LibraryQuery) {
+        client.keepSelection(library.id, LibrarySelection(newQuery))
         router.navigate("/library/${library.id}${newQuery.toAddressQuery()}", replace = true)
     }
 
@@ -176,7 +182,7 @@ private fun LibraryContent(
         when {
             total == null && titles.hasFailed -> LoadFailed("Couldn't load this library.", refresh)
             total == 0 -> NoMatches { setQuery(query.withoutFilters()) }
-            else -> key(titles) { TitleGrid(titles, states) }
+            else -> key(titles) { WithLetters(library.id, query, titles) { TitleGrid(titles, states, selection) } }
         }
         if (total != null && titles.hasFailed) {
             Div({
@@ -190,6 +196,7 @@ private fun LibraryContent(
                 }) { Text("Try again") }
             }
         }
+        if (total != null) SelectionBar(selection, titles.loaded.map(MediaItem::mediaId), total, states)
     }
 }
 
@@ -211,21 +218,24 @@ internal fun NoMatches(onClear: () -> Unit) {
 private fun TitleGrid(
     titles: LibraryTitles<MediaItem>,
     states: WatchStates,
+    selection: Selection,
 ) {
     val menu = rememberContextMenuState()
     CardGrid(titles, menu) { item ->
-        PosterCard(
-            title = item.contentTitle,
-            url = "/media/${item.mediaId}",
-            images = listOf(CardImage(item.mediaId)),
-            menu = menu,
-            subtitle = item.releaseYear ?: "\u00A0",
-            state = states[item.mediaId],
-            onPlay = item.playableMediaLink
-                ?.takeIf { item.mediaType == MediaType.MOVIE }
-                ?.let { { playerMediaLinkId.value = it.id } },
-            menuItems = states.cardMenu(item.mediaId, item.contentTitle),
-        )
+        SelectableCard(item.mediaId, item.contentTitle, selection, order = { titles.loaded.map(MediaItem::mediaId) }) {
+            PosterCard(
+                title = item.contentTitle,
+                url = "/media/${item.mediaId}",
+                images = listOf(CardImage(item.mediaId)),
+                menu = menu,
+                subtitle = item.releaseYear ?: "\u00A0",
+                state = states[item.mediaId],
+                onPlay = item.playableMediaLink
+                    ?.takeIf { item.mediaType == MediaType.MOVIE }
+                    ?.let { { playerMediaLinkId.value = it.id } },
+                menuItems = states.cardMenu(item.mediaId, item.contentTitle) + selection.menuItem(item.mediaId),
+            )
+        }
     }
     menu.Render()
 }
@@ -266,6 +276,8 @@ internal fun <T> CardGrid(
             menu.close()
         },
         onRendered = { rendered = it },
+        jumpTarget = titles.jumpTarget,
+        onJumped = { titles.jumpTarget = null },
     ) { index ->
         val item = titles[index]
         if (item == null) PosterCardSkeleton(isSquare = isSquare) else card(item)

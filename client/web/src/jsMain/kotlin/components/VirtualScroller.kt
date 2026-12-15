@@ -54,6 +54,9 @@ fun <T> VerticalGridScroller(
     onScrolled: (top: Int) -> Unit = {},
     /** The indices of the rendered items, including those just outside of the visible part. */
     onRendered: (IntRange) -> Unit = {},
+    /** The index of an item that is brought to the top, followed by [onJumped]. */
+    jumpTarget: Int? = null,
+    onJumped: () -> Unit = {},
     itemBody: @Composable (T) -> Unit,
 ) {
     VirtualScroller(
@@ -62,6 +65,8 @@ fun <T> VerticalGridScroller(
         initialScrollTop = initialScrollTop,
         onScrolled = onScrolled,
         onRendered = onRendered,
+        jumpTarget = jumpTarget,
+        onJumped = onJumped,
         layout = ScrollerLayout.GRID,
         direction = ScrollerDirection.Vertical,
         scrollbars = scrollbars,
@@ -208,6 +213,8 @@ private fun <T> VirtualScroller(
     initialScrollTop: Int = 0,
     onScrolled: (top: Int) -> Unit = {},
     onRendered: (IntRange) -> Unit = {},
+    jumpTarget: Int? = null,
+    onJumped: () -> Unit = {},
     placeholderBody: (@Composable () -> Unit)? = null,
     itemBody: @Composable (T) -> Unit,
 ) {
@@ -309,6 +316,13 @@ private fun <T> VirtualScroller(
         val hasSize = scroller.calculateContainerSize(items.size).second > 0
         DisposableEffect(hasSize) {
             if (hasSize && initialScrollTop > 0) scopeElement.scrollTop = initialScrollTop.toDouble()
+            onDispose { }
+        }
+        DisposableEffect(hasSize, jumpTarget) {
+            if (hasSize && jumpTarget != null) {
+                scopeElement.scrollTop = scroller.getItemPosition(jumpTarget).second.toDouble()
+                onJumped()
+            }
             onDispose { }
         }
         LaunchedEffect(renderedRange) {

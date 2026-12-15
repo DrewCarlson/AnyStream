@@ -50,6 +50,7 @@ class MusicLibraryScreenPresenter(
             session = props.session,
             lastLoaded = props.lastLoaded,
             id = { if (it is MusicAlbum) it.id else (it as MusicArtist).id },
+            queryOf = { selection -> selection.query.takeIf { !selection.showsArtists } },
         ) { selection, offset, limit ->
             if (selection.showsArtists) {
                 client.music.getArtists(libraryId, offset, limit, selection.isArtistsDescending).run { LibraryPage(artists, total) }
@@ -73,6 +74,8 @@ class MusicLibraryScreenPresenter(
                 filters = pages.filters,
                 paging = pages.paging,
                 onLoadMore = pages.onLoadMore,
+                letters = pages.letters,
+                onJumpTo = pages.onJumpTo,
                 isRefreshing = pages.isRefreshing,
                 onRefresh = pages.onRefresh,
                 message = pages.message,

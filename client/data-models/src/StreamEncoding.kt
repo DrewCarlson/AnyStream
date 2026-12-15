@@ -171,3 +171,6 @@ fun StreamEncoding.typed(): StreamEncodingTyped {
         }
     }
 }
+
+/** What ffmpeg calls the transfer functions of HDR10, Dolby Vision and HLG. */
+val HDR_TRANSFERS = setOf("smpte2084", "arib-std-b67")

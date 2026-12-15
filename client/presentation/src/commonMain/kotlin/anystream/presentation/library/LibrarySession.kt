@@ -21,21 +21,34 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import anystream.client.LibrarySelection
+import anystream.client.LibrarySelections
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
+import anystream.models.UserId
 
 /** How the user browses a library, kept while other screens are open. */
 @Stable
-class LibrarySession {
-    internal var query by mutableStateOf(LibraryQuery())
+class LibrarySession(
+    query: LibraryQuery = LibraryQuery(),
+    /** Called with what could be listed. */
+    internal val onLoaded: (LibraryQuery) -> Unit = {},
+) {
+    internal var query by mutableStateOf(query)
 
     /** Coming back needs all of them to find the place where the user left. */
     internal var itemCount = 0
 }
 
 @Stable
-class LibrarySessions {
+class LibrarySessions(
+    private val selections: LibrarySelections,
+    private val userId: UserId?,
+) {
     private val sessions = mutableMapOf<LibraryId, LibrarySession>()
 
-    operator fun get(libraryId: LibraryId): LibrarySession = sessions.getOrPut(libraryId, ::LibrarySession)
+    operator fun get(libraryId: LibraryId): LibrarySession =
+        sessions.getOrPut(libraryId) {
+            LibrarySession(selections.find(userId, libraryId).query) { selections.save(userId, libraryId, LibrarySelection(it)) }
+        }
 }

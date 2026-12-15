@@ -74,6 +74,7 @@ class LibraryRoutes(
                     route("/{libraryId}") {
                         get { getLibrary() }
                         get("/filters") { getFilters() }
+                        get("/letters") { getLetters() }
 
                         withPermission(Permission.ManageCollection) {
                             route("/directories") {
@@ -141,14 +142,18 @@ class LibraryRoutes(
         val access = contentAccess(userAccessDao)
         val library = libraryReader.getLibrary(libraryId)?.takeIf { access.allowsLibrary(it.id) }
             ?: return call.respond(NotFound)
-        val filters = when (library.mediaKind) {
-            MediaKind.MOVIE -> queries.metadataDao.findLibraryFilters(MediaType.MOVIE, libraryId, access)
-            MediaKind.TV -> queries.metadataDao.findLibraryFilters(MediaType.TV_SHOW, libraryId, access)
-            MediaKind.MUSIC -> queries.metadataDao.findLibraryFilters(MediaType.MUSIC_ALBUM, libraryId, access)
-            MediaKind.BOOK -> queries.metadataDao.findLibraryFilters(MediaType.BOOK, libraryId, access)
-            else -> LibraryFilters()
-        }
-        call.respond(filters)
+        val type = library.mediaKind.titleType
+        call.respond(if (type == null) LibraryFilters() else queries.metadataDao.findLibraryFilters(type, libraryId, access))
+    }
+
+    /** Where each letter starts among the titles that the same parameters list. */
+    suspend fun RoutingContext.getLetters() {
+        val libraryId = LibraryId(call.parameters["libraryId"] ?: return call.respond(NotFound))
+        val access = contentAccess(userAccessDao)
+        val library = libraryReader.getLibrary(libraryId)?.takeIf { access.allowsLibrary(it.id) }
+            ?: return call.respond(NotFound)
+        val type = library.mediaKind.titleType ?: return call.respond(NotFound)
+        call.respond(queries.metadataDao.findLetters(type, libraryId, access, call.parameters.toLibraryQuery(), currentUserId()))
     }
 
     suspend fun RoutingContext.getDirectories() {
@@ -222,6 +227,16 @@ class LibraryRoutes(
     }
 }
 
+/** What a library lists, null for kinds without sorting and filters. */
+private val MediaKind.titleType: MediaType?
+    get() = when (this) {
+        MediaKind.MOVIE -> MediaType.MOVIE
+        MediaKind.TV -> MediaType.TV_SHOW
+        MediaKind.MUSIC -> MediaType.MUSIC_ALBUM
+        MediaKind.BOOK -> MediaType.BOOK
+        else -> null
+    }
+
 /** Values that can't be read are ignored. */
 internal fun Parameters.toLibraryQuery(): LibraryQuery {
     fun text(name: String) = get(name)?.ifBlank { null }
@@ -235,5 +250,8 @@ internal fun Parameters.toLibraryQuery(): LibraryQuery {
         minRating = text("minRating")?.toIntOrNull(),
         resolution = VideoResolution.entries.firstOrNull { it.name.equals(text("resolution"), ignoreCase = true) },
         addedWithin = text("addedWithin")?.toIntOrNull(),
+        isStarted = text("isStarted")?.toBooleanStrictOrNull(),
+        isHdr = text("isHdr")?.toBooleanStrictOrNull(),
+        audioLanguage = text("audioLanguage"),
     )
 }

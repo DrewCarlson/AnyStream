@@ -91,28 +91,18 @@ class MetadataRefreshRoutes(
             call.respond(UnprocessableEntity)
             return null
         }
-        return when (record.mediaType) {
-            MediaType.MOVIE -> {
-                MetadataTarget.Movie(record.id)
-            }
-
-            MediaType.TV_SHOW -> {
-                MetadataTarget.Show(record.id)
-            }
-
-            MediaType.TV_SEASON -> {
-                MetadataTarget.Season(record.id)
-            }
-
-            MediaType.TV_EPISODE -> {
-                MetadataTarget.Episode(record.id)
-            }
-
-            // It comes from the files.
-            MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK, MediaType.BOOK -> {
-                call.respond(UnprocessableEntity)
-                null
-            }
-        }
+        val target = record.mediaType.toRefreshTarget(record.id)
+        if (target == null) call.respond(UnprocessableEntity)
+        return target
     }
 }
+
+/** Null for what comes from the files. */
+internal fun MediaType.toRefreshTarget(id: MetadataId): MetadataTarget? =
+    when (this) {
+        MediaType.MOVIE -> MetadataTarget.Movie(id)
+        MediaType.TV_SHOW -> MetadataTarget.Show(id)
+        MediaType.TV_SEASON -> MetadataTarget.Season(id)
+        MediaType.TV_EPISODE -> MetadataTarget.Episode(id)
+        MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK, MediaType.BOOK -> null
+    }

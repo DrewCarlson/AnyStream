@@ -129,7 +129,14 @@ private fun BookLibrary(
         }
         RefreshBox(isRefreshing = model.isRefreshing, onRefresh = model.onRefresh) {
             when {
-                shownCount > 0 -> PagedCovers(shown, shownCount, model.paging, model.onLoadMore) {
+                shownCount > 0 -> PagedCovers(
+                    selection = shown,
+                    itemCount = shownCount,
+                    paging = model.paging,
+                    onLoadMore = model.onLoadMore,
+                    letters = model.letters,
+                    onJumpTo = model.onJumpTo,
+                ) {
                     bookItems(model.books, onBookClick)
                     seriesItems(model.series, onSeriesClick)
                 }

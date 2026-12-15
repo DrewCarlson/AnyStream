@@ -106,6 +106,7 @@ class BrowseComponentsTest {
     fun theGridRendersOnlyAPartInTheOrderOfTheScreen() =
         runTest {
             var rendered = IntRange.EMPTY
+            var jumpTarget by mutableStateOf<Int?>(null)
             render {
                 VerticalGridScroller(
                     items = List(1000) { it },
@@ -125,6 +126,8 @@ class BrowseComponentsTest {
                     },
                     initialScrollTop = 5000,
                     onRendered = { rendered = it },
+                    jumpTarget = jumpTarget,
+                    onJumped = { jumpTarget = null },
                 ) { Div({ classes("item") }) { Text(it.toString()) } }
             }
             settle()
@@ -138,6 +141,11 @@ class BrowseComponentsTest {
             settle()
             assertEquals(300..320, rendered)
             assertEquals(rendered.map { it.toString() }, root.all(".item").map { it.textContent })
+
+            jumpTarget = 601
+            settle()
+            assertEquals(10_000.0, scroller.scrollTop)
+            assertNull(jumpTarget)
         }
 
     private val changes = mutableListOf<LibraryQuery>()

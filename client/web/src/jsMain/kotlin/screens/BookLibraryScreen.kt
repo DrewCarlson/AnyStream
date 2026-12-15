@@ -19,11 +19,13 @@ package anystream.screens
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.client.LibrarySelection
 import anystream.components.CardImage
 import anystream.components.CardLink
 import anystream.components.ContextMenuState
 import anystream.components.LibraryControls
 import anystream.components.PosterCard
+import anystream.components.WithLetters
 import anystream.components.rememberContextMenuState
 import anystream.models.Library
 import anystream.models.LibraryFilters
@@ -40,6 +42,8 @@ import anystream.presentation.books.progressLabel
 import anystream.presentation.books.seriesLabel
 import anystream.state.LibraryPage
 import anystream.state.LibraryTitles
+import anystream.state.keepSelection
+import anystream.state.rememberLibraryAddress
 import anystream.util.SERIES
 import anystream.util.isFiltered
 import anystream.util.parseLibraryQuery
@@ -80,7 +84,7 @@ private var lastTitles: Pair<BooksKey, BookTitles>? = null
 internal fun BookLibraryScreen(library: Library) {
     val client = LocalAnyStreamClient.current
     val router = Router.current
-    val address by router.getPath("/")
+    val address = rememberLibraryAddress(library.id, SERIES)
     val query = remember(address) { parseLibraryQuery(address).run { LibraryQuery(sort, descending, genre, decade) } }
     val showsSeries = showsSeries(address)
     val series = seriesName(address)
@@ -114,7 +118,10 @@ internal fun BookLibraryScreen(library: Library) {
     }
     val libraryUrl = "/library/${library.id}"
 
-    fun setQuery(newQuery: LibraryQuery) = router.navigate(libraryUrl + newQuery.toAddressQuery(), replace = true)
+    fun setQuery(newQuery: LibraryQuery) {
+        client.keepSelection(library.id, LibrarySelection(newQuery))
+        router.navigate(libraryUrl + newQuery.toAddressQuery(), replace = true)
+    }
 
     val total = shown.total
     if (total == 0 && !query.isFiltered && !showsSeries && series == null) return LibraryEmpty(library)
@@ -136,7 +143,10 @@ internal fun BookLibraryScreen(library: Library) {
                     attr("aria-label", "Show")
                 }) {
                     ViewButton("Books", isSelected = !showsSeries) { setQuery(LibraryQuery()) }
-                    ViewButton("Series", isSelected = showsSeries) { router.navigate("$libraryUrl?view=$SERIES", replace = true) }
+                    ViewButton("Series", isSelected = showsSeries) {
+                        client.keepSelection(library.id, LibrarySelection(showsGroups = true))
+                        router.navigate("$libraryUrl?view=$SERIES", replace = true)
+                    }
                 }
                 if (!showsSeries) LibraryControls(MediaKind.BOOK, query, filters, ::setQuery)
             }
@@ -150,8 +160,10 @@ internal fun BookLibraryScreen(library: Library) {
             total == 0 -> P({ classes("as-library-none") }) { Text(if (showsSeries) "There are no series." else "There are no books.") }
 
             else -> key(titles) {
-                titles.books?.let { books -> CardGrid(books, menu) { BookCard(it, menu) } }
-                titles.series?.let { list -> CardGrid(list, menu) { SeriesCard(it, library.id, menu) } }
+                WithLetters(library.id, query.takeIf { !showsSeries && series == null }, shown) {
+                    titles.books?.let { books -> CardGrid(books, menu) { BookCard(it, menu) } }
+                    titles.series?.let { list -> CardGrid(list, menu) { SeriesCard(it, library.id, menu) } }
+                }
             }
         }
         if (total != null && shown.hasFailed) LoadFailed("Some titles couldn't be loaded.", refresh)

@@ -184,6 +184,7 @@ class LibraryScreenPresenter(
                         val page = loadPage(library, query, offset = 0, limit = count.coerceAtLeast(PAGE_SIZE))
                         Content(query, refetchTick, revision, page, filters.await())
                     }
+                    session.onLoaded(query)
                     isUpToDate = true
                     hasLoadingMoreFailed = false
                 } catch (e: CancellationException) {
@@ -205,16 +206,18 @@ class LibraryScreenPresenter(
             content?.let { session.itemCount = it.page.items.size }
         }
 
-        fun loadMore() {
-            if (isLoadingMore) return
+        /** @param end null for one more page. */
+        fun loadMore(end: Int?) {
             isLoadingMore = true
             hasLoadingMoreFailed = false
             scope.launch {
                 requests.withLock {
                     val shown = content ?: return@withLock
-                    if (shown.query != session.query) return@withLock
+                    val count = shown.page.items.size
+                    val limit = if (end == null) PAGE_SIZE else end - count
+                    if (shown.query != session.query || limit <= 0) return@withLock
                     try {
-                        val page = loadPage(library, shown.query, offset = shown.page.items.size, limit = PAGE_SIZE)
+                        val page = loadPage(library, shown.query, offset = count, limit = limit)
                         content = shown.copy(page = shown.page + page)
                     } catch (e: CancellationException) {
                         throw e
@@ -249,9 +252,13 @@ class LibraryScreenPresenter(
         val userStates = pending.applyTo(shown.page.userStates)
         val items = remember(shown, userStates) {
             shown.page.items.filterNot { item ->
+                val isWatched = userStates[item.mediaId]?.isWatched == true
                 item.mediaId in changedIds &&
-                    shown.query.watched != null &&
-                    shown.query.watched != (userStates[item.mediaId]?.isWatched == true)
+                    when (shown.query.watchedFilter) {
+                        null -> false
+                        WatchedFilter.UNWATCHED, WatchedFilter.STARTED -> isWatched
+                        WatchedFilter.WATCHED -> !isWatched
+                    }
             }
         }
         return LibraryScreenModel.Loaded(
@@ -270,7 +277,9 @@ class LibraryScreenPresenter(
                 hasLoadingMoreFailed -> Paging.FAILED
                 else -> Paging.READY
             },
-            onLoadMore = ::loadMore,
+            onLoadMore = { if (!isLoadingMore) loadMore(end = null) },
+            letters = client.loadLetters(library.id, shown.query, shown.page.total, shown.refetchTick to shown.revision),
+            onJumpTo = { offset -> loadMore(end = offset + PAGE_SIZE) },
             onPlaySomething = { randomPlayer.play(library.id, query) },
             isRefreshing = isRefreshing,
             onRefresh = {

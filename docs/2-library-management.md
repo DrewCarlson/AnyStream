@@ -293,10 +293,16 @@ earlier. Connect all disks before, files of a disk inside of a library folder ar
 
 ## Browsing
 
-Movie and TV libraries can be sorted by title, date added, release date, rating and your own rating, movies also by
-length. Filters limit them to a genre, a decade, a content rating, a lowest rating, a resolution, what was added lately, or
-to what you have or haven't watched. In the web client these choices are part of the address, so a filtered library can be
-bookmarked and shared.
+Movie and TV libraries can be sorted by title, date added, release date, rating, your own rating and when you last watched
+them, movies also by length and shows by their newest episode. Filters limit them to a genre, a decade, a content rating, a
+lowest rating, a resolution, HDR, an audio language, what was added lately, or to what you have watched, started or not
+watched yet. With a resolution and HDR one file has to have both.
+
+Libraries with 60 titles or more that are sorted by title have letters at their side, which lead to the first title that
+starts with them. `#` stands for digits and signs. Albums and books have them too.
+
+Every device remembers for each user how a library was sorted and filtered last. In the web client these choices are also part
+of the address, so a filtered library can be bookmarked and shared. Such an address is used instead of the last choice.
 
 The search finds titles by their name or original name, episodes, people and collections. The page of a person lists
 everything they took part in. Only titles with a file on the server are found.
@@ -430,6 +436,17 @@ The home screen lists what you started and the following episodes of your shows 
 watched last comes first. A title can be removed from it without changing what you have watched, a show returns once you
 watch something of it again. The player shows the same list [when the credits start](6-streaming.md#playback-state).
 
+## Changing Several Titles
+
+In the web client, "Select" in the menu of a title in a movie or TV library starts a selection. A click then adds or
+removes a title, and with Shift everything from the title before. The bar at the bottom marks the selected titles as
+watched or unwatched, or adds them to your watchlist or a playlist. With the permission to manage libraries it also adds
+them to a collection or refreshes their metadata.
+
+Long libraries are loaded while you scroll. A selection with Shift and "Select the ... loaded" leave out what isn't
+loaded yet, the bar shows how many titles are selected. Escape, another filter or leaving the library ends the selection.
+If something can't be changed, the others still are, and a message tells how many weren't.
+
 ## Suggestions
 
 The home screen also helps to choose something new. Everything comes from your own library, no other service is asked:
@@ -486,7 +503,8 @@ to those that it is in. There are three kinds:
 - **Your own:** movies and shows in any order, also from several libraries. "Add to collection" on the page of a title
   adds it to one of them or to a new one. The menu of a title in a collection moves or removes it.
 - **Smart:** filter a library and choose "Save as collection". It always shows the titles that match now, in the chosen
-  order. "Unwatched" and "My rating" refer to the person who looks at it. The filters can't be changed afterwards.
+  order. "Unwatched", "Started", "Last watched" and "My rating" refer to the person who looks at it. The
+  filters can't be changed afterwards.
 
 Everybody sees all collections, but only the titles that they may see, and no collection of which they may see nothing.
 Creating, changing and deleting them needs the permission to manage libraries. Titles stay in a collection while their

@@ -47,13 +47,17 @@ class LibraryAddressTest {
             minRating = 80,
             resolution = VideoResolution.FULL_HD,
             addedWithin = 30,
+            isStarted = true,
+            isHdr = true,
+            audioLanguage = "eng",
         )
         assertEquals(query, parseLibraryQuery("/library/a" + query.toAddressQuery()))
     }
 
     @Test
     fun ignoresWhatItDoesNotKnow() {
-        val address = "/library/a?sort=smell&decade=old&watched=maybe&genre=&descending=1&other=2&minRating=a&resolution=b"
+        val address = "/library/a?sort=smell&decade=old&watched=maybe&genre=&descending=1&other=2&minRating=a" +
+            "&resolution=b&isHdr=4k&audioLanguage="
         assertEquals(LibraryQuery(), parseLibraryQuery(address))
     }
 

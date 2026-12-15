@@ -30,6 +30,7 @@ import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.Movie
 import anystream.models.Permission
+import anystream.models.UserId
 import anystream.models.UserMediaState
 import anystream.models.VideoResolution
 import anystream.models.api.CollectionBody
@@ -41,10 +42,15 @@ import anystream.presentation.library.LibraryScreenModel
 import anystream.presentation.library.LibraryScreenPresenter
 import anystream.presentation.library.LibraryScreenProps
 import anystream.presentation.library.LibrarySession
+import anystream.presentation.library.LibrarySessions
 import anystream.presentation.library.Paging
+import anystream.presentation.library.WatchedFilter
 import anystream.presentation.library.countLabel
 import anystream.presentation.library.filterCount
 import anystream.presentation.library.sorts
+import anystream.presentation.library.watchedFilter
+import anystream.presentation.library.watchedFilters
+import anystream.presentation.library.withWatched
 import anystream.presentation.media.MediaCardAction.SetWatched
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -202,6 +208,61 @@ class LibraryScreenPresenterTest :
                 .url.parameters["limit"] shouldBe "150"
         }
 
+        test("a letter loads everything up to its first title at once") {
+            val server = browsableServer()
+            val ids = List(1000) { "movie-$it" }
+            server.bodies["$PATH/letters"] = { """{"A":0,"T":700}""" }
+            server.bodies[PATH] = { page(ids.take(120), total = 1000) }
+            presentLibrary(server) { models ->
+                val loaded = models.awaitModel<LibraryScreenModel.Loaded> { it.letters.isNotEmpty() }
+                loaded.letters shouldBe mapOf("A" to 0, "T" to 700)
+                server.bodies[PATH] = { page(ids.subList(120, 820), total = 1000) }
+                loaded.onJumpTo(700)
+                val jumped = models.awaitModel<LibraryScreenModel.Loaded> { it.mediaItems.size > 120 }
+                jumped.titles() shouldContainExactly ids.take(820)
+                jumped.onQueryChange(LibraryQuery(LibrarySort.ADDED))
+                models.awaitModel<LibraryScreenModel.Loaded> { it.loadedQuery.sort == LibrarySort.ADDED && it.letters.isEmpty() }
+            }
+            val jump = server.requests.first { it.url.encodedPath == PATH && it.url.parameters["offset"] == "120" }
+            jump.url.parameters["limit"] shouldBe "700"
+        }
+
+        test("a small library has no letters") {
+            val server = browsableServer()
+            presentLibrary(server) { it.awaitModel<LibraryScreenModel.Loaded>().letters shouldBe emptyMap() }
+            server.requests.none { it.url.encodedPath == "$PATH/letters" } shouldBe true
+        }
+
+        test("the last choice that could be loaded is restored") {
+            val server = browsableServer()
+            val selections = server.client().librarySelections
+            val user = UserId("user")
+            val query = LibraryQuery(LibrarySort.LAST_WATCHED, isStarted = true)
+            presentLibrary(server, session = LibrarySessions(selections, user)[movies.id]) { models ->
+                models.awaitModel<LibraryScreenModel.Loaded>().onQueryChange(query)
+                val chosen = models.awaitModel<LibraryScreenModel.Loaded> { it.loadedQuery == query }
+                server.bodies.remove(PATH)
+                chosen.onQueryChange(LibraryQuery())
+                models.awaitModel<LibraryScreenModel.Loaded> { it.message != null && it.query == query }
+            }
+            server.bodies[PATH] = { page(listOf("a")) }
+            presentLibrary(server, session = LibrarySessions(selections, user)[movies.id]) { models ->
+                models.awaitModel<LibraryScreenModel.Loaded>().query shouldBe query
+            }
+            LibrarySessions(selections, UserId("other"))[movies.id].query shouldBe LibraryQuery()
+        }
+
+        test("only one of unwatched, started and watched is chosen") {
+            val unwatched = LibraryQuery(decade = 1990).withWatched(WatchedFilter.UNWATCHED)
+            val started = unwatched.withWatched(WatchedFilter.STARTED)
+            started shouldBe LibraryQuery(decade = 1990, isStarted = true)
+            started.watchedFilter shouldBe WatchedFilter.STARTED
+            started.withWatched(null) shouldBe LibraryQuery(decade = 1990)
+            LibraryFilters().watchedFilters(null).map { it.second } shouldBe listOf("All", "Unwatched", "Watched")
+            LibraryFilters(hasMoreFilters = true).watchedFilters(null).map { it.second } shouldBe
+                listOf("All", "Unwatched", "Started", "Watched")
+        }
+
         test("a title leaves the unwatched ones as soon as it is marked") {
             val server = browsableServer()
             val saved = CompletableDeferred<String>()
@@ -285,6 +346,12 @@ class LibraryScreenPresenterTest :
             // Older servers would sort by the title.
             shows.sorts() shouldNotContain LibrarySort.MY_RATING
             shows.sorts(LibraryFilters(hasCollections = true)) shouldContain LibrarySort.MY_RATING
+            movies.sorts(LibraryFilters(hasMoreFilters = true)).run {
+                this shouldContain LibrarySort.LAST_WATCHED
+                this shouldNotContain LibrarySort.EPISODE_ADDED
+            }
+            shows.sorts() shouldNotContain LibrarySort.LAST_WATCHED
+            shows.sorts(LibraryFilters(hasMoreFilters = true)) shouldContain LibrarySort.EPISODE_ADDED
         }
 
         test("what is filtered can be kept as a collection by those who manage the library") {

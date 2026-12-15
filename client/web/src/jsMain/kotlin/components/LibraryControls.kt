@@ -27,6 +27,9 @@ import anystream.models.MediaKind
 import anystream.models.TagId
 import anystream.presentation.books.bookLabel
 import anystream.presentation.library.addedWithinLabel
+import anystream.presentation.library.watchedFilter
+import anystream.presentation.library.watchedFilters
+import anystream.presentation.library.withWatched
 import anystream.presentation.music.ALBUM_SORTS
 import anystream.util.isDescending
 import anystream.util.isFiltered
@@ -69,10 +72,10 @@ internal fun LibraryControls(
         if (mediaKind != MediaKind.MUSIC && mediaKind != MediaKind.BOOK) {
             ControlSelect(
                 label = "Watched",
-                options = listOf(null to "All", false to "Unwatched", true to "Watched"),
-                selected = query.watched,
+                options = filters.watchedFilters(query.watchedFilter),
+                selected = query.watchedFilter,
                 isFilter = true,
-                onSelect = { onChange(query.copy(watched = it)) },
+                onSelect = { onChange(query.withWatched(it)) },
             )
         }
         FilterSelect("Genre", filters.genres.map { it.id to it.name }, query.genre, TagId::value) {
@@ -90,6 +93,7 @@ internal fun LibraryControls(
         FilterSelect("Resolution", filters.resolutions.map { it to it.label }, query.resolution, { it.label }) {
             onChange(query.copy(resolution = it))
         }
+        FileFilters(query, filters, onChange)
         FilterSelect("Added", filters.addedWithin.map { it to addedWithinLabel(it) }, query.addedWithin, ::addedWithinLabel) {
             onChange(query.copy(addedWithin = it))
         }
@@ -114,6 +118,8 @@ private fun LibrarySort.fits(
         mediaKind == MediaKind.MUSIC || mediaKind == MediaKind.BOOK -> this in ALBUM_SORTS
         this == LibrarySort.RUNTIME -> mediaKind == MediaKind.MOVIE
         this == LibrarySort.MY_RATING -> filters.hasCollections
+        this == LibrarySort.LAST_WATCHED -> filters.hasMoreFilters
+        this == LibrarySort.EPISODE_ADDED -> filters.hasMoreFilters && mediaKind == MediaKind.TV
         else -> this != LibrarySort.ARTIST
     }
 
@@ -125,12 +131,14 @@ private val LibrarySort.label: String
         LibrarySort.RATING -> "Score"
         LibrarySort.RUNTIME -> "Length"
         LibrarySort.MY_RATING -> "My rating"
+        LibrarySort.LAST_WATCHED -> "Last watched"
+        LibrarySort.EPISODE_ADDED -> "Newest episode"
         LibrarySort.ARTIST -> "Artist"
     }
 
 /** Hidden when there is nothing to choose. */
 @Composable
-private fun <T : Any> FilterSelect(
+internal fun <T : Any> FilterSelect(
     label: String,
     options: List<Pair<T, String>>,
     selected: T?,

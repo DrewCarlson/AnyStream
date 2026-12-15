@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.models.LibraryFilters
 import anystream.models.LibraryId
+import anystream.models.LibraryQuery
 import anystream.models.api.Notification
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.music.REFETCH_DEBOUNCE
@@ -51,6 +52,8 @@ private const val PAGE_SIZE = 120
 @Stable
 abstract class PagedSession<S>(
     selection: S,
+    /** Called with what could be listed. */
+    internal val onLoaded: (S) -> Unit,
 ) {
     internal var selection by mutableStateOf(selection)
 
@@ -80,6 +83,10 @@ internal sealed interface LibraryPages<out S, out T> {
         val filters: LibraryFilters,
         val paging: Paging,
         val onLoadMore: () -> Unit,
+        /** Where each letter starts, empty when there is no use for it. */
+        val letters: Map<String, Int>,
+        /** Loads everything up to the item at this place. */
+        val onJumpTo: (offset: Int) -> Unit,
         val isRefreshing: Boolean,
         val onRefresh: () -> Unit,
         val message: String?,
@@ -99,6 +106,7 @@ private data class PagesContent<S, T>(
  *
  * @param id tells the items apart.
  * @param revision loads what is listed again when it changes.
+ * @param queryOf null when the selection doesn't list titles.
  */
 @Composable
 internal fun <S, T> AnyStreamClient.loadPages(
@@ -106,12 +114,13 @@ internal fun <S, T> AnyStreamClient.loadPages(
     session: PagedSession<S>,
     lastLoaded: LastLoaded,
     id: (T) -> Any,
+    queryOf: (S) -> LibraryQuery?,
     revision: Int = 0,
     loadPage: suspend (selection: S, offset: Int, limit: Int) -> LibraryPage<T>,
 ): LibraryPages<S, T> {
     var retryTick by remember { mutableIntStateOf(0) }
     return key(libraryId, retryTick) {
-        loadPages(libraryId, session, lastLoaded, id, revision, onRetry = { retryTick += 1 }, loadPage)
+        loadPages(libraryId, session, lastLoaded, id, revision, queryOf, onRetry = { retryTick += 1 }, loadPage)
     }
 }
 
@@ -122,6 +131,7 @@ private fun <S, T> AnyStreamClient.loadPages(
     lastLoaded: LastLoaded,
     id: (T) -> Any,
     revision: Int,
+    queryOf: (S) -> LibraryQuery?,
     onRetry: () -> Unit,
     loadPage: suspend (selection: S, offset: Int, limit: Int) -> LibraryPage<T>,
 ): LibraryPages<S, T> {
@@ -175,6 +185,7 @@ private fun <S, T> AnyStreamClient.loadPages(
                     val page = load(selection, offset = 0, limit = count.coerceAtLeast(PAGE_SIZE))
                     PagesContent(selection, version, page, filters.await())
                 }
+                session.onLoaded(selection)
                 isUpToDate = true
                 hasLoadingMoreFailed = false
             } catch (e: CancellationException) {
@@ -195,16 +206,18 @@ private fun <S, T> AnyStreamClient.loadPages(
         content?.let { session.itemCount = it.page.items.size }
     }
 
-    fun loadMore() {
-        if (isLoadingMore) return
+    /** @param end null for one more page. */
+    fun loadMore(end: Int?) {
         isLoadingMore = true
         hasLoadingMoreFailed = false
         scope.launch {
             requests.withLock {
                 val shown = content ?: return@withLock
-                if (shown.selection != session.selection) return@withLock
+                val count = shown.page.items.size
+                val limit = if (end == null) PAGE_SIZE else end - count
+                if (shown.selection != session.selection || limit <= 0) return@withLock
                 try {
-                    val next = load(shown.selection, shown.page.items.size, PAGE_SIZE)
+                    val next = load(shown.selection, count, limit)
                     // Titles can move to the next page while others are added.
                     content = shown.copy(page = LibraryPage((shown.page.items + next.items).distinctBy(id), next.total))
                 } catch (e: CancellationException) {
@@ -230,7 +243,9 @@ private fun <S, T> AnyStreamClient.loadPages(
             hasLoadingMoreFailed -> Paging.FAILED
             else -> Paging.READY
         },
-        onLoadMore = ::loadMore,
+        onLoadMore = { if (!isLoadingMore) loadMore(end = null) },
+        letters = loadLetters(libraryId, queryOf(shown.selection), shown.page.total, shown.version),
+        onJumpTo = { offset -> loadMore(end = offset + PAGE_SIZE) },
         isRefreshing = isRefreshing,
         onRefresh = {
             isRefreshing = true

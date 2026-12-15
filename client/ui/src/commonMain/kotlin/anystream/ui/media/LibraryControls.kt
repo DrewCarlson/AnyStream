@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import anystream.models.LibraryFilters
 import anystream.models.LibraryQuery
 import anystream.presentation.library.LibraryScreenModel
+import anystream.presentation.library.WatchedFilter
 import anystream.presentation.library.addedWithinLabel
 import anystream.presentation.library.countLabel
 import anystream.presentation.library.directionLabel
@@ -67,6 +68,9 @@ import anystream.presentation.library.filterCount
 import anystream.presentation.library.isDescending
 import anystream.presentation.library.label
 import anystream.presentation.library.sorts
+import anystream.presentation.library.watchedFilter
+import anystream.presentation.library.watchedFilters
+import anystream.presentation.library.withWatched
 import anystream.presentation.library.withoutFilters
 import anystream.ui.components.BottomSheet
 import anystream.ui.playlist.PlaylistNameDialog
@@ -117,7 +121,9 @@ internal fun LibraryControls(
         ChoiceChip(
             label = "Unwatched",
             isSelected = query.watched == false,
-            onClick = { onQueryChange(query.copy(watched = if (query.watched == false) null else false)) },
+            onClick = {
+                onQueryChange(query.withWatched(WatchedFilter.UNWATCHED.takeIf { query.watchedFilter != it }))
+            },
         )
         ChoiceChip(
             label = "Play something",
@@ -125,8 +131,8 @@ internal fun LibraryControls(
             icon = Icons.Default.Shuffle,
             onClick = model.onPlaySomething,
         )
-        if (query.watched == true) {
-            RemovableChip("Watched") { onQueryChange(query.copy(watched = null)) }
+        query.watchedFilter?.takeIf { it != WatchedFilter.UNWATCHED }?.let { filter ->
+            RemovableChip(filter.label) { onQueryChange(query.withWatched(null)) }
         }
         query.genre?.let { id ->
             RemovableChip(filters.genres.firstOrNull { it.id == id }?.name ?: "Genre") { onQueryChange(query.copy(genre = null)) }
@@ -143,6 +149,7 @@ internal fun LibraryControls(
         query.resolution?.let { resolution ->
             RemovableChip(resolution.label) { onQueryChange(query.copy(resolution = null)) }
         }
+        FileFilterChips(query, onQueryChange)
         query.addedWithin?.let { days ->
             RemovableChip("Added: ${addedWithinLabel(days)}") { onQueryChange(query.copy(addedWithin = null)) }
         }
@@ -196,9 +203,9 @@ private fun LibrarySheet(
         )
         ChoiceGroup(
             title = "Show",
-            options = listOf(null to "All", false to "Unwatched", true to "Watched"),
-            selected = query.watched,
-            onSelect = { onQueryChange(query.copy(watched = it)) },
+            options = filters.watchedFilters(query.watchedFilter),
+            selected = query.watchedFilter,
+            onSelect = { onQueryChange(query.withWatched(it)) },
         )
         OptionalChoiceGroup(
             title = "Genre",
@@ -230,6 +237,7 @@ private fun LibrarySheet(
             selected = query.resolution,
             onSelect = { onQueryChange(query.copy(resolution = it)) },
         )
+        FileFilterChoices(query, filters, onQueryChange)
         OptionalChoiceGroup(
             title = "Added",
             options = filters.addedWithin.map { it to addedWithinLabel(it) },

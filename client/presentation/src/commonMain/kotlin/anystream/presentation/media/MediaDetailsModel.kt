@@ -22,6 +22,7 @@ import anystream.models.BonusFile
 import anystream.models.CastCredit
 import anystream.models.CreditJob
 import anystream.models.CrewCredit
+import anystream.models.HDR_TRANSFERS
 import anystream.models.MediaExtras
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
@@ -398,8 +399,6 @@ private fun StreamEncoding.resolutionLabel(): String? {
     }
     return if (colorTransfer in HDR_TRANSFERS) "$size HDR" else size
 }
-
-private val HDR_TRANSFERS = setOf("smpte2084", "arib-std-b67")
 
 private fun StreamEncoding.videoLabel(): String =
     listOfNotNull(

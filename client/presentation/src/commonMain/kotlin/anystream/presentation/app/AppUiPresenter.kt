@@ -189,10 +189,10 @@ class AppUiPresenter(
         // These live outside their screens so that they are still there when returning from details.
         val userId = (props.authState as? AuthState.Authed)?.user?.id
         val searchSession = remember(userId) { SearchSession() }
-        val librarySessions = remember(userId) { LibrarySessions() }
-        val musicSessions = remember(userId) { MusicLibrarySessions() }
+        val librarySessions = remember(userId) { LibrarySessions(client.librarySelections, userId) }
+        val musicSessions = remember(userId) { MusicLibrarySessions(client.librarySelections, userId) }
         val audiobookSessions = remember(userId) { AudiobookSessions() }
-        val bookSessions = remember(userId) { BookLibrarySessions() }
+        val bookSessions = remember(userId) { BookLibrarySessions(client.librarySelections, userId) }
         val scope = rememberCoroutineScope()
         val changes = remember(userId) { WatchedChanges(client, scope) }
         // A player tells its last position after the screen below it is back.

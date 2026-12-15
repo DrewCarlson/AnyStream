@@ -54,17 +54,7 @@ class PlaybackStatesDao(
     suspend fun findWithShowByUserId(
         userId: UserId,
         access: ContentAccess,
-    ): List<Pair<PlaybackState, MetadataId?>> {
-        return db
-            .select(PLAYBACK_STATE, METADATA.ROOT_ID)
-            .from(PLAYBACK_STATE)
-            .join(METADATA)
-            .on(METADATA.ID.eq(PLAYBACK_STATE.METADATA_ID))
-            .where(PLAYBACK_STATE.USER_ID.eq(userId), hasPresentFile(access))
-            .fetchAsync()
-            .await()
-            .map { (state, showId) -> state.intoType<PlaybackState>() to showId }
-    }
+    ): List<Pair<PlaybackState, MetadataId?>> = db.findPositionsWithShow(userId, access)
 
     /** The latest position, a title can have one in each of its files. */
     suspend fun findByUserIdAndMetadataId(
@@ -184,7 +174,21 @@ class PlaybackStatesDao(
             .set(PlaybackStateRecord(playbackState))
             .awaitFirstOrNull() == 1
     }
-
-    private fun hasPresentFile(access: ContentAccess): Condition =
-        exists(selectOne().from(MEDIA_LINK).where(MEDIA_LINK.ID.eq(PLAYBACK_STATE.MEDIA_LINK_ID), isPresent(), access.allowsFile()))
 }
+
+/** See [PlaybackStatesDao.findWithShowByUserId]. */
+internal suspend fun DSLContext.findPositionsWithShow(
+    userId: UserId,
+    access: ContentAccess,
+): List<Pair<PlaybackState, MetadataId?>> =
+    select(PLAYBACK_STATE, METADATA.ROOT_ID)
+        .from(PLAYBACK_STATE)
+        .join(METADATA)
+        .on(METADATA.ID.eq(PLAYBACK_STATE.METADATA_ID))
+        .where(PLAYBACK_STATE.USER_ID.eq(userId), hasPresentFile(access))
+        .fetchAsync()
+        .await()
+        .map { (state, showId) -> state.intoType<PlaybackState>() to showId }
+
+private fun hasPresentFile(access: ContentAccess): Condition =
+    exists(selectOne().from(MEDIA_LINK).where(MEDIA_LINK.ID.eq(PLAYBACK_STATE.MEDIA_LINK_ID), isPresent(), access.allowsFile()))

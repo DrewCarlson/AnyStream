@@ -17,6 +17,9 @@
  */
 package anystream.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import anystream.models.CollectionId
 import anystream.models.CollectionType
@@ -122,6 +125,35 @@ class CollectionScreensTest :
             ScreenFixture { MediaScreen(model.copy(personalRating = null, collections = emptyList()), {}, {}, {}, {}) }.use {
                 it.names shouldNotContain "Rate"
                 it.names shouldNotContain "Collections"
+            }
+        }
+
+        test("letters at the side of a library lead to their titles") {
+            val jumps = mutableListOf<Int>()
+            val model = libraryModel.copy(letters = mapOf("A" to 0, "Z" to 59), onJumpTo = jumps::add)
+            ScreenFixture { LibraryScreen(model, {}, {}, {}) }.use { screen ->
+                screen.names shouldNotContain "Film 60"
+                repeat(10) { if (screen.focused?.startsWith("Jump to") != true) screen.press(Key.DirectionRight) }
+                if (screen.focused == "Jump to A") screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Jump to Z"
+                screen.press(Key.DirectionCenter)
+                screen.names shouldContain "Film 60"
+                // It was there already.
+                jumps shouldBe emptyList()
+            }
+            ScreenFixture { LibraryScreen(libraryModel, {}, {}, {}) }.use { screen ->
+                screen.names.none { it.startsWith("Jump to") } shouldBe true
+            }
+        }
+
+        test("filters by what is in the files can be removed") {
+            var query by mutableStateOf(LibraryQuery(isStarted = true, isHdr = true, audioLanguage = "eng"))
+            ScreenFixture { LibraryScreen(libraryModel.copy(query = query, onQueryChange = { query = it }), {}, {}, {}) }.use { screen ->
+                listOf("Started", "HDR", "Audio: English").forEach { screen.names shouldContain "Remove filter $it" }
+                screen.press(Key.DirectionUp)
+                repeat(10) { if (screen.focused != "Remove filter HDR") screen.press(Key.DirectionRight) }
+                screen.press(Key.DirectionCenter)
+                query shouldBe LibraryQuery(isStarted = true, audioLanguage = "eng")
             }
         }
 

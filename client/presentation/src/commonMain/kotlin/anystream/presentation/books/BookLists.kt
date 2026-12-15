@@ -22,10 +22,13 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import anystream.client.AnyStreamClient
+import anystream.client.LibrarySelection
+import anystream.client.LibrarySelections
 import anystream.models.Library
 import anystream.models.LibraryFilters
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
+import anystream.models.UserId
 import anystream.models.api.Book
 import anystream.models.api.BookSeries
 import anystream.models.api.BooksResponse
@@ -52,13 +55,25 @@ data class BookSelection(
 )
 
 @Stable
-class BookLibrarySession : PagedSession<BookSelection>(BookSelection())
+class BookLibrarySession(
+    selection: BookSelection = BookSelection(),
+    onLoaded: (BookSelection) -> Unit = {},
+) : PagedSession<BookSelection>(selection, onLoaded)
 
 @Stable
-class BookLibrarySessions {
+class BookLibrarySessions(
+    private val selections: LibrarySelections,
+    private val userId: UserId?,
+) {
     private val sessions = mutableMapOf<LibraryId, BookLibrarySession>()
 
-    operator fun get(libraryId: LibraryId): BookLibrarySession = sessions.getOrPut(libraryId, ::BookLibrarySession)
+    operator fun get(libraryId: LibraryId): BookLibrarySession =
+        sessions.getOrPut(libraryId) {
+            val selection = selections.find(userId, libraryId).run { BookSelection(showsGroups, query, areGroupsDescending) }
+            BookLibrarySession(selection) {
+                selections.save(userId, libraryId, LibrarySelection(it.query, it.showsSeries, it.isSeriesDescending))
+            }
+        }
 }
 
 data class BookLibraryScreenProps(
@@ -84,6 +99,10 @@ sealed interface BookLibraryScreenModel : ScreenModel {
         val filters: LibraryFilters = LibraryFilters(),
         val paging: Paging = Paging.COMPLETE,
         val onLoadMore: () -> Unit = {},
+        /** Where each letter starts, empty when there is no use for it. */
+        val letters: Map<String, Int> = emptyMap(),
+        /** Loads everything up to the title at this place. */
+        val onJumpTo: (offset: Int) -> Unit = {},
         val isRefreshing: Boolean = false,
         val onRefresh: () -> Unit = {},
         /** Something that failed. */
@@ -113,6 +132,7 @@ class BookLibraryScreenPresenter(
             lastLoaded = props.lastLoaded,
             id = { if (it is Book) it.id else (it as BookSeries).name },
             revision = revision,
+            queryOf = { selection -> selection.query.takeIf { !selection.showsSeries } },
         ) { selection, offset, limit ->
             if (selection.showsSeries) {
                 client.books.getSeries(libraryId, offset, limit, selection.isSeriesDescending).run { LibraryPage(series, total) }
@@ -136,6 +156,8 @@ class BookLibraryScreenPresenter(
                 filters = pages.filters,
                 paging = pages.paging,
                 onLoadMore = pages.onLoadMore,
+                letters = pages.letters,
+                onJumpTo = pages.onJumpTo,
                 isRefreshing = pages.isRefreshing,
                 onRefresh = pages.onRefresh,
                 message = pages.message,

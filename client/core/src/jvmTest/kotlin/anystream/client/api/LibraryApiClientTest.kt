@@ -24,6 +24,7 @@ import anystream.commands.CommandAcceptance
 import anystream.models.DirectoryId
 import anystream.models.Library
 import anystream.models.LibraryId
+import anystream.models.LibraryQuery
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -115,6 +116,18 @@ class LibraryApiClientTest :
             library.getMissingFiles(LibraryId("movies")) shouldBe missing
             library.removeMissingFiles(LibraryId("movies")) shouldBe removed
             engine.requestHistory.map { it.url.fullPath }.distinct() shouldBe listOf("/api/library/movies/missing")
+        }
+
+        test("letters are asked for with the filters of the list") {
+            val (core, engine) = fakeCore { respondJson("""{"#":0,"T":12}""") }
+            val library = LibraryApiClient(core, sessionDataStoreOf())
+
+            val query = LibraryQuery(isStarted = true, isHdr = true, audioLanguage = "eng")
+            library.getLetters(LibraryId("movies"), query) shouldBe mapOf("#" to 0, "T" to 12)
+            val url = engine.requestHistory.single().url
+            url.encodedPath shouldBe "/api/library/movies/letters"
+            listOf("sort", "isStarted", "isHdr", "audioLanguage", "watched").map { url.parameters[it] } shouldBe
+                listOf("TITLE", "true", "true", "eng", null)
         }
 
         test("writing NFO files is read and changed for a library") {

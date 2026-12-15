@@ -134,15 +134,24 @@ private fun LibraryContent(
         }
         RefreshBox(isRefreshing = model.isRefreshing, onRefresh = model.onRefresh) {
             when {
-                model.cards.isNotEmpty() -> MediaItemGrid(
-                    cards = model.cards,
-                    paging = model.paging,
-                    onLoadMore = model.onLoadMore,
+                model.cards.isNotEmpty() -> LetterGrid(
                     selection = model.loadedQuery,
-                    onMediaClick = onMediaClick,
-                    onPlayMediaClick = onPlayMediaClick,
-                    onMenuClick = { menuCard = it },
-                )
+                    letters = model.letters,
+                    onJumpTo = model.onJumpTo,
+                    itemCount = model.cards.size,
+                    paging = model.paging,
+                ) { gridState, gridModifier ->
+                    MediaItemGrid(
+                        cards = model.cards,
+                        paging = model.paging,
+                        onLoadMore = model.onLoadMore,
+                        onMediaClick = onMediaClick,
+                        onPlayMediaClick = onPlayMediaClick,
+                        onMenuClick = { menuCard = it },
+                        modifier = gridModifier,
+                        gridState = gridState,
+                    )
+                }
 
                 isFiltered -> StatusScreen(
                     message = "Nothing matches these filters.",

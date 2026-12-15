@@ -188,6 +188,9 @@ class CollectionScreenTest {
             resolutions = listOf(VideoResolution.UHD),
             addedWithin = listOf(7),
             hasCollections = true,
+            hasHdr = true,
+            audioLanguages = listOf("deu"),
+            hasMoreFilters = true,
         )
         composition = renderComposable(root) {
             LibraryControls(MediaKind.TV, LibraryQuery(), filters) {}
@@ -196,6 +199,9 @@ class CollectionScreenTest {
         val (new, old) = root.all(".as-library-controls").map { controls ->
             controls.all("option").map { it.textContent.orEmpty() }.toSet()
         }
-        assertEquals(setOf("My rating", "80% or better", "4K", "Last week"), new - old)
+        assertEquals(
+            setOf("My rating", "Last watched", "Newest episode", "Started", "80% or better", "4K", "HDR", "German", "Last week"),
+            new - old,
+        )
     }
 }

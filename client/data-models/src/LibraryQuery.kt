@@ -17,9 +17,16 @@
  */
 package anystream.models
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
 /** Unknown names are read as [TITLE], so that older servers and apps keep working. */
+@Serializable(with = LibrarySortSerializer::class)
 enum class LibrarySort {
     TITLE,
     ADDED,
@@ -32,8 +39,28 @@ enum class LibrarySort {
     /** What the user thinks, see [LibraryFilters.hasCollections]. */
     MY_RATING,
 
+    /** When the user last watched something of a movie or show, see [LibraryFilters.hasMoreFilters]. */
+    LAST_WATCHED,
+
+    /** Only for shows, by their newest episode. */
+    EPISODE_ADDED,
+
     /** Only for albums and books, whose author it is. */
     ARTIST,
+}
+
+internal object LibrarySortSerializer : KSerializer<LibrarySort> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("anystream.models.LibrarySort", PrimitiveKind.STRING)
+
+    override fun serialize(
+        encoder: Encoder,
+        value: LibrarySort,
+    ) = encoder.encodeString(value.name)
+
+    override fun deserialize(decoder: Decoder): LibrarySort {
+        val name = decoder.decodeString()
+        return LibrarySort.entries.firstOrNull { it.name == name } ?: LibrarySort.TITLE
+    }
 }
 
 /**
@@ -56,7 +83,16 @@ data class LibraryQuery(
     val resolution: VideoResolution? = null,
     /** How many days ago a title was added at most. */
     val addedWithin: Int? = null,
+    /** Movies that were stopped in the middle, and shows of which only a part was watched. */
+    val isStarted: Boolean? = null,
+    /** Of one of the files, the same one as for [resolution]. */
+    val isHdr: Boolean? = null,
+    /** The ISO 639-2/T code of an audio track in one of the files. */
+    val audioLanguage: String? = null,
 )
+
+/** It is quicker to scroll through fewer titles than to look for a letter. */
+const val MIN_LETTER_TITLES = 60
 
 /** The choices that lead to at least one title in a library. */
 @Serializable
@@ -71,4 +107,10 @@ data class LibraryFilters(
     val addedWithin: List<Int> = emptyList(),
     /** Whether the server knows collections and personal ratings. */
     val hasCollections: Boolean = false,
+    /** Whether one of the files is in HDR. */
+    val hasHdr: Boolean = false,
+    /** For [LibraryQuery.audioLanguage], sorted by their names. */
+    val audioLanguages: List<String> = emptyList(),
+    /** Whether the server knows [LibraryQuery.isStarted], [LibrarySort.LAST_WATCHED] and [LibrarySort.EPISODE_ADDED]. */
+    val hasMoreFilters: Boolean = false,
 )

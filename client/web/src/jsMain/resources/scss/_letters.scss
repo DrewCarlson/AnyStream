@@ -1,0 +1,31 @@
+.as-letter-grid {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  > :first-child { min-width: 0; }
+}
+
+.as-letters {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: var(--as-control-size);
+  padding-block: var(--as-space-8);
+  overflow-y: auto;
+  scrollbar-width: none;
+  // Unlike justify-content, margins never push the first letters out of reach.
+  > :first-child { margin-top: auto; }
+  > :last-child { margin-bottom: auto; }
+  button {
+    flex-shrink: 0;
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--as-radius-small);
+    background: none;
+    color: var(--as-color-text-secondary);
+    font-size: var(--as-text-smallest);
+    &:hover { background: var(--as-surface-hover); color: white; }
+    &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: -2px; }
+  }
+}

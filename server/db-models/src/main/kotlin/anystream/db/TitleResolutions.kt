@@ -20,11 +20,13 @@ package anystream.db
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.STREAM_ENCODING
 import anystream.models.ContentAccess
+import anystream.models.HDR_TRANSFERS
 import anystream.models.LibraryId
 import anystream.models.MetadataId
 import anystream.models.StreamEncodingType
 import anystream.models.VideoResolution
 import kotlinx.coroutines.future.await
+import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Record1
@@ -34,21 +36,27 @@ import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.not
 import org.jooq.impl.DSL.select
 
-/** Movies and shows with a file in [resolution] that the user can see. */
+/** Movies and shows with a file that the user can see in [resolution], and in HDR or not. Null for any. */
 internal fun titleIdsIn(
-    resolution: VideoResolution,
+    resolution: VideoResolution?,
+    isHdr: Boolean?,
     access: ContentAccess,
     libraryId: LibraryId?,
 ): Select<Record1<MetadataId?>> {
-    val higher = VideoResolution.entries.getOrNull(resolution.ordinal - 1)
+    val higher = resolution?.let { VideoResolution.entries.getOrNull(it.ordinal - 1) }
     return select(coalesce(MEDIA_LINK.ROOT_METADATA_ID, MEDIA_LINK.METADATA_ID))
         .from(STREAM_ENCODING)
         .join(MEDIA_LINK)
         .on(MEDIA_LINK.ID.eq(STREAM_ENCODING.MEDIA_LINK_ID))
         .where(
             isVideo(access, libraryId),
-            isAtLeast(resolution),
+            if (resolution == null) noCondition() else isAtLeast(resolution),
             if (higher == null) noCondition() else not(isAtLeast(higher)),
+            when (isHdr) {
+                null -> noCondition()
+                true -> isInHdr()
+                false -> STREAM_ENCODING.COLOR_TRANSFER.isNull.or(not(isInHdr()))
+            },
             // Null in a list would make every other comparison with it unknown.
             coalesce(MEDIA_LINK.ROOT_METADATA_ID, MEDIA_LINK.METADATA_ID).isNotNull,
         )
@@ -69,6 +77,21 @@ internal suspend fun DSLContext.findResolutions(
         .map { (width, height) -> VideoResolution.of(width!!, height!!) }
         .distinct()
         .sorted()
+
+/** Whether there is a file in HDR in the library. */
+internal suspend fun DSLContext.hasHdr(
+    libraryId: LibraryId,
+    access: ContentAccess,
+): Boolean =
+    selectOne()
+        .from(STREAM_ENCODING)
+        .join(MEDIA_LINK)
+        .on(MEDIA_LINK.ID.eq(STREAM_ENCODING.MEDIA_LINK_ID))
+        .where(isVideo(access, libraryId), MEDIA_LINK.METADATA_ID.isNotNull, isInHdr())
+        .limit(1)
+        .awaitFirstOrNull() != null
+
+private fun isInHdr(): Condition = STREAM_ENCODING.COLOR_TRANSFER.`in`(HDR_TRANSFERS)
 
 private fun isAtLeast(resolution: VideoResolution): Condition =
     STREAM_ENCODING.WIDTH.ge(resolution.minWidth).or(STREAM_ENCODING.HEIGHT.ge(resolution.minHeight))

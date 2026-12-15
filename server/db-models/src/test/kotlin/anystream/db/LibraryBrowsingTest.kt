@@ -308,7 +308,7 @@ class LibraryBrowsingTest :
             queries.findShows(access = ContentAccess.All, libraryId = anime.id).tvShows.shouldBeEmpty()
 
             metadataDao.findLibraryFilters(MediaType.MOVIE, movies.id, ContentAccess.All) shouldBe
-                LibraryFilters(decades = listOf(1990), contentRatings = listOf("R"), hasCollections = true)
+                LibraryFilters(decades = listOf(1990), contentRatings = listOf("R"), hasCollections = true, hasMoreFilters = true)
             metadataDao.findLibraryFilters(MediaType.MOVIE, kids.id, ContentAccess.All).run {
                 genres.map { it.id } shouldBe listOf(family)
                 decades shouldBe listOf(2010)

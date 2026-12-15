@@ -139,6 +139,37 @@ class WatchStatesTest {
         }
 
     @Test
+    fun undoesOnlyTheTitlesThatTheServerRefused() =
+        runTest {
+            val states = states()
+            states.setWatched(setOf(movie, show), true) {
+                answer.await()
+                setOf(movie)
+            }
+            assertTrue(states[movie]!!.isWatched)
+            assertEquals(0, states[show]!!.unwatchedCount)
+            answer.complete(Unit)
+            runCurrent()
+            assertEquals(inProgress, states[movie])
+            assertTrue(states[show]!!.isWatched)
+            assertEquals(listOf("Couldn't mark 1 title as watched"), messages)
+            assertEquals(1, changedCount)
+        }
+
+    @Test
+    fun undoesAllTitlesWhenTheRequestFails() =
+        runTest {
+            val states = states()
+            states.setWatched(setOf(movie, show), false) { error("offline") }
+            assertEquals(UserMediaState(), states[movie])
+            runCurrent()
+            assertEquals(inProgress, states[movie])
+            assertEquals(3, states[show]!!.unwatchedCount)
+            assertEquals(listOf("Couldn't mark 2 titles as unwatched"), messages)
+            assertEquals(0, changedCount)
+        }
+
+    @Test
     fun keepsTheCountOfAnUnwatchedShow() =
         runTest {
             val states = states()

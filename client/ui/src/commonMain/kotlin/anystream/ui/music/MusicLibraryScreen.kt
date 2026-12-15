@@ -124,7 +124,14 @@ private fun MusicLibrary(
         }
         RefreshBox(isRefreshing = model.isRefreshing, onRefresh = model.onRefresh) {
             when {
-                shownCount > 0 -> PagedCovers(model.loadedSelection, shownCount, model.paging, model.onLoadMore) {
+                shownCount > 0 -> PagedCovers(
+                    selection = model.loadedSelection,
+                    itemCount = shownCount,
+                    paging = model.paging,
+                    onLoadMore = model.onLoadMore,
+                    letters = model.letters,
+                    onJumpTo = model.onJumpTo,
+                ) {
                     albumItems(model.albums, onAlbumClick)
                     artistItems(model.artists, onArtistClick)
                 }

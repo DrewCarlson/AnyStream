@@ -26,6 +26,7 @@ import java.text.Normalizer
 import kotlin.time.Duration
 import kotlin.time.Instant
 
+private const val OTHER_LETTER = "#"
 private val ACCENTS = Regex("\\p{M}+")
 
 /** The part of a title that a library is sorted and filtered by, so that only the requested page is read completely. */
@@ -40,11 +41,24 @@ class LibraryTitle(
     val userRating: Int?,
     /** Only of albums and books. */
     artist: String? = null,
+    /** By the user, only known when it is the order. */
+    val watchedAt: Instant? = null,
+    /** When the newest episode arrived, only known when it is the order. */
+    val episodeAddedAt: Instant? = null,
 ) {
     val sortTitle: String = title.toSortText()
     val sortArtist: String? = artist?.toSortText()
 
     val decade: Int? = releasedAt?.run { toLocalDateTime(TimeZone.UTC).year / 10 * 10 }
+
+    /** What the title is listed under, `#` for digits, signs and scripts without letters. */
+    val letter: String
+        get() {
+            if (sortTitle.isEmpty()) return OTHER_LETTER
+            val first = sortTitle.codePointAt(0)
+            val isLetter = Character.isLetter(first) && !Character.isIdeographic(first)
+            return if (isLetter) Character.toString(Character.toUpperCase(first)) else OTHER_LETTER
+        }
 }
 
 /** SQLite only ignores the case of ASCII letters and puts accented ones after Z. */
@@ -60,6 +74,8 @@ internal fun LibraryQuery.comparator(): Comparator<LibraryTitle> {
         LibrarySort.RATING -> by { title -> title.rating?.takeIf { it > 0 } }.then(byTitle)
         LibrarySort.RUNTIME -> by { title -> title.runtime?.takeIf(Duration::isPositive) }.then(byTitle)
         LibrarySort.MY_RATING -> by(LibraryTitle::userRating).then(byTitle)
+        LibrarySort.LAST_WATCHED -> by(LibraryTitle::watchedAt).then(byTitle)
+        LibrarySort.EPISODE_ADDED -> by(LibraryTitle::episodeAddedAt).then(byTitle)
         LibrarySort.ARTIST -> byArtist().then(compareBy(LibraryTitle::releasedAt)).then(byTitle)
     }
 }

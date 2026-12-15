@@ -1,0 +1,50 @@
+// Choosing several cards, and the bar with what can be done with them.
+.as-selectable { position: relative; }
+
+.as-selectable-button {
+  position: absolute;
+  inset: 4px;
+  z-index: 3;
+  border: 2px solid transparent;
+  border-radius: var(--as-radius-medium);
+  background: none;
+  color: white;
+  cursor: pointer;
+  .bi {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, .65);
+    font-size: 22px;
+  }
+  &:hover { background: var(--as-surface-hover); }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 0; }
+  &.selected {
+    background: var(--as-color-accent-quiet);
+    border-color: var(--as-color-accent);
+    .bi { color: var(--as-color-accent); background: white; }
+  }
+}
+
+.as-selection-bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--as-space-12);
+  padding: var(--as-space-8) var(--as-space-16);
+  background: var(--as-surface-solid);
+}
+
+.as-selection-count { font-size: var(--as-text-item); font-weight: 600; white-space: nowrap; }
+
+.as-selection-actions { display: flex; gap: var(--as-space-4); margin-left: auto; }
+
+@media (max-width: 767px) {
+  .as-selection-bar { flex-wrap: wrap; gap: var(--as-space-4) var(--as-space-8); padding: var(--as-space-4) var(--as-space-8); }
+  .as-selection-actions { gap: 0; }
+}

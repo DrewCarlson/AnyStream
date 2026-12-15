@@ -36,10 +36,14 @@ import anystream.models.Genre
 import anystream.models.LibraryFilters
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
+import anystream.models.LibrarySort
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.UserId
+import anystream.models.isSameLanguage
+import anystream.models.languageName
+import anystream.models.normalizeLanguage
 import anystream.util.isRemoteId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -287,7 +291,7 @@ class MetadataDao(
      * The titles of [type] that match [query], in its order.
      *
      * @param libraryId Only titles with a playable file in this library, null for all.
-     * @param userId Whose watched titles [LibraryQuery.watched] refers to.
+     * @param userId Whose history [LibraryQuery.watched], [LibraryQuery.isStarted] and [LibrarySort.LAST_WATCHED] refer to.
      */
     suspend fun findLibraryTitles(
         type: MediaType,
@@ -297,6 +301,8 @@ class MetadataDao(
         userId: UserId? = null,
     ): List<LibraryTitle> {
         val isVisible = libraryId?.let { METADATA.ID.`in`(playableTitleIds(access, it)) } ?: access.allowsTitle()
+        val watchedAt = if (query.sort == LibrarySort.LAST_WATCHED && userId != null) db.findLastWatched(userId) else emptyMap()
+        val episodesAddedAt = if (query.sort == LibrarySort.EPISODE_ADDED) db.findNewestEpisodes(libraryId, access) else emptyMap()
         return db
             .select(
                 METADATA.ID,
@@ -316,8 +322,33 @@ class MetadataDao(
             .await()
             .map { (id, title, releasedAt, addedAt, runtime, rating, contentRating, userRating, originalTitle) ->
                 val artist = originalTitle.takeIf { type == MediaType.MUSIC_ALBUM || type == MediaType.BOOK }
-                LibraryTitle(id!!, title.orEmpty(), releasedAt, addedAt!!, runtime, rating, contentRating, userRating, artist)
+                LibraryTitle(
+                    id = id!!,
+                    title = title.orEmpty(),
+                    releasedAt = releasedAt,
+                    addedAt = addedAt!!,
+                    runtime = runtime,
+                    rating = rating,
+                    contentRating = contentRating,
+                    userRating = userRating,
+                    artist = artist,
+                    watchedAt = watchedAt[id],
+                    episodeAddedAt = episodesAddedAt[id],
+                )
             }.sortedWith(query.comparator())
+    }
+
+    /** Where each letter starts in [findLibraryTitles], in the same order. Empty when it isn't sorted by title. */
+    suspend fun findLetters(
+        type: MediaType,
+        libraryId: LibraryId,
+        access: ContentAccess,
+        query: LibraryQuery,
+        userId: UserId?,
+    ): Map<String, Int> {
+        if (query.sort != LibrarySort.TITLE) return emptyMap()
+        val titles = findLibraryTitles(type, libraryId, access, query, userId)
+        return buildMap { titles.forEachIndexed { index, title -> getOrPut(title.letter) { index } } }
     }
 
     /** Like [findLibraryTitles], but only the newest [limit] titles. */
@@ -338,7 +369,7 @@ class MetadataDao(
             .awaitInto()
 
     /** The filters of [query], for a query of [METADATA] that is restricted to visible titles of the [type]. */
-    private fun matches(
+    private suspend fun matches(
         type: MediaType,
         libraryId: LibraryId?,
         access: ContentAccess,
@@ -355,9 +386,20 @@ class MetadataDao(
                 },
                 query.decade?.let(::isReleasedIn),
                 query.minRating?.let(METADATA.TMDB_RATING::ge),
-                query.resolution?.let { METADATA.ID.`in`(titleIdsIn(it, access, libraryId)) },
+                if (query.resolution == null && query.isHdr == null) {
+                    null
+                } else {
+                    METADATA.ID.`in`(titleIdsIn(query.resolution, query.isHdr, access, libraryId))
+                },
+                query.audioLanguage?.let { language ->
+                    val codes = db.findAudioLanguages(libraryId, access).filter { isSameLanguage(it, language) }
+                    METADATA.ID.`in`(titleIdsWithAudio(codes, access, libraryId))
+                },
                 query.addedWithin?.let { METADATA.CREATED_AT.ge(Clock.System.now() - it.days) },
                 query.watched?.let { watched -> userId?.let { isWatched(it, type, watched, access) } },
+                query.isStarted?.let { isStarted ->
+                    userId?.let { db.isStarted(it, type, access) }?.let { if (isStarted) it else it.not() }
+                },
             ),
         )
 
@@ -376,6 +418,7 @@ class MetadataDao(
     ): LibraryFilters {
         val titles = findLibraryTitles(type, libraryId, access)
         val now = Clock.System.now()
+        val isVideo = type == MediaType.MOVIE || type == MediaType.TV_SHOW
         val genres = db
             .selectDistinct(TAG.ID, TAG.NAME, TAG.TMDB_ID)
             .from(METADATA)
@@ -394,7 +437,18 @@ class MetadataDao(
             minRatings = MIN_RATINGS.filter { rating -> titles.any { it.rating != null && it.rating >= rating } },
             resolutions = db.findResolutions(libraryId, access),
             addedWithin = ADDED_WITHIN.filter { days -> titles.any { it.addedAt >= now - days.days } },
-            hasCollections = type != MediaType.MUSIC_ALBUM && type != MediaType.BOOK,
+            hasCollections = isVideo,
+            hasHdr = isVideo && db.hasHdr(libraryId, access),
+            audioLanguages = if (isVideo) {
+                db
+                    .findAudioLanguages(libraryId, access)
+                    .mapNotNull(::normalizeLanguage)
+                    .distinct()
+                    .sortedBy(::languageName)
+            } else {
+                emptyList()
+            },
+            hasMoreFilters = isVideo,
         )
     }
 

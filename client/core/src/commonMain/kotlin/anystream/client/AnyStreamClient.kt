@@ -21,6 +21,7 @@ import anystream.client.api.ActivityApiClient
 import anystream.client.api.AdminApiClient
 import anystream.client.api.AnyStreamApiCore
 import anystream.client.api.BookApiClient
+import anystream.client.api.BulkApiClient
 import anystream.client.api.CollectionsApiClient
 import anystream.client.api.DownloadsApiClient
 import anystream.client.api.HouseholdApiClient
@@ -80,6 +81,7 @@ class AnyStreamClient(
     val downloads = DownloadsApiClient(core = core)
     val subtitles = SubtitlesApiClient(core = core)
     val playbackPreferences = PlaybackPreferences(dataStore = dataStore)
+    val librarySelections = LibrarySelections(dataStore = dataStore)
     val notifications = NotificationsClient(core = core)
     val admin = AdminApiClient(core = core, notifications = notifications)
     val serverImport = ImportApiClient(core = core)
@@ -97,6 +99,7 @@ class AnyStreamClient(
     val musicPlaylists = MusicPlaylistsApiClient(core = core)
     val mediaEdit = MediaEditApiClient(core = core)
     val collections = CollectionsApiClient(core = core)
+    val bulk = BulkApiClient(core = core)
     val preparedVersions = PreparedVersionsApiClient(core = core)
     val newEpisodes = NewEpisodesApiClient(core = core, notifications = notifications)
     val problems = ProblemsApiClient(core = core)
