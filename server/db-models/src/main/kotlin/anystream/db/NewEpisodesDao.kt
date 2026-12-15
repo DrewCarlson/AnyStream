@@ -69,7 +69,7 @@ class NewEpisodesDao(
         access: ContentAccess,
         now: Instant = Clock.System.now(),
     ): NewEpisodesResponse {
-        val (followsWatched, seenAt) = db.fetchState(userId)
+        val (followsWatched, seenAt) = db.fetchFollowState(userId)
         val show = METADATA.`as`("show")
         val arrivedAt = arrivedAt()
         val episodes = db
@@ -108,7 +108,7 @@ class NewEpisodesDao(
         access: ContentAccess,
         now: Instant = Clock.System.now(),
     ): Int {
-        val (followsWatched, seenAt) = db.fetchState(userId)
+        val (followsWatched, seenAt) = db.fetchFollowState(userId)
         return db
             .select(countDistinct(METADATA.ID))
             .from(SHOW_FOLLOW)
@@ -246,19 +246,20 @@ class NewEpisodesDao(
             SHOW_FOLLOW,
             SHOW_FOLLOW.USER_ID.eq(userId),
             SHOW_FOLLOW.SHOW_ID.eq(showId),
-            isFollowed(fetchState(userId).first),
+            isFollowed(fetchFollowState(userId).first),
         ) > 0
-
-    private fun isFollowed(followsWatched: Boolean): Condition {
-        val isChosen = SHOW_FOLLOW.IS_FOLLOWING.isTrue
-        return if (followsWatched) isChosen.or(SHOW_FOLLOW.IS_FOLLOWING.isNull) else isChosen
-    }
-
-    /** Whether watched shows are followed, and until when the user has seen what arrived. */
-    private suspend fun DSLContext.fetchState(userId: UserId): Pair<Boolean, Long> =
-        selectFrom(NEW_EPISODES_STATE)
-            .where(NEW_EPISODES_STATE.USER_ID.eq(userId))
-            .awaitFirstOrNull()
-            ?.let { it.followsWatched to it.seenAt }
-            ?: (true to 0L)
 }
+
+/** Restricts a query of [SHOW_FOLLOW] to the shows that are followed. */
+internal fun isFollowed(followsWatched: Boolean): Condition {
+    val isChosen = SHOW_FOLLOW.IS_FOLLOWING.isTrue
+    return if (followsWatched) isChosen.or(SHOW_FOLLOW.IS_FOLLOWING.isNull) else isChosen
+}
+
+/** Whether watched shows are followed, and until when the user has seen what arrived. */
+internal suspend fun DSLContext.fetchFollowState(userId: UserId): Pair<Boolean, Long> =
+    selectFrom(NEW_EPISODES_STATE)
+        .where(NEW_EPISODES_STATE.USER_ID.eq(userId))
+        .awaitFirstOrNull()
+        ?.let { it.followsWatched to it.seenAt }
+        ?: (true to 0L)

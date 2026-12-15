@@ -85,6 +85,8 @@ private fun EpisodesPage(
                     }
                 }
             }
+            UpcomingEpisodes(model.upcoming)
+            CalendarFeed()
         }
     }
 }

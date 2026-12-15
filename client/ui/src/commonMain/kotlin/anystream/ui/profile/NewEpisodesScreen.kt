@@ -42,6 +42,7 @@ import anystream.models.MetadataId
 import anystream.models.api.NewEpisode
 import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.newepisodes.details
+import anystream.presentation.newepisodes.groupByAirDate
 import anystream.presentation.newepisodes.groupByDay
 import anystream.ui.components.MediaImage
 import anystream.ui.components.ScreenHeader
@@ -90,6 +91,7 @@ private fun EpisodeList(
     onMediaClick: (metadataId: MetadataId) -> Unit,
 ) {
     val days = remember(episodes) { episodes.groupByDay(Clock.System.now()) }
+    val upcomingDays = remember(model.upcoming) { model.upcoming.groupByAirDate(Clock.System.now()) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp + navigationBarHeight()),
@@ -119,6 +121,7 @@ private fun EpisodeList(
                 )
             }
         }
+        upcomingEpisodes(upcomingDays, onMediaClick)
     }
 }
 

@@ -531,6 +531,18 @@ arrived since you looked at it. The Android app also asks the server about every
 for each show, if you allow it. Nothing is sent to anybody else for that. TVs and iPhones show new episodes only inside
 the app.
 
+### Upcoming Episodes
+
+Below the new episodes is what airs in the next 60 days: the episodes of the shows you follow that have no file yet, by
+day. The first and the last known episode of a season are marked. Specials are left out. The dates come from the metadata
+of the show, so they can change, and a new season appears once it is announced. The page of a show tells when its next
+episode airs, also when you don't follow it.
+
+**In your calendar:** choose "Create a link" at the end of the page in the web client, copy the link, and subscribe to it
+in the calendar app of your phone or computer. The app needs to reach the server, and decides itself how often it looks
+for changes. Everyone who has the link can see your upcoming episodes, but nothing else. "Replace link" and "Remove link"
+make the old one useless.
+
 ## Problem Reports
 
 When something is wrong with a title, everybody can tell those who manage the libraries: "Report a problem" is on the

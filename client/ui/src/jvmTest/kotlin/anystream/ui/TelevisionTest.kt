@@ -51,6 +51,7 @@ import anystream.models.api.NewEpisode
 import anystream.models.api.Playlist
 import anystream.models.api.ProblemReport
 import anystream.models.api.SearchResponse
+import anystream.models.api.UpcomingEpisode
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.account.PasswordResult
@@ -101,6 +102,7 @@ import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldStartWith
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.datetime.LocalDate
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -922,6 +924,7 @@ class TelevisionTest :
                     arrivedAt = Instant.fromEpochSeconds(0),
                 )
             }
+            val upcoming = UpcomingEpisode(MetadataId("u1"), "Next", MetadataId("s1"), "Show next", airDate = LocalDate(2026, 1, 1))
             val reports = (1..3).map { number ->
                 ProblemReport(
                     id = number,
@@ -933,18 +936,21 @@ class TelevisionTest :
             }
             ScreenFixture(
                 screens = mapOf(
-                    "episodes" to { NewEpisodesScreen(NewEpisodesScreenModel(episodes), { opened += it }, {}) },
+                    "episodes" to { NewEpisodesScreen(NewEpisodesScreenModel(episodes, listOf(upcoming)), { opened += it }, {}) },
                     "reports" to { ProblemReportsScreen(ProblemReportsScreenModel(reports), { opened += it }, {}) },
                 ),
             ).use { screen ->
                 screen.focused shouldStartWith "Show 1"
                 screen.press(Key.DirectionDown)
                 screen.press(Key.DirectionCenter)
+                screen.press(Key.DirectionDown, times = 2)
+                screen.focused shouldStartWith "Show next"
+                screen.press(Key.DirectionCenter)
                 screen.open("reports")
                 screen.focused shouldStartWith "Movie 1"
                 screen.press(Key.DirectionDown)
                 screen.press(Key.DirectionCenter)
-                opened shouldBe listOf(MetadataId("e2"), MetadataId("m2"))
+                opened shouldBe listOf(MetadataId("e2"), MetadataId("u1"), MetadataId("m2"))
             }
         }
 

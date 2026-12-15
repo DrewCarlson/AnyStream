@@ -18,6 +18,7 @@
 package anystream.presentation.newepisodes
 
 import anystream.models.api.NewEpisode
+import anystream.models.api.UpcomingEpisode
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.history.toDayLabel
 import kotlinx.datetime.TimeZone
@@ -27,6 +28,8 @@ import kotlin.time.Instant
 data class NewEpisodesScreenModel(
     /** The newest is first, null until they are loaded. */
     val episodes: List<NewEpisode>? = null,
+    /** The next one is first, also empty when the server doesn't know them. */
+    val upcoming: List<UpcomingEpisode> = emptyList(),
     /** Whether shows are followed because an episode was watched. */
     val followsWatched: Boolean = true,
     val isLoading: Boolean = false,

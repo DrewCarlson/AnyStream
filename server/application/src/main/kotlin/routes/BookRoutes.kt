@@ -25,11 +25,9 @@ import anystream.db.MediaLinkDao
 import anystream.db.UserAccessDao
 import anystream.db.UserDao
 import anystream.di.ServerScope
-import anystream.models.ContentAccess
 import anystream.models.LibraryId
 import anystream.models.MetadataId
 import anystream.models.Permission
-import anystream.models.UserId
 import anystream.models.api.BookChapter
 import anystream.models.api.BookFormat
 import anystream.models.api.MarkBookFinished
@@ -40,6 +38,7 @@ import anystream.models.api.SaveReadingProgress
 import anystream.service.book.BookSession
 import anystream.service.book.BookSessions
 import anystream.util.contentAccess
+import anystream.util.findCurrentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -167,7 +166,11 @@ class BookRoutes(
             null
         }
         val url = "/api/books/content/${sessions.open(BookSession(userId, file))}"
-        val titles = contents?.entries.orEmpty().asReversed().associate { it.chapter to it.title }
+        val titles = contents
+            ?.entries
+            .orEmpty()
+            .asReversed()
+            .associate { it.chapter to it.title }
         call.respond(
             OpenBookResponse(
                 book = response.book,
@@ -224,7 +227,16 @@ class BookRoutes(
         call.response.header("Content-Security-Policy", EPUB_POLICY)
         // The web client changes the style itself.
         val style = ReaderStyle.parse(call.parameters["theme"], call.parameters["size"])
-        respondResource { reader.readResource(path, call.parameters.getAll("path").orEmpty().joinToString("/"), style) }
+        respondResource {
+            reader.readResource(
+                path,
+                call.parameters
+                    .getAll("path")
+                    .orEmpty()
+                    .joinToString("/"),
+                style,
+            )
+        }
     }
 
     private suspend fun RoutingContext.respondResource(read: suspend () -> BookResource?) {
@@ -248,19 +260,12 @@ class BookRoutes(
     /** The open book and its file. What the user can see may have changed since it was opened. */
     private suspend fun RoutingContext.findContent(): Pair<BookSession, Path>? {
         val session = sessions[call.parameters["token"]!!] ?: return null
-        val access = findCurrentAccess(session.userId) ?: return null
+        val access = userAccessDao.findCurrentAccess(session.userId, userDao) ?: return null
         val link = mediaLinkDao.findById(session.file.mediaLinkId, access) ?: return null
-        return link.filePath?.let(fs::getPath)?.takeIf(Path::exists)?.let { session to it }
-    }
-
-    /** Null when the user can't log in and watch anymore. A profile can't be used without the account that it belongs to. */
-    private suspend fun findCurrentAccess(userId: UserId): ContentAccess? {
-        val user = userDao.fetchUser(userId)?.takeIf { it.disabled != true } ?: return null
-        val ownerId = user.householdId
-        if (ownerId != null && findCurrentAccess(ownerId) == null) return null
-        val permissions = userDao.fetchCurrentPermissions(userId)
-        if (!Permission.check(Permission.ViewCollection, permissions)) return null
-        return userAccessDao.findAccess(userId, permissions)
+        return link.filePath
+            ?.let(fs::getPath)
+            ?.takeIf(Path::exists)
+            ?.let { session to it }
     }
 
     private fun RoutingContext.bookId() = MetadataId(call.parameters["bookId"]!!)

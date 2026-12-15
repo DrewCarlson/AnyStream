@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.models.api.NewEpisodesResponse
+import anystream.models.api.UpcomingEpisode
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import dev.zacsweers.metro.AppScope
@@ -35,11 +36,17 @@ import dev.zacsweers.metro.SingleIn
 import io.ktor.client.call.NoTransformationFoundException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class NewEpisodesScreenProps(
     val lastLoaded: LastLoaded = LastLoaded(),
+)
+
+private class LoadedEpisodes(
+    val response: NewEpisodesResponse,
+    val upcoming: List<UpcomingEpisode>,
 )
 
 /** Opening the screen means that the user has seen the new episodes. */
@@ -51,7 +58,9 @@ class NewEpisodesScreenPresenter(
     @Composable
     override fun model(props: NewEpisodesScreenProps): NewEpisodesScreenModel {
         val scope = rememberCoroutineScope()
-        var response by remember { mutableStateOf(props.lastLoaded.content as? NewEpisodesResponse) }
+        val lastLoaded = remember { props.lastLoaded.content as? LoadedEpisodes }
+        var response by remember { mutableStateOf(lastLoaded?.response) }
+        var upcoming by remember { mutableStateOf(lastLoaded?.upcoming.orEmpty()) }
         var refreshes by remember { mutableIntStateOf(0) }
         var isLoading by remember { mutableStateOf(true) }
         var failure by remember { mutableStateOf<String?>(null) }
@@ -61,11 +70,13 @@ class NewEpisodesScreenPresenter(
         LaunchedEffect(refreshes) {
             isLoading = true
             failure = null
+            val next = async { loadUpcoming() }
             val loaded = load { failure = it }
             isLoading = false
             if (loaded == null) return@LaunchedEffect
             response = loaded
-            props.lastLoaded.content = loaded
+            upcoming = next.await() ?: upcoming
+            props.lastLoaded.content = LoadedEpisodes(loaded, upcoming)
             markSeen(loaded)
         }
 
@@ -93,6 +104,7 @@ class NewEpisodesScreenPresenter(
 
         return NewEpisodesScreenModel(
             episodes = response?.episodes,
+            upcoming = upcoming,
             followsWatched = response?.followsWatched ?: true,
             isLoading = isLoading,
             failure = failure,
@@ -111,6 +123,16 @@ class NewEpisodesScreenPresenter(
             // Older servers answer unknown paths with the web client.
             val isUnsupported = e is NoTransformationFoundException
             onFailure(if (isUnsupported) "This server doesn't know new episodes yet." else "Couldn't load the new episodes.")
+            null
+        }
+
+    /** Null when it failed, which older servers always do. The new episodes are shown without them. */
+    private suspend fun loadUpcoming(): List<UpcomingEpisode>? =
+        try {
+            client.newEpisodes.getUpcoming().episodes
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
             null
         }
 

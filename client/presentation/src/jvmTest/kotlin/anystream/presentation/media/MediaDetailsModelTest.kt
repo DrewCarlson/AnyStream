@@ -38,6 +38,7 @@ import anystream.models.StreamEncodingType
 import anystream.models.TagId
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MovieResponse
+import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
 import anystream.models.toMediaItem
 import anystream.presentation.episode
@@ -50,6 +51,9 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -181,6 +185,23 @@ class MediaDetailsModelTest :
             ).toDetails()
             details.facts shouldContainExactly listOf("1 season")
             details.information shouldContainExactly listOf("Status" to "Ended", "Network" to "HBO")
+        }
+
+        test("a show and a season tell when the next episode airs") {
+            val response = TvShowResponse(show("Show"), emptyList(), nextAirDate = LocalDate(2026, 1, 10))
+
+            fun facts(day: Int) = response.toDetails(LocalDate(2026, 1, day)).facts
+            facts(5) shouldContainExactly listOf("Next episode on Jan 10, 2026")
+            facts(9) shouldContainExactly listOf("Next episode tomorrow")
+            facts(10) shouldContainExactly listOf("Next episode today")
+            facts(11).shouldBeEmpty()
+
+            val episodes = listOf(8, 9, 12, 11).mapIndexed { index, day ->
+                episode(1, index + 1, airDate = LocalDate(2026, 1, day).atStartOfDayIn(TimeZone.UTC))
+            }
+            val loaded = SeasonResponse(show("Show"), season(1), episodes, mapOf(episodes[1].id to link(episodes[1])))
+            loaded.toDetails(LocalDate(2026, 1, 9)).facts shouldContainExactly listOf("Next episode on Jan 11, 2026")
+            loaded.toDetails(LocalDate(2026, 1, 13)).facts.shouldBeEmpty()
         }
 
         test("files tell what sets them apart") {

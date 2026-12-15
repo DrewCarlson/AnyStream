@@ -50,6 +50,8 @@ counts those that are allowed, see `BookDao`.
 - API keys see what their user can see, as `authenticate` accepts both. Use `authenticate(DEVICE_ONLY)` for routes that
   give or change access, and `authenticateChange` for a `GET` that changes something, which read only keys must not do.
   Changing a setting of the server counts as access too, as some let TVs or a network in without a login.
+- `/api/calendar/{token}.ics` replaces the login with a secret in the address, as calendar apps can't send a header. It only
+  returns upcoming episodes, with `findCurrentAccess` of its user at the time of the request.
 - Webhooks get the names of all titles, also of hidden ones. Only those who may configure the server can add them.
 - TVs without an app can't sign in. `/api/dlna` uses the access of the user in the settings, and only answers the home
   network.

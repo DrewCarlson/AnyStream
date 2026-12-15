@@ -59,6 +59,7 @@ import anystream.models.api.Playlist
 import anystream.models.api.ProblemReport
 import anystream.models.api.ReadingProgress
 import anystream.models.api.SearchResponse
+import anystream.models.api.UpcomingEpisode
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.audiobook.AudiobookLibraryScreenModel
@@ -121,6 +122,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.datetime.LocalDate
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -201,7 +203,8 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     },
     "new episodes" to {
         val episode = NewEpisode(MetadataId("1"), "Pilot", MetadataId("show"), "Show", 1, 1, epoch, isNew = true)
-        NewEpisodesScreen(NewEpisodesScreenModel(listOf(episode)), {}, {})
+        val upcoming = UpcomingEpisode(MetadataId("2"), "Next", MetadataId("show"), "Show", 1, 2, LocalDate(2026, 1, 1))
+        NewEpisodesScreen(NewEpisodesScreenModel(listOf(episode), listOf(upcoming)), {}, {})
     },
     "problem reports" to {
         val report = ProblemReport(id = 1, title = "Movie", metadataId = MetadataId("1"), createdAt = epoch)

@@ -26,9 +26,12 @@ import anystream.models.api.NewEpisode
 import anystream.models.api.NewEpisodesResponse
 import anystream.models.api.SeenEpisodesBody
 import anystream.models.api.TvShowResponse
+import anystream.models.api.UpcomingEpisode
+import anystream.models.api.UpcomingEpisodesResponse
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
 import anystream.presentation.changes
+import anystream.presentation.core.LastLoaded
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
@@ -44,6 +47,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZoneContext
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -59,6 +64,8 @@ class NewEpisodesTest :
             minute: Int = 0,
             isNew: Boolean = true,
         ) = NewEpisode(MetadataId(id), "Pilot", MetadataId(showId), "Show $showId", 1, 2, start + minute.minutes, isNew)
+
+        fun upcoming(day: Int) = UpcomingEpisode(MetadataId("u$day"), "Pilot", MetadataId("show"), "Show", 1, 2, LocalDate(2026, 1, day))
 
         test("opening the list marks what it shows as seen") {
             val server = FakeServer()
@@ -87,6 +94,49 @@ class NewEpisodesTest :
                 .toByteArray()
                 .decodeToString()
             json.decodeFromString<SeenEpisodesBody>(body).until shouldBe start + 1.minutes
+        }
+
+        test("upcoming episodes are shown when the server knows them") {
+            val server = FakeServer()
+            server.bodies[NEW_EPISODES] = { json.encodeToString(NewEpisodesResponse()) }
+            val presenter = NewEpisodesScreenPresenter(server.client())
+            val lastLoaded = LastLoaded()
+            present({ presenter.model(NewEpisodesScreenProps(lastLoaded)) }) { models ->
+                val loaded = models.awaitModel<NewEpisodesScreenModel> { it.episodes != null && !it.isLoading }
+                loaded.upcoming shouldBe emptyList()
+                loaded.failure shouldBe null
+                server.bodies["$NEW_EPISODES/upcoming"] = { json.encodeToString(UpcomingEpisodesResponse(listOf(upcoming(10)))) }
+                loaded.onRetry()
+                models.awaitModel<NewEpisodesScreenModel> { it.upcoming == listOf(upcoming(10)) }
+            }
+            // Returning to the screen starts from there.
+            server.bodies.clear()
+            present({ presenter.model(NewEpisodesScreenProps(lastLoaded)) }) { models ->
+                models.awaitModel<NewEpisodesScreenModel>().upcoming shouldBe listOf(upcoming(10))
+            }
+        }
+
+        test("what airs today depends on where the user is") {
+            fun days(
+                now: String,
+                zone: String,
+            ) = (8..11)
+                .map(::upcoming)
+                .groupByAirDate(Instant.parse(now), TimeZoneContext.System.get(zone))
+                .mapValues { (_, episodes) -> episodes.single().airDate.day }
+
+            val onTenth = mapOf("Jan 8, 2026" to 8, "Yesterday" to 9, "Today" to 10, "Tomorrow" to 11)
+            val onNinth = mapOf("Yesterday" to 8, "Today" to 9, "Tomorrow" to 10, "Jan 11, 2026" to 11)
+            days("2026-01-09T23:59:59Z", "UTC") shouldBe onNinth
+            days("2026-01-10T00:00:00Z", "UTC") shouldBe onTenth
+            days("2026-01-10T03:00:00Z", "UTC-5") shouldBe onNinth
+            days("2026-01-09T23:30:00Z", "UTC+1") shouldBe onTenth
+        }
+
+        test("an upcoming episode tells where the season starts and ends") {
+            upcoming(10).details shouldBe "S1 · E2 · Pilot"
+            upcoming(10).copy(episode = 1, isSeasonStart = true).details shouldBe "S1 · E1 · Pilot · First of the season"
+            upcoming(10).copy(title = "", isSeasonEnd = true).details shouldBe "S1 · E2 · Last of the season"
         }
 
         test("nothing is marked when nothing is new") {

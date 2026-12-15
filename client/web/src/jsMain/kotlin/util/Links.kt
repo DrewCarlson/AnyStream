@@ -52,7 +52,7 @@ internal fun shareLink(
 }
 
 /** Servers without HTTPS don't get the newer clipboard API. */
-private fun copyLink(
+internal fun copyLink(
     url: String,
     toaster: Toaster,
 ) {

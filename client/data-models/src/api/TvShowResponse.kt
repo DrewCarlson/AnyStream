@@ -35,6 +35,7 @@ import anystream.models.TvSeason
 import anystream.models.TvShow
 import anystream.models.UserMediaState
 import dev.drewhamilton.poko.Poko
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 
 @Poko
@@ -65,6 +66,8 @@ class TvShowResponse(
     val collections: List<MediaCollection>? = null,
     /** Whether the user who asked sees its new episodes, null for older servers. */
     val isFollowing: Boolean? = null,
+    /** Of the next episode without a file, null when it isn't known. */
+    val nextAirDate: LocalDate? = null,
 ) : MediaLookupResponse {
     override val title: String = tvShow.name
 }

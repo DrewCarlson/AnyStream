@@ -18,13 +18,16 @@
 package anystream.client.api
 
 import anystream.models.MetadataId
+import anystream.models.api.CalendarFeedResponse
 import anystream.models.api.NewEpisodesCount
 import anystream.models.api.NewEpisodesResponse
 import anystream.models.api.NewEpisodesSettings
 import anystream.models.api.Notification
 import anystream.models.api.SeenEpisodesBody
+import anystream.models.api.UpcomingEpisodesResponse
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -62,6 +65,19 @@ class NewEpisodesApiClient(
     val unseenCount: StateFlow<Int?> = _unseenCount.asStateFlow()
 
     suspend fun get(): NewEpisodesResponse = core.http.get("/api/new-episodes").bodyOrThrow()
+
+    /** What airs next of the shows that the user follows. */
+    suspend fun getUpcoming(): UpcomingEpisodesResponse = core.http.get("/api/new-episodes/upcoming").bodyOrThrow()
+
+    /** Where calendar apps can read [getUpcoming] without a login. */
+    suspend fun getCalendar(): CalendarFeedResponse = core.http.get("/api/new-episodes/calendar").bodyOrThrow()
+
+    /** Turns the calendar on, or changes its address so that the one before no longer works. */
+    suspend fun renewCalendar(): CalendarFeedResponse = core.http.post("/api/new-episodes/calendar").bodyOrThrow()
+
+    suspend fun removeCalendar() {
+        core.http.delete("/api/new-episodes/calendar").orThrow()
+    }
 
     /** @param until when the newest episode arrived that the user has seen. */
     suspend fun markSeen(until: Instant) {

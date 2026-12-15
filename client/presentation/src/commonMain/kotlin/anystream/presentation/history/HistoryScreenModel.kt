@@ -22,9 +22,11 @@ import anystream.models.asFriendlyString
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.media.toDateString
 import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
@@ -72,11 +74,12 @@ fun List<HistoryEntry>.groupByDay(
 internal fun Instant.toDayLabel(
     now: Instant,
     zone: TimeZone,
-): String {
-    val today = now.toLocalDateTime(zone).date
-    return when (val day = toLocalDateTime(zone).date) {
+): String = toLocalDateTime(zone).date.toDayLabel(now.toLocalDateTime(zone).date)
+
+internal fun LocalDate.toDayLabel(today: LocalDate): String =
+    when (this) {
         today -> "Today"
         today.minus(DatePeriod(days = 1)) -> "Yesterday"
-        else -> day.toDateString()
+        today.plus(DatePeriod(days = 1)) -> "Tomorrow"
+        else -> toDateString()
     }
-}

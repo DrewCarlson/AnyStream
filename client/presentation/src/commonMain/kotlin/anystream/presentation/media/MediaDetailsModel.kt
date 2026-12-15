@@ -42,10 +42,13 @@ import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
 import anystream.models.asFriendlyString
 import anystream.models.filename
+import anystream.presentation.newepisodes.toNextEpisodeLabel
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import kotlin.math.roundToInt
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 /** What the details of a title show, ready to be displayed. */
@@ -134,7 +137,10 @@ val BonusFile.summary: String
 
 private const val TMDB = "TMDB"
 
-fun MediaLookupResponse.toDetails(): MediaDetailsModel =
+/** @param today where the user is. */
+fun MediaLookupResponse.toDetails(
+    today: LocalDate = Clock.System.now().toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date,
+): MediaDetailsModel =
     when (this) {
         is MovieResponse -> {
             MediaDetailsModel(
@@ -184,6 +190,7 @@ fun MediaLookupResponse.toDetails(): MediaDetailsModel =
                         else -> "$seasonCount seasons"
                     },
                     tvShow.contentRating,
+                    nextAirDate?.toNextEpisodeLabel(today),
                 ),
                 genres = genres.map { it.name },
                 ratings = extras.ratingModels(tvShow.tmdbRating),
@@ -221,6 +228,7 @@ fun MediaLookupResponse.toDetails(): MediaDetailsModel =
                         ?.year
                         ?.toString(),
                     show.contentRating,
+                    findNextAirDate(today)?.toNextEpisodeLabel(today),
                 ),
                 genres = genres.map { it.name },
             )
@@ -251,6 +259,13 @@ fun MediaLookupResponse.toDetails(): MediaDetailsModel =
             )
         }
     }
+
+private fun SeasonResponse.findNextAirDate(today: LocalDate): LocalDate? =
+    episodes
+        .filter { it.id !in mediaLinkMap }
+        .mapNotNull { it.airDate?.toUtcDate() }
+        .filter { it >= today }
+        .minOrNull()
 
 /** Dates are stored as the start of the day in UTC, other time zones could show the day before. */
 private fun Instant.toUtcDate(): LocalDate = toLocalDateTime(TimeZone.UTC).date

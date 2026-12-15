@@ -19,8 +19,11 @@ package anystream.util
 
 import anystream.data.UserSession
 import anystream.db.UserAccessDao
+import anystream.db.UserDao
 import anystream.models.ContentAccess
 import anystream.models.MAX_CONTENT_AGE
+import anystream.models.Permission
+import anystream.models.UserId
 import io.ktor.server.auth.principal
 import io.ktor.server.routing.RoutingContext
 
@@ -31,3 +34,19 @@ suspend fun UserAccessDao.findAccess(session: UserSession): ContentAccess = find
 /** What the user of an authenticated route can see, read for each request so that a change applies at once. */
 suspend fun RoutingContext.contentAccess(userAccessDao: UserAccessDao): ContentAccess =
     userAccessDao.findAccess(checkNotNull(call.principal<UserSession>()))
+
+/**
+ * For addresses with a secret that replaces the login. Null when the user can't log in and watch anymore. A profile can't
+ * be used without the account that it belongs to.
+ */
+suspend fun UserAccessDao.findCurrentAccess(
+    userId: UserId,
+    userDao: UserDao,
+): ContentAccess? {
+    val user = userDao.fetchUser(userId)?.takeIf { it.disabled != true } ?: return null
+    val ownerId = user.householdId
+    if (ownerId != null && findCurrentAccess(ownerId, userDao) == null) return null
+    val permissions = userDao.fetchCurrentPermissions(userId)
+    if (!Permission.check(Permission.ViewCollection, permissions)) return null
+    return findAccess(userId, permissions)
+}
