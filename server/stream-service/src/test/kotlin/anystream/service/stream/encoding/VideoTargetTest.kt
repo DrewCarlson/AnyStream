@@ -60,6 +60,7 @@ class VideoTargetTest :
         test("HDR reaches the encoder with 10 bits") {
             VideoEncoder.VAAPI.inputFilter(VideoTarget.HEVC) shouldBe "format=nv12,hwupload"
             VideoEncoder.VAAPI.inputFilter(VideoTarget.HEVC_HDR10) shouldBe "format=p010le,hwupload"
+            VideoEncoder.VULKAN.inputFilter(VideoTarget.HEVC_HDR10) shouldBe "format=p010le,hwupload"
             VideoEncoder.NVENC.inputFilter(VideoTarget.HEVC_HDR10) shouldBe "format=p010le"
         }
 

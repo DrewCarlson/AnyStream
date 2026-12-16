@@ -24,7 +24,6 @@ import anystream.models.VideoLimit
 import anystream.service.stream.FFMPEG_DIR
 import anystream.service.stream.FFmpegInstalled
 import anystream.service.stream.MediaFileProbe
-import anystream.service.stream.MediaInfo
 import anystream.service.stream.StreamPlan
 import anystream.service.stream.TranscodeSessionManager
 import anystream.service.stream.createSegmentEncoder
@@ -328,15 +327,6 @@ class VideoEncodingTest :
                     }
                 }
             }
-        }
-
-        test("hardware only decodes large hevc video") {
-            val video = MediaInfo.VideoTrack(0, "hevc", 3840, 2160, hasBFrames = true)
-            VideoEncoder.VIDEO_TOOLBOX.decoderArguments(video) shouldBe listOf("-hwaccel", "videotoolbox")
-            VideoEncoder.VIDEO_TOOLBOX.decoderArguments(video.copy(width = 1920, height = 1080)) shouldBe emptyList()
-            VideoEncoder.VIDEO_TOOLBOX.decoderArguments(video.copy(dynamicRange = DynamicRange.DOLBY_VISION)) shouldBe emptyList()
-            VideoEncoder.VIDEO_TOOLBOX.decoderArguments(video.copy(codec = "h264")) shouldBe emptyList()
-            VideoEncoder.entries.minus(VideoEncoder.VIDEO_TOOLBOX).forEach { it.decoderArguments(video) shouldBe emptyList() }
         }
 
         test("paths are escaped for filters") {

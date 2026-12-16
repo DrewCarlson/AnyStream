@@ -51,11 +51,13 @@ import anystream.service.stream.ProcessRegistry
 import anystream.service.stream.StreamService
 import anystream.service.stream.downloads.DownloadRemuxer
 import anystream.service.stream.encoding.EncoderDetector
+import anystream.service.stream.encoding.hardware.HardwareConversions
 import anystream.service.stream.markers.MarkerDetector
 import anystream.service.stream.music.LoudnessMeter
 import anystream.service.stream.music.LyricsReader
 import anystream.service.stream.prepared.PreparedVersionEncoder
 import anystream.service.stream.preview.PreviewGenerator
+import anystream.service.stream.readHardwareOptions
 import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.service.tasks.ServerTasks
 import anystream.service.user.ApiKeys
@@ -110,6 +112,7 @@ interface ServerGraph {
     val trafficMeter: ServerTrafficMeter
     val streamService: StreamService
     val encoderDetector: EncoderDetector
+    val hardwareConversions: HardwareConversions
     val processRegistry: ProcessRegistry
     val metadataDao: MetadataDao
     val userDao: UserDao
@@ -156,14 +159,23 @@ interface ServerGraph {
             ffmpeg = config.paths.ffmpeg.resolve("ffmpeg"),
             isHardwareEnabled = config.transcoding.hardwareEncoding,
             usesEfficientCodecs = config.transcoding.efficientCodecs,
+            cacheFile = config.paths.data.resolve("hardware.json"),
         )
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideHardwareConversions(
+        encoderDetector: EncoderDetector,
+        settings: SettingsDao,
+    ): HardwareConversions = HardwareConversions(encoderDetector) { settings.readHardwareOptions() }
 
     @SingleIn(ServerScope::class)
     @Provides
     fun providePreviewGenerator(
         config: AnyStreamConfig,
         probe: MediaFileProbe,
-    ): PreviewGenerator = PreviewGenerator(config.paths.ffmpeg.resolve("ffmpeg"), probe)
+        hardware: HardwareConversions,
+    ): PreviewGenerator = PreviewGenerator(config.paths.ffmpeg.resolve("ffmpeg"), probe, hardware)
 
     @SingleIn(ServerScope::class)
     @Provides
@@ -196,9 +208,9 @@ interface ServerGraph {
     fun providePreparedVersionEncoder(
         config: AnyStreamConfig,
         probe: MediaFileProbe,
-        encoderDetector: EncoderDetector,
+        hardware: HardwareConversions,
         processRegistry: ProcessRegistry,
-    ): PreparedVersionEncoder = PreparedVersionEncoder(config.paths.ffmpeg.resolve("ffmpeg"), probe, encoderDetector, processRegistry)
+    ): PreparedVersionEncoder = PreparedVersionEncoder(config.paths.ffmpeg.resolve("ffmpeg"), probe, hardware, processRegistry)
 
     @SingleIn(ServerScope::class)
     @Provides

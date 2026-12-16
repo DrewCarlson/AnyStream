@@ -213,6 +213,7 @@ private fun ActiveStreamsTable() {
                     methodLabel = methodLabel(stream),
                     reasons = reasonsLabel(stream.reasons),
                     encoder = stream.transcode?.let(::encoderLabel),
+                    hardwareSteps = stream.transcode?.hardwareSteps?.let(::hardwareStepsLabel),
                     isEncoding = stream.method == PlaybackMethod.HLS_PARTIAL || stream.method == PlaybackMethod.HLS_FULL,
                     showDivider = index < streams.size - 1,
                 )
@@ -246,6 +247,9 @@ internal fun encoderLabel(transcode: TranscodeSession): String? {
     val name = when (val suffix = encoder.substringAfterLast('_')) {
         "qsv" -> "Quick Sync"
         "videotoolbox" -> "VideoToolbox"
+        "rkmpp" -> "Rockchip"
+        "vulkan" -> "Vulkan"
+        "v4l2m2m" -> "Video4Linux"
         else -> suffix.uppercase()
     }
     val codec = encoder.substringBefore('_').takeIf { it != "h264" }?.uppercase()
@@ -287,6 +291,7 @@ private fun StreamRow(
     methodLabel: String,
     reasons: String,
     encoder: String?,
+    hardwareSteps: String?,
     isEncoding: Boolean,
     showDivider: Boolean,
 ) {
@@ -317,6 +322,7 @@ private fun StreamRow(
         Div({ style { fontSize(11.px) } }) {
             Div({ style { color(Color(if (isEncoding) "#ffb347" else "#7cf2a0")) } }) { Text(methodLabel) }
             encoder?.let { Div { Text(it) } }
+            hardwareSteps?.let { Div({ style { opacity(0.72) } }) { Text("On the hardware: $it") } }
             if (reasons.isNotEmpty()) {
                 Div({ style { opacity(0.55) } }) { Text(reasons) }
             }

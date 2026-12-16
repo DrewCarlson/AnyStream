@@ -30,6 +30,7 @@ import anystream.screens.settings.library.LibrariesScreen
 import anystream.screens.settings.library.MediaLinkListScreen
 import anystream.screens.settings.sections.AccountSection
 import anystream.screens.settings.sections.AdvancedSection
+import anystream.screens.settings.sections.ConversionSection
 import anystream.screens.settings.sections.DownloadsSection
 import anystream.screens.settings.sections.HistorySection
 import anystream.screens.settings.sections.ImportSection
@@ -60,6 +61,10 @@ fun RouteBuilder.SettingsScreen(subscreen: String) {
 
             "prepared" -> {
                 PreparedVersionsSection()
+            }
+
+            "conversion" -> {
+                ConversionSection()
             }
 
             "profiles" -> {

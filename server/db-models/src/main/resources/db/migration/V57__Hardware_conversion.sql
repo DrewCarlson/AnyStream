@@ -1,0 +1,21 @@
+INSERT OR IGNORE INTO setting (key, value, type, tier, category, title, description, default_value, constraints, updated_at)
+VALUES
+    ('hardware.enabled', 'true', 'bool', 'basic', 'hardware',
+     'Convert videos with the graphics hardware', 'The processor does it when this is off, and always when HARDWARE_ENCODING is false.',
+     'true', NULL, strftime('%s','now') * 1000),
+    ('hardware.preferred_device', '', 'string', 'advanced', 'hardware',
+     'Preferred graphics card', 'The id or name of the one that is used first. Empty for the one with the least to do.',
+     '', NULL, strftime('%s','now') * 1000),
+    ('hardware.max_conversions', '0', 'int', 'advanced', 'hardware',
+     'Videos converted at once on each graphics card', 'More are converted by another card or the processor, 0 for no limit.',
+     '0', '{"min":0,"max":100}', strftime('%s','now') * 1000),
+    ('hardware.tone_mapping', 'true', 'bool', 'advanced', 'hardware',
+     'Convert HDR with the graphics hardware', 'Much faster than the processor, but the colors can look a bit different.',
+     'true', NULL, strftime('%s','now') * 1000),
+    ('hardware.decoded_codecs', 'all', 'string', 'advanced', 'hardware',
+     'Video codecs the graphics hardware reads',
+     'All, or some of h264, hevc, av1, vp9, mpeg2video and vc1, separated by commas. Remove one that causes errors.',
+     'all', NULL, strftime('%s','now') * 1000),
+    ('hardware.low_power', 'auto', 'enum', 'advanced', 'hardware',
+     'Low power encoding of Intel', 'Automatic uses it only when nothing else works. Some models are faster with it.',
+     'auto', '{"members":["auto","on","off"]}', strftime('%s','now') * 1000);

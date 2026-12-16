@@ -76,6 +76,20 @@ internal object ToneMapper {
             else -> "setparams=colorspace=bt2020nc"
         }
 
+    /** For hardware, which has to know everything about the colors. The metadata of Dolby Vision replaces what is set here. */
+    fun createHardwareFilter(range: DynamicRange): String? =
+        when (range) {
+            DynamicRange.HDR10, DynamicRange.DOLBY_VISION -> KEEP_HDR10
+            DynamicRange.HLG -> "setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc"
+            DynamicRange.SDR -> null
+        }
+
+    /** Encoders would write it into the SDR video. */
+    val REMOVE_HDR_METADATA = listOf(
+        "sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA",
+        "sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL",
+    )
+
     /** For HDR10 that isn't converted, not every encoder gets these from the file. */
     const val KEEP_HDR10 = "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc"
 
@@ -93,10 +107,7 @@ internal object ToneMapper {
             "scale=out_color_matrix=bt709:out_range=tv",
             "format=yuv420p",
             "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
-            // Encoders would write it into the SDR video.
-            "sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA",
-            "sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL",
-        )
+        ) + REMOVE_HDR_METADATA
     }
 
     private fun createTable(range: DynamicRange): String =

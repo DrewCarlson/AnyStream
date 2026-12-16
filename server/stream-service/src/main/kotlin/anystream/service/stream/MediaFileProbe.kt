@@ -142,6 +142,8 @@ data class MediaInfo(
         val pixelAspect: Double = 1.0,
         /** Can be too high when the bitrate of an audio track isn't known. */
         val bitrate: Long? = null,
+        /** The name that ffmpeg has for how the pixels are stored. */
+        val pixelFormat: String? = null,
     )
 
     data class AudioTrack(
@@ -347,6 +349,7 @@ class MediaFileProbe(
                     pixelAspect = sampleAspectRatio?.toDouble()?.takeIf { it.isFinite() && it > 0 } ?: 1.0,
                     bitrate = findBitrate(usesTags)
                         ?: bitrate?.minus(audioStreams.sumOf { it.findBitrate(usesTags) ?: 0 })?.takeIf { it > 0 },
+                    pixelFormat = pixFmt,
                 )
             },
             audio = audio?.run {
@@ -381,7 +384,11 @@ class MediaFileProbe(
                 val start = ((chapter.startTime ?: return@mapNotNull null) - fileStart).coerceAtLeast(0.0)
                 val end = ((chapter.endTime ?: return@mapNotNull null) - fileStart).coerceAtMost(runtime)
                 if (start >= end) return@mapNotNull null
-                val title = chapter.getTag("title")?.trim()?.take(MAX_TITLE_LENGTH)?.ifEmpty { null }
+                val title = chapter
+                    .getTag("title")
+                    ?.trim()
+                    ?.take(MAX_TITLE_LENGTH)
+                    ?.ifEmpty { null }
                 MediaInfo.Chapter(start.seconds, end.seconds, title)
             }.sortedBy { it.start }
 

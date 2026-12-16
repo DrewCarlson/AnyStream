@@ -22,6 +22,8 @@ import anystream.models.MediaLinkId
 import anystream.models.PlaybackSessionId
 import anystream.models.TranscodeSession
 import anystream.service.stream.encoding.EfficientEncoder
+import anystream.service.stream.encoding.hardware.STALLED_PROBLEM
+import anystream.service.stream.encoding.hardware.STALLED_START_PROBLEM
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -82,6 +84,9 @@ private val SEGMENT_TIMEOUT = 90.seconds
 private val SIZE_CHANGE_TIMEOUT = 10.seconds
 private val SEGMENT_POLL_INTERVAL = 100.milliseconds
 
+/** How much of the processor's time shows that ffmpeg still does something, one that hangs needs almost nothing. */
+private val WORKING_CPU_TIME = 20.milliseconds
+
 class StreamStartException(
     message: String,
 ) : Exception(message)
@@ -137,8 +142,14 @@ class TranscodeSessionManager(
         initialState: TranscodeSession,
     ) {
         val store = SegmentStore(stream.maxSize)
+
+        /** Stays when segments are deleted, only there for mp4. */
+        val header: Path = stream.outputDir.resolve("$name-init.${plan.segmentExtension}")
         val state = MutableStateFlow(initialState)
         var job: Job? = null
+
+        /** The hardware of the last conversion. */
+        var deviceId: String? = null
 
         /** Segments that requests wait for, which can be ahead of the last requested one. */
         val awaited = ConcurrentLinkedQueue<Int>()
@@ -159,6 +170,9 @@ class TranscodeSessionManager(
 
     /** Less than what requests wait for a segment. */
     internal var stallTimeout = 30.seconds
+
+    /** For hardware that does nothing at all before its first segment, while a player shows no picture yet. */
+    internal var startTimeout = 8.seconds
 
     /** Paused processes keep their memory and hardware encoder, so they are stopped when nobody watches. */
     internal var pauseTimeout = 60.seconds
@@ -306,7 +320,7 @@ class TranscodeSessionManager(
         session: Session,
     ): Path? {
         if (!session.plan.isFmp4) return null
-        val header = session.stream.outputDir.resolve("${session.name}-init.${session.plan.segmentExtension}")
+        val header = session.header
         // A size that wasn't needed yet has none. The player asks when it changes to it, close to where it is now.
         val position = session.stream.current.store.position
         return header.takeIf { it.exists() || (awaitSegment(id, session, position) && it.exists()) }
@@ -447,26 +461,29 @@ class TranscodeSessionManager(
         // Atomic, as ffmpeg has to be stopped even when this is cancelled before it begins.
         session.job = scope.launch(start = CoroutineStart.ATOMIC) {
             try {
-                try {
-                    followRun(session, run)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    val encoder = run.process.videoEncoder
-                    // The header of mp4 segments only fits one codec and encoder, so it can only be tried again.
-                    val hasHeader = session.stream.sizes.any { it.plan.isFmp4 && it.state.value.transcodedSegments.isNotEmpty() }
-                    if (encoder?.isHardware != true || session.plan.usesEfficientCodec || hasHeader) throw e
-                    // Requests keep waiting for their segments, so players don't notice.
-                    logger.warn("{} failed, converting {} in software: {}", encoder, session.name, e.message)
-                    session.stream.allowHardware = false
-                    run.stop()
-                    val state = session.state.value
-                    val completed = state.transcodedSegments.toSet()
-                    val next = generateSequence(state.lastTranscodedSegment + 1) { it + 1 }.first { it !in completed }
-                    if (next <= session.plan.lastSegment) {
+                while (true) {
+                    try {
+                        followRun(session, run)
+                        break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        val encoder = run.process.videoEncoder
+                        if (encoder?.isHardware != true) throw e
+                        val hasOtherWay = run.process.avoidFailure(e)
+                        // The header of mp4 segments only fits one codec and encoder, so software can't continue.
+                        val hasHeader = session.stream.sizes.any { it.plan.isFmp4 && it.header.exists() }
+                        if (!hasOtherWay && (session.plan.usesEfficientCodec || hasHeader)) throw e
+                        if (!hasOtherWay) session.stream.allowHardware = false
+                        // Requests keep waiting for their segments, so players don't notice.
+                        logger.warn("{} failed, converting {} in another way: {}", encoder, session.name, e.message)
+                        run.stop()
+                        val state = session.state.value
+                        val completed = state.transcodedSegments.toSet()
+                        val next = generateSequence(state.lastTranscodedSegment + 1) { it + 1 }.first { it !in completed }
+                        if (next > session.plan.lastSegment) break
                         // Can't be cancelled before it is known which process to stop.
                         withContext(NonCancellable) { run = createRun(session, next) }
-                        followRun(session, run)
                     }
                 }
             } catch (e: CancellationException) {
@@ -502,8 +519,19 @@ class TranscodeSessionManager(
         val runDir = session.stream.outputDir
             .resolve("run-${session.stream.runCount++}")
             .createDirectories()
-        val job = SegmentJob(session.stream.mediaFile, session.plan, session.name, runDir, startSegment, session.stream.allowHardware)
+        val hasHeader = session.plan.isFmp4 && session.header.exists()
+        val job = SegmentJob(
+            mediaFile = session.stream.mediaFile,
+            plan = session.plan,
+            name = session.name,
+            outputDir = runDir,
+            startSegment = startSegment,
+            // The header of the software doesn't fit to segments of the hardware either.
+            allowHardware = session.stream.allowHardware && (!hasHeader || session.deviceId != null),
+            deviceId = session.deviceId.takeIf { hasHeader },
+        )
         val process = segmentEncoder.start(job)
+        session.deviceId = process.deviceId
         logger.debug("Started segment {} of {}: {}", startSegment, session.name, process.command)
         session.state.update {
             it.copy(
@@ -515,6 +543,7 @@ class TranscodeSessionManager(
                 state = TranscodeSession.State.RUNNING,
                 videoEncoder = process.videoEncoder?.codecFor(session.plan.videoTarget),
                 isHardwareEncoded = process.videoEncoder?.isHardware == true,
+                hardwareSteps = process.hardwareSteps,
             )
         }
         return Run(process, runDir, startSegment)
@@ -525,8 +554,7 @@ class TranscodeSessionManager(
         run: Run,
     ) {
         val process = run.process
-        var written = emptyMap<String, Long>()
-        var lastProgress = TimeSource.Monotonic.markNow()
+        val stallCheck = StallCheck(run)
         val pause = Pause()
         while (true) {
             val isDone = process.isDone
@@ -534,18 +562,7 @@ class TranscodeSessionManager(
             publishSegments(session, run.dir, isDone)
             if (isDone) return
 
-            val state = session.state.value
-            val isPaused = state.state == TranscodeSession.State.PAUSED
-            if (process.videoEncoder?.isHardware == true) {
-                val files = run.dir.listDirectoryEntries().associate { it.name to runCatching { it.fileSize() }.getOrDefault(0) }
-                if (isPaused || files != written) {
-                    written = files
-                    lastProgress = TimeSource.Monotonic.markNow()
-                } else if (lastProgress.elapsedNow() > stallTimeout) {
-                    // Some drivers hang instead of reporting an error.
-                    throw IOException("Nothing was written for $stallTimeout")
-                }
-            }
+            if (process.videoEncoder?.isHardware == true) stallCheck.update(session.state.value)
             // Requests must not count on a conversion that is about to be stopped.
             val isStopped = session.stream.mutex.withLock {
                 val isSpaceLow = evictSegments(session, run)
@@ -553,6 +570,41 @@ class TranscodeSessionManager(
             }
             if (isStopped) return
             delay(SEGMENT_POLL_INTERVAL)
+        }
+    }
+
+    /** Some drivers hang instead of reporting an error. */
+    private inner class StallCheck(
+        private val run: Run,
+    ) {
+        private var written = emptyMap<String, Long>()
+        private var lastProgress = TimeSource.Monotonic.markNow()
+        private var cpuTime = Duration.ZERO
+        private var lastRead = lastProgress
+
+        /** Also when nothing was written, as opening the hardware and reading up to the first picture can take long. */
+        private var lastWork = lastProgress
+
+        /** Throws when ffmpeg doesn't do anything anymore. */
+        fun update(state: TranscodeSession) {
+            val files = run.dir.listDirectoryEntries().associate { it.name to runCatching { it.fileSize() }.getOrDefault(0) }
+            if (state.state == TranscodeSession.State.PAUSED || files != written) {
+                written = files
+                lastProgress = TimeSource.Monotonic.markNow()
+                lastWork = lastProgress
+            }
+            if (lastProgress.elapsedNow() > stallTimeout) throw IOException("$STALLED_PROBLEM $stallTimeout")
+            if (state.lastTranscodedSegment >= run.startSegment) return
+            // Reading it starts another process on some systems.
+            if (lastRead.elapsedNow() > startTimeout / 8) {
+                lastRead = TimeSource.Monotonic.markNow()
+                val currentCpuTime = run.process.cpuTime ?: cpuTime
+                if (currentCpuTime - cpuTime >= WORKING_CPU_TIME) {
+                    cpuTime = currentCpuTime
+                    lastWork = lastRead
+                }
+            }
+            if (lastWork.elapsedNow() > startTimeout) throw IOException("$STALLED_START_PROBLEM $startTimeout")
         }
     }
 

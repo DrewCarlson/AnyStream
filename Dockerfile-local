@@ -10,17 +10,27 @@ RUN apt-get update && apt-get install -y wget bash \
     && wget -O jellyfin-ffmpeg.deb "$FFMPEG_DEB" \
     && apt-get install -y ./jellyfin-ffmpeg.deb \
     && rm jellyfin-ffmpeg.deb \
+    # Converts HDR on Intel, the only driver that isn't part of the package above.
+    && if [ "$ARCH" = "amd64" ]; then apt-get install -y intel-opencl-icd; fi \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 ENV DATA_PATH=/app/storage/
 ENV CONFIG_PATH=/app/storage/anystream.yml
 ENV DATABASE_URL=/app/storage/anystream.db
 ENV FFMPEG_PATH=/usr/lib/jellyfin-ffmpeg
+# The encoders of AMD would convert colors themselves, which some cards do wrong
+ENV AMD_DEBUG=noefc
 ENV WEB_PATH=/app/client-web
 ENV PORT=8888
 
+# What the NVIDIA Container Toolkit brings into the container, other drivers are part of it.
+ENV NVIDIA_VISIBLE_DEVICES=all
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
+
 COPY server/application/build/install ./install/
 COPY client/web/build/vite/js/productionExecutable ./client-web/
+
+COPY docker/entrypoint.sh ./
 
 ARG PUID=1000
 ARG PGID=1000
@@ -36,4 +46,4 @@ USER $user
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10m --retries=3 \
     CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/api/health" || exit 1
 
-ENTRYPOINT ["./install/anystream-server/bin/anystream"]
+ENTRYPOINT ["./entrypoint.sh"]

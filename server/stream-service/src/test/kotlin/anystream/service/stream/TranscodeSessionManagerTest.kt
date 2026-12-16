@@ -62,6 +62,9 @@ internal class FakeEncoder(
     var hardware: VideoEncoder? = null
     var failHardwareOnStart = false
     var failEfficientOnStart = false
+
+    /** How often a failure leads to another way of using the hardware. */
+    var otherWays = 0
     override var efficientEncoders = emptyList<EfficientEncoder>()
 
     /** Whether mp4 segments are real ones. */
@@ -88,6 +91,9 @@ internal class FakeEncoder(
         /** Whether it takes until [finish] to end after it was killed. */
         @Volatile
         var endsLater = false
+
+        @Volatile
+        override var cpuTime: Duration? = null
         override val command = "ffmpeg from ${job.startSegment}"
         override val videoEncoder = hardware?.takeIf { job.allowHardware } ?: VideoEncoder.SOFTWARE
 
@@ -117,6 +123,8 @@ internal class FakeEncoder(
         override fun checkResult() {
             error?.let { throw it }
         }
+
+        override fun avoidFailure(error: Throwable): Boolean = otherWays-- > 0
 
         override fun setPaused(paused: Boolean) {
             isPaused = paused
@@ -358,6 +366,28 @@ class TranscodeSessionManagerTest :
             }()
         }
 
+        test("the hardware is used in other ways before software takes over") {
+            withManager { encoder ->
+                encoder.hardware = VideoEncoder.VAAPI
+                encoder.otherWays = 2
+                startUntil(encoder, 3)
+                coroutineScope {
+                    val waiting = async { segment(5) }
+                    repeat(3) { count ->
+                        encoder.runs[count].fail()
+                        eventually(5.seconds) { encoder.runs.size shouldBe count + 2 }
+                    }
+                    encoder.runs.map { it.job.allowHardware } shouldBe listOf(true, true, true, false)
+                    encoder.runs
+                        .last()
+                        .job.startSegment shouldBe 4
+                    encoder.runs.last().writeUntil(5)
+                    waiting.await() shouldBe "4:5"
+                }
+                getFailure(sessionId).shouldBeNull()
+            }()
+        }
+
         test("efficient codecs are tried again on the hardware, as the header only fits them") {
             withManager { encoder ->
                 encoder.hardware = VideoEncoder.NVENC
@@ -404,6 +434,44 @@ class TranscodeSessionManagerTest :
                 encoder.runs[0].isKilled shouldBe true
                 encoder.runs[1].job.allowHardware shouldBe false
                 encoder.runs[1].job.startSegment shouldBe 6
+            }()
+        }
+
+        test("hardware that hangs before its first segment is replaced soon") {
+            withManager { encoder ->
+                startTimeout = 500.milliseconds
+                encoder.hardware = VideoEncoder.VIDEO_TOOLBOX
+                encoder.otherWays = 1
+                coroutineScope {
+                    launch { start(30.seconds) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[0].isKilled shouldBe true
+                    encoder.runs[1].job.run { allowHardware to startSegment } shouldBe (true to 5)
+                    encoder.runs[1].writeUntil(5)
+                }
+                // Later it may take longer.
+                delay(1.seconds)
+                encoder.runs.size shouldBe 2
+                segment(5) shouldBe "5:5"
+            }()
+        }
+
+        test("hardware has more time for its first segment while ffmpeg works") {
+            withManager { encoder ->
+                startTimeout = 1.seconds
+                encoder.hardware = VideoEncoder.ROCKCHIP
+                coroutineScope {
+                    launch { start() }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 1 }
+                    repeat(8) {
+                        encoder.runs[0].cpuTime = 100.milliseconds * (it + 1)
+                        delay(250.milliseconds)
+                    }
+                    encoder.runs.size shouldBe 1
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[1].job.allowHardware shouldBe false
+                    encoder.runs[1].writeUntil(0)
+                }
             }()
         }
 
@@ -844,6 +912,25 @@ class TranscodeSessionManagerTest :
                 encoder.runs[0].fail()
                 eventually(5.seconds) { state().state shouldBe State.IDLE }
                 encoder.runs.size shouldBe 1
+            }()
+        }
+
+        test("software goes on when players have its header, even if there is hardware again") {
+            withManager { encoder ->
+                encoder.writesMp4 = true
+                val plan = videoPlan.copy(format = StreamFormat.DASH)
+                coroutineScope {
+                    launch { startSession(sessionId, MediaLinkId("link"), output.resolve("movie.mkv"), output, plan, ZERO) }
+                    eventually(5.seconds) { encoder.runs.single().writeUntil(0) }
+                }
+                encoder.hardware = VideoEncoder.NVENC
+                coroutineScope {
+                    val seek = async { getSegment(sessionId, size = 0, segment = 50) }
+                    eventually(5.seconds) { encoder.runs.size shouldBe 2 }
+                    encoder.runs[1].job.allowHardware shouldBe false
+                    encoder.runs[1].writeUntil(50)
+                    seek.await().shouldNotBeNull()
+                }
             }()
         }
 

@@ -124,7 +124,7 @@ The following environment variables can be set on the AnyStream container:
 | `FFMPEG_PATH`    | `/usr/lib/jellyfin-ffmpeg`    | Path to FFmpeg binaries (pre-installed in the image).                     |
 | `BASE_URL`       | (none)                        | Public URL when behind a reverse proxy (e.g. `https://stream.example.com`). |
 | `TRANSCODE_PATH` | `/tmp`                        | Directory for temporary transcode files.                                  |
-| `HARDWARE_ENCODING` | `true`                     | Set it to `false` to encode video without the graphics hardware.          |
+| `HARDWARE_ENCODING` | `true`                     | Set it to `false` to convert videos without the [graphics hardware](#graphics-hardware). |
 | `EFFICIENT_CODECS` | `false`                     | Set it to `true` to convert to [HEVC and AV1](../6-streaming.md#hevc-and-av1) where possible. |
 | `TRUSTED_PROXIES` | private addresses            | Reverse proxies whose headers are believed, see [Reverse Proxy](configure-server.md#reverse-proxy). |
 | `WEB_PATH`       | `/app/client-web`             | Path to web client files (pre-installed in the image).                    |
@@ -186,38 +186,116 @@ Set `PORT` when 8888 is already in use. Other containers then reach the server a
 them at the ports they publish, for example `QBT_URL: http://127.0.0.1:9090`. Remove `links` too. With Docker Desktop on
 macOS and Windows the server can't be found, type its address in the apps.
 
-### Hardware Encoding
+### Graphics Hardware
 
-The container needs access to the graphics hardware to [encode video with it](../6-streaming.md#hardware-encoding).
+The container needs access to the graphics hardware to [convert videos with it](../6-streaming.md#hardware-encoding). Add the
+part for your hardware to the `anystream` service, then look at **Settings > Conversion** or
+[test everything](hardware.md#test-everything):
 
-For Intel and AMD on Linux, pass the device and the group that owns it. Find the number of the group with
-`stat -c %g /dev/dri/renderD128`:
-
-```yaml
-services:
-  anystream:
-    devices:
-      - /dev/dri:/dev/dri
-    group_add:
-      - "105" # The number of your group
+```shell
+docker exec anystream ./entrypoint.sh --check-hardware
 ```
 
-For NVIDIA, install the
-[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html):
+On Linux, the user of the container also has to be in the groups that own the devices, which have other numbers on every
+computer. There are two ways:
 
-```yaml
-services:
-  anystream:
-    environment:
-      NVIDIA_DRIVER_CAPABILITIES: all
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-```
+- `user: root` lets the container start as root. It looks up the groups of the devices, and starts the server as the usual user
+  with UID 1000 and these groups. This is used in the examples.
+- `group_add` with the numbers of the groups never uses root. Find them with `stat -c %g /dev/dri/renderD128`. Use this when the
+  container has a `user` of its own, or may not change it because of `cap_drop` or `no-new-privileges`.
+
+!!! example "Intel and AMD"
+
+    ```yaml
+    services:
+      anystream:
+        user: root
+        devices:
+          - /dev/dri:/dev/dri
+    ```
+
+    The drivers are part of the image. Only the one for OpenCL is older than Intel Arc and Core Ultra, so the processor
+    may have to convert some HDR videos there. AMD cards convert HDR and draw subtitles with Vulkan, which needs nothing else.
+    With `group_add` instead:
+
+    ```yaml
+    services:
+      anystream:
+        devices:
+          - /dev/dri:/dev/dri
+        group_add:
+          - "105" # The number of your group
+    ```
+
+??? example "NVIDIA"
+
+    Install the driver and the
+    [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
+    on the host. The image already asks for the capabilities `compute`, `video` and `utility`.
+
+    ```yaml
+    services:
+      anystream:
+        runtime: nvidia
+        deploy:
+          resources:
+            reservations:
+              devices:
+                - driver: nvidia
+                  count: all
+                  capabilities: [gpu]
+    ```
+
+    `docker exec anystream nvidia-smi` has to show the card. With `docker run`, use `--runtime=nvidia --gpus all`. If CUDA reports
+    that there is no device, add the devices `/dev/nvidia0`, `/dev/nvidiactl` and `/dev/nvidia-uvm` too.
+
+??? example "Rockchip (RK3588 and similar)"
+
+    ```yaml
+    services:
+      anystream:
+        user: root
+        security_opt:
+          # The library of Rockchip reads the model of the chip from /proc.
+          - systempaths=unconfined
+          - apparmor=unconfined
+        devices:
+          - /dev/dri:/dev/dri
+          - /dev/dma_heap:/dev/dma_heap
+          - /dev/mpp_service:/dev/mpp_service
+          - /dev/rga:/dev/rga
+    ```
+
+    Needs the kernel of the maker, version 5.10 or 6.1. The processor converts HDR and deinterlaces, as the image doesn't
+    contain the OpenCL driver for the Mali card.
+
+??? example "Other boards"
+
+    ```yaml
+    services:
+      anystream:
+        user: root
+        devices:
+          - /dev/video11:/dev/video11 # The encoder, the number depends on the board
+    ```
+
+    The encoder is only used when it repeats its headers. The one of the Raspberry Pi 4 doesn't with FFmpeg, and the
+    Raspberry Pi 5 has none.
+
+With several cards, pass all of `/dev/dri`. AnyStream shares the videos between them, or uses the one first that you choose in
+the settings.
+
+#### Unraid
+
+- **Intel and AMD**: edit the container, **Add another Path, Port, Variable, Label or Device**, and add the device `/dev/dri`. Turn on
+  the advanced view and add `--user root` to **Extra Parameters**.
+- **NVIDIA**: install the plugin **Nvidia Driver** from the Apps page, and add `--runtime=nvidia` to **Extra Parameters**.
+
+#### Synology
+
+Only models with Intel graphics have hardware for video, `ls -l /dev/dri` shows a `renderD128` on them. The pages of Container
+Manager can't pass devices, so create a **Project** with the compose file for Intel. If the device belongs to the group `root`,
+the test reports that it can't be used. Remove `user: root` then and set `group_add` to `"0"`.
 
 ## TVs Without an App
 

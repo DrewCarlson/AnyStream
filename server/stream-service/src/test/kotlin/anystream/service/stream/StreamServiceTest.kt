@@ -86,6 +86,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.jooq.exception.DataAccessException
+import java.io.IOException
 import java.nio.file.FileSystems
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
@@ -961,6 +962,39 @@ class StreamServiceTest :
             val service = serviceFor()
             service.updatePosition(service.start(), 95.minutes)
             service.start().state.position shouldBe Duration.ZERO
+            service.stopAll()
+        }
+
+        test("a player at the end continues there when it changes its stream") {
+            rows.clear()
+            val service = serviceFor()
+            val session = service.start()
+            service.updatePosition(session, 95.minutes)
+            val replaced = service.start(PlaybackRequest(replaces = session.token))
+            replaced.state.position shouldBe 95.minutes
+            service.closeSession(replaced)
+            queries.completed.size shouldBe 1
+            service.stopAll()
+        }
+
+        test("a stream ends when it can't be marked as watched") {
+            var isBroken = false
+            val broken = object : StreamServiceQueries by queries {
+                override suspend fun fetchMediaLink(
+                    mediaLinkId: MediaLinkId,
+                    access: ContentAccess,
+                ): MediaLink? {
+                    if (isBroken) throw IOException("The database is locked")
+                    return queries.fetchMediaLink(mediaLinkId, access)
+                }
+            }
+            val encoder = FakeEncoder()
+            val service = serviceFor(encoder, broken)
+            val session = service.start()
+            service.updatePosition(session, 95.minutes)
+            isBroken = true
+            shouldThrow<IOException> { service.closeSession(session) }
+            service.getPlan(session) shouldBe null
             service.stopAll()
         }
 

@@ -28,9 +28,11 @@ import anystream.models.api.MAX_IMAGE_BYTES
 import anystream.modules.installStatusPages
 import anystream.routes.installWebClientRoutes
 import anystream.service.stats.TrafficMeter
+import anystream.service.stream.encoding.hardware.HardwareCheck
 import anystream.util.SqlSessionStorage
 import anystream.util.WebsocketAuthorization
 import anystream.util.headerOrQuery
+import anystream.util.limitBodies
 import anystream.util.users
 import dev.zacsweers.metro.createGraphFactory
 import io.ktor.http.*
@@ -41,7 +43,6 @@ import io.ktor.server.auth.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
 import io.ktor.server.plugins.autohead.*
-import io.ktor.server.plugins.bodylimit.RequestBodyLimit
 import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.plugins.compression.*
 import io.ktor.server.plugins.conditionalheaders.*
@@ -60,6 +61,8 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import net.mamoe.yamlkt.Yaml
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import org.slf4j.event.Level
 import java.io.IOException
 import kotlin.io.path.ExperimentalPathApi
@@ -72,8 +75,11 @@ import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
+import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import ch.qos.logback.classic.Level as LogbackLevel
+import ch.qos.logback.classic.Logger as LogbackLogger
 
 /** A little more than an uploaded picture can have, whose route also checks it. */
 private const val MAX_BODY_BYTES = MAX_IMAGE_BYTES + 1024 * 1024L
@@ -87,8 +93,12 @@ private val yaml = Yaml {
     encodeDefaultValues = true
 }
 
-suspend fun main() {
+/** Tests the hardware for converting videos and ends, instead of starting the server. */
+private const val CHECK_HARDWARE = "--check-hardware"
+
+suspend fun main(args: Array<String>) {
     val config = readConfig(System.getenv("CONFIG_PATH"))
+    if (CHECK_HARDWARE in args) exitProcess(if (checkHardware(config)) 0 else 1)
 
     embeddedServer(
         Netty,
@@ -100,6 +110,12 @@ suspend fun main() {
         module(serverGraph)
         announce(serverGraph)
     }.startSuspend(wait = true)
+}
+
+private suspend fun checkHardware(config: AnyStreamConfig): Boolean {
+    // The report has everything that is logged, too.
+    (LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as LogbackLogger).level = LogbackLevel.WARN
+    return HardwareCheck(config.paths.ffmpeg.resolve("ffmpeg"), ::println).run()
 }
 
 /** Creates the file at [path] with the defaults when it doesn't exist. */
@@ -215,7 +231,7 @@ fun Application.module(serverGraph: ServerGraph) {
     // The first player would have to wait for the result otherwise.
     val encoderDetection = applicationScope.launch {
         serverGraph.encoderDetector.findEncoders()
-        serverGraph.encoderDetector.detectEfficientEncoders()
+        serverGraph.hardwareConversions.detectCapabilities()
     }
     val backgroundWork = applicationScope.launch(Dispatchers.IO) {
         launch { serverGraph.markerScheduler.run() }
@@ -254,9 +270,7 @@ fun Application.module(serverGraph: ServerGraph) {
     install(AutoHeadResponse)
     install(ConditionalHeaders)
     install(PartialContent)
-    install(RequestBodyLimit) {
-        bodyLimit { MAX_BODY_BYTES }
-    }
+    limitBodies(MAX_BODY_BYTES)
     install(Compression) {
         // The other limit only counts what was sent.
         maxDecodedContentLength = MAX_BODY_BYTES

@@ -28,7 +28,7 @@ more than one encoder, so it also counts once for the limit of the administrator
 - A segment of another size starts an encoder at that segment, and stops the one before. Only when the player still waits
   for a segment nearby in the old size, that one is finished first.
 - Finished segments of other sizes stay available, but are the first to be deleted when the space runs out.
-- Hardware that fails for one size isn't used for the others either.
+- What fails on the hardware for one size is avoided for the others too, see [Hardware Conversion](hardware-conversion.md).
 
 ## Measuring in the Players
 

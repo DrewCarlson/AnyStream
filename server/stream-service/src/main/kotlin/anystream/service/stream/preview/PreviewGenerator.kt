@@ -22,12 +22,14 @@ import anystream.service.stream.INTERRUPTED_EXIT_CODES
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
 import anystream.service.stream.encoding.ToneMapper
+import anystream.service.stream.encoding.hardware.HardwareConversions
 import anystream.service.stream.isFFmpegAvailable
 import anystream.service.stream.probeInBackground
 import anystream.service.stream.runInBackground
 import anystream.util.writeBifFile
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.nio.file.Path
 import kotlin.io.path.ExperimentalPathApi
@@ -37,6 +39,7 @@ import kotlin.io.path.extension
 import kotlin.io.path.fileStore
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 private val INTERVAL = 10.seconds
@@ -62,7 +65,11 @@ class PreviewInterruptedException(
 class PreviewGenerator(
     private val ffmpeg: Path,
     private val probe: MediaFileProbe,
+    private val hardware: HardwareConversions,
 ) {
+    /** Broken drivers wait forever. Decoding only the keyframes takes less, unless the disk is slow. */
+    internal var hardwareTimeout = 30.minutes
+
     /** Whether ffmpeg and ffprobe can be started, nothing is known about a video otherwise. */
     suspend fun isAvailable(): Boolean = isFFmpegAvailable(ffmpeg)
 
@@ -87,7 +94,15 @@ class PreviewGenerator(
             directory.createDirectories()
             try {
                 if (directory.fileStore().usableSpace < MIN_FREE_SPACE) throw IOException("Not enough space in ${target.parent}")
-                val (exitCode, message) = run(createCommand(info.discScript ?: mediaFile, video, directory))
+                val input = info.discScript ?: mediaFile
+                val decoder = hardware.findDecoder(video)
+                val hardwareResult = if (decoder.isEmpty()) {
+                    null
+                } else {
+                    withTimeoutOrNull(hardwareTimeout) { run(createCommand(input, video, decoder, directory)) }
+                }
+                val (exitCode, message) = hardwareResult?.takeIf { (code) -> code == 0 || code in INTERRUPTED_EXIT_CODES }
+                    ?: run(createCommand(input, video, emptyList(), directory))
                 if (exitCode in INTERRUPTED_EXIT_CODES) throw PreviewInterruptedException("ffmpeg was ended with exit code $exitCode")
                 if (exitCode != 0) throw PreviewException(message ?: "ffmpeg failed with exit code $exitCode")
                 val frames = directory
@@ -108,6 +123,7 @@ class PreviewGenerator(
     private fun createCommand(
         mediaFile: Path,
         video: MediaInfo.VideoTrack,
+        decoder: List<String>,
         directory: Path,
     ): List<String> {
         val filters = listOfNotNull(
@@ -119,6 +135,7 @@ class PreviewGenerator(
             // Unlike in video, colors of JPEG files are always stored like this.
             "scale=out_color_matrix=bt601:out_range=pc" + "format=yuvj420p"
         return listOf(ffmpeg.toString(), "-nostdin", "-loglevel", "error", "-threads", "2", "-skip_frame", "nokey") +
+            decoder +
             discInputArguments(mediaFile) +
             listOf("-i", mediaFile.toString(), "-map", "0:${video.index}", "-vf", filters.joinToString(",")) +
             listOf("-c:v", "mjpeg", "-q:v", "$JPEG_QUALITY", "-threads", "2") +

@@ -324,7 +324,8 @@ class StreamService(
             val initialState = when {
                 startAt != null -> state.copy(position = ZERO)
 
-                replaced != null && isAudiobook -> state
+                // The player goes on where it is, also at the end.
+                replaced != null -> state
 
                 isAudiobook -> state.copy(position = findAudiobookPosition(mediaLinkId, userId, info.runtime) ?: ZERO)
 
@@ -954,8 +955,12 @@ class StreamService(
     ): Boolean {
         if (!removeSession(session)) return false
         withContext(NonCancellable) {
-            completeIfWatched(session)
-            endSession(session, deleteOutput)
+            try {
+                completeIfWatched(session)
+            } finally {
+                // Nobody else would stop converting.
+                endSession(session, deleteOutput)
+            }
         }
         return true
     }

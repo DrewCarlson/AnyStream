@@ -20,6 +20,7 @@ package anystream.client.api
 import anystream.models.api.BackupsResponse
 import anystream.models.api.CreateWebhookResponse
 import anystream.models.api.DatabaseBackup
+import anystream.models.api.HardwareStatus
 import anystream.models.api.HealthCheck
 import anystream.models.api.Notification
 import anystream.models.api.PlaybackSessions
@@ -51,6 +52,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 private const val BACKUPS = "/api/admin/backups"
+private const val HARDWARE = "/api/admin/hardware"
 private const val PLUGINS = "/api/admin/plugins"
 private const val WEBHOOKS = "/api/admin/webhooks"
 
@@ -97,6 +99,12 @@ class AdminApiClient(
     suspend fun getTasks(): List<ServerTask> = core.http.get("/api/admin/tasks").bodyOrThrow()
 
     suspend fun startTask(id: String) = core.http.post("/api/admin/tasks/$id/start").orThrow()
+
+    /** The graphics hardware that converts videos. */
+    suspend fun getHardware(): HardwareStatus = core.http.get(HARDWARE).bodyOrThrow()
+
+    /** Finds out again what it can do. Returns at once, [HardwareStatus.isDetecting] is true until it is done. */
+    suspend fun detectHardware(): HardwareStatus = core.http.post("$HARDWARE/detect").bodyOrThrow()
 
     suspend fun getBackups(): BackupsResponse = core.http.get(BACKUPS).bodyOrThrow()
 

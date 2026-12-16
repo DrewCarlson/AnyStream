@@ -19,6 +19,9 @@ package anystream.service.stream.encoding
 
 import anystream.service.stream.FFMPEG_DIR
 import anystream.service.stream.FFmpegInstalled
+import anystream.service.stream.encoding.hardware.FFmpegBuild
+import anystream.service.stream.encoding.hardware.HARDWARE_PLATFORMS
+import anystream.service.stream.encoding.hardware.HardwareContext
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.EnabledIf
 import io.kotest.core.spec.style.FunSpec
@@ -44,14 +47,19 @@ class EncoderDetectorTest :
         test("every detected encoder only has the forced keyframes") {
             val encoders = detector.findEncoders()
             encoders shouldContain VideoEncoder.SOFTWARE
+            val devices = detector.findDevices().filter { it.isWorking }.associateBy { it.encoder }
             encoders.forEach { encoder ->
+                val platform = HARDWARE_PLATFORMS.find { it.encoder == encoder }
+                val deviceArguments = devices[encoder]
+                    ?.run { platform?.deviceArguments(HardwareContext(device, FFmpegBuild("test")), steps) }
+                    .orEmpty()
                 val file = dir.resolve("${encoder.name}.ts")
                 val input = listOf("-f", "lavfi", "-i", "testsrc2=s=640x360:r=24000/1001:d=14")
                 run(
                     "$FFMPEG_DIR/ffmpeg",
                     "-loglevel",
                     "error",
-                    *(detector.globalArguments(encoder) + input + listOf("-vf", encoder.inputFilter)).toTypedArray(),
+                    *(deviceArguments + input + listOf("-vf", encoder.inputFilter)).toTypedArray(),
                     *encoder.arguments(2_000_000).toTypedArray(),
                     "-force_key_frames",
                     "expr:gte(t,n_forced*6)",

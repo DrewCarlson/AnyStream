@@ -19,6 +19,7 @@ package anystream.service.stream.encoding
 
 import anystream.models.VideoLimit
 import anystream.service.stream.MediaInfo
+import anystream.service.stream.encoding.hardware.HardwareOverlay
 import anystream.service.stream.scaleFor
 import com.github.kokorin.jaffree.ffmpeg.NullOutput
 import java.util.Locale
@@ -88,9 +89,10 @@ internal class SubtitleOverlay(
 /**
  * Draw [subtitle] into [video]. Needs `-copyts -start_at_zero` like all other streams.
  *
- * @param videoFilters deinterlace, scale to [encodedSize] and convert the colors, in software.
- * @param encoderFilter moves the result to where the encoder expects it.
+ * @param videoFilters deinterlace, scale to [encodedSize] and convert the colors.
+ * @param encoderFilter moves the result to where the encoder expects it, empty when it is there already.
  * @param readFrom where ffmpeg starts to read the video, which is earlier than the first segment when it is trimmed.
+ * @param hardware draws the subtitle where [videoFilters] leave the video, only when nothing has to be added to the sides.
  */
 internal fun createSubtitleOverlay(
     video: MediaInfo.VideoTrack,
@@ -100,6 +102,7 @@ internal fun createSubtitleOverlay(
     encoderFilter: String,
     limit: VideoLimit?,
     readFrom: Duration,
+    hardware: HardwareOverlay? = null,
 ): SubtitleOverlay {
     val frame = video.encodedSize(limit)
     val screen = screenSize(video, subtitle.canvas, frame)
@@ -110,10 +113,11 @@ internal fun createSubtitleOverlay(
     val source = if (mainFilters.isEmpty()) "[0:${video.index}]" else "[main]"
     val lastFilters = listOfNotNull(
         // Otherwise a subtitle that ends after the video adds a frame.
-        "overlay=repeatlast=0",
+        hardware?.filter ?: "overlay=repeatlast=0",
         "scale=${size.width}:${size.height}".takeIf { size != screen },
-        encoderFilter,
+        encoderFilter.ifEmpty { null },
     )
+    val subtitleFilters = listOf(SKIP_REPEATED_PICTURES, "scale=${screen.width}:${screen.height}") + hardware?.subtitleFilters.orEmpty()
     return SubtitleOverlay(
         inputArguments = buildList {
             val start = readFrom - SUBTITLE_LEAD
@@ -126,7 +130,7 @@ internal fun createSubtitleOverlay(
             add("${subtitle.canvas.width}x${subtitle.canvas.height}")
         },
         filterComplex = main +
-            "[1:${subtitle.streamIndex}]$SKIP_REPEATED_PICTURES,scale=${screen.width}:${screen.height}[subtitles];" +
+            "[1:${subtitle.streamIndex}]${subtitleFilters.joinToString(",")}[subtitles];" +
             "$source[subtitles]${lastFilters.joinToString(",")}[${SubtitleOverlay.VIDEO_LABEL}]",
         reader = NullOutput().addMap(1, (audio?.index ?: video.index).toString()).copyAllCodecs(),
         size = size,

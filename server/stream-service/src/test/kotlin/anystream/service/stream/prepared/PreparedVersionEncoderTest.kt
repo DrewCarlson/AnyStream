@@ -23,6 +23,10 @@ import anystream.service.stream.FFmpegInstalled
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.ProcessRegistry
 import anystream.service.stream.encoding.EncoderDetector
+import anystream.service.stream.encoding.VideoEncoder
+import anystream.service.stream.encoding.hardware.HardwareConversions
+import anystream.service.stream.encoding.hardware.createDetected
+import anystream.service.stream.encoding.hardware.fakeDetector
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
@@ -48,7 +52,10 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.fileSize
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.writeText
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 @EnabledIf(FFmpegInstalled::class)
 class PreparedVersionEncoderTest :
@@ -57,8 +64,8 @@ class PreparedVersionEncoderTest :
         val probe = MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) }
         val ffmpeg = FFMPEG_DIR!!.resolve("ffmpeg")
         val registry = dir.resolve("processes")
-        val encoder =
-            PreparedVersionEncoder(ffmpeg, probe, EncoderDetector(ffmpeg, isHardwareEnabled = false), ProcessRegistry(registry))
+        val hardware = HardwareConversions(EncoderDetector(ffmpeg, isHardwareEnabled = false))
+        val encoder = PreparedVersionEncoder(ffmpeg, probe, hardware, ProcessRegistry(registry))
         val hd = VideoQuality(720, 3_000_000)
 
         fun run(vararg arguments: String) {
@@ -112,6 +119,21 @@ class PreparedVersionEncoderTest :
 
         test("files without usable video are reported as such") {
             shouldThrow<PreparedVersionException> { encoder.plan(dir.resolve("broken.mkv").apply { writeText("nothing") }, hd) }
+        }
+
+        test("software takes over even if the failures of the hardware are forgotten") {
+            val clock = object : Clock {
+                var time = Instant.fromEpochSeconds(0)
+
+                override fun now(): Instant = time.also { time += 2.hours }
+            }
+            // ffmpeg rejects the arguments of this device.
+            val broken = HardwareConversions(fakeDetector(createDetected(VideoEncoder.VAAPI)), clock)
+            val fallback = PreparedVersionEncoder(ffmpeg, probe, broken, ProcessRegistry(registry))
+            val conversion = fallback.plan(createVideo("fallback.mkv", "$x264 -an"), hd).shouldNotBeNull()
+            val target = target("fallback")
+            fallback.convert(conversion, target, MutableStateFlow(false)) {}
+            probe.probeFile(target)?.video?.height shouldBe 532
         }
 
         test("a paused conversion makes no progress, and a cancelled one leaves no process behind") {

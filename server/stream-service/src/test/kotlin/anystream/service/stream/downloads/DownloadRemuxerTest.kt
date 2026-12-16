@@ -23,6 +23,7 @@ import anystream.service.stream.FFmpegInstalled
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.ProcessRegistry
 import anystream.service.stream.encoding.EncoderDetector
+import anystream.service.stream.encoding.hardware.HardwareConversions
 import anystream.service.stream.prepared.PreparedVersionEncoder
 import anystream.service.stream.prepared.PreparedVersionException
 import com.github.kokorin.jaffree.ffprobe.FFprobe
@@ -63,7 +64,7 @@ class DownloadRemuxerTest :
             val audio = "-map 1:a -map 1:a -c:a:0 ac3 -ac:a:0 6 -c:a:1 aac -metadata:s:a:1 language=eng".split(" ").toTypedArray()
             run(*inputs, *video, *audio, "$file")
             // Otherwise the encoder would be used instead.
-            PreparedVersionEncoder(ffmpeg, probe, EncoderDetector(ffmpeg, isHardwareEnabled = false), registry)
+            PreparedVersionEncoder(ffmpeg, probe, HardwareConversions(EncoderDetector(ffmpeg, isHardwareEnabled = false)), registry)
                 .plan(file, VideoQuality(1080, 8_000_000)) shouldBe null
 
             val target = dir.resolve("1.mp4")

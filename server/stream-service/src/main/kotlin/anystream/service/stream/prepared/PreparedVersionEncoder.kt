@@ -30,13 +30,14 @@ import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
 import anystream.service.stream.ProcessRegistry
 import anystream.service.stream.createStreamPlan
-import anystream.service.stream.createVideoFilters
 import anystream.service.stream.encoding.AudioOutput
-import anystream.service.stream.encoding.EncoderDetector
-import anystream.service.stream.encoding.ToneMapper
-import anystream.service.stream.encoding.VideoEncoder
+import anystream.service.stream.encoding.VideoTarget
 import anystream.service.stream.encoding.chooseAudioOutput
 import anystream.service.stream.encoding.fits
+import anystream.service.stream.encoding.hardware.HardwareConversions
+import anystream.service.stream.encoding.hardware.STALLED_PROBLEM
+import anystream.service.stream.encoding.hardware.VideoJob
+import anystream.service.stream.encoding.hardware.VideoPipeline
 import anystream.service.stream.encoding.usefulBitrate
 import anystream.service.stream.isFFmpegAvailable
 import anystream.service.stream.probeInBackground
@@ -65,6 +66,9 @@ private val KEYFRAME_INTERVAL = 5.seconds
 
 private const val MAX_FRAME_RATE = 60
 
+/** One attempt can take longer than failures are remembered, so they could go on forever. */
+private const val MAX_HARDWARE_ATTEMPTS = 3
+
 /** ffmpeg can't tell a full disk from a broken video. */
 internal const val MIN_FREE_SPACE = 500L * 1024 * 1024
 
@@ -73,6 +77,9 @@ private const val CONTAINER_SHARE = 0.02
 
 /** The end of damaged files is missing, and some containers tell a wrong runtime. */
 internal const val MIN_CONVERTED_SHARE = 0.9
+
+/** The last one is usually about the consequences, and the ones before it tell what went wrong. */
+private const val MAX_ERRORS = 20
 
 /** Of `-progress`, all other lines are errors. */
 private val PROGRESS_LINE = Regex("\\w+=.*")
@@ -119,7 +126,7 @@ class Conversion internal constructor(
 class PreparedVersionEncoder(
     private val ffmpeg: Path,
     private val probe: MediaFileProbe,
-    private val encoderDetector: EncoderDetector,
+    private val hardware: HardwareConversions,
     private val processRegistry: ProcessRegistry,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
@@ -186,13 +193,29 @@ class PreparedVersionEncoder(
         isPaused: StateFlow<Boolean>,
         onProgress: (Float) -> Unit,
     ) {
-        val encoder = encoderDetector.findEncoders().first()
-        var problem = run(conversion, encoder, target, isPaused, onProgress)
-        if (problem != null && encoder.isHardware) {
-            logger.warn("Failed to convert {} with {}, trying again without it: {}", conversion.file, encoder, problem)
-            problem = run(conversion, VideoEncoder.SOFTWARE, target, isPaused, onProgress)
+        val job = VideoJob(
+            file = conversion.file,
+            video = conversion.video,
+            target = VideoTarget.H264,
+            limit = conversion.limit,
+            subtitle = null,
+            maxBitrate = conversion.maxBitrate,
+            directory = target.parent,
+        )
+        var allowHardware = true
+        var failedAttempts = 0
+        while (true) {
+            val attempt = hardware.start(job, allowHardware)
+            val pipeline = attempt.pipeline
+            val problem = try {
+                run(conversion, pipeline, target, isPaused, onProgress) ?: break
+            } finally {
+                attempt.close()
+            }
+            if (!pipeline.encoder.isHardware) throw PreparedVersionException(problem.lines().last())
+            logger.warn("Failed to convert {} with {}, trying again in another way: {}", conversion.file, pipeline.encoder, problem)
+            allowHardware = attempt.avoidFailure(problem) && ++failedAttempts < MAX_HARDWARE_ATTEMPTS
         }
-        if (problem != null) throw PreparedVersionException(problem)
         val converted = probe.probeInBackground(target, ffmpeg)?.takeIf { it.video != null }
             ?: throw PreparedVersionException("The converted file can't be read")
         if (converted.runtime < conversion.info.runtime * MIN_CONVERTED_SHARE) {
@@ -204,7 +227,7 @@ class PreparedVersionEncoder(
     /** Returns why it failed, null when it worked. */
     private suspend fun run(
         conversion: Conversion,
-        encoder: VideoEncoder,
+        pipeline: VideoPipeline,
         target: Path,
         isPaused: StateFlow<Boolean>,
         onProgress: (Float) -> Unit,
@@ -232,23 +255,24 @@ class PreparedVersionEncoder(
                         lastPosition = position
                         lastChange = TimeSource.Monotonic.markNow()
                     } else if (lastChange.elapsedNow() > stallTimeout) {
-                        stalled.complete("ffmpeg made no progress for $stallTimeout")
+                        stalled.complete("$STALLED_PROBLEM $stallTimeout")
                         process.destroyForcibly()
                     }
                 }
             }
             val (exitCode, message) = runInBackground(
-                command = createCommand(conversion, encoder, target),
+                command = createCommand(conversion, pipeline, target),
                 errors = ProcessBuilder.Redirect.PIPE,
                 onStart = { process ->
                     processRegistry.add(process.toHandle())
                     started.complete(process)
                 },
             ) { output ->
-                var lastError: String? = null
+                val errors = ArrayDeque<String>()
                 output.bufferedReader().forEachLine { line ->
                     if (!PROGRESS_LINE.matches(line)) {
-                        lastError = line
+                        errors += line
+                        if (errors.size > MAX_ERRORS) errors.removeFirst()
                     } else if (line.startsWith(POSITION_KEY)) {
                         // Not a number before the first picture.
                         line.removePrefix(POSITION_KEY).toLongOrNull()?.microseconds?.takeIf { it > position }?.let {
@@ -257,7 +281,7 @@ class PreparedVersionEncoder(
                         }
                     }
                 }
-                lastError
+                errors.joinToString("\n").ifEmpty { null }
             }
             pausing.cancel()
             watching.cancel()
@@ -286,26 +310,22 @@ class PreparedVersionEncoder(
 
     private fun createCommand(
         conversion: Conversion,
-        encoder: VideoEncoder,
+        pipeline: VideoPipeline,
         target: Path,
     ): List<String> {
         val input = conversion.info.discScript ?: conversion.file
-        val video = conversion.video
-        val filters = listOfNotNull(ToneMapper.createInputFilter(video.dynamicRange)) +
-            createVideoFilters(video, conversion.limit) +
-            ToneMapper.createFilters(video.dynamicRange, target.parent) +
-            encoder.inputFilter
+        val filters = pipeline.videoFilters + pipeline.encoderFilters
         val audioArguments = conversion.audio.flatMapIndexed { index, output ->
             listOf("-map", "0:a:$index", "-b:a:$index", "${output.bitrate}", "-ac:a:$index", "${output.channels}") +
                 if (output.filters.isEmpty()) emptyList() else listOf("-filter:a:$index", output.filters.joinToString(","))
         }
         return listOf(ffmpeg.toString(), "-nostdin", "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1") +
-            encoderDetector.globalArguments(encoder) +
-            encoder.decoderArguments(video) +
+            pipeline.inputArguments +
             discInputArguments(input) +
-            listOf("-i", input.toString(), "-map", "0:${video.index}") +
-            encoder.arguments(conversion.maxBitrate) +
-            listOf("-vf", filters.joinToString(","), "-fpsmax", "$MAX_FRAME_RATE") +
+            listOf("-i", input.toString(), "-map", "0:${conversion.video.index}") +
+            pipeline.encoderArguments +
+            (if (filters.isEmpty()) emptyList() else listOf("-vf", filters.joinToString(","))) +
+            listOf("-fpsmax", "$MAX_FRAME_RATE") +
             listOf("-force_key_frames", "expr:gte(t,n_forced*${KEYFRAME_INTERVAL.inWholeSeconds})") +
             audioArguments +
             // Browsers play the first one, some only when it is marked.

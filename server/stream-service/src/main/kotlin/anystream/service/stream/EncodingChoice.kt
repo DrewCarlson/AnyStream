@@ -61,10 +61,12 @@ internal fun chooseEncoding(
     // It isn't known whether hardware is fast enough for a size that isn't known.
     if (video.width == null || video.height == null) return h264
     return efficientTargets(video, burnsSubtitle).firstNotNullOfOrNull { target ->
-        val encoder = encoders.find { it.target == target } ?: return@firstNotNullOfOrNull null
+        val usable = encoders.filter { it.target == target }.ifEmpty { return@firstNotNullOfOrNull null }
         findLimit(video, formats, target) { it.reduceFor(target) }
-            ?.takeIf { video.isKeptBy(it, h264.limit) && encoder.isFastEnough(video.encodedSize(it), video.encodedFrameRate(it)) }
-            ?.let { EncodingChoice(target, it) }
+            ?.takeIf { best ->
+                video.isKeptBy(best, h264.limit) &&
+                    usable.any { it.isFastEnough(video.encodedSize(best), video.encodedFrameRate(best)) }
+            }?.let { EncodingChoice(target, it) }
     } ?: h264
 }
 
@@ -111,5 +113,6 @@ private fun MediaInfo.VideoTrack.isKeptBy(
     other: VideoLimit,
 ): Boolean = limit.scaleFor(this) >= other.scaleFor(this) && encodedFrameRate(limit) >= encodedFrameRate(other)
 
-private fun MediaInfo.VideoTrack.encodedFrameRate(limit: VideoLimit): Double =
-    minOf(frameRate ?: Double.MAX_VALUE, limit.frameRate.toDouble())
+/** The most there can be when nothing is known about it. */
+internal fun MediaInfo.VideoTrack.encodedFrameRate(limit: VideoLimit?): Double =
+    minOf(frameRate ?: Double.MAX_VALUE, limit?.frameRate?.toDouble() ?: Double.MAX_VALUE)

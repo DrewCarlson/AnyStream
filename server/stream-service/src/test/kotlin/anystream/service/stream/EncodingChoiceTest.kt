@@ -111,6 +111,8 @@ class EncodingChoiceTest :
             plan(capabilities = clientFor(small)).videoTarget shouldBe VideoTarget.H264
             plan(capabilities = clientFor(hevc.copy(maxLevel = 93))).videoTarget shouldBe VideoTarget.H264
             plan(used = encoders.map { it.copy(pixelRate = 1920.0 * 1080 * 30) }).videoTarget shouldBe VideoTarget.H264
+            // The other one is used.
+            plan(used = encoders.map { it.copy(pixelRate = 1920.0 * 1080 * 30) } + encoders).videoTarget shouldBe VideoTarget.HEVC
             plan(vp9.copy(width = null, height = null)).videoTarget shouldBe VideoTarget.H264
         }
 

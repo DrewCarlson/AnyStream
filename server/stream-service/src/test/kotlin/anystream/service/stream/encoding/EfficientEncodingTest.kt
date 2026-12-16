@@ -28,6 +28,7 @@ import anystream.service.stream.KillableFFmpeg
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.StreamPlan
 import anystream.service.stream.TranscodeSessionManager
+import anystream.service.stream.encoding.hardware.HardwareConversions
 import anystream.service.stream.planSegments
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import io.kotest.assertions.withClue
@@ -80,15 +81,16 @@ class EfficientEncodingTest :
 
         test("nothing is looked for unless it is wanted") {
             EncoderDetector(ffmpeg).run {
-                detectEfficientEncoders()
-                efficientEncoders.shouldBeEmpty()
+                detectCapabilities()
+                HardwareConversions(this).efficientEncoders.shouldBeEmpty()
             }
         }
 
         test("segments start with a keyframe at the right time, also after seeking") {
             val detector = EncoderDetector(ffmpeg, usesEfficientCodecs = true)
-            detector.detectEfficientEncoders()
-            detector.efficientEncoders.forEach { (target, encoder) ->
+            detector.detectCapabilities()
+            val conversions = HardwareConversions(detector)
+            conversions.efficientEncoders.forEach { (target, encoder) ->
                 val isHdr = target.dynamicRange == DynamicRange.HDR10
                 val file = createSource(isHdr)
                 val info = probe.probeFile(file).shouldNotBeNull()
@@ -101,7 +103,7 @@ class EfficientEncodingTest :
                     videoTarget = target,
                 )
                 listOf(0, 2).forEach { first ->
-                    val manager = TranscodeSessionManager(FFmpegSegmentEncoder({ KillableFFmpeg(ffmpeg) }, detector))
+                    val manager = TranscodeSessionManager(FFmpegSegmentEncoder({ KillableFFmpeg(ffmpeg) }, conversions))
                     val id = PlaybackSessionId("session")
                     try {
                         manager.startSession(id, MediaLinkId("link"), file, dir.resolve("out"), plan, plan.segmentStarts[first])

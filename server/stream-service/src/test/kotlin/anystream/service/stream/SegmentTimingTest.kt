@@ -20,6 +20,7 @@ package anystream.service.stream
 import anystream.models.AudioFormat
 import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
+import anystream.models.HardwareStep
 import anystream.models.MediaLinkId
 import anystream.models.PlayableFormat
 import anystream.models.PlaybackMethod
@@ -29,6 +30,12 @@ import anystream.models.VideoFormat
 import anystream.models.VideoLimit
 import anystream.service.stream.encoding.EncoderDetector
 import anystream.service.stream.encoding.VideoEncoder
+import anystream.service.stream.encoding.hardware.DecoderFormat
+import anystream.service.stream.encoding.hardware.DetectedDevice
+import anystream.service.stream.encoding.hardware.FFmpegBuild
+import anystream.service.stream.encoding.hardware.HARDWARE_PLATFORMS
+import anystream.service.stream.encoding.hardware.HardwareConversions
+import anystream.service.stream.encoding.hardware.HardwareDevice
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Condition
@@ -65,12 +72,17 @@ class FFmpegInstalled : Condition {
 }
 
 internal fun createSegmentEncoder(encoder: VideoEncoder): FFmpegSegmentEncoder {
+    // NVIDIA cards have a number instead, and the first one is used without it.
+    val address = "/dev/dri/renderD128".takeIf { encoder != VideoEncoder.NVENC }
+    val device = HardwareDevice("test", "Test", card = "test", address = address)
+    val decoders = if (encoder == VideoEncoder.VIDEO_TOOLBOX) setOf(DecoderFormat("hevc"), DecoderFormat("hevc", 10)) else emptySet()
+    val detected = DetectedDevice(device, encoder, steps = setOf(HardwareStep.DECODE, HardwareStep.ENCODE), decoders = decoders)
     val detector = mockk<EncoderDetector> {
-        coEvery { findEncoders() } returns listOf(encoder)
-        every { efficientEncoders } returns emptyList()
-        every { globalArguments(any()) } answers { firstArg<VideoEncoder>().globalArguments(Path.of("/dev/dri/renderD128")) }
+        coEvery { findDevices() } returns if (encoder.isHardware) listOf(detected) else emptyList()
+        every { findPlatform(any()) } answers { HARDWARE_PLATFORMS.find { it.encoder == firstArg<VideoEncoder>() } }
+        every { build } returns FFmpegBuild("test")
     }
-    return FFmpegSegmentEncoder({ KillableFFmpeg(FFMPEG_DIR!!.resolve("ffmpeg")) }, detector)
+    return FFmpegSegmentEncoder({ KillableFFmpeg(FFMPEG_DIR!!.resolve("ffmpeg")) }, HardwareConversions(detector))
 }
 
 /** Checks the segments of real files against their playlist. */

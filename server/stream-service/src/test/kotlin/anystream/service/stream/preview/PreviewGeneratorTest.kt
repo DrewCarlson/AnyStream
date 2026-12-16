@@ -20,6 +20,8 @@ package anystream.service.stream.preview
 import anystream.service.stream.FFMPEG_DIR
 import anystream.service.stream.FFmpegInstalled
 import anystream.service.stream.MediaFileProbe
+import anystream.service.stream.encoding.EncoderDetector
+import anystream.service.stream.encoding.hardware.HardwareConversions
 import anystream.util.BifFileReader
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import io.kotest.assertions.nondeterministic.eventually
@@ -34,6 +36,8 @@ import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.ints.shouldBeInRange
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.mockk.coEvery
+import io.mockk.mockk
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -57,7 +61,8 @@ import kotlin.time.Duration.Companion.seconds
 class PreviewGeneratorTest :
     FunSpec({
         val dir = tempdir().toPath()
-        val generator = PreviewGenerator(FFMPEG_DIR!!.resolve("ffmpeg"), MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) })
+        val hardware = HardwareConversions(EncoderDetector(FFMPEG_DIR!!.resolve("ffmpeg"), isHardwareEnabled = false))
+        val generator = PreviewGenerator(FFMPEG_DIR!!.resolve("ffmpeg"), MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) }, hardware)
         val fast = "-c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 48"
 
         fun createVideo(
@@ -128,8 +133,18 @@ class PreviewGeneratorTest :
             dir.resolve("it's [100%], a: test/keyframe.mkv").listDirectoryEntries() shouldHaveSize 0
         }
 
+        test("software takes over when the hardware hangs") {
+            // Reads so slowly that it doesn't get to the end.
+            val hanging = mockk<HardwareConversions> { coEvery { findDecoder(any()) } returns listOf("-readrate", "0.01") }
+            val fallback = PreviewGenerator(FFMPEG_DIR.resolve("ffmpeg"), MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) }, hanging)
+            fallback.hardwareTimeout = 1.seconds
+            val target = dir.resolve("hanging").createDirectories().resolve("index.bif")
+            fallback.generate(createVideo("hanging.mkv", "testsrc2=s=320x180:r=24:d=65"), target)
+            BifFileReader.open("$target").use { it.readFrames().size } shouldBe 6
+        }
+
         test("a missing ffmpeg is no problem of the file") {
-            val missing = PreviewGenerator(dir.resolve("ffmpeg"), MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) })
+            val missing = PreviewGenerator(dir.resolve("ffmpeg"), MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) }, hardware)
             missing.isAvailable() shouldBe false
             generator.isAvailable() shouldBe true
         }
@@ -140,7 +155,7 @@ class PreviewGeneratorTest :
                 .createDirectories()
                 .resolve("ffmpeg")
                 .createSymbolicLinkPointingTo(FFMPEG_DIR.resolve("ffmpeg"))
-            val incomplete = PreviewGenerator(alone, MediaFileProbe { FFprobe.atPath(alone.parent) })
+            val incomplete = PreviewGenerator(alone, MediaFileProbe { FFprobe.atPath(alone.parent) }, hardware)
             incomplete.isAvailable() shouldBe false
             shouldThrow<IOException> {
                 incomplete.generate(

@@ -222,21 +222,96 @@ if AnyStream cannot find it automatically.
 ## Hardware Encoding
 
 Video is encoded by the graphics hardware when FFmpeg and the server support it, which is much faster than the
-processor. AnyStream tests what works when it starts and lists it in the log as `Available video encoders`. When the
-hardware fails or is busy, the processor takes over.
+processor. Where that works, it also decodes, deinterlaces and scales the video, converts HDR to SDR and draws the
+subtitles. AnyStream tests all of it when it starts and lists what works in the log. This takes up to a minute the first
+time, and is repeated when FFmpeg, the driver or the hardware changes. With AMD and Intel on Windows, on small boards, with
+Vulkan, and when `nvidia-smi` is missing, AnyStream can't notice that and tests at every start.
+
+When something fails in the middle of a video, it goes on with less help of the hardware, in the end with the processor
+alone. What failed isn't tried again for an hour with this file, and with similar ones after it failed for two of them.
 
 | Hardware | Encoder | Requirements |
 |---|---|---|
 | NVIDIA | NVENC | The NVIDIA driver, in Docker also the NVIDIA Container Toolkit |
-| Intel | Quick Sync or VAAPI | Access to `/dev/dri` |
+| Intel, also Arc | Quick Sync, on Linux also VAAPI | On Linux access to `/dev/dri` and the driver `intel-media-va-driver`, older chips `i965-va-driver`. The FFmpeg of Jellyfin and the Docker image contain both |
 | AMD | VAAPI on Linux, AMF on Windows | On Linux access to `/dev/dri` |
-| Apple | VideoToolbox | None, not available in Docker |
+| Apple | VideoToolbox | None, not available in Docker, so [install the server](installation/getting-started.md) on the Mac |
+| Rockchip, like the RK3588 | RKMPP | The FFmpeg of Jellyfin, a system with the kernel of Rockchip, and access to its [devices](installation/docker.md#graphics-hardware) |
+| Other graphics cards | Vulkan | A driver that encodes video with Vulkan, only used when nothing above works |
+| Other boards | Video4Linux | Access to `/dev/video*`, and an encoder that repeats its headers |
 
-When something in the table doesn't work, the log tells why at the start.
+The Raspberry Pi 4 has an encoder that doesn't repeat its headers with FFmpeg, and newer models have none. They convert with
+the processor, so prefer videos that your devices play without converting them.
 
-See [Docker](installation/docker.md#hardware-encoding) for how to give a container access. Set the environment variable
+**Settings > Conversion** shows what the hardware of your server does, how busy it is and what went wrong. The dashboard shows
+for every stream which steps are done by the hardware.
+
+NVIDIA cards only convert HDR with the FFmpeg of Jellyfin, which the Docker image contains. With others, the processor
+does that part after the card made the video smaller.
+
+Intel converts HDR10 to SDR with the FFmpeg of Jellyfin, on Linux also with others. With OpenCL the brightness is closer to
+the one of the processor, HLG works too, and on Linux also Dolby Vision. That needs the FFmpeg of Jellyfin, and
+`intel-opencl-icd` on Linux.
+
+For AMD without Docker:
+
+- On Linux, install the Mesa drivers for VAAPI and Vulkan. Some distributions leave H.264 and HEVC out of them, for example
+  Fedora needs `mesa-va-drivers-freeworld` from RPM Fusion. Set the environment variable `AMD_DEBUG` to `noefc`, as some cards
+  convert colors wrong otherwise.
+- On Windows, use a driver that isn't one of Adrenalin 24.1.1 to 24.4.1, whose encoders have faults.
+- The [FFmpeg of Jellyfin](https://github.com/jellyfin/jellyfin-ffmpeg/releases) does more than others. It is needed to draw
+  subtitles with the hardware, and on Windows for everything but scaling, encoding and decoding other codecs than H.264.
+- The Radeon RX 6400 and RX 6500 XT have no encoder.
+
+On a Mac, the regular FFmpeg leaves converting HDR, drawing image subtitles and deinterlacing to the processor. The
+[FFmpeg of Jellyfin](https://github.com/jellyfin/jellyfin-ffmpeg/releases) also does these on the graphics hardware.
+
+See [Docker](installation/docker.md#graphics-hardware) for how to give a container access, and
+[Graphics Hardware](installation/hardware.md) for other installations and for finding faults. Set the environment variable
 `HARDWARE_ENCODING` to `false` to only use the processor, or `hardware_encoding` below `transcoding` in the
 configuration file, which wins when both are set.
+
+The settings in **Settings > Conversion** apply to the next video, without a restart:
+
+- **Use the graphics hardware** turns it off as long as you like.
+- **Use first** chooses one of several graphics cards. Without it, each video goes to the card that converts the fewest at
+  the time. A card that has too many passes the next one on to another card or the processor.
+- **Videos at once on each graphics card.** AnyStream also notices when a driver allows no more, or when other programs use it.
+- **Convert HDR with the hardware.** Turn it off when the colors look wrong.
+- **Formats that the hardware decodes.** Turn off one that causes errors or a broken picture.
+- **Low power mode of Intel** is another part of the chip. Some models only have this one.
+  AnyStream finds out by itself. Turn it on for Jasper Lake and Elkhart Lake when videos fail, they need the firmware HuC for it.
+
+### Which Hardware Can Do What
+
+All of these convert to H.264. The columns show from which generation on the other formats work. AnyStream tests what your
+hardware really does, as this also depends on the driver and on FFmpeg.
+
+| | Decodes HEVC, 10 bit | Decodes AV1 | Encodes HEVC, 10 bit | Encodes AV1 |
+|---|---|---|---|---|
+| **NVIDIA** | GTX 950 and 960, all from GTX 1000 on | RTX 3000 | GTX 1000 | RTX 4000 |
+| **Intel** | 7th generation Core, Apollo Lake | 11th generation Core, Arc | 7th generation Core, Apollo Lake | Arc, Core Ultra |
+| **AMD** | RX 400, Ryzen with graphics | RX 6000 (not RX 6400 and 6500), Ryzen 6000 mobile | RX 5000, Ryzen 4000 with graphics | RX 7000, Ryzen 7000 mobile |
+| **Apple** | Macs from 2017, all M chips | M3 | Macs from 2017, all M chips | No |
+| **Rockchip** | RK33xx | RK3576, RK3588 | No | No |
+| **Raspberry Pi** | No | No | No | No |
+
+Which steps the hardware takes over:
+
+| | Scale | Deinterlace | HDR to SDR | Draw subtitles |
+|---|---|---|---|---|
+| **NVIDIA** | Yes | Yes | With the FFmpeg of Jellyfin | Yes |
+| **Intel** | Yes | Yes | HDR10, others with OpenCL and the FFmpeg of Jellyfin | Yes, on Windows with the FFmpeg of Jellyfin |
+| **AMD on Linux** | Yes | Yes | With Vulkan | With Vulkan and the FFmpeg of Jellyfin |
+| **AMD on Windows** | With FFmpeg 8 or the one of Jellyfin | With the FFmpeg of Jellyfin | With the FFmpeg of Jellyfin | With the FFmpeg of Jellyfin |
+| **Apple** | Yes | With the FFmpeg of Jellyfin | With the FFmpeg of Jellyfin | With the FFmpeg of Jellyfin |
+| **Rockchip** | Yes | With the OpenCL driver of the Mali card | With the OpenCL driver of the Mali card | Yes |
+
+What is missing is done by the processor, after the hardware made the pictures smaller. The hardware may not do a step for every
+video: subtitles that need black bars and rotated videos also need the processor.
+
+How many videos are possible at once depends on the speed and memory of the card. On GeForce cards the driver also has a
+limit: 3 videos before version 530, 5 from 530, 8 from 550 and 12 from 590 on.
 
 ### HEVC and AV1
 

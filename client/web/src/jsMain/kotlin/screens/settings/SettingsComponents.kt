@@ -47,6 +47,7 @@ val SETTINGS_SECTIONS = listOf(
     SettingsSectionDef("server", "Server", "bi-hdd-network", setOf(Permission.ConfigureSystem)),
     SettingsSectionDef("library", "Libraries", "bi-folder", setOf(Permission.ManageCollection, Permission.ConfigureSystem)),
     SettingsSectionDef("prepared", "Prepared versions", "bi-lightning-charge", setOf(Permission.ManageCollection)),
+    SettingsSectionDef("conversion", "Conversion", "bi-gpu-card", setOf(Permission.ConfigureSystem)),
     SettingsSectionDef("profiles", "Account & users", "bi-person"),
     SettingsSectionDef("history", "History", "bi-clock-history"),
     SettingsSectionDef("downloads", "Downloads", "bi-cloud-arrow-down", setOf(Permission.ManageTorrents)),

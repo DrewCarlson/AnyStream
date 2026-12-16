@@ -1,6 +1,6 @@
 /*
  * AnyStream
- * Copyright (C) 2026 AnyStream Maintainers
+ * Copyright (C) 2021 AnyStream Maintainers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -17,195 +17,227 @@
  */
 package anystream.service.stream.encoding
 
-import kotlinx.coroutines.CancellationException
+import anystream.service.stream.encoding.hardware.DecoderFormat
+import anystream.service.stream.encoding.hardware.DetectedDevice
+import anystream.service.stream.encoding.hardware.DeviceTests
+import anystream.service.stream.encoding.hardware.FFmpegBuild
+import anystream.service.stream.encoding.hardware.FFmpegProcessRunner
+import anystream.service.stream.encoding.hardware.FFmpegRunner
+import anystream.service.stream.encoding.hardware.HARDWARE_PLATFORMS
+import anystream.service.stream.encoding.hardware.HardwarePlatform
+import anystream.service.stream.encoding.hardware.TIMED_OUT_PROBLEM
+import anystream.service.stream.encoding.hardware.createSamples
+import anystream.service.stream.encoding.hardware.readBuild
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
-import org.slf4j.event.Level
 import java.io.IOException
 import java.nio.file.Path
-import kotlin.io.path.createTempFile
-import kotlin.io.path.deleteIfExists
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.createParentDirectories
+import kotlin.io.path.createTempDirectory
+import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
-import kotlin.io.path.isDirectory
-import kotlin.io.path.listDirectoryEntries
-import kotlin.io.path.name
 import kotlin.io.path.readText
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.DurationUnit.SECONDS
-import kotlin.time.TimeSource
+import kotlin.io.path.writeText
 
-private val TEST_TIMEOUT = 15.seconds
+private const val FULL_HD_PIXELS = 1920.0 * 1080
 
-/** The video that measures the speed. The same second is repeated, as creating it can take longer than encoding it. */
-private const val SPEED_TEST_SECONDS = 10
-private const val SPEED_TEST_FRAMES = 24 * SPEED_TEST_SECONDS
-private val SPEED_TEST_SIZE = FrameSize(1920, 1080)
-private val DEVICES = Path.of("/dev/dri")
+/** What was found, which is also what is kept for the next start of the server. */
+@Serializable
+private class Detection(
+    val build: FFmpegBuild? = null,
+    val devices: List<DetectedDevice> = emptyList(),
+    val hasEfficientCodecs: Boolean = false,
+)
 
 /**
- * Finds out what the installed ffmpeg and the hardware of this computer can do. ffmpeg also lists
- * encoders of hardware that isn't there, so each one has to encode a short video.
+ * Finds out what the installed ffmpeg and the hardware of this computer can do. ffmpeg also lists what needs hardware
+ * that isn't there, so everything is tried with a short video.
  */
-class EncoderDetector(
-    private val ffmpeg: Path,
-    private val isHardwareEnabled: Boolean = true,
+class EncoderDetector internal constructor(
+    private val runner: FFmpegRunner,
+    private val platforms: List<HardwarePlatform>,
+    internal val isHardwareEnabled: Boolean,
     /** Whether to look for encoders for HEVC and AV1. */
-    private val usesEfficientCodecs: Boolean = false,
+    private val usesEfficientCodecs: Boolean,
+    /** Where the results are kept, as the tests take a while. */
+    private val cacheFile: Path?,
 ) {
+    constructor(
+        ffmpeg: Path,
+        isHardwareEnabled: Boolean = true,
+        usesEfficientCodecs: Boolean = false,
+        cacheFile: Path? = null,
+    ) : this(FFmpegProcessRunner(ffmpeg), HARDWARE_PLATFORMS, isHardwareEnabled, usesEfficientCodecs, cacheFile)
+
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val mutex = Mutex()
-    private var encoders: List<VideoEncoder>? = null
-
-    /** Those that work, empty until [detectEfficientEncoders] is done and when nobody wants them. */
-    @Volatile
-    var efficientEncoders: List<EfficientEncoder> = emptyList()
-        private set
+    private val isTesting = AtomicBoolean()
 
     @Volatile
-    private var vaapiDevice: Path? = null
+    private var detection: Detection? = null
+
+    internal val isDetecting: Boolean get() = isTesting.get()
+
+    /** Null before [findDevices] and without ffmpeg. */
+    internal val build: FFmpegBuild? get() = detection?.build
+
+    /** Empty before [findDevices]. */
+    internal val detectedDevices: List<DetectedDevice> get() = detection?.devices.orEmpty()
+
+    internal fun findPlatform(encoder: VideoEncoder): HardwarePlatform? = platforms.find { it.encoder == encoder }
+
+    /** All that were tried, best first. They only encode to H.264 until [detectCapabilities] is done. */
+    internal suspend fun findDevices(): List<DetectedDevice> {
+        detection?.let { return it.devices }
+        return mutex.withLock { detection ?: detectEncoders(readCache()).also { detection = it } }.devices
+    }
 
     /** All encoders that work, best first. [VideoEncoder.SOFTWARE] is always included. */
     suspend fun findEncoders(): List<VideoEncoder> =
-        mutex.withLock {
-            encoders ?: coroutineScope {
+        findDevices().filter { it.isWorking }.map { it.encoder }.distinct() + VideoEncoder.SOFTWARE
+
+    /** Finds out everything else, which can take a minute. Has to be called once at the start. */
+    suspend fun detectCapabilities() {
+        if (!isTesting.compareAndSet(false, true)) return
+        try {
+            findDevices()
+            val current = detection ?: return
+            val complete = testCapabilities(current)
+            if (complete !== current) {
+                detection = complete
+                writeCache(complete)
+            }
+        } finally {
+            isTesting.set(false)
+        }
+    }
+
+    /** Forgets the results and tests everything again, unless that is being done. */
+    suspend fun detectAgain() {
+        if (!isTesting.compareAndSet(false, true)) return
+        try {
+            // Videos are converted with the old results meanwhile.
+            val complete = testCapabilities(detectEncoders(cached = null))
+            detection = complete
+            writeCache(complete)
+        } finally {
+            isTesting.set(false)
+        }
+    }
+
+    /** @param cached the results that are used for hardware that works, didn't change and wasn't too slow for a test. */
+    private suspend fun detectEncoders(cached: Detection?): Detection {
+        if (!isHardwareEnabled) return Detection()
+        val build = runner.readBuild(platforms.flatMap { it.inspectedFilters }.toSet()) ?: return Detection()
+        val known = cached
+            ?.takeIf { it.build == build && it.hasEfficientCodecs == usesEfficientCodecs }
+            ?.devices
+            .orEmpty()
+            .filter { device -> device.problems.values.none { TIMED_OUT_PROBLEM in it } }
+
+        suspend fun test(tried: List<HardwarePlatform>): List<DetectedDevice> =
+            coroutineScope {
                 // At the same time, as broken drivers can take until the timeout.
-                VideoEncoder.entries
-                    .map { it to async { !it.isHardware || (isHardwareEnabled && isWorking(it)) } }
-                    .filter { (_, isWorking) -> isWorking.await() }
-                    .map { (encoder, _) -> encoder }
-            }.also {
-                encoders = it
-                logger.info("Available video encoders: {}", it.joinToString())
-            }
-        }
-
-    /**
-     * Also measures the speed, so it takes some seconds. Has to be called once at the start, videos are converted to
-     * H.264 until it is done.
-     */
-    suspend fun detectEfficientEncoders() {
-        if (!usesEfficientCodecs) return
-        val hardware = findEncoders().filter { it.isHardware }
-        // One after the other, as they would slow each other down.
-        efficientEncoders = VideoTarget.entries.minus(VideoTarget.H264).mapNotNull { target ->
-            hardware.firstNotNullOfOrNull { encoder ->
-                measureSpeed(encoder, target)?.let { EfficientEncoder(target, encoder, it) }
-            }
-        }
-        val found = efficientEncoders.joinToString { "${it.target} with ${it.encoder} (${it.framesPerSecond} fps in 1080p)" }
-        logger.info("Available encoders for efficient codecs: {}", found.ifEmpty { "none" })
-    }
-
-    /** Only complete after [findEncoders]. */
-    internal fun globalArguments(encoder: VideoEncoder): List<String> = encoder.globalArguments(vaapiDevice)
-
-    private suspend fun isWorking(encoder: VideoEncoder): Boolean {
-        if (encoder != VideoEncoder.VAAPI) return encodeTestVideo(encoder, encoder.globalArguments(null))
-        vaapiDevice = findRenderDevices().firstOrNull { encodeTestVideo(encoder, encoder.globalArguments(it)) }
-        return vaapiDevice != null
-    }
-
-    /** Computers with several graphics cards have one for each. */
-    private fun findRenderDevices(): List<Path> =
-        if (DEVICES.isDirectory()) {
-            DEVICES.listDirectoryEntries("renderD*").sortedBy { it.name.removePrefix("renderD").toIntOrNull() }
-        } else {
-            emptyList()
-        }
-
-    private suspend fun encodeTestVideo(
-        encoder: VideoEncoder,
-        globalArguments: List<String>,
-    ): Boolean {
-        val arguments = listOf("-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=1", "-vf", encoder.inputFilter) +
-            encoder.arguments(2_000_000) +
-            listOf("-force_key_frames", "expr:gte(t,n_forced)", "-f", "null", "-")
-        return runTest(encoder, encoder.name, globalArguments, arguments) != null
-    }
-
-    /** The pixels that are encoded in a second, null when [encoder] can't be used for [target]. */
-    private suspend fun measureSpeed(
-        encoder: VideoEncoder,
-        target: VideoTarget,
-    ): Double? {
-        val source = SPEED_TEST_SIZE.run { "testsrc2=s=${width}x$height:r=24:d=1" }
-        val arguments = listOf("-f", "lavfi", "-i", source) +
-            listOf("-vf", "loop=loop=${SPEED_TEST_SECONDS - 1}:size=24," + encoder.inputFilter(target)) +
-            encoder.arguments(6_000_000, target) +
-            listOf("-force_key_frames", "expr:gte(t,n_forced)") +
-            // Lists the keyframes.
-            listOf("-bsf:v", "noise=drop=not(key)", "-f", "framecrc", "-")
-        val start = TimeSource.Monotonic.markNow()
-        val output = runTest(encoder, encoder.codecFor(target), globalArguments(encoder), arguments) ?: return null
-        val seconds = start.elapsedNow().toDouble(SECONDS)
-        // Some versions ignore that a keyframe is needed, and segments can't start without one.
-        val keyframes = output.lines().count { it.startsWith("0,") }
-        if (keyframes < SPEED_TEST_SECONDS) {
-            logger.info("{} can't be used, it only created {} of {} keyframes", encoder.codecFor(target), keyframes, SPEED_TEST_SECONDS)
-            return null
-        }
-        return SPEED_TEST_SIZE.width.toDouble() * SPEED_TEST_SIZE.height * SPEED_TEST_FRAMES / seconds
-    }
-
-    private val EfficientEncoder.framesPerSecond: Int
-        get() = (pixelRate / (SPEED_TEST_SIZE.width * SPEED_TEST_SIZE.height)).toInt()
-
-    /** What ffmpeg printed, null when it failed. */
-    private suspend fun runTest(
-        encoder: VideoEncoder,
-        name: String,
-        globalArguments: List<String>,
-        arguments: List<String>,
-    ): String? {
-        val command = listOf(ffmpeg.toString(), "-nostdin", "-loglevel", "error") + globalArguments + arguments
-        return withContext(IO) {
-            try {
-                // Not read from a pipe, as ffmpeg would wait while nobody reads it.
-                val output = createTempFile("encoder", ".log")
-                try {
-                    val process = ProcessBuilder(command)
-                        .redirectErrorStream(true)
-                        .redirectOutput(output.toFile())
-                        .start()
-                    val exitCode = try {
-                        withTimeoutOrNull(TEST_TIMEOUT) {
-                            while (process.isAlive) delay(20.milliseconds)
-                            process.exitValue()
+                tried
+                    .flatMap { platform -> platform.findDevices(runner).map { platform to it } }
+                    .map { (platform, device) ->
+                        async {
+                            known.find { it.isWorking && it.encoder == platform.encoder && it.device == device && device.driver != null }
+                                ?: DeviceTests(runner, build, platform).testEncoder(device).also { it.logProblems() }
                         }
-                    } finally {
-                        process.destroyForcibly()
-                    }
-                    if (exitCode != 0) {
-                        val reason = if (exitCode == null) "timed out" else output.readText().trim().ifEmpty { "exit code $exitCode" }
-                        val level = if (encoder.hasDevice()) Level.INFO else Level.DEBUG
-                        logger.atLevel(level).log("{} can't be used {}: {}", name, globalArguments.joinToString(" "), reason)
-                    }
-                    if (exitCode == 0) output.readText() else null
-                } finally {
-                    output.deleteIfExists()
-                }
-            } catch (e: CancellationException) {
-                throw e
+                    }.awaitAll()
+            }
+        val (generic, special) = platforms.filter { it.encoder.codec in build.encoders }.partition { it.isGeneric }
+        val found = test(special)
+        val devices = if (found.any { it.isWorking }) found else found + test(generic)
+        logger.info("Available video encoders: {}", (devices.filter { it.isWorking }.map { it.describe() } + "SOFTWARE").joinToString())
+        return Detection(build, devices, usesEfficientCodecs)
+    }
+
+    private fun DetectedDevice.describe(): String = "$encoder on ${device.name}"
+
+    private fun DetectedDevice.logProblems() {
+        // Nobody wants to know why hardware doesn't work that isn't there.
+        if (device.isFound || isWorking) problems.forEach { (name, problem) -> logger.info("{}, {}: {}", device.name, name, problem) }
+    }
+
+    /** Returns [current] itself when there is nothing left to test. */
+    private suspend fun testCapabilities(current: Detection): Detection {
+        val build = current.build ?: return current
+        val untested = current.devices.filter { it.isWorking && !it.isComplete }
+        if (untested.isEmpty()) return current
+        val withSteps = withSamples(build) { samples ->
+            coroutineScope {
+                untested
+                    .groupBy { it.device.card }
+                    .values
+                    // Tests on the same card would slow each other down.
+                    .map { devices -> async { devices.map { createTests(build, it)?.testSteps(it, samples) ?: it } } }
+                    .awaitAll()
+                    .flatten()
+            }
+        }
+        // One after the other, as the speed is measured.
+        val withTargets = if (usesEfficientCodecs) withSteps.map { createTests(build, it)?.testTargets(it) ?: it } else withSteps
+        val tested = withTargets.map { it.copy(isComplete = true) }.associateBy { it.device.id }
+        tested.values.forEach { device ->
+            device.logProblems()
+            logger.info("{} supports {}, decodes {}{}", device.describe(), device.steps, device.decoders, device.describeTargets())
+        }
+        return Detection(build, current.devices.map { tested[it.device.id] ?: it }, usesEfficientCodecs)
+    }
+
+    private fun createTests(
+        build: FFmpegBuild,
+        device: DetectedDevice,
+    ): DeviceTests? = findPlatform(device.encoder)?.let { DeviceTests(runner, build, it) }
+
+    private fun DetectedDevice.describeTargets(): String =
+        pixelRates.entries.joinToString("") { (target, rate) -> ", encodes $target with ${(rate / FULL_HD_PIXELS).toInt()} fps in 1080p" }
+
+    @OptIn(ExperimentalPathApi::class)
+    private suspend fun <T> withSamples(
+        build: FFmpegBuild,
+        block: suspend (Map<DecoderFormat, Path>) -> T,
+    ): T {
+        val directory = withContext(IO) { createTempDirectory("hardware") }
+        return try {
+            block(runner.createSamples(build, directory))
+        } finally {
+            runCatching { directory.deleteRecursively() }
+        }
+    }
+
+    private suspend fun readCache(): Detection? =
+        withContext(IO) {
+            try {
+                cacheFile?.takeIf(Path::exists)?.let { Json.decodeFromString<Detection>(it.readText()) }
             } catch (e: IOException) {
-                logger.warn("Failed to run ffmpeg", e)
+                logger.warn("Failed to read what the hardware can do", e)
+                null
+            } catch (_: SerializationException) {
+                // Written by another version.
                 null
             }
         }
-    }
 
-    /** Whether it is worth telling why the encoder doesn't work. */
-    private fun VideoEncoder.hasDevice(): Boolean =
-        when (this) {
-            VideoEncoder.VAAPI, VideoEncoder.QUICK_SYNC -> DEVICES.exists()
-            VideoEncoder.NVENC -> Path.of("/dev/nvidia0").exists()
-            else -> false
+    private suspend fun writeCache(detection: Detection) =
+        withContext(IO) {
+            try {
+                cacheFile?.createParentDirectories()?.writeText(Json.encodeToString(detection))
+            } catch (e: IOException) {
+                logger.warn("Failed to keep what the hardware can do", e)
+            }
         }
 }

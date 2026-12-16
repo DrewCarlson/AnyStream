@@ -40,6 +40,9 @@ data class TranscodeSession(
     /** The ffmpeg name of the encoder, null when the video is copied. */
     val videoEncoder: String? = null,
     val isHardwareEncoded: Boolean = false,
+    /** What the graphics hardware does, everything else is done by the processor. */
+    @Serializable(HardwareStepsSerializer::class)
+    val hardwareSteps: Set<HardwareStep> = emptySet(),
 ) {
     enum class State {
         IDLE,

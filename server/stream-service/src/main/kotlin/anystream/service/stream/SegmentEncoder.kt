@@ -19,22 +19,26 @@ package anystream.service.stream
 
 import anystream.di.ServerScope
 import anystream.disc.discInputArguments
+import anystream.models.HardwareStep
 import anystream.models.VideoLimit
 import anystream.service.stream.encoding.EfficientEncoder
-import anystream.service.stream.encoding.EncoderDetector
 import anystream.service.stream.encoding.SubtitleOverlay
-import anystream.service.stream.encoding.ToneMapper
 import anystream.service.stream.encoding.VideoEncoder
-import anystream.service.stream.encoding.VideoTarget
 import anystream.service.stream.encoding.createSubtitleOverlay
 import anystream.service.stream.encoding.defaultBitrate
 import anystream.service.stream.encoding.encodedSize
+import anystream.service.stream.encoding.hardware.Conversion
+import anystream.service.stream.encoding.hardware.HardwareConversions
+import anystream.service.stream.encoding.hardware.VideoJob
+import anystream.service.stream.encoding.hardware.VideoPipeline
+import anystream.service.stream.encoding.overlaySize
 import com.github.kokorin.jaffree.LogLevel
 import com.github.kokorin.jaffree.StreamType
 import com.github.kokorin.jaffree.ffmpeg.FFmpeg
 import com.github.kokorin.jaffree.ffmpeg.UrlInput
 import com.github.kokorin.jaffree.ffmpeg.UrlOutput
 import com.github.kokorin.jaffree.process.CommandSender
+import com.github.kokorin.jaffree.process.JaffreeAbnormalExitException
 import com.github.kokorin.jaffree.process.Stopper
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -44,11 +48,13 @@ import java.util.Locale
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import kotlin.jvm.optionals.getOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
+import kotlin.time.toKotlinDuration
 
 /** How far ffmpeg seeks ahead of the target when a file has b-frames and isn't an mp4. */
 private val BFRAME_SEEK_OFFSET = (3_000.0 / 23).milliseconds
@@ -63,7 +69,7 @@ private val FORCED_KEYFRAME_MARGIN = 100.milliseconds
 /** For files that don't tell theirs. */
 private const val DEFAULT_FRAME_RATE = 24.0
 
-private val IS_WINDOWS = System.getProperty("os.name").startsWith("Windows")
+internal val IS_WINDOWS = System.getProperty("os.name").startsWith("Windows")
 
 data class SegmentJob(
     val mediaFile: Path,
@@ -71,7 +77,10 @@ data class SegmentJob(
     val name: String,
     val outputDir: Path,
     val startSegment: Int,
+    /** Whether the video may be encoded by hardware, [StreamPlan.usesEfficientCodec] needs it anyway. */
     val allowHardware: Boolean = true,
+    /** The only device that may be used, as players already have a header from it. */
+    val deviceId: String? = null,
 )
 
 interface SegmentProcess {
@@ -79,16 +88,51 @@ interface SegmentProcess {
 
     /** Null when the video is copied. */
     val videoEncoder: VideoEncoder? get() = null
+
+    /** What hardware does, empty when the processor does everything. */
+    val hardwareSteps: Set<HardwareStep> get() = emptySet()
+
+    /** Null without hardware. */
+    val deviceId: String? get() = null
     val isDone: Boolean
+
+    /** How long it has used the processor, null when that isn't known. */
+    val cpuTime: Duration? get() = null
 
     /** Throws when the process failed, only valid when [isDone]. */
     fun checkResult()
+
+    /**
+     * Remember that the hardware failed because of [error].
+     *
+     * @return whether [SegmentEncoder.start] uses it in another way the next time.
+     */
+    fun avoidFailure(error: Throwable): Boolean = false
 
     /** On Windows only supported by jellyfin-ffmpeg, other builds ignore it. */
     fun setPaused(paused: Boolean)
 
     /** Stop without finishing the current segment, also when the process has yet to start. */
     fun kill()
+}
+
+/** Java doesn't know it for other processes on Macs. */
+internal fun Process.readCpuTime(): Duration? =
+    info().totalCpuDuration().getOrNull()?.toKotlinDuration() ?: try {
+        val ps = ProcessBuilder("ps", "-o", "time=", "-p", "${pid()}").redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        parseCpuTime(ps.inputStream.bufferedReader().readText())
+    } catch (_: IOException) {
+        null
+    }
+
+/** @param text minutes and seconds like 12:34.56, where the language of the system can have another decimal separator. */
+internal fun parseCpuTime(text: String): Duration? {
+    val (minutes, seconds) = text
+        .trim()
+        .replace(',', '.')
+        .split(':')
+        .takeIf { it.size == 2 } ?: return null
+    return ((minutes.toIntOrNull() ?: return null) * 60 + (seconds.toDoubleOrNull() ?: return null)).seconds
 }
 
 /** Unlike the default, stopping doesn't depend on ffmpeg reading its input. */
@@ -128,11 +172,17 @@ class KillableFFmpeg(
         }
 
         private fun signal(name: String): Boolean = process?.signal(name) != false
+
+        @Synchronized
+        fun findProcess(): Process? = process
     }
 
     override fun createStopper(): Stopper = stopper
 
     fun kill() = stopper.forceStop()
+
+    /** How long the process has used the processor, null when that isn't known. */
+    val cpuTime: Duration? get() = stopper.findProcess()?.readCpuTime()
 
     /** Hold the whole process, not available on Windows. */
     fun setPaused(paused: Boolean) {
@@ -154,34 +204,46 @@ fun interface SegmentEncoder {
 @Inject
 class FFmpegSegmentEncoder(
     private val ffmpeg: () -> KillableFFmpeg,
-    private val encoderDetector: EncoderDetector,
+    private val conversions: HardwareConversions,
 ) : SegmentEncoder {
-    override val efficientEncoders: List<EfficientEncoder> get() = encoderDetector.efficientEncoders
+    override val efficientEncoders: List<EfficientEncoder> get() = conversions.efficientEncoders
 
     override suspend fun start(job: SegmentJob): SegmentProcess {
-        val encoder = when {
-            job.plan.copyVideo || job.plan.info.video == null -> {
-                null
-            }
-
-            job.plan.usesEfficientCodec -> {
-                efficientEncoders.find { it.target == job.plan.videoTarget }?.encoder
-                    ?: throw IOException("Nothing can encode to ${job.plan.videoTarget}")
-            }
-
-            job.allowHardware -> {
-                encoderDetector.findEncoders().first()
-            }
-
-            else -> {
-                VideoEncoder.SOFTWARE
-            }
+        val conversion = if (job.plan.encodesVideo) conversions.start(createVideoJob(job), job.allowHardware, job.deviceId) else null
+        return try {
+            start(job, conversion)
+        } catch (e: Throwable) {
+            conversion?.close()
+            throw e
         }
+    }
+
+    private fun createVideoJob(job: SegmentJob): VideoJob {
+        val plan = job.plan
+        val video = checkNotNull(plan.info.video)
+        val size = plan.subtitle?.let { video.overlaySize(it, plan.encodeLimit) } ?: video.encodedSize(plan.encodeLimit)
+        val frameRate = listOfNotNull(video.frameRate, plan.encodeLimit?.frameRate?.toDouble()).minOrNull()
+        return VideoJob(
+            file = job.mediaFile,
+            video = video,
+            target = plan.videoTarget,
+            limit = plan.encodeLimit,
+            subtitle = plan.subtitle,
+            maxBitrate = plan.maxBitrate ?: defaultBitrate(size.width, size.height, frameRate),
+            directory = job.outputDir,
+        )
+    }
+
+    private fun start(
+        job: SegmentJob,
+        conversion: Conversion?,
+    ): SegmentProcess {
+        val pipeline = conversion?.pipeline
         val instance = ffmpeg()
-        val overlay = encoder?.let { createOverlay(job, it) }
+        val overlay = pipeline?.let { createOverlay(job, it) }
         val command = instance
-            .addInput(createInput(job, encoder))
-            .addOutput(createOutput(job, encoder, overlay))
+            .addInput(createInput(job, pipeline))
+            .addOutput(createOutput(job, pipeline, overlay))
             .setLogLevel(LogLevel.WARNING)
             .setOverwriteOutput(true)
         if (overlay != null) command.addOverlay(job, overlay)
@@ -194,6 +256,7 @@ class FFmpegSegmentEncoder(
                     try {
                         runnable.run()
                     } finally {
+                        conversion?.close()
                         isFinished.set(true)
                     }
                 }
@@ -202,8 +265,11 @@ class FFmpegSegmentEncoder(
         )
         return object : SegmentProcess {
             override val command: String = commandString
-            override val videoEncoder: VideoEncoder? = encoder
+            override val videoEncoder: VideoEncoder? = pipeline?.encoder
+            override val hardwareSteps: Set<HardwareStep> = pipeline?.steps.orEmpty()
+            override val deviceId: String? = conversion?.deviceId
             override val isDone: Boolean get() = isFinished.get()
+            override val cpuTime: Duration? get() = instance.cpuTime
 
             override fun checkResult() {
                 try {
@@ -212,6 +278,8 @@ class FFmpegSegmentEncoder(
                     throw e.cause ?: e
                 }
             }
+
+            override fun avoidFailure(error: Throwable): Boolean = conversion?.avoidFailure(error.ffmpegMessage()) == true
 
             override fun setPaused(paused: Boolean) {
                 if (IS_WINDOWS) commandSender.sendCommand(if (paused) "p" else "u") else instance.setPaused(paused)
@@ -223,13 +291,10 @@ class FFmpegSegmentEncoder(
 
     private fun createInput(
         job: SegmentJob,
-        encoder: VideoEncoder?,
+        pipeline: VideoPipeline?,
     ): UrlInput {
         val input = job.openInput()
-        val video = job.plan.info.video
-        if (encoder != null && video != null) {
-            (encoderDetector.globalArguments(encoder) + encoder.decoderArguments(video)).forEach { input.addArgument(it) }
-        }
+        pipeline?.inputArguments?.forEach { input.addArgument(it) }
         val start = job.plan.segmentStarts[job.startSegment]
         if (start > ZERO) {
             if (job.plan.copyVideo && job.plan.info.video != null) {
@@ -255,17 +320,18 @@ class FFmpegSegmentEncoder(
 
     private fun createOverlay(
         job: SegmentJob,
-        encoder: VideoEncoder,
+        pipeline: VideoPipeline,
     ): SubtitleOverlay? {
         val video = job.plan.info.video ?: return null
         return createSubtitleOverlay(
             video = video,
             audio = job.plan.info.audio,
             subtitle = job.plan.subtitle ?: return null,
-            videoFilters = createFilters(job, video),
-            encoderFilter = encoder.inputFilter(job.plan.videoTarget),
+            videoFilters = pipeline.videoFilters,
+            encoderFilter = pipeline.encoderFilters.joinToString(","),
             limit = job.plan.encodeLimit,
             readFrom = job.readFrom(),
+            hardware = pipeline.overlay,
         )
     }
 
@@ -280,21 +346,6 @@ class FFmpegSegmentEncoder(
         addOutput(overlay.reader)
     }
 
-    /** All filters but the one for the encoder. */
-    private fun createFilters(
-        job: SegmentJob,
-        video: MediaInfo.VideoTrack,
-    ): List<String> {
-        val videoFilters = createVideoFilters(video, job.plan.encodeLimit)
-        return if (job.plan.videoTarget == VideoTarget.HEVC_HDR10) {
-            listOf(ToneMapper.KEEP_HDR10) + videoFilters
-        } else {
-            listOfNotNull(ToneMapper.createInputFilter(video.dynamicRange)) +
-                videoFilters +
-                ToneMapper.createFilters(video.dynamicRange, job.outputDir)
-        }
-    }
-
     private fun MediaInfo.seekOffset(): Duration {
         val seeksEarly = video?.hasBFrames == true && "mp4" !in formats
         return if (seeksEarly) SEEK_MARGIN + BFRAME_SEEK_OFFSET else SEEK_MARGIN
@@ -302,7 +353,7 @@ class FFmpegSegmentEncoder(
 
     private fun createOutput(
         job: SegmentJob,
-        encoder: VideoEncoder?,
+        pipeline: VideoPipeline?,
         overlay: SubtitleOverlay?,
     ): UrlOutput {
         val plan = job.plan
@@ -318,17 +369,13 @@ class FFmpegSegmentEncoder(
         return UrlOutput.toPath(output).apply {
             plan.info.video?.let { video ->
                 if (overlay == null) addMap(0, video.index.toString()) else addMap(SubtitleOverlay.VIDEO_LABEL)
-                if (encoder == null) {
+                if (pipeline == null) {
                     copyCodec(StreamType.VIDEO)
                     if (video.codec == "hevc") addArguments("-tag:v", "hvc1")
                 } else {
-                    val size = overlay?.size ?: video.encodedSize(plan.encodeLimit)
-                    val frameRate = listOfNotNull(video.frameRate, plan.encodeLimit?.frameRate?.toDouble()).minOrNull()
-                    val bitrate = plan.maxBitrate ?: defaultBitrate(size.width, size.height, frameRate)
-                    encoder.arguments(bitrate, plan.videoTarget).forEach { addArgument(it) }
-                    if (overlay == null) {
-                        addArguments("-vf", (createFilters(job, video) + encoder.inputFilter(plan.videoTarget)).joinToString(","))
-                    }
+                    pipeline.encoderArguments.forEach { addArgument(it) }
+                    val filters = pipeline.videoFilters + pipeline.encoderFilters
+                    if (overlay == null && filters.isNotEmpty()) addArguments("-vf", filters.joinToString(","))
                     // Files with a variable frame rate can be encoded at far more than their average.
                     plan.encodeLimit?.let { addArguments("-fpsmax", it.frameRate.toString()) }
                     if (laterStarts.isNotEmpty()) {
@@ -368,10 +415,11 @@ class FFmpegSegmentEncoder(
 
             // Low frame rates delay the video, audio has to wait for it to end up in the same segment.
             if (!plan.copyVideo) addArguments("-max_interleave_delta", "0")
-            if (encoder != null && encoder.reorderedFrames > 0) {
+            val reorderedFrames = pipeline?.encoder?.reorderedFrames ?: 0
+            if (reorderedFrames > 0) {
                 // Segments are cut at the decoding time of a keyframe. Without this, their audio would end that much before
                 // the next segment, which is heard when another encoder begins there.
-                val delay = (encoder.reorderedFrames / (plan.frameRate ?: DEFAULT_FRAME_RATE)).seconds
+                val delay = (reorderedFrames / (plan.frameRate ?: DEFAULT_FRAME_RATE)).seconds
                 addArguments("-audio_preload", delay.inWholeMicroseconds.toString())
             }
 
@@ -407,19 +455,35 @@ class FFmpegSegmentEncoder(
     }
 }
 
+/** All that ffmpeg reported, as the exception itself only tells that there was something. */
+private fun Throwable.ffmpegMessage(): String =
+    (this as? JaffreeAbnormalExitException)
+        ?.processErrorLogMessages
+        .orEmpty()
+        .mapNotNull { it.message }
+        .joinToString("\n")
+        .ifEmpty { message ?: toString() }
+
+/** Everything that changes the shape of the pictures, in software. */
 internal fun createVideoFilters(
+    video: MediaInfo.VideoTrack,
+    limit: VideoLimit?,
+): List<String> = createDeinterlaceFilters(video) + createScaleFilters(video, limit)
+
+internal fun createDeinterlaceFilters(video: MediaInfo.VideoTrack): List<String> =
+    if (video.isInterlaced) listOf("bwdif=mode=send_frame:deint=interlaced") else emptyList()
+
+/** Encoders need even sizes. */
+internal fun createScaleFilters(
     video: MediaInfo.VideoTrack,
     limit: VideoLimit?,
 ): List<String> {
     val isScaled = limit != null && limit.scaleFor(video) < 1
     // ffmpeg rotates the video before it is filtered.
     val size = video.encodedSize(limit)
-    return listOfNotNull(
-        "bwdif=mode=send_frame:deint=interlaced".takeIf { video.isInterlaced },
-        when {
-            isScaled -> "scale=${size.width}:${size.height}"
-            listOfNotNull(video.width, video.height).any { it % 2 != 0 } -> "crop=trunc(iw/2)*2:trunc(ih/2)*2"
-            else -> null
-        },
-    )
+    return when {
+        isScaled -> listOf("scale=${size.width}:${size.height}")
+        listOfNotNull(video.width, video.height).any { it % 2 != 0 } -> listOf("crop=trunc(iw/2)*2:trunc(ih/2)*2")
+        else -> emptyList()
+    }
 }

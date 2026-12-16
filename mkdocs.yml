@@ -51,6 +51,7 @@ nav:
   - Installation:
       - Getting Started: installation/getting-started.md
       - Docker Setup: installation/docker.md
+      - Graphics Hardware: installation/hardware.md
       - Configure Server: installation/configure-server.md
   - Library Management: 2-library-management.md
   - Streaming and Transcoding: 6-streaming.md
@@ -72,6 +73,6 @@ nav:
     - Subtitles in Streams: development/subtitles-in-streams.md
     - App Layouts: development/app-layouts.md
     - Automatic Quality: development/automatic-quality.md
-    - DASH: development/dash.md
+    - Hardware Conversion: development/hardware-conversion.md
     - Devices and Groups: development/devices-and-groups.md
     - Books: development/books.md
