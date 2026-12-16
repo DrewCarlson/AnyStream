@@ -92,6 +92,7 @@ class StreamService(
     private val transcodeSessionManager: TranscodeSessionManager,
     private val subtitleExtractor: SubtitleExtractor,
     private val recorder: PlaybackRecorder,
+    private val listenRecorder: MusicListenRecorder,
     @param:Named(TRANSCODE_PATH)
     private val transcodePath: Path,
     private val fs: FileSystem,
@@ -362,6 +363,7 @@ class StreamService(
                 isRemembered = isRemembered,
                 preparedFile = prepared?.file,
                 isAudiobook = isAudiobook,
+                listening = if (isMusic) replaced?.listening ?: listenRecorder.start(initialState.position) else null,
             ).also {
                 it.watchedChange = replaced?.watchedChange
                 // Together with the start of the new one, so that they never count as two streams.
@@ -550,22 +552,23 @@ class StreamService(
                 format = format,
             )
 
-        suspend fun create(format: StreamFormat) = createStreamPlan(
-            info = info,
-            capabilities = capabilities,
-            segmentDuration = SEGMENT_DURATION,
-            failedMethod = request.failedMethod,
-            quality = quality,
-            ceiling = request.quality?.bitrate,
-            limit = qualities.limit,
-            subtitle = burned,
-            audioMode = request.audioMode,
-            streamsSubtitle = streamsSubtitle,
-            encoders = encoders,
-            format = format,
-        ) {
-            mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
-        }
+        suspend fun create(format: StreamFormat) =
+            createStreamPlan(
+                info = info,
+                capabilities = capabilities,
+                segmentDuration = SEGMENT_DURATION,
+                failedMethod = request.failedMethod,
+                quality = quality,
+                ceiling = request.quality?.bitrate,
+                limit = qualities.limit,
+                subtitle = burned,
+                audioMode = request.audioMode,
+                streamsSubtitle = streamsSubtitle,
+                encoders = encoders,
+                format = format,
+            ) {
+                mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
+            }
 
         val inHls = choose(StreamFormat.HLS)
         if (inHls.isDirect) return null
@@ -844,6 +847,7 @@ class StreamService(
                 val startsBook = position.isPastThreshold() || position >= session.mediaFile.info.runtime / 2
                 queries.saveAudiobookPosition(state.mediaLinkId, state.userId, position, startsBook)
             }
+            session.listening?.let { listenRecorder.update(it, session.state) }
             if (!session.isRemembered || session.mediaFile.isExtra) return
             if (!isForgotten(session)) storePosition(session.state, position)
             recorder.update(session.recording, session.state)

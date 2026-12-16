@@ -148,6 +148,42 @@ class BrowseComponentsTest {
             assertNull(jumpTarget)
         }
 
+    @Test
+    fun theGridScrollsWithItsHeader() =
+        runTest {
+            var jumpTarget by mutableStateOf<Int?>(null)
+
+            @Composable
+            fun Box(size: Int) =
+                Div({
+                    style {
+                        width(100.px)
+                        height(size.px)
+                    }
+                })
+            render {
+                VerticalGridScroller(
+                    items = List(1000) { it },
+                    attrs = {
+                        style {
+                            width(330.px)
+                            height(200.px)
+                        }
+                    },
+                    placeholderBody = { Box(50) },
+                    jumpTarget = jumpTarget,
+                    onJumped = { jumpTarget = null },
+                    header = { Box(300) },
+                ) { Div({ classes("item") }) { Text(it.toString()) } }
+            }
+            settle()
+            assertEquals("0", root.all(".item").first().textContent)
+            jumpTarget = 300
+            settle()
+            assertEquals(5300.0, (root.firstElementChild as HTMLElement).scrollTop)
+            assertEquals("297", root.all(".item").first().textContent)
+        }
+
     private val changes = mutableListOf<LibraryQuery>()
     private val filters = LibraryFilters(
         genres = listOf(Genre(TagId("drama"), "Drama", null)),

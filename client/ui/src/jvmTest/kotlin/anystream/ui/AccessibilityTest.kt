@@ -51,6 +51,7 @@ import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicAlbumResponse
 import anystream.models.api.MusicArtist
 import anystream.models.api.MusicArtistResponse
+import anystream.models.api.MusicListensResponse
 import anystream.models.api.MusicPlaylistResponse
 import anystream.models.api.MusicTrack
 import anystream.models.api.NewEpisode
@@ -218,7 +219,10 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     },
     "collections" to { CollectionsScreen(CollectionsScreenModel.Loaded(listOf(collection), onCreate = { _, _ -> }), {}, {}) },
     "collection" to { CollectionScreen(CollectionScreenModel.Loaded(collection, libraryModel.cards, canEdit = true), {}, {}, {}) },
-    "music library" to { MusicLibraryScreen(MusicLibraryScreenModel.Loaded(libraryModel.library, albums = listOf(album)), {}, {}, {}, {}) },
+    "music library" to {
+        val listens = MusicListensResponse(recentAlbums = listOf(album), topAlbums = listOf(album), topTracks = tracks)
+        MusicLibraryScreen(MusicLibraryScreenModel.Loaded(libraryModel.library, albums = listOf(album), listens = listens), {}, {}, {}, {})
+    },
     "music playlist" to {
         val playlist = MusicPlaylistResponse(Playlist(UserListId("a"), "Road trip", tracks.size), tracks)
         MusicPlaylistScreen(MusicPlaylistScreenModel(MusicState.Loaded(playlist)), null, { _, _ -> }, {}, {})

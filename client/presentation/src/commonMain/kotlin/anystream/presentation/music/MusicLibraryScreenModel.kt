@@ -28,6 +28,7 @@ import anystream.models.LibrarySort
 import anystream.models.UserId
 import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicArtist
+import anystream.models.api.MusicListensResponse
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.library.PagedSession
 import anystream.presentation.library.Paging
@@ -52,6 +53,8 @@ sealed interface MusicLibraryScreenModel : ScreenModel {
         val onSelectionChange: (MusicSelection) -> Unit = {},
         val albums: List<MusicAlbum> = emptyList(),
         val artists: List<MusicArtist> = emptyList(),
+        /** What the user has listened to, null for a list where it isn't shown. */
+        val listens: MusicListensResponse? = null,
         /** Including those that aren't loaded yet. */
         val total: Int = albums.size + artists.size,
         val filters: LibraryFilters = LibraryFilters(),
@@ -89,7 +92,9 @@ fun MusicLibraryScreenModel.Loaded.countLabel(): String =
 class MusicLibrarySession(
     selection: MusicSelection = MusicSelection(),
     onLoaded: (MusicSelection) -> Unit = {},
-) : PagedSession<MusicSelection>(selection, onLoaded)
+) : PagedSession<MusicSelection>(selection, onLoaded) {
+    internal val listens = MusicListensState()
+}
 
 @Stable
 class MusicLibrarySessions(

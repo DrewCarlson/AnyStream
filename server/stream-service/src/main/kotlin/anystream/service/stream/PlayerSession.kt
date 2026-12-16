@@ -80,6 +80,8 @@ class PlayerSession internal constructor(
     internal val preparedFile: Path? = null,
     /** Only its position is stored, for the whole book. */
     internal val isAudiobook: Boolean = false,
+    /** Only for music. */
+    internal val listening: MusicListening? = null,
 ) : ObservedPlayer {
     /** Changes when the stream could not be started as it was planned. */
     @Volatile

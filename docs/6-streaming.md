@@ -415,6 +415,8 @@ Entries stay when a movie or its file is removed from the library.
 the most. What you remove from your history also disappears from these statistics, but
 [backups](7-maintenance.md#backups) from before still contain it. Other users never see your history.
 
+Music isn't part of it: what you [listen to](2-library-management.md#music-1) is only shown to yourself.
+
 When an administrator [limits what you see](2-library-management.md#limiting-users), your history doesn't show titles
 that are hidden, or that are gone from the library.
 

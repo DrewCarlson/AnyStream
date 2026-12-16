@@ -360,6 +360,18 @@ lists your music playlists, apart from those with [movies and episodes](#playlis
 shuffled, and the menu of a track moves or removes it. Tracks whose files are missing are hidden and come back to their place.
 Nobody else can see your playlists.
 
+A music library starts with the albums that you **played recently**, and the albums and tracks that you **played most** in
+the last 90 days. A track counts once you have heard half of it, or 4 minutes of a long one. Skipping doesn't count, a
+repeated track does. When changed tags move a file to another album, what you have heard of it before is forgotten.
+
+**Play mix** on the page of an artist, and in the menu of an album or track, plays about 50 tracks that fit to it: by the
+same artist or with the same genres, and rather those that you haven't heard lately. With few matching tracks, others
+from your music libraries follow. Every mix is different.
+
+Nobody else can see what you listen to, not even administrators, and music isn't in the [history](6-streaming.md#history).
+It is stored in the database though, and so in its [backups](7-maintenance.md#backups). **Clear listening history** under
+**Settings > Playback** or **Profile > Playback** forgets all of it.
+
 Music isn't listed under "Continue watching" and has no watched state.
 
 ### Audiobooks

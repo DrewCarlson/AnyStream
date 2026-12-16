@@ -145,6 +145,7 @@ class SubtitleTimingTest :
                 transcodeSessionManager = manager,
                 subtitleExtractor = SubtitleExtractor(dir.resolve("cache")) { KillableFFmpeg(FFMPEG_DIR!!.resolve("ffmpeg")) },
                 recorder = PlaybackRecorder(mockk(relaxed = true)),
+                listenRecorder = mockk(),
                 transcodePath = dir.resolve("transcode"),
                 fs = FileSystems.getDefault(),
             )

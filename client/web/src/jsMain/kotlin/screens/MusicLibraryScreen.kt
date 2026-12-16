@@ -33,6 +33,8 @@ import anystream.models.UserId
 import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicArtist
 import anystream.models.api.Notification
+import anystream.music.ListenShelves
+import anystream.presentation.music.MusicListensState
 import anystream.presentation.music.albumCountLabel
 import anystream.routing.Routes
 import anystream.state.LibraryPage
@@ -63,6 +65,7 @@ private data class MusicKey(
 private class MusicTitles(
     val albums: LibraryTitles<MusicAlbum>?,
     val artists: LibraryTitles<MusicArtist>?,
+    val listens: MusicListensState,
 ) {
     val shown: LibraryTitles<*> get() = checkNotNull(albums ?: artists)
 }
@@ -86,6 +89,10 @@ internal fun MusicLibraryScreen(library: Library) {
             artists = LibraryTitles { offset, limit ->
                 client.music.getArtists(library.id, offset, limit, query.descending == true).run { LibraryPage(artists, offset, total) }
             }.takeIf { showsArtists },
+            listens = lastTitles
+                ?.takeIf { (key) -> key.userId == titlesKey.userId && key.library.id == library.id }
+                ?.second
+                ?.listens ?: MusicListensState(),
         ).also { lastTitles = titlesKey to it }
     }
     val shown = titles.shown
@@ -93,10 +100,14 @@ internal fun MusicLibraryScreen(library: Library) {
     val refresh: () -> Unit = { scope.launch { shown.refresh() } }
     LaunchedEffect(titles) {
         launch { shown.refresh() }
+        launch { titles.listens.refresh(client, library.id) }
         client.notifications.notifications
             .filter { (it is Notification.MediaChanged && it.libraryId == library.id) || it is Notification.SessionReady }
             .debounce(REFETCH_DEBOUNCE_MS)
-            .collect { shown.refresh() }
+            .collect {
+                launch { titles.listens.refresh(client, library.id) }
+                shown.refresh()
+            }
     }
     val filters by produceState(LibraryFilters(), library.id) {
         value = runCatching { client.library.getLibraryFilters(library.id) }.getOrDefault(value)
@@ -143,7 +154,10 @@ internal fun MusicLibraryScreen(library: Library) {
 
             else -> key(titles) {
                 WithLetters(library.id, query.takeIf { !showsArtists }, shown) {
-                    titles.albums?.let { albums -> CardGrid(albums, menu, isSquare = true) { AlbumCard(it, menu) } }
+                    val listens: @Composable () -> Unit = { ListenShelves(titles.listens.content, menu) }
+                    titles.albums?.let { albums ->
+                        CardGrid(albums, menu, isSquare = true, header = if (query.isFiltered) null else listens) { AlbumCard(it, menu) }
+                    }
                     titles.artists?.let { artists -> CardGrid(artists, menu, isSquare = true) { ArtistCard(it, menu) } }
                 }
             }

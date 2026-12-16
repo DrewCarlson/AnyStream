@@ -60,6 +60,7 @@ import anystream.presentation.music.MusicLibraryScreenModel
 import anystream.presentation.music.MusicPlaylistScreenModel
 import anystream.presentation.music.MusicPlaylistsScreenModel
 import anystream.presentation.music.MusicState
+import anystream.presentation.music.rememberListensRemoval
 import anystream.presentation.music.rememberMusicSettings
 import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.pairing.PairingScannerScreenModel
@@ -561,6 +562,7 @@ private fun DisplayScreenModel(
                     .consumeWindowInsets(padding),
                 onBackClick = { appUiModel.goBack() },
                 musicSettings = rememberMusicSettings(LocalAppGraph.current.client.music),
+                listensRemoval = rememberListensRemoval(LocalAppGraph.current.client.musicListens),
                 deviceSettings = {
                     MaxQualityRow()
                     MobileQualityRow()
@@ -685,6 +687,7 @@ private fun DisplayScreenModel(
                 onArtistClick = { appUiModel.navigate(Routes.Artist(it)) },
                 onPlaylistsClick = { appUiModel.navigate(Routes.MusicPlaylists) },
                 onBackClick = { appUiModel.goBack() },
+                onPlay = musicPlayer::play,
             )
         }
 
@@ -739,6 +742,7 @@ private fun DisplayScreenModel(
                     .consumeWindowInsets(topPadding),
                 onAlbumClick = { appUiModel.navigate(Routes.Album(it)) },
                 onBackClick = { appUiModel.goBack() },
+                onPlayMix = { musicPlayer.play(it) },
             )
         }
 

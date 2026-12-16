@@ -202,6 +202,12 @@ class MusicDao(
             .sortedWith(compareBy<MusicTrack> { albumIds.indexOf(it.albumId) }.then(ALBUM_ORDER))
     }
 
+    /** In no particular order. */
+    suspend fun findTracksOfAlbums(
+        albumIds: Collection<MetadataId>,
+        access: ContentAccess,
+    ): List<MusicTrack> = findTracks(METADATA.PARENT_ID.`in`(albumIds), access)
+
     private suspend fun findAlbums(condition: Condition): List<MusicAlbum> {
         val artist = METADATA.`as`("artist")
         val hasCover = hasPoster()

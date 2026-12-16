@@ -57,6 +57,8 @@ fun <T> VerticalGridScroller(
     /** The index of an item that is brought to the top, followed by [onJumped]. */
     jumpTarget: Int? = null,
     onJumped: () -> Unit = {},
+    /** Above the items, scrolls with them. */
+    header: (@Composable () -> Unit)? = null,
     itemBody: @Composable (T) -> Unit,
 ) {
     VirtualScroller(
@@ -67,6 +69,7 @@ fun <T> VerticalGridScroller(
         onRendered = onRendered,
         jumpTarget = jumpTarget,
         onJumped = onJumped,
+        header = header,
         layout = ScrollerLayout.GRID,
         direction = ScrollerDirection.Vertical,
         scrollbars = scrollbars,
@@ -148,6 +151,8 @@ private class VirtualScrollerState(
     private val instanceId = Random.nextLong().absoluteValue
     val parentId = "vs-parent-$instanceId"
     val placeHolderId = "vs-placeholder-$instanceId"
+    val headerId = "vs-header-$instanceId"
+    var headerHeight by mutableStateOf(0)
     var itemSizeWH by mutableStateOf(0 to 0)
     var viewportWH by mutableStateOf(0 to 0)
     var scrollOffsetXY by mutableStateOf(0 to 0)
@@ -177,8 +182,13 @@ private class VirtualScrollerState(
     /** The indices of the items to render for the current scroll offset. */
     fun getRenderedRange(itemCount: Int): IntRange {
         val (viewportSize, lineSize, offset) = when (direction) {
-            ScrollerDirection.Vertical -> Triple(viewportWH.second, itemSizeWH.second, scrollOffsetXY.second)
-            ScrollerDirection.Horizontal -> Triple(viewportWH.first, itemSizeWH.first, scrollOffsetXY.first)
+            ScrollerDirection.Vertical -> {
+                Triple(viewportWH.second, itemSizeWH.second, (scrollOffsetXY.second - headerHeight).coerceAtLeast(0))
+            }
+
+            ScrollerDirection.Horizontal -> {
+                Triple(viewportWH.first, itemSizeWH.first, scrollOffsetXY.first)
+            }
         }
         if (itemsPerLine == 0 || viewportSize == 0) return IntRange.EMPTY
         val buffer = when (layout) {
@@ -215,6 +225,7 @@ private fun <T> VirtualScroller(
     onRendered: (IntRange) -> Unit = {},
     jumpTarget: Int? = null,
     onJumped: () -> Unit = {},
+    header: (@Composable () -> Unit)? = null,
     placeholderBody: (@Composable () -> Unit)? = null,
     itemBody: @Composable (T) -> Unit,
 ) {
@@ -284,6 +295,12 @@ private fun <T> VirtualScroller(
                 scroller.itemSizeWH = entry.contentRect.width.toInt() to entry.contentRect.height.toInt()
             }
         }
+        if (header != null) {
+            Div({ id(scroller.headerId) }) { header() }
+            ObserverResize(scroller.headerId, onDisposed = { scroller.headerHeight = 0 }) { entry ->
+                scroller.headerHeight = entry.contentRect.height.toInt()
+            }
+        }
         val renderedRange by remember(scroller, items.size) {
             derivedStateOf { scroller.getRenderedRange(items.size) }
         }
@@ -320,7 +337,7 @@ private fun <T> VirtualScroller(
         }
         DisposableEffect(hasSize, jumpTarget) {
             if (hasSize && jumpTarget != null) {
-                scopeElement.scrollTop = scroller.getItemPosition(jumpTarget).second.toDouble()
+                scopeElement.scrollTop = (scroller.headerHeight + scroller.getItemPosition(jumpTarget).second).toDouble()
                 onJumped()
             }
             onDispose { }

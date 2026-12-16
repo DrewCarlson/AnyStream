@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,6 +53,10 @@ import androidx.compose.ui.unit.dp
 import anystream.presentation.library.Paging
 import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.components.navigationBarHeight
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
+import anystream.ui.util.screenEndMargin
+import anystream.ui.util.screenMargin
 
 /**
  * A [grid] with letters at its side that lead to the titles starting with them.
@@ -61,14 +64,17 @@ import anystream.ui.components.navigationBarHeight
  * @param selection starts at the top when it changes.
  * @param letters the place of the first title of each letter, without any there is only the grid.
  * @param onJumpTo has to load the items up to this place.
+ * @param headerCount how many items of the grid are above the titles.
  */
 @Composable
-internal fun LetterGrid(
+internal fun WithLetters(
     selection: Any,
     letters: Map<String, Int>,
     onJumpTo: (offset: Int) -> Unit,
     itemCount: Int,
     paging: Paging,
+    modifier: Modifier = Modifier,
+    headerCount: Int = 0,
     grid: @Composable (state: LazyGridState, modifier: Modifier) -> Unit,
 ) {
     val state = key(selection) { rememberLazyGridState() }
@@ -76,13 +82,13 @@ internal fun LetterGrid(
     LaunchedEffect(state, target, itemCount, paging) {
         val index = target ?: return@LaunchedEffect
         if (index < itemCount || paging == Paging.COMPLETE) {
-            state.scrollToItem(index.coerceIn(0, (itemCount - 1).coerceAtLeast(0)))
+            state.scrollToItem(headerCount + index.coerceIn(0, (itemCount - 1).coerceAtLeast(0)))
             target = null
         } else if (paging == Paging.FAILED) {
             target = null
         }
     }
-    Row(Modifier.fillMaxSize()) {
+    Row(modifier.fillMaxSize()) {
         grid(state, Modifier.weight(1f))
         if (letters.size > 1) {
             Letters(letters) { offset ->
@@ -101,10 +107,12 @@ private fun Letters(
     Column(
         modifier = Modifier
             .fillMaxHeight()
+            // Next to the margin of the grid. The edge of a TV can be out of sight.
+            .padding(end = screenEndMargin - screenMargin)
             .width(40.dp)
             .focusGroup()
             .verticalScroll(rememberScrollState())
-            .padding(top = 8.dp, bottom = 8.dp + navigationBarHeight()),
+            .padding(top = Space.xs, bottom = Space.xs + navigationBarHeight()),
         verticalArrangement = Arrangement.Center,
     ) {
         letters.forEach { (letter, offset) ->
@@ -113,7 +121,7 @@ private fun Letters(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 24.dp)
-                    .clip(CircleShape)
+                    .clip(Corners.full)
                     .clickable(role = Role.Button) { onSelect(offset) }
                     .semantics { contentDescription = "Jump to $letter" },
             ) {

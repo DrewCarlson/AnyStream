@@ -53,6 +53,7 @@ import anystream.models.VideoQuality
 import anystream.models.api.PlaybackSessions
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
+import anystream.service.stream.MusicListenRecorder
 import anystream.service.stream.PlaybackRecorder
 import anystream.service.stream.SegmentEncoder
 import anystream.service.stream.SegmentProcess
@@ -149,15 +150,15 @@ private val SUBTITLES = listOf(
 /** Of a stream with H.264 and AAC, only with the boxes that are needed to separate them. */
 private const val MP4_HEADER =
     "AAABnm1vb3YAAAAMbXZoZAAAAAAAAAC+dHJhawAAABh0a2hkAAAAAAAAAAAAAAAAAAAAAQAAAJ5tZGlhAAAAFGhkbHIAAAAAAAAAAHZpZGUAAACCbWluZgAA" +
-    "AHpzdGJsAAAAcnN0c2QAAAAAAAAAAQAAAGJhdmMxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
-    "AAAAAAAAAAAAAAAAAAAAAAAAAAAADGF2Y0MBZAAoAAAApHRyYWsAAAAYdGtoZAAAAAAAAAAAAAAAAAAAAAIAAACEbWRpYQAAABRoZGxyAAAAAAAAAABzb3Vu" +
-    "AAAAaG1pbmYAAABgc3RibAAAAFhzdHNkAAAAAAAAAAEAAABIbXA0YQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkZXNkcwAAAAADFgAAAAQRAAAA" +
-    "AAAAAAAAAAAAAAUCEhAAAAAobXZleAAAABB0cmV4AAAAAAAAAAEAAAAQdHJleAAAAAAAAAAC"
+        "AHpzdGJsAAAAcnN0c2QAAAAAAAAAAQAAAGJhdmMxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAADGF2Y0MBZAAoAAAApHRyYWsAAAAYdGtoZAAAAAAAAAAAAAAAAAAAAAIAAACEbWRpYQAAABRoZGxyAAAAAAAAAABzb3Vu" +
+        "AAAAaG1pbmYAAABgc3RibAAAAFhzdHNkAAAAAAAAAAEAAABIbXA0YQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkZXNkcwAAAAADFgAAAAQRAAAA" +
+        "AAAAAAAAAAAAAAUCEhAAAAAobXZleAAAABB0cmV4AAAAAAAAAAEAAAAQdHJleAAAAAAAAAAC"
 
 /** The media is `VIDEOAUDIO`. */
 private const val MP4_SEGMENT =
     "AAAAeG1vb2YAAAA4dHJhZgAAABx0ZmhkAAIAOAAAAAEAAAQAAAAAAQAAAAAAAAAUdHJ1bgAAAAEAAAAFAAAAgAAAADh0cmFmAAAAHHRmaGQAAgA4AAAAAgAA" +
-    "BAAAAAABAAAAAAAAABR0cnVuAAAAAQAAAAUAAACFAAAAEm1kYXRWSURFT0FVRElP"
+        "BAAAAAABAAAAAAAAABR0cnVuAAAAAQAAAAUAAACFAAAAEm1kYXRWSURFT0FVRElP"
 
 class StreamRoutesTest :
     FunSpec({
@@ -268,7 +269,16 @@ class StreamRoutesTest :
                 coEvery { close() } just Runs
                 coEvery { readEmbedded(any(), SUBTITLES[0], SUBTITLES, any()) } returns listOf(SubtitleCue(1.seconds, 2.seconds, "Hi"))
             }
-            return StreamService(queries, probe, manager, extractor, PlaybackRecorder(mockk(relaxed = true)), fs.getPath("/transcode"), fs)
+            return StreamService(
+                queries,
+                probe,
+                manager,
+                extractor,
+                PlaybackRecorder(mockk(relaxed = true)),
+                MusicListenRecorder(mockk(relaxed = true)),
+                fs.getPath("/transcode"),
+                fs,
+            )
         }
 
         fun Application.streamModule(

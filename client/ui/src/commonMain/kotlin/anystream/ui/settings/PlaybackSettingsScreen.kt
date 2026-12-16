@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import anystream.models.KNOWN_LANGUAGES
 import anystream.models.SubtitleMode
+import anystream.presentation.music.ListensRemoval
 import anystream.presentation.music.MusicSettings
 import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.ui.components.ScreenHeader
@@ -59,6 +60,7 @@ internal fun PlaybackSettingsScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     musicSettings: MusicSettings? = null,
+    listensRemoval: ListensRemoval? = null,
     deviceSettings: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -73,7 +75,10 @@ internal fun PlaybackSettingsScreen(
                 SettingsHeading("This device")
                 deviceSettings()
             }
-            musicSettings?.let { MusicSettingsRows(it) }
+            if (musicSettings != null) {
+                MusicSettingsRows(musicSettings)
+                listensRemoval?.let { ListensRemovalRow(it) }
+            }
             SettingsHeading("Languages")
             when (model) {
                 PlaybackSettingsScreenModel.Loading -> {

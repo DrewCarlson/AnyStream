@@ -36,11 +36,15 @@ import anystream.models.api.MusicTrack
 import anystream.models.asFriendlyString
 import anystream.music.Cover
 import anystream.music.LocalMusicPlayer
+import anystream.music.MixMessage
 import anystream.music.MusicMenuButton
+import anystream.music.PlayMixButton
+import anystream.music.menuItem
 import anystream.music.queueItems
 import anystream.presentation.music.AddToMusicPlaylistModel
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
+import anystream.presentation.music.MusicMixModel
 import anystream.presentation.music.MusicState
 import anystream.presentation.music.albumCountLabel
 import anystream.presentation.music.discs
@@ -51,17 +55,19 @@ import kotlin.time.Duration
 @Composable
 internal fun AlbumScreen(model: AlbumScreenModel) {
     val menu = rememberContextMenuState()
-    MusicPage(model.state, "album") { AlbumPage(it, menu, model.adding) }
+    MusicPage(model.state, "album") { AlbumPage(it, menu, model.adding, model.mix) }
     menu.Render()
     AddToMusicPlaylist(model.adding)
+    MixMessage(model.mix)
 }
 
 @Composable
 internal fun ArtistScreen(model: ArtistScreenModel) {
     val menu = rememberContextMenuState()
-    MusicPage(model.state, "artist") { ArtistPage(it, menu, model.adding) }
+    MusicPage(model.state, "artist") { ArtistPage(it, menu, model.adding, model.mix) }
     menu.Render()
     AddToMusicPlaylist(model.adding)
+    MixMessage(model.mix)
 }
 
 @Composable
@@ -83,6 +89,7 @@ private fun AlbumPage(
     content: MusicAlbumResponse,
     menu: ContextMenuState,
     adding: AddToMusicPlaylistModel,
+    mix: MusicMixModel,
 ) {
     val player = LocalMusicPlayer.current
     val toaster = LocalToaster.current
@@ -96,7 +103,9 @@ private fun AlbumPage(
                 CardLink("/artist/${album.artistId}", { classes("as-music-artist") }) { Text(album.artist) }
                 P({ classes("as-media-muted") }) { Text(content.summary()) }
                 MusicActions(content.tracks) {
-                    MusicMenuButton(album.title, menu) { player.queueItems(content.tracks, toaster) + adding.menuItem(album.id) }
+                    MusicMenuButton(album.title, menu) {
+                        player.queueItems(content.tracks, toaster) + mix.menuItem(album.id, player) + adding.menuItem(album.id)
+                    }
                 }
             }
         }
@@ -110,7 +119,9 @@ private fun AlbumPage(
                         track = track,
                         subtitle = track.artist.takeIf { it != album.artist },
                         options = {
-                            MusicMenuButton(track.title, menu) { player.queueItems(listOf(track), toaster) + adding.menuItem(track.id) }
+                            MusicMenuButton(track.title, menu) {
+                                player.queueItems(listOf(track), toaster) + mix.menuItem(track.id, player) + adding.menuItem(track.id)
+                            }
                         },
                         onPlay = { player.play(content.tracks, content.tracks.indexOf(track)) },
                     )
@@ -165,6 +176,7 @@ private fun ArtistPage(
     content: MusicArtistResponse,
     menu: ContextMenuState,
     adding: AddToMusicPlaylistModel,
+    mix: MusicMixModel,
 ) {
     Section({ classes("as-media-hero") }) {
         MediaBackButton()
@@ -172,7 +184,10 @@ private fun ArtistPage(
             Div {
                 H1 { Text(content.artist.name) }
                 P({ classes("as-media-muted") }) { Text(albumCountLabel(content.albums.size)) }
-                MusicMenuButton(content.artist.name, menu) { listOf(adding.menuItem(content.artist.id)) }
+                Div({ classes("as-music-actions") }) {
+                    PlayMixButton(mix, content.artist.id)
+                    MusicMenuButton(content.artist.name, menu) { listOf(adding.menuItem(content.artist.id)) }
+                }
             }
         }
     }

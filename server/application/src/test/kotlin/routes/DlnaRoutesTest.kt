@@ -50,6 +50,7 @@ import anystream.service.dlna.DlnaStreams
 import anystream.service.dlna.DlnaViewer
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
+import anystream.service.stream.MusicListenRecorder
 import anystream.service.stream.PlaybackRecorder
 import anystream.service.stream.SegmentEncoder
 import anystream.service.stream.StreamLimits
@@ -210,6 +211,7 @@ class DlnaRoutesTest :
                 TranscodeSessionManager(encoder),
                 mockk(relaxed = true),
                 PlaybackRecorder(mockk(relaxed = true)),
+                MusicListenRecorder(mockk(relaxed = true)),
                 tempdir().toPath(),
                 FileSystems.getDefault(),
             )

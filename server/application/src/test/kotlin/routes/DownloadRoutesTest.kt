@@ -64,6 +64,7 @@ import anystream.service.stats.TrafficMeter
 import anystream.service.stream.DownloadProvider
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
+import anystream.service.stream.MusicListenRecorder
 import anystream.service.stream.PlaybackRecorder
 import anystream.service.stream.StreamLimits
 import anystream.service.stream.StreamService
@@ -270,6 +271,7 @@ class DownloadRoutesTest :
                 TranscodeSessionManager { error("Nothing to convert") },
                 extractor,
                 PlaybackRecorder(mockk(relaxed = true)),
+                MusicListenRecorder(mockk(relaxed = true)),
                 tempdir().toPath(),
                 fs,
             )

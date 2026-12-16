@@ -17,6 +17,7 @@
  */
 package anystream.service.stream
 
+import anystream.db.MusicListenDao
 import anystream.db.PlaybackHistoryDao
 import anystream.db.TitleTracks
 import anystream.models.AudioFormat
@@ -310,12 +311,14 @@ class StreamServiceTest :
             storage: StreamServiceQueries = queries,
             fileProbe: MediaFileProbe = probe,
             historyDao: PlaybackHistoryDao = mockk(relaxed = true),
+            listenRecorder: MusicListenRecorder = MusicListenRecorder(mockk(relaxed = true)),
         ) = StreamService(
             queries = storage,
             mediaFileProbe = fileProbe,
             transcodeSessionManager = TranscodeSessionManager(encoder),
             subtitleExtractor = extractor,
             recorder = PlaybackRecorder(historyDao),
+            listenRecorder = listenRecorder,
             transcodePath = tempdir().toPath(),
             fs = FileSystems.getDefault(),
         ).apply { freeStreamTimeout = 500.milliseconds }
@@ -876,6 +879,44 @@ class StreamServiceTest :
             service.closeSession(finished)
             rows.shouldBeEmpty()
             queries.completed.shouldBeEmpty()
+            service.stopAll()
+        }
+
+        test("only music is listened to, also when the player gets another stream") {
+            var time = Instant.parse("2026-01-01T20:00:00Z")
+            val clock = object : Clock {
+                override fun now() = time
+            }
+            val listens = mutableListOf<UserId>()
+            val listenDao = mockk<MusicListenDao>(relaxed = true) {
+                coEvery { insert(any(), any(), any(), any()) } answers {
+                    listens += userId
+                    1
+                }
+            }
+            val service = serviceFor(listenRecorder = MusicListenRecorder(listenDao, clock))
+
+            suspend fun play(
+                session: PlayerSession,
+                updates: Int,
+            ) = repeat(updates) {
+                time += 15.seconds
+                service.updatePosition(session, session.state.position + 15.seconds)
+            }
+            listOf(MediaKind.MOVIE, MediaKind.AUDIOBOOK).forEach { kind ->
+                currentKind = kind
+                play(service.start(), updates = 20)
+            }
+            listens.shouldBeEmpty()
+
+            currentKind = MediaKind.MUSIC
+            val session = service.start()
+            play(session, updates = 10)
+            val next = service.start(PlaybackRequest(replaces = session.token))
+            play(next, updates = 5)
+            listens.shouldBeEmpty()
+            play(next, updates = 5)
+            listens.size shouldBe 1
             service.stopAll()
         }
 

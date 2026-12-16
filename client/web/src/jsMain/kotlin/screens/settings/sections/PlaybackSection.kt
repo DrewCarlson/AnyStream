@@ -211,6 +211,7 @@ private fun MusicRows() {
             isEnabled = !settings.isSaving,
         ) { settings.onPreferencesChanged(preferences.copy(crossfade = it)) }
     }
+    ListensRemovalRow()
 }
 
 @Composable

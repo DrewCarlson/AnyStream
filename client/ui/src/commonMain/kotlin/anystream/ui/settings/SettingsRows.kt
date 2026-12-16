@@ -167,7 +167,7 @@ internal fun ToggleRow(
 }
 
 @Composable
-private fun SettingsRow(
+internal fun SettingsRow(
     label: String,
     description: String,
     isEnabled: Boolean,

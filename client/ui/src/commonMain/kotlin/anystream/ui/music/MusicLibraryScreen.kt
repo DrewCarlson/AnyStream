@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -50,6 +51,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import anystream.models.LibraryQuery
 import anystream.models.MetadataId
+import anystream.models.api.MusicTrack
 import anystream.presentation.library.directionLabel
 import anystream.presentation.library.filterCount
 import anystream.presentation.library.isDescending
@@ -74,6 +76,7 @@ internal fun MusicLibraryScreen(
     onPlaylistsClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onPlay: (tracks: List<MusicTrack>, startIndex: Int) -> Unit = { _, _ -> },
 ) {
     Column(modifier.fillMaxSize()) {
         ScreenHeader(
@@ -93,7 +96,7 @@ internal fun MusicLibraryScreen(
         // Updates of the same kind of content must not reset the scroll position.
         AnimatedContent(targetState = model, contentKey = { it::class }) { targetState ->
             when (targetState) {
-                is MusicLibraryScreenModel.Loaded -> MusicLibrary(targetState, onAlbumClick, onArtistClick, onPlaylistsClick)
+                is MusicLibraryScreenModel.Loaded -> MusicLibrary(targetState, onAlbumClick, onArtistClick, onPlaylistsClick, onPlay)
 
                 MusicLibraryScreenModel.Loading -> StatusScreen()
 
@@ -112,6 +115,7 @@ private fun MusicLibrary(
     onAlbumClick: (MetadataId) -> Unit,
     onArtistClick: (MetadataId) -> Unit,
     onPlaylistsClick: () -> Unit,
+    onPlay: (tracks: List<MusicTrack>, startIndex: Int) -> Unit,
 ) {
     val query = model.loadedSelection.query
     val shownCount = model.albums.size + model.artists.size
@@ -131,7 +135,12 @@ private fun MusicLibrary(
                     onLoadMore = model.onLoadMore,
                     letters = model.letters,
                     onJumpTo = model.onJumpTo,
+                    headerCount = if (model.listens == null) 0 else 1,
                 ) {
+                    model.listens?.let { listens ->
+                        // Also without any, so that they appear at the top and not above it.
+                        item(key = "listens", span = { GridItemSpan(maxLineSpan) }) { ListenShelves(listens, onAlbumClick, onPlay) }
+                    }
                     albumItems(model.albums, onAlbumClick)
                     artistItems(model.artists, onArtistClick)
                 }

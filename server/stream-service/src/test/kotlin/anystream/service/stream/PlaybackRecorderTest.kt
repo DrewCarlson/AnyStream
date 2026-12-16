@@ -91,6 +91,7 @@ class PlaybackRecorderTest :
                 TranscodeSessionManager(FakeEncoder()),
                 mockk(relaxed = true),
                 PlaybackRecorder(history, clock),
+                mockk(),
                 tempdir().toPath(),
                 FileSystems.getDefault(),
             )

@@ -23,6 +23,7 @@ import anystream.db.CollectionDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.MusicDao
+import anystream.db.MusicListenDao
 import anystream.db.MusicPlaylistDao
 import anystream.db.PlaylistDao
 import anystream.db.TagsDao
@@ -92,6 +93,7 @@ import io.ktor.websocket.send
 import kotlinx.coroutines.withTimeout
 import org.jooq.DSLContext
 import kotlin.io.path.writeBytes
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -120,6 +122,7 @@ class ContentAccessIntegrationTest :
                         "/api/image/{imageKey}/{imageType}.jpg",
                         "/api/library/{libraryId}/filters",
                         "/api/history",
+                        "/api/history/stats",
                         "/api/new-episodes",
                         "/api/new-episodes/upcoming",
                         "/api/problems",
@@ -132,6 +135,8 @@ class ContentAccessIntegrationTest :
                         "/api/music/tracks/{mediaLinkId}/lyrics",
                         "/api/music/library/{libraryId}/albums",
                         "/api/music/library/{libraryId}/artists",
+                        "/api/music/library/{libraryId}/listens",
+                        "/api/music/mix",
                         "/api/music/playlists",
                         "/api/music/playlists/{playlistId}",
                         "/api/audiobooks/library/{libraryId}",
@@ -189,7 +194,7 @@ class ContentAccessIntegrationTest :
                     "media/hidden-by-age/watched" to HttpMethod.Delete,
                     "media/hidden-by-age/progress" to HttpMethod.Delete,
                     "home/rows/collection:${content.hiddenCollection}" to HttpMethod.Put,
-                    "home/rows/playlist:$unlimitedPlaylist" to HttpMethod.Put,
+                    "home/rows/playlist:${unlimitedPlaylists.first()}" to HttpMethod.Put,
                     "watchlist/hidden-by-age" to HttpMethod.Put,
                     "watchlist/hidden-by-age" to HttpMethod.Delete,
                     "new-episodes/shows/hidden-show" to HttpMethod.Put,
@@ -275,6 +280,7 @@ class ContentAccessIntegrationTest :
                     "home/watching",
                     "home/popular",
                     "history",
+                    "history/stats",
                     "new-episodes",
                     "new-episodes/upcoming",
                     "new-episodes/calendar",
@@ -416,7 +422,12 @@ private class Content(
         listOf("visible", "visible-show", "hidden-by-age", "hidden-by-library", "hidden-unrated", "hidden-show").forEach {
             playlists.add(user, playlist, MetadataId(it), ContentAccess.All)
         }
-        val musicPlaylists = MusicPlaylistDao(db, MusicDao(db, MetadataDao(db), TagsDao(db), files))
+        val music = MusicDao(db, MetadataDao(db), TagsDao(db), files)
+        listOf("visible-album-1", "hidden-album-1", "hidden-other-album-1").forEach { id ->
+            val file = files.findByMetadataId(MetadataId(id), ContentAccess.All).single().id
+            MusicListenDao(db, music).insert(user, file, Clock.System.now(), 2.minutes)
+        }
+        val musicPlaylists = MusicPlaylistDao(db, music)
         val musicPlaylist = musicPlaylists.create(user, "Music").id
         listOf("visible-album", "hidden-album", "hidden-other-album").forEach {
             musicPlaylists.add(user, musicPlaylist, MetadataId(it), ContentAccess.All)

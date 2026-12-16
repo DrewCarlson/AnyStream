@@ -18,6 +18,11 @@
 package anystream.presentation.music
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.models.Library
 import anystream.models.api.MusicAlbum
@@ -26,6 +31,7 @@ import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.library.LibraryPage
 import anystream.presentation.library.LibraryPages
+import anystream.presentation.library.filterCount
 import anystream.presentation.library.loadPages
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -58,6 +64,9 @@ class MusicLibraryScreenPresenter(
                 client.music.getAlbums(libraryId, offset, limit, selection.query).run { LibraryPage(albums, total) }
             }
         }
+        val listens = props.session.listens
+        var refreshes by remember { mutableIntStateOf(0) }
+        LaunchedEffect(libraryId, refreshes) { listens.refresh(client, libraryId) }
         return when (pages) {
             LibraryPages.Loading -> MusicLibraryScreenModel.Loading
 
@@ -70,6 +79,7 @@ class MusicLibraryScreenPresenter(
                 onSelectionChange = { props.session.selection = it },
                 albums = pages.items.filterIsInstance<MusicAlbum>(),
                 artists = pages.items.filterIsInstance<MusicArtist>(),
+                listens = listens.content.takeIf { pages.loadedSelection.run { !showsArtists && query.filterCount == 0 } },
                 total = pages.total,
                 filters = pages.filters,
                 paging = pages.paging,
@@ -77,7 +87,10 @@ class MusicLibraryScreenPresenter(
                 letters = pages.letters,
                 onJumpTo = pages.onJumpTo,
                 isRefreshing = pages.isRefreshing,
-                onRefresh = pages.onRefresh,
+                onRefresh = {
+                    refreshes += 1
+                    pages.onRefresh()
+                },
                 message = pages.message,
                 onMessageShown = pages.onMessageShown,
             )

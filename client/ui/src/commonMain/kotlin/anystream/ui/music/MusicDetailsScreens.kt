@@ -107,7 +107,8 @@ internal fun AlbumScreen(
             message = "Added to the queue"
         }
         val addToPlaylist = "Add to playlist" to { model.adding.onAdd(id) }
-        return if (tracks.isEmpty()) listOf(addToPlaylist) else listOf(playNext, addToQueue, addToPlaylist)
+        val playMix = "Play mix" to { model.mix.onPlay(id) { onPlay(it, 0) } }
+        return if (tracks.isEmpty()) listOf(addToPlaylist) else listOf(playNext, addToQueue, playMix, addToPlaylist)
     }
 
     LazyColumn(
@@ -147,6 +148,7 @@ internal fun AlbumScreen(
     }
     AddToMusicPlaylist(model.adding)
     MusicMessage(message, onDismiss = { message = null })
+    MusicMessage(model.mix.message, model.mix.onMessageShown)
 }
 
 @Composable
@@ -155,6 +157,7 @@ internal fun ArtistScreen(
     onAlbumClick: (MetadataId) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onPlayMix: (tracks: List<MusicTrack>) -> Unit = {},
 ) = MusicDetails(model.state, "artist", onBackClick, modifier) { content: MusicArtistResponse ->
     CoverGrid(modifier = Modifier.contentWidth()) {
         item(key = "artist", span = { GridItemSpan(maxLineSpan) }) {
@@ -166,6 +169,7 @@ internal fun ArtistScreen(
                         modifier = Modifier.semantics { heading() },
                     )
                     Text(albumCountLabel(content.albums.size), color = SecondaryTextColor)
+                    PlayMixButton(model.mix.isLoading) { model.mix.onPlay(content.artist.id, onPlayMix) }
                 }
                 MusicOptions(content.artist.name, listOf("Add to playlist" to { model.adding.onAdd(content.artist.id) }))
             }
@@ -173,6 +177,7 @@ internal fun ArtistScreen(
         albumItems(content.albums, onAlbumClick, subtitle = { it.year?.toString() })
     }
     AddToMusicPlaylist(model.adding)
+    MusicMessage(model.mix.message, model.mix.onMessageShown)
 }
 
 @Composable

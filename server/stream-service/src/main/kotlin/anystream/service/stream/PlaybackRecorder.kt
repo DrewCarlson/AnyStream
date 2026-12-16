@@ -40,7 +40,7 @@ import kotlin.time.Instant
 private val MIN_WATCHED = 60.seconds
 
 /** Players send their position every 5 seconds, but not while they are paused. */
-private val MAX_UPDATE_INTERVAL = 15.seconds
+internal val MAX_UPDATE_INTERVAL = 15.seconds
 
 /** Playing the same file again after a shorter break continues its entry. */
 private val MAX_BREAK = 30.minutes

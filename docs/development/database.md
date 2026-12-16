@@ -73,6 +73,9 @@ of each file, because the other files of an album decide whether it is a compila
 `LoudnessScheduler` found out about the version of a file. All titles belong to one library.
 `MusicLibrary` is the only one that changes them, one file at a time.
 
+`music_listen` has the tracks that users have listened to. `MusicListenRecorder` writes it from the positions of the
+players. Unlike `playback_history` it goes away with its track, and administrators can't read it.
+
 An audiobook is a single title that all of its files are linked to. `audiobook_title` has its `key`, authors and series,
 `audiobook_file` the tags and the place of each file in the book. `AudiobookLibrary` is the only one that changes them.
 `audiobook_state` has the speed and the position of a user, as the file that was played last and the position in it, so

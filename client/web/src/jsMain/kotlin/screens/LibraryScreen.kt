@@ -246,6 +246,7 @@ internal fun <T> CardGrid(
     titles: LibraryTitles<T>,
     menu: ContextMenuState,
     isSquare: Boolean = false,
+    header: (@Composable () -> Unit)? = null,
     card: @Composable (T) -> Unit,
 ) {
     val total = titles.total
@@ -278,6 +279,7 @@ internal fun <T> CardGrid(
         onRendered = { rendered = it },
         jumpTarget = titles.jumpTarget,
         onJumped = { titles.jumpTarget = null },
+        header = header,
     ) { index ->
         val item = titles[index]
         if (item == null) PosterCardSkeleton(isSquare = isSquare) else card(item)
