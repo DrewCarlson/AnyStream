@@ -176,6 +176,10 @@ sealed class Routes {
         override val path: String = "history"
     }
 
+    data object Stats : Routes() {
+        override val path: String = "history/stats"
+    }
+
     data object Downloads : Routes() {
         override val path: String = "downloads"
     }
@@ -230,6 +234,7 @@ sealed class Routes {
                 Profiles,
                 is ReadBook,
                 Search,
+                Stats,
                 -> false
             }
         }

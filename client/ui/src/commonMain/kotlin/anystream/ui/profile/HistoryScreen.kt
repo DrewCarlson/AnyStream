@@ -86,6 +86,7 @@ internal fun HistoryScreen(
     Column(modifier.fillMaxSize()) {
         ScreenHeader(title = "History", onBackClick = onBackClick, modifier = Modifier.listWidth()) {
             if (!entries.isNullOrEmpty()) {
+                TextButton(onClick = model.onStatsClicked, modifier = Modifier.keepsFocus()) { Text("Statistics") }
                 TextButton(
                     onClick = { isClearing = true },
                     modifier = Modifier.keepsFocus().semantics { contentDescription = "Clear history" },

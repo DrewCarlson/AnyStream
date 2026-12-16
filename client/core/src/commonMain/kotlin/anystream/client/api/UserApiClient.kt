@@ -42,6 +42,7 @@ import anystream.models.api.HistoryEntry
 import anystream.models.api.HistoryResponse
 import anystream.models.api.ManagedUser
 import anystream.models.api.PairingMessage
+import anystream.models.api.PersonalStats
 import anystream.models.api.ResetPasswordBody
 import anystream.models.api.UserDevice
 import io.ktor.client.call.body
@@ -73,6 +74,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
 
 class UserApiClient(
     private val core: AnyStreamApiCore,
@@ -258,6 +260,24 @@ class UserApiClient(
     suspend fun deleteHistory() {
         core.http.delete("/api/history").orThrow()
     }
+
+    /**
+     * Sums up the history of the user.
+     *
+     * @param to the last day, which is part of it.
+     * @param zoneId where the days begin, like "Europe/Berlin".
+     */
+    suspend fun getStats(
+        from: LocalDate,
+        to: LocalDate,
+        zoneId: String,
+    ): PersonalStats =
+        core.http
+            .get("/api/history/stats") {
+                parameter("from", from)
+                parameter("to", to)
+                parameter("zone", zoneId)
+            }.bodyOrThrow()
 
     suspend fun getTrackPreferences(): TrackPreferences = core.http.get("/api/track-preferences").bodyOrThrow()
 

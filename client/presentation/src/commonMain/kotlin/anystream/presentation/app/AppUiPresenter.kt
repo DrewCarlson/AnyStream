@@ -96,6 +96,8 @@ import anystream.presentation.search.SearchScreenProps
 import anystream.presentation.search.SearchSession
 import anystream.presentation.settings.PlaybackSettingsScreenPresenter
 import anystream.presentation.settings.PlaybackSettingsScreenProps
+import anystream.presentation.stats.StatsScreenPresenter
+import anystream.presentation.stats.StatsScreenProps
 import anystream.presentation.welcome.WelcomeScreenPresenter
 import anystream.presentation.welcome.WelcomeScreenProps
 import anystream.routing.CommonRouter
@@ -153,6 +155,7 @@ class AppUiPresenter(
     private val profileScreenPresenter: ProfileScreenPresenter,
     private val profilesScreenPresenter: ProfilesScreenPresenter,
     private val searchScreenPresenter: SearchScreenPresenter,
+    private val statsScreenPresenter: StatsScreenPresenter,
     private val welcomeScreenPresenter: WelcomeScreenPresenter,
     private val signOut: SignOut,
     private val downloads: Downloads? = null,
@@ -529,7 +532,11 @@ class AppUiPresenter(
             }
 
             Routes.History -> {
-                historyScreenPresenter.model(HistoryScreenProps(lastLoaded))
+                historyScreenPresenter.model(HistoryScreenProps(lastLoaded, onStatsClicked = { router.pushRoute(Routes.Stats) }))
+            }
+
+            Routes.Stats -> {
+                statsScreenPresenter.model(StatsScreenProps(lastLoaded))
             }
 
             Routes.NewEpisodes -> {

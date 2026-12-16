@@ -77,6 +77,7 @@ private fun EntryList(
     entries: List<HistoryEntry>,
 ) {
     if (entries.isEmpty()) return
+    CardLink("/settings/history/stats", { classes("as-btn-secondary", "text-decoration-none", "me-2") }) { Text("Statistics") }
     SettingsButton("Clear history", isDangerous = true) {
         val question = "Remove everything from your history? What you have watched stays marked. This can't be undone."
         if (window.confirm(question)) model.onDeleteAll()

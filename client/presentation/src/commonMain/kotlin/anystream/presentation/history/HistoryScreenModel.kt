@@ -42,6 +42,7 @@ data class HistoryScreenModel(
     val onRetry: () -> Unit = {},
     val onDelete: (HistoryEntry) -> Unit = {},
     val onDeleteAll: () -> Unit = {},
+    val onStatsClicked: () -> Unit = {},
 ) : ScreenModel
 
 /** The movie or show. */

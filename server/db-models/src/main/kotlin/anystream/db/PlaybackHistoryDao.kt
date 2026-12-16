@@ -17,6 +17,7 @@
  */
 package anystream.db
 
+import anystream.db.tables.records.PlaybackHistoryRecord
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
@@ -27,6 +28,7 @@ import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
 import anystream.models.PlaybackState
 import anystream.models.UserId
 import anystream.models.UserPublic
@@ -247,21 +249,7 @@ class PlaybackHistoryDao(
             .limit(limit + 1)
             .fetchAsync()
             .await()
-            .map { (entry, metadataId) ->
-                HistoryEntry(
-                    id = entry.id!!,
-                    title = entry.title,
-                    showTitle = entry.showTitle,
-                    season = entry.season,
-                    episode = entry.episode,
-                    lastEpisode = entry.lastEpisode,
-                    metadataId = metadataId,
-                    showId = entry.showId.takeIf { metadataId != null },
-                    startedAt = entry.startedAt,
-                    watched = entry.watchedMs.milliseconds,
-                    isComplete = entry.isComplete,
-                )
-            }
+            .map { (entry, metadataId) -> entry.toEntry(metadataId) }
         val page = entries.take(limit)
         return HistoryResponse(
             page,
@@ -341,6 +329,22 @@ class PlaybackHistoryDao(
         )
     }
 }
+
+/** @param existingId null when the title is gone. */
+internal fun PlaybackHistoryRecord.toEntry(existingId: MetadataId?) =
+    HistoryEntry(
+        id = id!!,
+        title = title,
+        showTitle = showTitle,
+        season = season,
+        episode = episode,
+        lastEpisode = lastEpisode,
+        metadataId = existingId,
+        showId = showId.takeIf { existingId != null },
+        startedAt = startedAt,
+        watched = watchedMs.milliseconds,
+        isComplete = isComplete,
+    )
 
 private fun BigDecimal?.toDuration(): Duration = (this?.toLong() ?: 0).milliseconds
 

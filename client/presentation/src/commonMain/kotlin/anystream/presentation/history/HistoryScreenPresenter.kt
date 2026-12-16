@@ -42,6 +42,7 @@ import kotlinx.coroutines.withContext
 
 data class HistoryScreenProps(
     val lastLoaded: LastLoaded = LastLoaded(),
+    val onStatsClicked: () -> Unit = {},
 )
 
 @SingleIn(AppScope::class)
@@ -119,6 +120,7 @@ class HistoryScreenPresenter(
                     pager.clear()
                 }
             },
+            onStatsClicked = props.onStatsClicked,
         )
     }
 }

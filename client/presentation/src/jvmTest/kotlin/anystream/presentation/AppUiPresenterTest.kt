@@ -93,6 +93,8 @@ import anystream.presentation.search.SearchScreenModel.State
 import anystream.presentation.search.SearchScreenPresenter
 import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.presentation.settings.PlaybackSettingsScreenPresenter
+import anystream.presentation.stats.StatsScreenModel
+import anystream.presentation.stats.StatsScreenPresenter
 import anystream.presentation.welcome.WelcomeScreenPresenter
 import anystream.routing.DeepLinks
 import anystream.routing.Routes
@@ -209,7 +211,11 @@ class AppUiPresenterTest :
                 (profile.screen as ProfileScreenModel).onHistoryClicked()
                 val history = models.awaitModel<AppUiModel> { it.screen is HistoryScreenModel }
                 history.selectedRoute shouldBe Routes.Profile
-                history.goBack()
+                (history.screen as HistoryScreenModel).onStatsClicked()
+                val stats = models.awaitModel<AppUiModel> { it.screen is StatsScreenModel }
+                stats.selectedRoute shouldBe Routes.Profile
+                stats.goBack()
+                models.awaitModel<AppUiModel> { it.screen is HistoryScreenModel }.goBack()
                 (profile.screen as ProfileScreenModel).onNewEpisodesClicked()
                 models.awaitModel<AppUiModel> { it.screen is NewEpisodesScreenModel }.goBack()
                 (profile.screen as ProfileScreenModel).onProblemReportsClicked()
@@ -501,6 +507,7 @@ internal fun appUiPresenter(
         profileScreenPresenter = ProfileScreenPresenter(client, signOut, downloads),
         profilesScreenPresenter = ProfilesScreenPresenter(client),
         searchScreenPresenter = SearchScreenPresenter(client),
+        statsScreenPresenter = StatsScreenPresenter(client),
         welcomeScreenPresenter = WelcomeScreenPresenter(),
         signOut = signOut,
         downloads = downloads,

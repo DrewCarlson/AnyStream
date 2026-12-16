@@ -410,15 +410,18 @@ Open **Settings > History** in the web client, or **Profile > History** in the a
 single entries or everything. What you have watched stays marked as watched, and playback continues where you left off.
 Entries stay when a movie or its file is removed from the library.
 
+**Statistics** above your history sum it up for the last 30 days or for a year: how long you watched, the movies and
+episodes that you finished, your top shows, movies and genres, your longest day and streak, and when you watch the most.
+A video counts for the day on which you started it, in the time zone of your device, and for each of its genres. What you
+remove from your history is gone from your statistics too. Nobody else can open this page.
+
 **Administrators can see what you watch.** Everyone with the **Configure the server** permission sees under
 **Settings > Server** what is playing right now, how much and when every user watched, and the titles that were watched
 the most. What you remove from your history also disappears from these statistics, but
 [backups](7-maintenance.md#backups) from before still contain it. Other users never see your history.
 
-Music isn't part of it: what you [listen to](2-library-management.md#music-1) is only shown to yourself.
-
-When an administrator [limits what you see](2-library-management.md#limiting-users), your history doesn't show titles
-that are hidden, or that are gone from the library.
+When an administrator [limits what you see](2-library-management.md#limiting-users), your history and your statistics
+leave out titles that are hidden, or that are gone from the library.
 
 ## Pictures While Seeking
 

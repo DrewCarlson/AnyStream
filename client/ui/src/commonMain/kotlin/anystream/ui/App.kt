@@ -73,6 +73,7 @@ import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.settings.PlaybackSettingsScreenModel
+import anystream.presentation.stats.StatsScreenModel
 import anystream.presentation.welcome.WelcomeScreenModel
 import anystream.routing.Routes
 import anystream.ui.audiobook.AudiobookLibraryScreen
@@ -110,6 +111,7 @@ import anystream.ui.profile.NewEpisodesScreen
 import anystream.ui.profile.ProblemReportsScreen
 import anystream.ui.profile.ProfileScreen
 import anystream.ui.profile.ProfilesScreen
+import anystream.ui.profile.StatsScreen
 import anystream.ui.search.SearchScreen
 import anystream.ui.settings.AutomaticQualityRow
 import anystream.ui.settings.LeaveActionRow
@@ -517,6 +519,19 @@ private fun DisplayScreenModel(
 
         is HistoryScreenModel -> {
             HistoryScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onMediaClick = { metadataId ->
+                    appUiModel.navigate(Routes.Details(metadataId))
+                },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is StatsScreenModel -> {
+            StatsScreen(
                 model = screenModel,
                 modifier = Modifier
                     .padding(topPadding)

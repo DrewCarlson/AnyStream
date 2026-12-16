@@ -56,11 +56,12 @@ import anystream.models.api.MusicPlaylistResponse
 import anystream.models.api.MusicTrack
 import anystream.models.api.NewEpisode
 import anystream.models.api.OpenBookResponse
+import anystream.models.api.PersonalStats
 import anystream.models.api.Playlist
 import anystream.models.api.ProblemReport
 import anystream.models.api.ReadingProgress
 import anystream.models.api.SearchResponse
-import anystream.models.api.UpcomingEpisode
+import anystream.models.api.TitleStats
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.audiobook.AudiobookLibraryScreenModel
@@ -90,6 +91,7 @@ import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.search.SearchScreenModel
+import anystream.presentation.stats.StatsScreenModel
 import anystream.presentation.welcome.WelcomeScreenModel
 import anystream.ui.audiobook.AudiobookLibraryScreen
 import anystream.ui.audiobook.AudiobookScreen
@@ -118,6 +120,7 @@ import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.NewEpisodesScreen
 import anystream.ui.profile.ProblemReportsScreen
 import anystream.ui.profile.ProfileScreen
+import anystream.ui.profile.StatsScreen
 import anystream.ui.search.SearchScreen
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -201,6 +204,10 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     "history" to {
         val entry = HistoryEntry(id = 1, title = "Movie", metadataId = MetadataId("1"), startedAt = epoch, watched = 5.minutes)
         HistoryScreen(HistoryScreenModel(listOf(entry)), {}, {})
+    },
+    "statistics" to {
+        val movies = listOf(TitleStats("Movie", MetadataId("1"), 5.minutes))
+        StatsScreen(StatsScreenModel(stats = PersonalStats(watched = 5.minutes, topMovies = movies)), {}, {})
     },
     "new episodes" to {
         val episode = NewEpisode(MetadataId("1"), "Pilot", MetadataId("show"), "Show", 1, 1, epoch, isNew = true)

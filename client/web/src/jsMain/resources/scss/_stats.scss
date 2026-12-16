@@ -1,0 +1,19 @@
+.as-stats-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(40px, 3fr) 100px;
+  align-items: center;
+  gap: 16px;
+  min-height: 40px;
+}
+.as-stats-label {
+  overflow-wrap: anywhere;
+  a { color: inherit; text-decoration: none; &:hover { text-decoration: underline; } }
+}
+.as-stats-value { text-align: right; font-size: 13px; }
+.as-stats-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, .08);
+
+  > div { height: 100%; border-radius: inherit; background: rgba(255, 255, 255, .55); }
+}
