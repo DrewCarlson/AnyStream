@@ -20,22 +20,28 @@ package anystream.components.media
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.client.util.text
+import anystream.components.ErrorState
 import anystream.components.LinkedText
+import anystream.components.SectionHeader
 import anystream.models.*
 import anystream.models.api.*
 import anystream.playerMediaLinkId
 import anystream.presentation.media.summary
 import anystream.util.formatReleaseDate
+import org.jetbrains.compose.web.attributes.ButtonType
+import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLElement
 import web.resize.ResizeObserver
 
 @Composable
-internal fun MediaOverview(details: MediaDetails) {
+internal fun MediaSummary(details: MediaDetails) {
+    if (details.tagline == null && details.overview.isBlank()) return
     var expanded by remember(details.item.mediaId) { mutableStateOf(false) }
     var canExpand by remember(details.item.mediaId) { mutableStateOf(false) }
     Div({ classes("as-media-overview") }) {
         details.tagline?.let { P({ classes("as-media-tagline") }) { Text(it) } }
+        if (details.overview.isBlank()) return@Div
         P({
             id("media-summary")
             classes("as-media-summary")
@@ -52,7 +58,7 @@ internal fun MediaOverview(details: MediaDetails) {
                 observer.observe(element.unsafeCast<web.dom.Element>())
                 onDispose { observer.disconnect() }
             }
-        }) { Text(details.overview.ifBlank { "No overview available." }) }
+        }) { Text(details.overview) }
         if (canExpand) {
             Button({
                 classes("as-media-summary-toggle")
@@ -67,72 +73,87 @@ internal fun MediaOverview(details: MediaDetails) {
     }
 }
 
+/** Who made it, and last what is known about the files of [response]. */
 @Composable
-internal fun MediaFacts(
+internal fun MediaDetailsSection(
     details: MediaDetails,
     response: MediaLookupResponse?,
+    canManage: Boolean,
 ) {
+    val facts = findFacts(details, response)
+    val links = response?.mediaLinks.orEmpty().filter { it.descriptor.isMediaFileLink() }
+    if (facts.isEmpty() && links.isEmpty()) return
+    Section({
+        classes("as-media-section")
+        attr("aria-labelledby", "media-details")
+    }) {
+        SectionHeader("Details", titleId = "media-details")
+        if (facts.isNotEmpty()) {
+            TagElement<HTMLElement>("dl", { classes("as-media-facts") }) {
+                facts.forEach { fact ->
+                    Div {
+                        TagElement<HTMLElement>("dt", {}) { Text(fact.label) }
+                        TagElement<HTMLElement>("dd", {}) {
+                            fact.values.forEachIndexed { index, value ->
+                                if (index > 0) Text(", ")
+                                value()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (response != null && links.isNotEmpty()) MediaFiles(response, links, canManage)
+    }
+}
+
+private class MediaFact(
+    val label: String,
+    val values: List<@Composable () -> Unit>,
+)
+
+private fun findFacts(
+    details: MediaDetails,
+    response: MediaLookupResponse?,
+): List<MediaFact> {
     val streams = response
         ?.streamEncodings
         ?.values
         ?.flatten()
         .orEmpty()
 
-    fun List<StreamEncoding>.labels(label: StreamEncoding.() -> String?) = mapNotNull { it.label() }.distinct()
-    val audio = streams.filter { it.type == StreamEncodingType.AUDIO }.labels { trackLabel() }
-    val subtitles = streams.filter { it.type == StreamEncodingType.SUBTITLE }.labels { languageName(language) }
-    val quality = streams.filter { it.type == StreamEncodingType.VIDEO }.labels { quality() }
+    fun labels(
+        type: StreamEncodingType,
+        label: StreamEncoding.() -> String?,
+    ) = streams.filter { it.type == type }.mapNotNull { it.label() }.distinct()
+
+    fun people(people: List<Person>): List<@Composable () -> Unit> = people.distinct().map { person -> @Composable { PersonLink(person) } }
+
+    fun texts(texts: List<String?>): List<@Composable () -> Unit> =
+        texts
+            .filterNotNull()
+            .filter(String::isNotBlank)
+            .distinct()
+            .shortened()
+            .map { text -> @Composable { Text(text) } }
     val item = details.item
-    Aside({
-        classes("as-media-facts")
-        attr("aria-label", "Title details")
-    }) {
-        H2 { Text("Details") }
-        TagElement<HTMLElement>("dl", {}) {
-            MediaFact("Director", item.directors.map { it.person }.distinct()) { PersonLink(it) }
-            MediaFact("Creator", item.creators.map { it.person }.distinct()) { PersonLink(it) }
-            MediaFact("Writer", item.writers.map { it.person }.distinct()) { PersonLink(it) }
-            MediaFact("Genre", item.genres) { GenreLink(it, details) }
-            MediaFact(if (details.response is EpisodeResponse) "Aired" else "Release", listOfNotNull(item.releaseDate)) {
-                Text(it.formatReleaseDate())
-            }
-            MediaFact("Rating", listOfNotNull(details.rating?.takeIf(String::isNotBlank))) { Text(it) }
-            MediaFact("Network", listOfNotNull(details.extras.network?.takeIf(String::isNotBlank))) { Text(it) }
-            MediaFact(
-                "Studio",
-                item.companies
-                    .map { it.name }
-                    .distinct()
-                    .take(MAX_FACTS),
-            ) { Text(it) }
-            MediaFact("Quality", quality) { Text(it) }
-            MediaFact("Audio", audio.shortened()) { Text(it) }
-            MediaFact("Subtitles", subtitles.shortened()) { Text(it) }
-        }
-    }
+    return listOf(
+        MediaFact("Director", people(item.directors.map { it.person })),
+        MediaFact("Creator", people(item.creators.map { it.person })),
+        MediaFact("Writer", people(item.writers.map { it.person })),
+        MediaFact("Original title", texts(listOf(details.originalTitle))),
+        MediaFact(if (details.response is EpisodeResponse) "Aired" else "Released", texts(listOf(item.releaseDate?.formatReleaseDate()))),
+        MediaFact("Network", texts(listOf(details.extras.network))),
+        MediaFact("Studio", texts(item.companies.map { it.name })),
+        MediaFact("Quality", texts(labels(StreamEncodingType.VIDEO) { quality() })),
+        MediaFact("Audio", texts(labels(StreamEncodingType.AUDIO) { trackLabel() })),
+        MediaFact("Subtitles", texts(labels(StreamEncodingType.SUBTITLE) { languageName(language) })),
+    ).filter { it.values.isNotEmpty() }
 }
 
 private const val MAX_FACTS = 6
 
 private fun List<String>.shortened(): List<String> = if (size <= MAX_FACTS) this else take(MAX_FACTS) + "${size - MAX_FACTS} more"
-
-@Composable
-private fun <T> MediaFact(
-    label: String,
-    values: List<T>,
-    content: @Composable (T) -> Unit,
-) {
-    if (values.isEmpty()) return
-    Div {
-        TagElement<HTMLElement>("dt", {}) { Text(label) }
-        TagElement<HTMLElement>("dd", {}) {
-            values.forEachIndexed { index, value ->
-                if (index > 0) Text(", ")
-                content(value)
-            }
-        }
-    }
-}
 
 private fun StreamEncoding.trackLabel(): String =
     when (type) {
@@ -153,6 +174,18 @@ private fun megabits(bitRate: Int) = "${(bitRate / 100_000.0).toInt() / 10.0} Mb
 /** Trailers, interviews and the like, which are played from here. */
 @Composable
 internal fun MediaBonusFiles(files: List<BonusFile>) {
+    if (files.isEmpty()) return
+    Section({
+        classes("as-media-section")
+        attr("aria-labelledby", "media-extras")
+    }) {
+        SectionHeader("Extras", titleId = "media-extras")
+        BonusFileList(files)
+    }
+}
+
+@Composable
+private fun BonusFileList(files: List<BonusFile>) {
     Ul({ classes("as-media-extras") }) {
         files.forEach { file ->
             Li {
@@ -173,13 +206,17 @@ internal fun MediaBonusFiles(files: List<BonusFile>) {
     }
 }
 
+private const val MAX_FILES = 3
+
 @Composable
-internal fun MediaFiles(
-    response: MediaLookupResponse?,
+private fun MediaFiles(
+    response: MediaLookupResponse,
+    allLinks: List<MediaLink>,
     canManage: Boolean,
 ) {
     val client = LocalAnyStreamClient.current
-    val links = response?.mediaLinks.orEmpty().filter { it.descriptor.isMediaFileLink() }
+    var isExpanded by remember { mutableStateOf(false) }
+    val links = if (isExpanded) allLinks else allLinks.take(MAX_FILES)
     val problems by produceState(emptyMap<MediaLinkId, List<ItemProblemView>>(), canManage, links.map { it.id }) {
         if (canManage) {
             value = links.associate { link ->
@@ -191,13 +228,10 @@ internal fun MediaFiles(
             }
         }
     }
-    if (links.isEmpty()) {
-        MediaEmpty("No media files in your library for this selection.")
-        return
-    }
+    H3({ classes("as-media-files-title") }) { Text("Files") }
     Div({ classes("as-media-files") }) {
         links.forEach { link ->
-            val streams = response?.streamEncodings?.get(link.id).orEmpty()
+            val streams = response.streamEncodings[link.id].orEmpty()
             val video = streams.video()
             TagElement<HTMLElement>("details", { classes("as-media-file") }) {
                 TagElement<HTMLElement>("summary", {}) {
@@ -225,7 +259,7 @@ internal fun MediaFiles(
                         }
                     }
                     P({ classes("as-media-file-path") }) { Text(link.filePath ?: link.filename) }
-                    if (streams.isEmpty()) P { Text("Stream information is not available yet.") }
+                    if (streams.isEmpty()) P { Text("The details of this file aren't known yet.") }
                     streams.forEach { stream ->
                         val label = stream.trackLabel()
                         Div({ classes("as-media-stream") }) {
@@ -259,6 +293,22 @@ internal fun MediaFiles(
             }
         }
     }
+    if (allLinks.size > MAX_FILES) ShowAllButton("Show all ${allLinks.size} files", isExpanded) { isExpanded = !isExpanded }
+}
+
+/** Below a list that is cut off. It stays after it was pressed, so that the keyboard keeps its place. */
+@Composable
+internal fun ShowAllButton(
+    label: String,
+    isExpanded: Boolean,
+    onClick: () -> Unit,
+) {
+    Button({
+        classes("as-btn-secondary", "as-media-show-all")
+        type(ButtonType.Button)
+        attr("aria-expanded", isExpanded.toString())
+        onClick { onClick() }
+    }) { Text(if (isExpanded) "Show fewer" else label) }
 }
 
 @Composable
@@ -288,7 +338,7 @@ internal fun MediaPageLoading(label: String) {
         Section({ classes("as-media-hero") }) {
             MediaBackButton()
             Div({ classes("as-media-hero-content") }) {
-                Div({ classes("as-media-poster", "as-media-placeholder") })
+                Div({ classes("as-media-poster", "as-shimmer") })
                 Div({ classes("as-media-heading", "as-media-heading-loading") }) { repeat(4) { Div({ classes("as-skeleton-line") }) } }
             }
         }
@@ -304,19 +354,7 @@ internal fun MediaPageError(
     Div({ classes("as-media-page", "as-media-page-plain") }) {
         Section({ classes("as-media-hero") }) {
             MediaBackButton()
-            Div({
-                classes("as-media-empty")
-                attr("role", "alert")
-            }) {
-                H1 { Text(title) }
-                P { Text(message) }
-                onRetry?.let {
-                    Button({
-                        classes("as-btn-secondary")
-                        onClick { onRetry() }
-                    }) { Text("Try again") }
-                }
-            }
+            ErrorState(title, message, onRetry)
         }
     }
 }

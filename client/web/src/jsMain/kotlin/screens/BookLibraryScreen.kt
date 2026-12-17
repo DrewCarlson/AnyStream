@@ -21,9 +21,12 @@ import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.client.LibrarySelection
 import anystream.components.CardImage
-import anystream.components.CardLink
 import anystream.components.ContextMenuState
+import anystream.components.EmptyState
+import anystream.components.ErrorBar
+import anystream.components.ErrorState
 import anystream.components.LibraryControls
+import anystream.components.PageHeader
 import anystream.components.PosterCard
 import anystream.components.WithLetters
 import anystream.components.rememberContextMenuState
@@ -58,7 +61,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.web.dom.*
+import org.jetbrains.compose.web.dom.Div
 
 private const val REFETCH_DEBOUNCE_MS = 500L
 
@@ -126,38 +129,32 @@ internal fun BookLibraryScreen(library: Library) {
     val total = shown.total
     if (total == 0 && !query.isFiltered && !showsSeries && series == null) return LibraryEmpty(library)
     Div({ classes("as-library") }) {
-        Div({ classes("as-library-header") }) {
-            Div({ classes("as-library-title-row") }) {
-                H1 { Text(series ?: library.name) }
-                Span({
-                    classes("as-library-count")
-                    attr("role", "status")
-                }) { Text(total?.let { if (showsSeries) "$it series" else bookCountLabel(it) }.orEmpty()) }
-            }
-            if (series != null) {
-                CardLink("$libraryUrl?view=$SERIES", { classes("as-media-muted") }) { Text("All series in ${library.name}") }
-            } else {
-                Div({
-                    classes("as-library-views")
-                    attr("role", "group")
-                    attr("aria-label", "Show")
-                }) {
-                    ViewButton("Books", isSelected = !showsSeries) { setQuery(LibraryQuery()) }
-                    ViewButton("Series", isSelected = showsSeries) {
-                        client.keepSelection(library.id, LibrarySelection(showsGroups = true))
-                        router.navigate("$libraryUrl?view=$SERIES", replace = true)
-                    }
+        PageHeader(
+            title = series ?: library.name,
+            count = total?.let { if (showsSeries) "$it series" else bookCountLabel(it) }.orEmpty(),
+            hasBackButton = series != null,
+        ) {
+            ViewSwitch(listOf(false to "Books", true to "Series"), showsSeries || series != null) { isSeries ->
+                if (isSeries) {
+                    client.keepSelection(library.id, LibrarySelection(showsGroups = true))
+                    router.navigate("$libraryUrl?view=$SERIES", replace = true)
+                } else {
+                    setQuery(LibraryQuery())
                 }
-                if (!showsSeries) LibraryControls(MediaKind.BOOK, query, filters, ::setQuery)
             }
+        }
+        if (series == null && !showsSeries) {
+            Div({ classes("as-library-header") }) { LibraryControls(MediaKind.BOOK, query, filters, ::setQuery) }
         }
         val menu = rememberContextMenuState()
         when {
-            total == null && shown.hasFailed -> LoadFailed("Couldn't load this library.", refresh)
+            total == null && shown.hasFailed -> ErrorState("Couldn't load this library", onRetry = refresh)
 
             total == 0 && query.isFiltered -> NoMatches { setQuery(query.withoutFilters()) }
 
-            total == 0 -> P({ classes("as-library-none") }) { Text(if (showsSeries) "There are no series." else "There are no books.") }
+            total == 0 && showsSeries -> EmptyState("bi-collection", "No series yet", "Books that belong to a series appear here.")
+
+            total == 0 -> EmptyState("bi-book", "No books in this series")
 
             else -> key(titles) {
                 WithLetters(library.id, query.takeIf { !showsSeries && series == null }, shown) {
@@ -166,7 +163,7 @@ internal fun BookLibraryScreen(library: Library) {
                 }
             }
         }
-        if (total != null && shown.hasFailed) LoadFailed("Some titles couldn't be loaded.", refresh)
+        if (total != null && shown.hasFailed) ErrorBar("Some titles couldn't be loaded.", refresh)
     }
 }
 

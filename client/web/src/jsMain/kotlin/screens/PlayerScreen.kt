@@ -27,6 +27,7 @@ import anystream.client.api.PlaybackSessionHandle
 import anystream.client.together.connectPlayer
 import anystream.components.ProblemDialog
 import anystream.components.SubtitleFinder
+import anystream.components.activity.BiIcon
 import anystream.components.together.GroupMessages
 import anystream.components.together.PlayOffer
 import anystream.components.together.PlayerTogetherPanel
@@ -34,7 +35,6 @@ import anystream.libs.*
 import anystream.models.AudioMode
 import anystream.models.MediaItem
 import anystream.models.MediaLinkId
-import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
@@ -87,7 +87,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.web.css.*
+import org.jetbrains.compose.web.css.cursor
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
@@ -104,7 +104,7 @@ import kotlin.time.DurationUnit.SECONDS
 
 private const val CONTROL_HIDE_DELAY = 2_750L
 
-private const val PLAYBACK_FAILED = "This video could not be played"
+private const val PLAYBACK_FAILED = "This video couldn't be played"
 
 private const val APP_TITLE = "AnyStream"
 
@@ -390,19 +390,23 @@ private fun Player(
                 emit(false)
             }
     }.collectAsState(false)
-    var isChoosingTracks by remember { mutableStateOf(false) }
+    var openMenu by remember { mutableStateOf<PlayerMenu?>(null) }
+    val isMenuOpen = openMenu != null
+    var areKeysShown by remember { mutableStateOf(false) }
     var isFindingSubtitles by remember(mediaLinkId) { mutableStateOf(false) }
     var isTogetherOpen by remember { mutableStateOf(false) }
     LaunchedEffect(isInMiniMode) {
         // The small player has no menu, but shows other things only while none is open.
         if (isInMiniMode) {
-            isChoosingTracks = false
+            openMenu = null
             isTogetherOpen = false
         }
     }
     var sessionHandle by remember { mutableStateOf<PlaybackSessionHandle?>(null) }
     var episodes by remember { mutableStateOf(AdjacentEpisodes()) }
     var hasEnded by remember { mutableStateOf(false) }
+    // For more of the video.
+    var isLoading by remember { mutableStateOf(true) }
     val mediaItem by produceState<MediaItem?>(null, playlistId) {
         val response = try {
             client.library.findMediaLink(mediaLinkId)
@@ -457,11 +461,11 @@ private fun Player(
         }
     }
     val upNext = remember(episodes.next, continueWatching) { upNextCards(episodes.next, continueWatching) }
-    val canShowUpNext = upNextOffer.isVisible && errorMessage == null && !isChoosingTracks && !isTogetherOpen
+    val canShowUpNext = upNextOffer.isVisible && errorMessage == null && !isMenuOpen && !isTogetherOpen
     val isUpNext = canShowUpNext && !isInMiniMode && (episodes.next != null || upNext.isNotEmpty())
     val areControlsVisible by remember {
         derivedStateOf {
-            isActive || !playerIsPlaying || isChoosingTracks || isTogetherOpen || seeker.isMoving
+            isActive || !playerIsPlaying || openMenu != null || isTogetherOpen || seeker.isMoving
         }
     }
     val trackState by tracks.state.collectAsState()
@@ -589,7 +593,11 @@ private fun Player(
         Unit
     }
     val togglePlayback: () -> Unit = {
-        if (player?.paused() == true) play() else if (errorMessage == null) player?.pause()
+        if (player?.paused() == true) {
+            play()
+        } else if (errorMessage == null) {
+            player?.pause()
+        }
     }
     val reportProblem = {
         player?.pause()
@@ -598,12 +606,13 @@ private fun Player(
     val previews by produceState<SeekPreviews?>(null, source?.previewsUrl) {
         value = source?.previewsUrl?.let { client.stream.getPreviews(it) }
     }
+    val chapters = remember(source) { source?.markers.orEmpty().filter { it.type == MediaMarkerType.CHAPTER } }
     val seekBar = @Composable {
         SeekBar(
             position = lastPosition ?: resumePosition ?: ZERO,
             duration = duration,
             buffered = bufferedProgress,
-            chapters = source?.markers.orEmpty().filter { it.type == MediaMarkerType.CHAPTER },
+            chapters = chapters,
             previews = previews,
             seeker = seeker,
         )
@@ -611,8 +620,8 @@ private fun Player(
     if (isInMiniMode) seekBar()
 
     val onPictureClick: () -> Unit = {
-        if (isChoosingTracks || isTogetherOpen) {
-            isChoosingTracks = false
+        if (isMenuOpen || isTogetherOpen) {
+            openMenu = null
             isTogetherOpen = false
         } else {
             togglePlayback()
@@ -630,14 +639,14 @@ private fun Player(
                 title(LARGE_PLAYER)
                 attr("aria-label", LARGE_PLAYER)
                 onClick { onMiniModeChange(false) }
-            }) { I({ classes("bi", "bi-chevron-up") }) }
+            }) { BiIcon("bi-chevron-up") }
         } else if (isUpNext) {
             Button({
                 classes("as-player-expand")
                 title(KEEP_WATCHING)
                 attr("aria-label", KEEP_WATCHING)
                 onClick { upNextOffer.dismiss() }
-            }) { I({ classes("bi", "bi-arrows-angle-expand") }) }
+            }) { BiIcon("bi-arrows-angle-expand") }
         }
         Video({
             id("player")
@@ -746,8 +755,17 @@ private fun Player(
                     hasEnded = false
                     true
                 }
+                element.onwaiting = {
+                    isLoading = true
+                    true
+                }
+                element.oncanplay = {
+                    isLoading = false
+                    true
+                }
                 element.onplaying = {
                     hasStarted = true
+                    isLoading = false
                     true
                 }
                 element.onpause = {
@@ -768,6 +786,8 @@ private fun Player(
                     element.onloadedmetadata = null
                     element.ondurationchange = null
                     element.onresize = null
+                    element.onwaiting = null
+                    element.oncanplay = null
                     // The next attempt goes on, so the group doesn't have to know.
                     element.onplay = null
                     element.onpause = null
@@ -910,11 +930,16 @@ private fun Player(
                 episodes.next?.let(onPlayEpisode)
             }
 
+            PlayerShortcut.ShowKeys -> {
+                areKeysShown = true
+            }
+
             PlayerShortcut.Back -> {
                 when {
-                    isChoosingTracks -> {
-                        isChoosingTracks = false
-                        (document.getElementById(PLAYER_MENU_BUTTON) as? HTMLElement)?.focus()
+                    isMenuOpen -> {
+                        val button = if (openMenu == PlayerMenu.TRACKS) TRACKS_MENU_BUTTON else PLAYER_MENU_BUTTON
+                        openMenu = openMenu?.parent
+                        if (openMenu == null) (document.getElementById(button) as? HTMLElement)?.focus()
                     }
 
                     // The browser leaves fullscreen with the same key.
@@ -929,7 +954,7 @@ private fun Player(
     PlayerInput(
         container = container,
         isInMiniMode = isInMiniMode,
-        isMenuOpen = isChoosingTracks,
+        isMenuOpen = isMenuOpen,
         onActivity = { activityFlow.tryEmit(Unit) },
         onShortcut = onShortcut,
     )
@@ -951,13 +976,17 @@ private fun Player(
         // Read again when the player gets large, as it can be changed while it is small.
         val subtitleStyle = remember { client.playbackPreferences.subtitles.style }
         SubtitleOverlay(cues, subtitleStyle, isRaised = areControlsVisible)
-        if (isChoosingTracks) {
-            TracksMenu(
+        openMenu?.let { menu ->
+            PlayerMenuPanel(
+                menu = menu,
+                onMenuChange = { openMenu = it },
                 tracks = trackState,
                 quality = quality.copy(automatic = pictureSize.let { (width, height) -> quality.automatic?.showing(width, height) }),
                 isNightModeOn = isNightModeOn,
                 speed = speed,
                 sleep = sleep,
+                chapters = chapters,
+                currentChapter = lastPosition?.let { position -> chapters.lastOrNull { position >= it.start } },
                 onSelectAudio = { if (tracks.chooseAudio(it)) restartWith(attempts.forNewAudio()) },
                 onSelectSubtitles = { selectSubtitles(it) },
                 onSelectQuality = { selected ->
@@ -983,8 +1012,11 @@ private fun Player(
                 },
                 onSubtitleDelayChange = tracks::delaySubtitles,
                 onSelectSpeed = onSpeedChange,
+                onSelectChapter = { skipTo(it.start) },
                 onSelectSleep = sleepTimer::choose,
                 onFindSubtitles = { isFindingSubtitles = true },
+                onShowKeys = { areKeysShown = true },
+                onReportProblem = reportProblem,
             )
         }
         if (isFindingSubtitles) {
@@ -1000,27 +1032,33 @@ private fun Player(
         PlayerTopBar(
             isVisible = areControlsVisible,
             isFullscreen = isFullscreen,
-            onToggleFullscreen = setFullscreen?.let { { it(!isFullscreen) } },
+            mediaItem = mediaItem,
             onEnterMiniMode = { onMiniModeChange(true) },
             onShowDevices = {
                 isTogetherOpen = !isTogetherOpen
-                isChoosingTracks = false
+                openMenu = null
             }.takeIf { isConnected },
-            onReportProblem = reportProblem,
+            onClose = { playerMediaLinkId.value = null },
         )
 
-        if (!playerIsPlaying && errorMessage == null) {
+        if (errorMessage == null && isLoading && (playerIsPlaying || source == null)) {
+            Div({
+                classes("as-player-loading")
+                attr("role", "status")
+                attr("aria-label", "Loading")
+            }) { Div({ classes("spinner-border") }) }
+        } else if (errorMessage == null && !playerIsPlaying) {
             // The controls have a button that everybody can reach.
             Div({
                 classes("as-player-play")
                 attr("aria-hidden", "true")
                 onClick { togglePlayback() }
             }) {
-                I({ classes("bi", "bi-play-circle-fill") })
-                I({ classes("bi", "bi-play-circle") })
+                BiIcon("bi-play-fill")
             }
         }
     }
+    if (areKeysShown) PlayerKeysDialog(onClose = { areKeysShown = false })
     Div({
         classes("as-player-hint")
         attr("role", "status")
@@ -1029,11 +1067,11 @@ private fun Player(
         (hint?.text ?: notice)?.also { Div { Text(it) } }
     }
 
-    errorMessage?.takeUnless { isChoosingTracks }?.also { message ->
+    errorMessage?.takeUnless { isMenuOpen }?.also { message ->
         PlayerErrorPanel(
             message = message,
             isInMiniMode = isInMiniMode,
-            onChooseTracks = { isChoosingTracks = true }
+            onOpenSettings = { openMenu = PlayerMenu.SETTINGS }
                 .takeIf { (trackState.hasChoice || quality.hasChoice || isNightModeOn != null) && !isInMiniMode },
             onReportProblem = reportProblem.takeUnless { isInMiniMode },
             onRetry = { onRetry(lastPosition, sessionHandle?.token) },
@@ -1073,7 +1111,7 @@ private fun Player(
     }
     SkipButton(
         marker = skipOffer.marker.takeIf {
-            errorMessage == null && !isChoosingTracks && !isUpNext && (episodes.next == null || !upNextOffer.isVisible)
+            errorMessage == null && !isMenuOpen && !isUpNext && (episodes.next == null || !upNextOffer.isVisible)
         },
         isInMiniMode = isInMiniMode,
         onSkip = { skipTo(it.end) },
@@ -1091,12 +1129,23 @@ private fun Player(
             episodes = episodes,
             onPlayEpisode = onPlayEpisode,
             onEnterMiniMode = { onMiniModeChange(true) },
-            isChoosingTracks = isChoosingTracks,
-            onToggleTracks = {
-                isChoosingTracks = !isChoosingTracks
-                isTogetherOpen = false
-            }.takeUnless { isInMiniMode },
-            seekBar = seekBar.takeUnless { isInMiniMode },
+            onClose = { playerMediaLinkId.value = null },
+            large = if (isInMiniMode) {
+                null
+            } else {
+                LargeControls(
+                    openMenu = openMenu,
+                    onMenuChange = {
+                        openMenu = it
+                        isTogetherOpen = false
+                    },
+                    hasSubtitles = trackState.subtitleTrack != null,
+                    isFullscreen = isFullscreen,
+                    onToggleFullscreen = setFullscreen?.let { { it(!isFullscreen) } },
+                    onSeekBy = seeker::seekBy,
+                    seekBar = seekBar,
+                )
+            },
         )
     }
 }
@@ -1170,10 +1219,11 @@ private fun NowPlaying(
 ) {
     val client = LocalAnyStreamClient.current
     val session = remember { BrowserMediaSession(onAction = onAction) }
+    val currentOnPlay by rememberUpdatedState(onPlay)
     val currentOnPlayEpisode by rememberUpdatedState(onPlayEpisode)
     DisposableEffect(Unit) {
         val offsetOf = { details: dynamic -> (details.seekOffset as? Double)?.seconds ?: SEEK_STEP }
-        session.setHandler("play") { onPlay() }
+        session.setHandler("play") { currentOnPlay() }
         session.setHandler("pause") { onPause() }
         session.setHandler("stop") { playerMediaLinkId.value = null }
         session.setHandler("seekbackward") { seeker.seekBy(-offsetOf(it)) }
@@ -1182,8 +1232,8 @@ private fun NowPlaying(
             (details.seekTime as? Double)?.let { seeker.seekTo(it.seconds) }
         }
         onDispose {
-            session.clear()
-            document.title = APP_TITLE
+            // The music has already set both when it takes over.
+            if (session.clear()) document.title = APP_TITLE
         }
     }
     LaunchedEffect(episodes) {
@@ -1207,52 +1257,37 @@ private fun NowPlaying(
 private fun PlayerErrorPanel(
     message: String,
     isInMiniMode: Boolean,
-    onChooseTracks: (() -> Unit)?,
+    onOpenSettings: (() -> Unit)?,
     onReportProblem: (() -> Unit)?,
     onRetry: () -> Unit,
     onClose: () -> Unit,
 ) {
     Div({
-        classes("d-flex", "justify-content-center", "align-items-center", "p-3", "text-white")
+        classes("as-player-error")
+        if (isInMiniMode) classes("is-mini")
         attr("role", "alert")
-        if (isInMiniMode) {
-            classes("flex-grow-1")
-        } else {
-            classes("flex-column", "position-absolute", "top-50", "start-50", "translate-middle", "text-center", "rounded")
-        }
-        style {
-            backgroundColor(rgba(0, 0, 0, .8))
-            gap(12.px)
-        }
     }) {
+        if (!isInMiniMode) BiIcon("bi-exclamation-circle")
         Div { Text(message) }
-        Div({
-            classes("d-flex", "flex-shrink-0", "flex-wrap", "justify-content-center")
-            style {
-                gap(8.px)
-            }
-        }) {
-            Button({
-                classes("btn", "btn-primary")
-                onClick { onRetry() }
-            }) { Text("Retry") }
+        Div({ classes("as-player-error-actions") }) {
+            ErrorButton("Try again", isPrimary = true, onClick = onRetry)
             // Other tracks or another quality can work.
-            onChooseTracks?.let {
-                Button({
-                    classes("btn", "btn-secondary")
-                    onClick { it() }
-                }) { Text(PLAYER_MENU) }
-            }
-            onReportProblem?.let {
-                Button({
-                    classes("btn", "btn-secondary")
-                    onClick { it() }
-                }) { Text(REPORT_PROBLEM) }
-            }
-            Button({
-                classes("btn", "btn-secondary")
-                onClick { onClose() }
-            }) { Text("Close") }
+            onOpenSettings?.let { ErrorButton(PLAYER_MENU, onClick = it) }
+            onReportProblem?.let { ErrorButton(REPORT_PROBLEM, onClick = it) }
+            ErrorButton("Close", onClick = onClose)
         }
     }
+}
+
+@Composable
+private fun ErrorButton(
+    label: String,
+    isPrimary: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Button({
+        classes(if (isPrimary) "as-btn-primary" else "as-btn-secondary")
+        attr("type", "button")
+        onClick { onClick() }
+    }) { Text(label) }
 }

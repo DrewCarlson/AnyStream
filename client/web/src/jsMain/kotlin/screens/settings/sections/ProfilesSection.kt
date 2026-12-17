@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.components.Avatar
 import anystream.components.Dialog
+import anystream.components.ErrorBar
 import anystream.components.css
 import anystream.models.AvatarColor
 import anystream.models.ContentAccess
@@ -80,12 +81,11 @@ fun ProfilesSection() {
     ) {
         when (val model = presenter.model(props)) {
             ProfilesScreenModel.Loading -> {
-                P { Text("Loading…") }
+                LoadingText()
             }
 
             is ProfilesScreenModel.LoadingFailed -> {
-                FormMessage(model.message, isError = true)
-                SettingsButton("Retry", onClick = model.onRetry)
+                ErrorBar(model.message, model.onRetry)
             }
 
             is ProfilesScreenModel.Loaded -> {
@@ -140,21 +140,15 @@ private fun ProfileRow(
     onEdit: (() -> Unit)?,
 ) {
     val name = profile.user.displayName
-    Li({
-        classes("d-flex", "flex-wrap", "align-items-center", "border-bottom", "py-3")
-        style { gap(16.px) }
-    }) {
+    Li({ classes("as-setting-row") }) {
         Avatar(name, size = 40, color = profile.user.avatarColor)
-        Div({
-            classes("flex-grow-1")
-            style { property("overflow-wrap", "anywhere") }
-        }) {
-            Div { Text(if (isCurrent) "$name (in use)" else name) }
+        Div({ classes("as-setting-text") }) {
+            Div({ classes("as-setting-label") }) { Text(if (isCurrent) "$name (in use)" else name) }
             val details = listOfNotNull(
                 if (profile.hasPin) "Needs a PIN" else null,
                 profile.access?.label(PROFILE_PERMISSIONS, libraries),
             )
-            if (details.isNotEmpty()) Small({ classes("text-secondary") }) { Text(details.joinToString(" · ")) }
+            if (details.isNotEmpty()) Div({ classes("as-setting-hint") }) { Text(details.joinToString(" · ")) }
         }
         if (onEdit != null) SettingsButton("Edit", "Edit $name", onClick = onEdit)
         if (!isCurrent) SettingsButton("Switch", "Switch to $name", isEnabled = !isSwitching, onClick = onSwitch)

@@ -20,6 +20,8 @@ package anystream.util
 import js.objects.unsafeJso
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.minutes
 
@@ -49,6 +51,23 @@ class BrowserMediaSessionTest {
         session.clear()
         assertEquals(mapOf<String, dynamic>("play" to null), handlers)
         assertEquals("none", browser.playbackState)
+    }
+
+    @Test
+    fun whatIsClosedLeavesTheControlsToWhatPlaysNow() {
+        val video = BrowserMediaSession(browser)
+        val music = BrowserMediaSession(browser)
+        video.setHandler("play") {}
+        video.setHandler("seekforward") {}
+        var plays = 0
+        music.setHandler("play") { plays += 1 }
+        assertEquals(null, handlers["seekforward"])
+
+        assertFalse(video.clear())
+        handlers["play"](null)
+        assertEquals(1, plays)
+        assertTrue(music.clear())
+        assertEquals(null, handlers["play"])
     }
 
     @Test

@@ -19,7 +19,9 @@ package anystream.components
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.components.activity.BiIcon
 import anystream.components.together.DevicesButton
+import anystream.presentation.newepisodes.toBadge
 import anystream.util.ExternalClickMask
 import anystream.util.rememberDomElement
 import anystream.util.tooltip
@@ -27,11 +29,11 @@ import app.softwork.routingcompose.Router
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.web.attributes.placeholder
-import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
-import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.Node
+
+private const val NEW_EPISODES = "/new-episodes"
 
 @Composable
 fun Navbar() {
@@ -40,80 +42,53 @@ fun Navbar() {
     val currentPath by router.getPath("/")
     val isAuthenticated by client.user.authenticated
         .collectAsState(client.user.isAuthenticated())
-    val isSearchPage = currentPath.startsWith("/search")
 
-    Div(
-        {
-            classes("as-topbar", "d-flex", "align-items-center", "gap-3", "w-100")
-            style {
-                position(Position.Sticky)
-                top(0.px)
-                property("z-index", 20)
-                paddingTop(16.px)
-                paddingBottom(16.px)
-                paddingLeft(24.px)
-                paddingRight(24.px)
-                background("linear-gradient(to bottom, var(--bs-body-bg) 30%, transparent)")
-                property("backdrop-filter", "blur(12px)")
-                property("-webkit-backdrop-filter", "blur(12px)")
-            }
-        },
-    ) {
+    Div({ classes("as-topbar") }) {
         if (isAuthenticated) {
-            val navigation = LocalMobileNavigation.current
-            if (navigation?.mobile == true) {
-                Button({
-                    classes("as-iconbtn", "as-menu-toggle")
-                    attr("type", "button")
-                    attr("aria-label", "Open navigation")
-                    attr("aria-controls", "primary-navigation")
-                    attr("aria-expanded", navigation.open.toString())
-                    onClick { navigation.open = true }
-                }) { I({ classes("bi", "bi-list") }) }
+            when {
+                LocalMobileNavigation.current?.mobile == true -> TopbarLogo()
+
+                // The page has a field of its own.
+                !isOnPage(currentPath, "/search") -> SearchBar()
             }
-            SearchBar(hidden = isSearchPage)
-            Div({ classes("d-flex", "gap-2", "ms-auto") }) {
+            Div({ classes("as-topbar-actions") }) {
                 DevicesButton()
-                IconActionButton("bi-bell", "Notifications", showBadge = false)
+                NewEpisodesButton(isOnPage(currentPath, NEW_EPISODES))
             }
         }
     }
 }
 
 @Composable
-private fun IconActionButton(
-    icon: String,
-    label: String,
-    showBadge: Boolean = false,
-) {
-    A(
-        attrs = {
-            classes("as-iconbtn", "position-relative")
-            tooltip(label, "bottom")
-        },
-    ) {
-        I({ classes("bi", icon) })
-        if (showBadge) {
-            Span(
-                {
-                    classes("position-absolute")
-                    style {
-                        top(6.px)
-                        right(6.px)
-                        width(8.px)
-                        height(8.px)
-                        borderRadius(50.percent)
-                        background("var(--bs-primary)")
-                        property("box-shadow", "0 0 0 2px var(--bs-body-bg)")
-                    }
-                },
-            )
+private fun TopbarLogo() {
+    CardLink("/home", {
+        classes("as-topbar-logo")
+        attr("aria-label", "Home")
+    }) { Img("/images/as-emblem.svg") }
+}
+
+@Composable
+private fun NewEpisodesButton(isOpen: Boolean) {
+    val unseenCount by LocalAnyStreamClient.current.newEpisodes.unseenCount
+        .collectAsState()
+    // Older servers don't have them.
+    if (unseenCount == null) return
+    val badge = unseenCount.toBadge()
+    CardLink(NEW_EPISODES, {
+        classes("as-iconbtn", "position-relative")
+        if (isOpen) {
+            classes("active")
+            attr("aria-current", "page")
         }
+        tooltip(if (badge == null) "New episodes" else "New episodes: $badge", "bottom")
+    }) {
+        BiIcon(if (isOpen) "bi-bell-fill" else "bi-bell")
+        if (badge != null) Div({ classes("as-iconbtn-badge") })
     }
 }
 
 @Composable
-private fun SearchBar(hidden: Boolean = false) {
+private fun SearchBar() {
     val client = LocalAnyStreamClient.current
     val router = Router.current
     val focused = remember { mutableStateOf(false) }
@@ -149,14 +124,12 @@ private fun SearchBar(hidden: Boolean = false) {
 
     fun goToSearchPage() {
         router.navigate(searchUrl(query))
-        // Clear the topbar's local state now that the handoff is committed.
         clearSearch()
     }
-    val showDropdown = dropdownOpen && query.isNotBlank() && !hidden
+    val showDropdown = dropdownOpen && query.isNotBlank()
 
     Div({
         classes("as-topbar-search")
-        if (hidden) classes("hidden")
         onKeyDown { event ->
             if (event.key == "Escape") {
                 clearSearch()
@@ -186,14 +159,15 @@ private fun SearchBar(hidden: Boolean = false) {
         }
 
         Div({ classes("as-topbar-search-field") }) {
-            I({ classes("bi", "bi-search", "as-topbar-search-icon") })
+            BiIcon("bi-search", listOf("as-topbar-search-icon"))
             SearchInput {
                 ref { newRef ->
                     inputRef.value = newRef
                     onDispose { inputRef.value = null }
                 }
                 value(query)
-                placeholder("Search…")
+                placeholder("Search")
+                attr("aria-label", "Search")
                 classes("as-topbar-search-input")
                 onFocusIn {
                     focused.value = true
@@ -215,12 +189,13 @@ private fun SearchBar(hidden: Boolean = false) {
                 Button(attrs = {
                     classes("as-topbar-clear-btn")
                     attr("type", "button")
-                    onClick { clearSearch() }
-                }) {
-                    I({ classes("bi", "bi-x-lg") })
-                }
-            } else {
-                // Span({ classes("as-kbd") }) { Text("⌘K") }
+                    attr("aria-label", "Clear search")
+                    onClick {
+                        clearSearch()
+                        // The button goes away.
+                        inputRef.value?.focus()
+                    }
+                }) { BiIcon("bi-x-lg") }
             }
         }
 

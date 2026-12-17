@@ -22,6 +22,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import anystream.LocalAnyStreamClient
 import anystream.components.CardLink
+import anystream.components.EmptyState
+import anystream.components.ErrorBar
+import anystream.components.IconButton
 import anystream.models.api.HistoryEntry
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.history.HistoryScreenPresenter
@@ -33,7 +36,6 @@ import anystream.presentation.history.label
 import anystream.screens.settings.SettingsSection
 import anystream.screens.settings.SettingsSubheading
 import kotlinx.browser.window
-import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 import kotlin.time.Clock
 
@@ -46,18 +48,26 @@ fun HistorySection() {
     SettingsSection(
         title = "History",
         subtitle = "What you watched for more than a minute. Administrators of this server can see it too.",
+        actions = {
+            if (!model.entries.isNullOrEmpty()) {
+                CardLink("/settings/history/stats", { classes("as-btn-secondary") }) { Text("Statistics") }
+                SettingsButton("Clear history", isDangerous = true) {
+                    val question = "Remove everything from your history? What you have watched stays marked. This can't be undone."
+                    if (window.confirm(question)) model.onDeleteAll()
+                }
+            }
+        },
     ) {
         val entries = model.entries
         if (model.hasFailedToDelete) FormMessage("Your history could not be changed.", isError = true)
         if (entries != null) EntryList(model, entries)
         when {
             model.hasFailedToLoad -> {
-                FormMessage("Your history could not be loaded.", isError = true)
-                SettingsButton("Retry", onClick = model.onRetry)
+                ErrorBar("Your history could not be loaded.", model.onRetry)
             }
 
             entries == null -> {
-                P { Text("Loading…") }
+                LoadingText()
             }
 
             model.hasMore -> {
@@ -65,7 +75,7 @@ fun HistorySection() {
             }
 
             entries.isEmpty() -> {
-                P { Text("There is nothing yet.") }
+                EmptyState("bi-clock-history", "Nothing here yet", "What you watch or listen to appears here.")
             }
         }
     }
@@ -76,12 +86,6 @@ private fun EntryList(
     model: HistoryScreenModel,
     entries: List<HistoryEntry>,
 ) {
-    if (entries.isEmpty()) return
-    CardLink("/settings/history/stats", { classes("as-btn-secondary", "text-decoration-none", "me-2") }) { Text("Statistics") }
-    SettingsButton("Clear history", isDangerous = true) {
-        val question = "Remove everything from your history? What you have watched stays marked. This can't be undone."
-        if (window.confirm(question)) model.onDeleteAll()
-    }
     val days = remember(entries) { entries.groupByDay(Clock.System.now()) }
     days.forEach { (day, dayEntries) ->
         key(day) {
@@ -98,18 +102,14 @@ private fun EntryRow(
     entry: HistoryEntry,
     onDelete: () -> Unit,
 ) {
-    Li({
-        classes("d-flex", "align-items-center", "border-bottom", "py-3")
-        style { gap(16.px) }
-    }) {
-        Div({
-            classes("flex-grow-1")
-            style { property("overflow-wrap", "anywhere") }
-        }) {
-            val id = entry.metadataId
-            if (id == null) Div { Text(entry.heading) } else CardLink("/media/${id.value}", {}) { Text(entry.heading) }
-            Small({ classes("d-block", "text-secondary") }) { Text(entry.details) }
+    Li({ classes("as-setting-row") }) {
+        Div({ classes("as-setting-text") }) {
+            Div({ classes("as-setting-label") }) {
+                val id = entry.metadataId
+                if (id == null) Text(entry.heading) else CardLink("/media/${id.value}", { classes("plain-link") }) { Text(entry.heading) }
+            }
+            Div({ classes("as-setting-hint") }) { Text(entry.details) }
         }
-        SettingsButton("Remove", "Remove ${entry.label} from your history", onClick = onDelete)
+        IconButton("bi-x-lg", "Remove ${entry.label} from your history") { onDelete() }
     }
 }

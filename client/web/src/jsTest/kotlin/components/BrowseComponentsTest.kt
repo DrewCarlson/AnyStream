@@ -20,6 +20,7 @@ package anystream.components
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.FakeRouter
 import anystream.all
@@ -31,6 +32,7 @@ import anystream.models.MediaKind
 import anystream.models.TagId
 import anystream.settle
 import anystream.util.ExternalClickMask
+import anystream.waitUntil
 import kotlinx.browser.document
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.compose.web.css.height
@@ -190,66 +192,112 @@ class BrowseComponentsTest {
         decades = listOf(2010, 1990),
     )
 
-    private fun renderControls(query: LibraryQuery) {
-        render { LibraryControls(MediaKind.MOVIE, query, filters, changes::add) }
-    }
-
-    private fun choose(
-        label: String,
-        option: String,
+    private fun renderControls(
+        query: () -> LibraryQuery,
+        onChange: (LibraryQuery) -> Unit,
     ) {
-        val select = root.all("label").first { it.firstElementChild!!.textContent == label }.querySelector("select") as HTMLSelectElement
-        select.selectedIndex = select.options.asList().indexOfFirst { it.textContent == option }
-        select.dispatchEvent(Event("change", EventInit(bubbles = true)))
+        render { ToasterContainer(remember { Toaster() }) { LibraryControls(MediaKind.MOVIE, query(), filters, onChange) } }
     }
 
-    @Test
-    fun controlsChangeOneThingAtATime() {
-        val query = LibraryQuery(watched = false)
-        renderControls(query)
-        // There is no content rating to choose from.
-        assertEquals(listOf("Sort by", "Watched", "Genre", "Decade"), root.all("label > span").map { it.textContent })
-        choose("Genre", "Drama")
-        choose("Decade", "1990s")
-        choose("Watched", "All")
-        choose("Sort by", "Length")
-        root.all("[aria-label^=Ascending]").single().click()
-        root.all("button").last().click()
-        assertEquals(
-            listOf(
-                query.copy(genre = TagId("drama")),
-                query.copy(decade = 1990),
-                LibraryQuery(),
-                query.copy(sort = LibrarySort.RUNTIME),
-                query.copy(descending = true),
-                LibraryQuery(),
-            ),
-            changes,
-        )
+    private fun button(name: String) = root.all("button").first { (it.getAttribute("aria-label") ?: it.textContent) == name }
+
+    private suspend fun openFilters() {
+        root.all("[aria-haspopup=dialog]").single().click()
+        waitUntil { root.all("dialog").isNotEmpty() }
     }
 
-    @Test
-    fun aChoiceFromTheAddressStaysVisible() {
-        renderControls(LibraryQuery(contentRating = "PG"))
-        val select = root.all("select").last() as HTMLSelectElement
-        assertEquals(listOf("All", "PG"), select.options.asList().map { it.textContent })
-        assertTrue(select.selectedIndex == 1)
-    }
+    private fun options(group: String) = root.all("dialog [role=group][aria-label='$group'] button")
 
     @Test
-    fun aClearedFilterShowsAllAfterChoosingItByHand() =
+    fun controlsChangeOneThingAtATime() =
         runTest {
-            var query by mutableStateOf(LibraryQuery())
-            render { LibraryControls(MediaKind.MOVIE, query, filters) { query = it } }
-            // The browser ignores the selected attribute of options that were chosen by hand.
-            listOf("1990s", "All", "2010s").forEach {
-                choose("Decade", it)
-                settle()
-            }
-            root.all(".as-library-clear").single().click()
+            val query = LibraryQuery(watched = false)
+            renderControls({ query }, changes::add)
+            openFilters()
+            // There is no content rating to choose from.
+            assertEquals(listOf("Watched", "Genre", "Decade"), root.all("dialog h3").map { it.textContent })
+            options("Genre").single().click()
+            options("Decade").last().click()
+            options("Watched").first().click()
+            root.all("dialog button").first { it.textContent == "Clear all" }.click()
+            button("Sort in descending order").click()
+            val sort = root.all("select").single() as HTMLSelectElement
+            sort.selectedIndex = sort.options.asList().indexOfFirst { it.textContent == "Length" }
+            sort.dispatchEvent(Event("change", EventInit(bubbles = true)))
+            assertEquals(
+                listOf(
+                    query.copy(genre = TagId("drama")),
+                    query.copy(decade = 1990),
+                    LibraryQuery(),
+                    LibraryQuery(),
+                    query.copy(descending = true),
+                    query.copy(sort = LibrarySort.RUNTIME),
+                ),
+                changes,
+            )
+        }
+
+    @Test
+    fun aChoiceFromTheAddressStaysVisible() =
+        runTest {
+            renderControls({ LibraryQuery(contentRating = "PG") }, changes::add)
+            openFilters()
+            assertEquals(listOf("PG" to "true"), options("Age rating").map { it.textContent to it.getAttribute("aria-pressed") })
+        }
+
+    @Test
+    fun activeFiltersAreTakenBackOneByOneOrAllAtOnce() =
+        runTest {
+            var query by mutableStateOf(LibraryQuery(genre = TagId("drama"), decade = 1990, watched = false))
+            renderControls({ query }) { query = it }
+
+            fun chips() = root.all("[aria-label='Active filters'] button").map { it.textContent }
+            assertEquals(listOf("Unwatched", "Drama", "1990s", "Clear all"), chips())
+            assertEquals("Filter, 3 active", root.all("[aria-haspopup=dialog]").single().getAttribute("aria-label"))
+            button("Remove Drama").click()
+            settle()
+            assertEquals(LibraryQuery(decade = 1990, watched = false), query)
+            assertEquals(listOf("Unwatched", "1990s", "Clear all"), chips())
+            button("Clear all").click()
             settle()
             assertEquals(LibraryQuery(), query)
-            assertEquals(listOf(0, 0, 0, 0), root.all("select").map { (it as HTMLSelectElement).selectedIndex })
+            assertEquals(emptyList(), chips())
+        }
+
+    @Test
+    fun theFiltersStayOpenWhileTheyAreChosen() =
+        runTest {
+            var query by mutableStateOf(LibraryQuery())
+            renderControls({ query }) { query = it }
+            openFilters()
+            options("Decade").last().click()
+            settle()
+            options("Genre").single().click()
+            settle()
+            assertEquals(LibraryQuery(genre = TagId("drama"), decade = 1990), query)
+            // Pressing it again takes it back.
+            options("Decade").last().click()
+            settle()
+            assertEquals(LibraryQuery(genre = TagId("drama")), query)
+            root.all("dialog button").first { it.textContent == "Done" }.click()
+            waitUntil { root.all("dialog").isEmpty() }
+            assertTrue(root.all("dialog").isEmpty())
+        }
+
+    @Test
+    fun theOrderShowsWhatWasChosenOutsideOfIt() =
+        runTest {
+            var query by mutableStateOf(LibraryQuery())
+            renderControls({ query }) { query = it }
+            val sort = root.all("select").single() as HTMLSelectElement
+            // The browser ignores the selected attribute of options that were chosen by hand.
+            sort.selectedIndex = sort.options.asList().indexOfFirst { it.textContent == "Length" }
+            sort.dispatchEvent(Event("change", EventInit(bubbles = true)))
+            settle()
+            assertEquals(LibrarySort.RUNTIME, query.sort)
+            query = LibraryQuery()
+            settle()
+            assertEquals("Title", sort.options.asList()[sort.selectedIndex].textContent)
         }
 
     @Test

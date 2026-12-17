@@ -19,21 +19,39 @@ package anystream.screens.auth
 
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.web.attributes.AttrsScope
+import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.InputType
-import org.jetbrains.compose.web.attributes.autoFocus
 import org.jetbrains.compose.web.attributes.disabled
-import org.jetbrains.compose.web.attributes.placeholder
+import org.jetbrains.compose.web.attributes.onSubmit
+import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.attributes.value
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLInputElement
 
+/** Browsers and password managers only offer to save what is sent with a form. */
+@Composable
+fun AuthForm(
+    isEnabled: Boolean,
+    onConfirm: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Form(attrs = {
+        classes("as-auth-form")
+        onSubmit {
+            it.preventDefault()
+            if (isEnabled) onConfirm()
+        }
+    }) { content() }
+}
+
+/** @param autoComplete what the browser may fill in, as in the HTML attribute. */
 @Composable
 fun AuthField(
     label: String,
     value: String,
     icon: String,
     onChange: (String) -> Unit,
-    placeholder: String = "",
+    autoComplete: String,
     type: InputType<String> = InputType.Text,
     disabled: Boolean = false,
     autoFocus: Boolean = false,
@@ -46,9 +64,15 @@ fun AuthField(
             I({ classes("bi", icon, "as-auth-field-icon") })
             Input(type) {
                 value(value)
-                placeholder(placeholder)
+                attr("autocomplete", autoComplete)
                 if (disabled) disabled()
-                if (autoFocus) autoFocus()
+                if (autoFocus) {
+                    // The attribute only works while the browser loads the page.
+                    ref {
+                        it.focus()
+                        onDispose { }
+                    }
+                }
                 classes("as-auth-field-input")
                 onInput { onChange(it.value) }
                 extraAttrs()
@@ -64,19 +88,12 @@ fun AuthField(
 fun AuthPrimaryButton(
     label: String,
     disabled: Boolean = false,
-    onClick: () -> Unit,
 ) {
     Button(attrs = {
+        type(ButtonType.Submit)
         classes("as-auth-primary")
-        if (disabled) {
-            classes("disabled")
-            disabled()
-        }
-        onClick { if (!disabled) onClick() }
-    }) {
-        Text(label)
-        I({ classes("bi", "bi-arrow-right", "ms-2") })
-    }
+        if (disabled) disabled()
+    }) { Text(label) }
 }
 
 @Composable
@@ -85,6 +102,7 @@ fun AuthOidcButton(
     onClick: () -> Unit,
 ) {
     Button(attrs = {
+        type(ButtonType.Button)
         classes("as-auth-oidc")
         onClick { onClick() }
     }) {
@@ -94,10 +112,10 @@ fun AuthOidcButton(
 }
 
 @Composable
-fun AuthDivider(label: String = "OR") {
+fun AuthDivider() {
     Div({ classes("as-auth-divider") }) {
         Div({ classes("as-auth-divider-line") })
-        Span { Text(label) }
+        Span { Text("or") }
         Div({ classes("as-auth-divider-line") })
     }
 }
@@ -118,11 +136,9 @@ fun AuthLink(
     text: String,
     onClick: () -> Unit,
 ) {
-    A(attrs = {
+    Button({
+        type(ButtonType.Button)
         classes("as-auth-link")
-        onClick {
-            it.preventDefault()
-            onClick()
-        }
+        onClick { onClick() }
     }) { Text(text) }
 }

@@ -117,7 +117,7 @@ class HistoryScreensTest {
             clear.click()
             waitUntil { root.all("li").isEmpty() }
             assertContains(server.requests, "DELETE /api/history")
-            assertContains(root.textContent.orEmpty(), "There is nothing yet.")
+            assertContains(root.textContent.orEmpty(), "Nothing here yet")
         }
 
     @Test

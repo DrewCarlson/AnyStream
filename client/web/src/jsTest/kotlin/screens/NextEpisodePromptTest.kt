@@ -53,7 +53,7 @@ class NextEpisodePromptTest {
                 content(offer) { starts += 1 }
             }
             delay(100.milliseconds)
-            assertTrue("in 10 s" in root.textContent.orEmpty())
+            assertTrue("in 10 seconds" in root.textContent.orEmpty())
             assertTrue("S1 E2 · The Second One" in root.textContent.orEmpty())
             root.buttons().first { it.textContent == "Play now" }.click()
             assertEquals(1, starts)

@@ -64,10 +64,9 @@ internal fun ServerLog() {
         }
     }
 
-    P { Text("The newest messages since the server started. Passwords and sessions are removed, but the names of your files are not.") }
     SelectRow(
         label = "Messages",
-        description = "Warnings and errors are remembered longer than others",
+        description = null,
         options = listOf(true to "Warnings and errors", false to "All"),
         selected = onlyProblems,
         isEnabled = true,
@@ -75,7 +74,7 @@ internal fun ServerLog() {
     if (hasFailed) FormMessage("The log could not be loaded.", isError = true)
     val loaded = entries ?: return
     if (loaded.isEmpty()) {
-        P({ classes("mt-3") }) { Text("There are no messages.") }
+        P({ classes("as-setting-hint", "mt-3") }) { Text(if (onlyProblems) "No warnings or errors" else "No messages") }
         return
     }
     Ul({

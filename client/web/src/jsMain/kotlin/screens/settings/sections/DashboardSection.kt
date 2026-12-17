@@ -34,95 +34,82 @@ import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.NetworkLinkType
 import anystream.models.api.NetworkStats
-import anystream.models.api.PlaybackSessions
 import anystream.models.api.ServerStats
 import anystream.models.toMediaItem
+import anystream.screens.settings.SettingsGroup
 import anystream.screens.settings.SettingsSection
 import anystream.screens.settings.SettingsStatGrid
-import anystream.screens.settings.SettingsSubheading
 import anystream.screens.settings.StatCardData
-import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
-import web.cssom.Display
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
 @Composable
-fun ServerSection() {
+fun DashboardSection() {
     val client = LocalAnyStreamClient.current
     val serverUrl by client.core.serverUrlFlow.collectAsState()
-    val stats by client.admin.serverStats.collectAsState(ServerStats())
-
-    val host = remember(serverUrl) {
-        serverUrl
-            ?.removePrefix("https://")
-            ?.removePrefix("http://")
-            ?: "local"
-    }
-    val uptimeLabel = remember(stats.processUptime) { formatUptime(stats.processUptime) }
+    val updates by client.admin.serverStats.collectAsState()
+    val first = rememberLoaded { client.admin.getServerStats() }
+    // The updates start with zeros and take a few seconds.
+    val stats = updates.takeIf { it.memory.totalBytes > 0 } ?: first.value
+    val host = serverUrl?.substringAfter("://")?.trimEnd('/')
 
     SettingsSection(
-        title = "Server health",
-        subtitle = "$host · $uptimeLabel",
+        title = "Dashboard",
+        subtitle = listOfNotNull(host, stats?.let { formatUptime(it.processUptime) }).joinToString(" · "),
     ) {
-        SettingsStatGrid(statCards(stats))
-
-        SettingsSubheading("Active streams")
-        ActiveStreamsTable()
-
-        PlaybackStatistics()
+        HealthOverview(hasDetails = false)
+        SettingsGroup("Playing now") { ActiveStreams() }
+        SettingsGroup("System") {
+            if (stats == null && first.hasFailed) {
+                LoadingState(first, "The state of the server could not be loaded.")
+            } else {
+                SettingsStatGrid(stats?.let(::statCards), count = 4)
+            }
+        }
     }
 }
 
 private fun statCards(stats: ServerStats): List<StatCardData> =
     listOf(
         StatCardData(
-            label = "CPU",
+            label = "Processor",
             value = "${stats.cpu.utilizationPercent.roundToInt()}%",
             sub = cpuSubtitle(stats),
         ),
         StatCardData(
-            label = "RAM",
-            value = "${formatBytes(stats.memory.usedBytes)} / ${formatBytes(stats.memory.totalBytes)}",
-            sub = ramSubtitle(stats),
+            label = "Memory",
+            value = "${formatBytes(stats.memory.usedBytes)} of ${formatBytes(stats.memory.totalBytes)}",
+            sub = "${formatBytes(stats.memory.processBytes)} by AnyStream",
         ),
         StatCardData(
             label = "Storage",
-            value = "${formatBytes(stats.storage.totalBytes - stats.storage.availableBytes)} / ${formatBytes(stats.storage.totalBytes)}",
-            sub = "${formatBytes(stats.storage.availableBytes)} free",
+            value = "${formatBytes(stats.storage.availableBytes)} free",
+            sub = "of ${formatBytes(stats.storage.totalBytes)}",
         ),
         StatCardData(
             label = "Network",
-            value = "${formatBitrate(stats.network.bytesPerSecondReceived)} ↓ ${formatBitrate(stats.network.bytesPerSecondSent)} ↑",
-            sub = networkSubtitle(stats.network),
+            // Sending is what a server for videos mostly does.
+            value = "${formatBitrate(stats.network.bytesPerSecondSent)} sent",
+            sub = "${formatBitrate(stats.network.bytesPerSecondReceived)} received · ${networkSubtitle(stats.network)}",
         ),
     )
 
 private fun cpuSubtitle(stats: ServerStats): String {
-    val name = stats.cpu.name.ifBlank { "CPU" }
-    val cores = "${stats.cpu.physicalCores}c / ${stats.cpu.logicalCores}t"
-    return "$name · $cores"
-}
-
-private fun ramSubtitle(stats: ServerStats): String {
-    val total = stats.memory.totalBytes
-    if (total <= 0L) return ""
-    val usedPct = (stats.memory.usedBytes.toDouble() / total * 100).roundToInt()
-    val process = formatBytes(stats.memory.processBytes)
-    return "$usedPct% used · $process by AnyStream"
+    val cores = stats.cpu.physicalCores
+    return listOf(stats.cpu.name, if (cores == 1) "1 core" else "$cores cores").filter { it.isNotBlank() }.joinToString(" · ")
 }
 
 private fun networkSubtitle(net: NetworkStats): String {
-    if (net.interfaceName.isBlank()) return "offline"
-    val speed = formatLinkSpeed(net.linkSpeedBps)
+    if (net.interfaceName.isBlank()) return "Not connected"
     val typeLabel = when (net.linkType) {
         NetworkLinkType.WIFI -> "Wi-Fi"
-        NetworkLinkType.ETHERNET -> "LAN"
-        NetworkLinkType.LOOPBACK -> "loopback"
-        NetworkLinkType.UNKNOWN -> ""
+        NetworkLinkType.ETHERNET -> "Cable"
+        NetworkLinkType.LOOPBACK -> "Only this computer"
+        NetworkLinkType.UNKNOWN -> net.interfaceName
     }
-    return listOf(net.interfaceName, speed, typeLabel)
+    return listOf(typeLabel, formatLinkSpeed(net.linkSpeedBps))
         .filter { it.isNotBlank() }
         .joinToString(" · ")
 }
@@ -172,62 +159,44 @@ private fun formatBitrate(bytesPerSec: Long): String {
 }
 
 private fun formatUptime(duration: Duration): String {
-    if (duration <= 1.minutes) return "just started"
-    val totalSeconds = duration.inWholeMilliseconds / 1000
-    val days = totalSeconds / 86_400
-    val hours = (totalSeconds % 86_400) / 3600
-    val minutes = (totalSeconds % 3600) / 60
+    if (duration <= 1.minutes) return "Just started"
+    val days = duration.inWholeDays
+    val hours = duration.inWholeHours % 24
+    val minutes = duration.inWholeMinutes % 60
     return when {
-        days > 0 -> "online for ${days}d ${hours}h"
-        hours > 0 -> "online for ${hours}h ${minutes}m"
-        minutes > 0 -> "online for ${minutes}m"
-        else -> "online for ${totalSeconds}s"
+        days > 0 -> "Running for $days d $hours h"
+        hours > 0 -> "Running for $hours h $minutes min"
+        else -> "Running for $minutes min"
     }
 }
 
 @Composable
-private fun ActiveStreamsTable() {
+private fun ActiveStreams() {
     val client = LocalAnyStreamClient.current
-    val sessions by client.admin.playbackSessions.collectAsState(PlaybackSessions())
-
-    Div({
-        classes("border", "rounded-3", "overflow-hidden")
+    val sessions by client.admin.playbackSessions.collectAsState()
+    val streams = sessions.sessions.mapNotNull { session ->
+        val user = sessions.users[session.state.userId] ?: return@mapNotNull null
+        val lookup = sessions.mediaLookups[session.state.metadataId] ?: return@mapNotNull null
+        Triple(session, user, lookup)
+    }
+    if (streams.isEmpty()) {
+        P({ classes("as-setting-hint") }) { Text("Nobody is watching") }
+        return
+    }
+    Ul({
+        classes("list-unstyled")
+        attr("aria-label", "Playing now")
     }) {
-        val streams = sessions.sessions
-        if (streams.isEmpty()) {
-            Div({
-                classes("text-center")
-                style {
-                    padding(24.px)
-                    fontSize(13.px)
-                    opacity(0.55)
-                }
-            }) { Text("No active streams") }
-        } else {
-            streams.forEachIndexed { index, stream ->
-                val user = sessions.users[stream.state.userId] ?: return@forEachIndexed
-                val lookup = sessions.mediaLookups[stream.state.metadataId] ?: return@forEachIndexed
-                StreamRow(
-                    user = user,
-                    mediaLookup = lookup,
-                    methodLabel = methodLabel(stream),
-                    reasons = reasonsLabel(stream.reasons),
-                    encoder = stream.transcode?.let(::encoderLabel),
-                    hardwareSteps = stream.transcode?.hardwareSteps?.let(::hardwareStepsLabel),
-                    isEncoding = stream.method == PlaybackMethod.HLS_PARTIAL || stream.method == PlaybackMethod.HLS_FULL,
-                    showDivider = index < streams.size - 1,
-                )
-            }
-        }
+        streams.forEach { (session, user, lookup) -> StreamRow(session, user, lookup) }
     }
 }
 
 private fun methodLabel(session: PlaybackSession): String {
     return when (session.method) {
-        PlaybackMethod.DIRECT -> "Direct"
-        PlaybackMethod.HLS_COPY -> "Copy"
+        PlaybackMethod.DIRECT -> "Original"
+        PlaybackMethod.HLS_COPY -> "Original, repackaged"
         PlaybackMethod.HLS_PARTIAL -> partialLabel(session.transcode?.transcodeDecision)
-        PlaybackMethod.HLS_FULL -> "Encoded"
+        PlaybackMethod.HLS_FULL -> "Converted"
         null -> "Unknown"
     }
 }
@@ -235,9 +204,9 @@ private fun methodLabel(session: PlaybackSession): String {
 /** Everything can be encoded, too, when another codec is left to try. */
 internal fun partialLabel(decision: TranscodeDecision?): String =
     when {
-        decision == TranscodeDecision.FULL -> "Encoded"
-        decision?.shouldTranscodeVideo == true -> "Video encoded"
-        else -> "Audio encoded"
+        decision == TranscodeDecision.FULL -> "Converted"
+        decision?.shouldTranscodeVideo == true -> "Video converted"
+        else -> "Audio converted"
     }
 
 /** Null when the video isn't encoded. */
@@ -286,98 +255,45 @@ internal fun reasonsLabel(reasons: Set<PlaybackReason>): String =
 
 @Composable
 private fun StreamRow(
+    session: PlaybackSession,
     user: UserPublic,
-    mediaLookup: MediaLookupResponse,
-    methodLabel: String,
-    reasons: String,
-    encoder: String?,
-    hardwareSteps: String?,
-    isEncoding: Boolean,
-    showDivider: Boolean,
+    lookup: MediaLookupResponse,
 ) {
-    val (title, subtitle) = remember(mediaLookup) { streamLabels(mediaLookup, user.displayName) }
-
-    Div({
-        classes("align-items-center")
-        if (showDivider) classes("border-bottom")
-        style {
-            display(DisplayStyle.Grid)
-            gap(14.px)
-            gridTemplateColumns("36px 1fr 140px 120px 32px")
-            padding(14.px)
-            fontSize(13.px)
+    val (title, subtitle) = remember(lookup) { streamLabels(lookup) }
+    val method = listOfNotNull(methodLabel(session), session.transcode?.let(::encoderLabel)).joinToString(" · ")
+    Li({ classes("as-setting-row") }) {
+        Avatar(user.displayName, size = 36, color = user.avatarColor)
+        Div({ classes("as-setting-text") }) {
+            Div({ classes("as-setting-label") }) { Text(title) }
+            Div({ classes("as-setting-hint") }) { Text(listOfNotNull(user.displayName, subtitle).joinToString(" · ")) }
         }
-    }) {
-        Avatar(user.displayName, size = 32)
-        Div {
-            Div({ style { fontWeight(600) } }) { Text(title) }
-            Div({
-                style {
-                    fontSize(11.px)
-                    opacity(0.55)
-                }
-            }) { Text(subtitle) }
-        }
-        Pill(tone = PillTone.Muted) { Text("Streaming") }
-        Div({ style { fontSize(11.px) } }) {
-            Div({ style { color(Color(if (isEncoding) "#ffb347" else "#7cf2a0")) } }) { Text(methodLabel) }
-            encoder?.let { Div { Text(it) } }
-            hardwareSteps?.let { Div({ style { opacity(0.72) } }) { Text("On the hardware: $it") } }
-            if (reasons.isNotEmpty()) {
-                Div({ style { opacity(0.55) } }) { Text(reasons) }
+        Div({ classes("as-stream-method") }) {
+            Div { Text(method) }
+            session.transcode?.hardwareSteps?.let(::hardwareStepsLabel)?.let { steps ->
+                Div({ classes("as-setting-hint") }) { Text("On the hardware: $steps") }
             }
-        }
-        A(attrs = { classes("as-iconbtn") }) {
-            I({ classes("bi", "bi-three-dots") })
+            if (session.reasons.isNotEmpty()) Div({ classes("as-setting-hint") }) { Text(reasonsLabel(session.reasons)) }
         }
     }
 }
 
-private fun streamLabels(
-    lookup: MediaLookupResponse,
-    fallback: String,
-): Pair<String, String> =
+private fun streamLabels(lookup: MediaLookupResponse): Pair<String, String?> =
     when (lookup) {
         is MovieResponse -> {
             val item = lookup.toMediaItem()
-            item.contentTitle to (item.subtitle1 ?: fallback)
+            item.contentTitle to item.subtitle1
         }
 
         is EpisodeResponse -> {
             val item = lookup.toMediaItem(concise = true)
-            val sub = listOfNotNull(
+            val episode = listOfNotNull(
                 item.subtitle1?.replace("Season ", "S"),
                 item.subtitle2?.replace("Episode ", "E"),
-            ).joinToString(" · ").ifBlank { fallback }
-            item.contentTitle to sub
+            ).joinToString(" ")
+            item.contentTitle to episode.ifBlank { null }
         }
 
         else -> {
-            "Unknown" to fallback
+            "Unknown title" to null
         }
     }
-
-enum class PillTone { Muted }
-
-@Composable
-fun Pill(
-    tone: PillTone = PillTone.Muted,
-    content: @Composable () -> Unit,
-) {
-    Span({
-        classes("d-inline-flex", "align-items-center", "border", "rounded-pill")
-        style {
-            paddingLeft(10.px)
-            paddingRight(10.px)
-            paddingTop(4.px)
-            paddingBottom(4.px)
-            fontSize(11.px)
-            when (tone) {
-                PillTone.Muted -> {
-                    backgroundColor(rgba(255, 255, 255, 0.04))
-                    opacity(0.85)
-                }
-            }
-        }
-    }) { content() }
-}

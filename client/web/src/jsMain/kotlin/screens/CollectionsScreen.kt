@@ -23,12 +23,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import anystream.components.COLLECTION_ICON
 import anystream.components.CollectionCard
 import anystream.components.Dialog
-import anystream.components.media.MediaBackButton
-import anystream.components.media.MediaEmpty
-import anystream.components.media.MediaPageError
-import anystream.components.media.MediaPageLoading
+import anystream.components.EmptyAction
+import anystream.components.EmptyState
+import anystream.components.PosterGridSkeleton
 import anystream.models.MediaCollection
 import anystream.presentation.collection.CollectionPickerModel
 import anystream.presentation.collection.CollectionsScreenModel
@@ -40,48 +40,52 @@ import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Form
-import org.jetbrains.compose.web.dom.H1
 import org.jetbrains.compose.web.dom.Label
-import org.jetbrains.compose.web.dom.Section
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.TextArea
 import org.jetbrains.compose.web.dom.TextInput
 
+private const val TITLE = "Collections"
+
 @Composable
 fun CollectionsScreen(model: CollectionsScreenModel) {
     when (model) {
-        CollectionsScreenModel.Loading -> MediaPageLoading("Loading collections")
-        is CollectionsScreenModel.LoadingFailed -> MediaPageError("Collections", model.message, model.onRetry)
-        is CollectionsScreenModel.Loaded -> CollectionsPage(model)
+        CollectionsScreenModel.Loading -> {
+            ListPage(TITLE, hasBackButton = true) { Loading { PosterGridSkeleton(isSquare = true) } }
+        }
+
+        is CollectionsScreenModel.LoadingFailed -> {
+            ListPageError(TITLE, model.message, hasBackButton = true, model.onRetry)
+        }
+
+        is CollectionsScreenModel.Loaded -> {
+            CollectionsPage(model)
+        }
     }
 }
 
 @Composable
 private fun CollectionsPage(model: CollectionsScreenModel.Loaded) {
     var isCreating by remember { mutableStateOf(false) }
+    val collections = model.collections
     val onCreate = model.onCreate
     PlaylistMessage(model.message, model.onMessageShown)
-    Div({ classes("as-media-page", "as-media-page-plain") }) {
-        Section({ classes("as-media-hero") }) {
-            MediaBackButton()
-            Div({ classes("as-person-header") }) {
-                Div {
-                    H1 { Text("Collections") }
-                    if (onCreate != null) {
-                        Div({ classes("as-media-actions") }) {
-                            PlaylistButton("New collection", "plus-lg") { isCreating = true }
-                        }
-                    }
-                }
-            }
-        }
-        Div({ classes("as-person-titles") }) {
-            if (model.collections.isEmpty()) {
-                MediaEmpty("No collections yet. Movies that belong together show up here on their own.")
-            } else {
-                Div({ classes("as-poster-grid", "wide") }) {
-                    model.collections.forEach { key(it.id) { CollectionCard(it) } }
-                }
+    ListPage(
+        title = TITLE,
+        count = collections.size.toString().takeIf { collections.isNotEmpty() },
+        hasBackButton = true,
+        actions = { if (onCreate != null && collections.isNotEmpty()) NewButton("New collection") { isCreating = true } },
+    ) {
+        if (collections.isEmpty()) {
+            EmptyState(
+                icon = COLLECTION_ICON,
+                title = "No collections yet",
+                body = "Movies that belong together appear here on their own.",
+                action = EmptyAction("New collection", icon = "bi-plus-lg") { isCreating = true }.takeIf { onCreate != null },
+            )
+        } else {
+            Div({ classes("as-poster-grid") }) {
+                collections.forEach { key(it.id) { CollectionCard(it) } }
             }
         }
     }
@@ -117,7 +121,7 @@ internal fun CollectionDialog(
                     onInput { newName = it.value }
                 }
             }
-            Label(null, { classes("as-dialog-field", "mt-3") }) {
+            Label(null, { classes("as-dialog-field") }) {
                 Text("Description")
                 TextArea(newDescription) {
                     classes("form-control")

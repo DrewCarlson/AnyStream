@@ -20,6 +20,9 @@ package anystream.screens
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.client.AnyStreamClientException
+import anystream.components.EmptyState
+import anystream.components.PosterGridSkeleton
+import anystream.components.SectionHeader
 import anystream.components.media.*
 import anystream.components.rememberContextMenuState
 import anystream.models.TagId
@@ -61,9 +64,16 @@ fun PersonScreen(id: TagId) {
             }
         }
         when (val current = state) {
-            PersonState.Loading -> MediaPageLoading("Loading person")
-            PersonState.NotFound -> MediaPageError("Person not found", "Nobody in your library matches this page.", onRetry = null)
+            PersonState.Loading -> PersonSkeleton()
+
+            PersonState.NotFound -> MediaPageError(
+                title = "This person isn't available",
+                message = "Nothing in your library is with this person.",
+                onRetry = null,
+            )
+
             PersonState.Failed -> MediaPageError("Couldn't load this person", "Check your connection and try again.") { reloads++ }
+
             is PersonState.Loaded -> PersonPage(current, onRefresh = { reloads++ })
         }
     }
@@ -91,16 +101,16 @@ private fun PersonPage(
         }
         Div({ classes("as-person-titles") }) {
             if (response.movies.isEmpty() && response.tvShows.isEmpty()) {
-                MediaEmpty("No titles with ${response.person.name} in your library.")
+                EmptyState("bi-film", "Nothing with ${response.person.name} in your library")
             }
             if (response.movies.isNotEmpty()) {
-                H2({ classes("as-media-section-title") }) { Text("Movies") }
+                SectionHeader("Movies")
                 Div({ classes("as-poster-grid") }) {
                     response.movies.forEach { TitleCard(it.id, it.title, response.part(it.id, it.releaseYear), states, menu) }
                 }
             }
             if (response.tvShows.isNotEmpty()) {
-                H2({ classes("as-media-section-title") }) { Text("Series") }
+                SectionHeader("Shows")
                 Div({ classes("as-poster-grid") }) {
                     response.tvShows.forEach { TitleCard(it.id, it.name, response.part(it.id, it.releaseYear), states, menu) }
                 }
@@ -108,4 +118,22 @@ private fun PersonPage(
         }
     }
     menu.Render()
+}
+
+@Composable
+private fun PersonSkeleton() {
+    Div({
+        classes("as-media-page", "as-media-page-plain")
+        attr("role", "status")
+        attr("aria-label", "Loading person")
+    }) {
+        Section({ classes("as-media-hero") }) {
+            MediaBackButton()
+            Div({ classes("as-person-header") }) {
+                Div({ classes("as-media-person-image", "as-shimmer") })
+                Div({ classes("as-media-heading-loading") }) { repeat(2) { Div({ classes("as-skeleton-line") }) } }
+            }
+        }
+        Div({ classes("as-person-titles") }) { PosterGridSkeleton() }
+    }
 }

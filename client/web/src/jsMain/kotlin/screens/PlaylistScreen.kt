@@ -24,35 +24,38 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import anystream.components.CardLink
 import anystream.components.ContextMenuItem
 import anystream.components.ContextMenuState
 import anystream.components.Dialog
-import anystream.components.HomePinMenu
-import anystream.components.LinkedText
+import anystream.components.EmptyAction
+import anystream.components.EmptyState
+import anystream.components.IconButton
+import anystream.components.OverflowMenu
+import anystream.components.PosterImage
 import anystream.components.WatchedOverlay
-import anystream.components.media.MediaArtwork
-import anystream.components.media.MediaBackButton
-import anystream.components.media.MediaEmpty
-import anystream.components.media.MediaIcon
-import anystream.components.media.MediaPageError
-import anystream.components.media.MediaPageLoading
+import anystream.components.activity.BiIcon
+import anystream.components.joinGroups
 import anystream.components.media.count
+import anystream.components.menuItem
 import anystream.components.rememberContextMenuState
+import anystream.components.wideImages
 import anystream.models.MetadataId
 import anystream.playFromPlaylist
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.PlaylistEdit
 import anystream.presentation.playlist.PlaylistScreenModel
+import anystream.routing.Routes
 import anystream.state.PlaybackEndEffect
 import app.softwork.routingcompose.Router
+import org.jetbrains.compose.web.attributes.ButtonType
+import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.Article
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.H1
-import org.jetbrains.compose.web.dom.H3
+import org.jetbrains.compose.web.dom.H2
 import org.jetbrains.compose.web.dom.P
-import org.jetbrains.compose.web.dom.Section
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.w3c.dom.HTMLElement
@@ -60,11 +63,30 @@ import org.w3c.dom.HTMLElement
 @Composable
 fun PlaylistScreen(model: PlaylistScreenModel) {
     when (model) {
-        PlaylistScreenModel.Loading -> MediaPageLoading("Loading playlist")
-        PlaylistScreenModel.NotFound -> MediaPageError("Playlist not found", "It doesn't exist anymore.", onRetry = null)
-        is PlaylistScreenModel.LoadingFailed -> MediaPageError("Playlist", model.message, model.onRetry)
+        PlaylistScreenModel.Loading -> PlaylistLoading()
+        PlaylistScreenModel.NotFound -> PlaylistNotFound(Routes.Playlists)
+        is PlaylistScreenModel.LoadingFailed -> ListPageError("Playlist", model.message, hasBackButton = true, model.onRetry)
         is PlaylistScreenModel.Loaded -> key(model.id) { PlaylistPage(model) }
     }
+}
+
+@Composable
+internal fun PlaylistLoading() {
+    Loading {
+        ListHeaderSkeleton()
+        Div({ classes("as-list-body") }) { ListRowsSkeleton() }
+    }
+}
+
+@Composable
+internal fun PlaylistNotFound(playlists: Routes) {
+    val router = Router.current
+    EmptyState(
+        icon = PLAYLIST_ICON,
+        title = "This playlist doesn't exist",
+        body = "It may have been deleted on another device.",
+        action = EmptyAction("Show all playlists") { router.navigate("/${playlists.path}") },
+    )
 }
 
 @Composable
@@ -74,33 +96,27 @@ private fun PlaylistPage(model: PlaylistScreenModel.Loaded) {
     val menu = rememberContextMenuState()
     PlaylistMessage(model.message, model.onMessageShown)
     PlaybackEndEffect(model.onRefresh)
-    Div({ classes("as-media-page", "as-media-page-plain") }) {
-        Section({ classes("as-media-hero") }) {
-            MediaBackButton()
-            Div({ classes("as-person-header") }) {
-                Div {
-                    H1 { Text(model.name) }
-                    P({ classes("as-media-muted") }) { Text(count(model.cards.size, "title")) }
-                    Div({ classes("as-media-actions") }) {
-                        model.play?.let { play ->
-                            Button({
-                                classes("as-media-play")
-                                onClick { playFromPlaylist(play.mediaLinkId, model.id) }
-                            }) {
-                                MediaIcon("play-fill")
-                                Text(play.label)
-                            }
-                        }
-                        PlaylistButton("Rename", "pencil") { isRenaming = true }
-                        PlaylistButton("Delete", "trash") { isDeleting = true }
-                        model.homePin?.let { HomePinMenu(it) }
-                    }
-                }
-            }
+    Div({ classes("as-list-page") }) {
+        ListHeader(
+            title = model.name,
+            details = count(model.cards.size, "title"),
+            posterIds = model.cards.map { it.titleId }.distinct(),
+            icon = PLAYLIST_ICON,
+        ) {
+            model.play?.let { play -> PlayAllButton(play.label) { playFromPlaylist(play.mediaLinkId, model.id) } }
+            OverflowMenu(
+                listOf(
+                    listOfNotNull(
+                        ContextMenuItem.action("Rename", icon = "bi-pencil") { isRenaming = true },
+                        model.homePin?.menuItem(),
+                    ),
+                    listOf(ContextMenuItem.action("Delete playlist", icon = "bi-trash", danger = true) { isDeleting = true }),
+                ),
+            )
         }
-        Div({ classes("as-person-titles") }) {
+        Div({ classes("as-list-body") }) {
             if (model.cards.isEmpty()) {
-                MediaEmpty("Nothing here yet. Open a movie, show or episode and choose \"Add to playlist\".")
+                EmptyState(PLAYLIST_ICON, "This playlist is empty", "Open a movie, show or episode and choose \"Add to playlist\".")
             }
             var movedId by remember { mutableStateOf<MetadataId?>(null) }
             model.cards.forEachIndexed { index, card ->
@@ -159,32 +175,29 @@ private fun PlaylistRow(
         // The browser takes the focus away from elements that change their place.
         if (isMoved) menuButton?.focus()
     }
-    Article({ classes("as-media-episode") }) {
-        LinkedText(url, attrs = {
-            classes("as-media-episode-image")
+    Article({ classes("as-list-row") }) {
+        CardLink(url, {
+            classes("as-list-picture")
             attr("aria-label", "Details for ${card.title}")
         }) {
-            MediaArtwork(card.metadataId, if (card.showId == null) "backdrop" else "poster", "", 480)
+            PosterImage(card.wideImages, "", 480)
             WatchedOverlay(card.state)
         }
-        Div({ classes("as-media-episode-copy") }) {
-            H3 { LinkedText(url) { Text(card.title) } }
-            Div({ classes("as-media-episode-meta") }) {
-                card.subtitle?.let { Span { Text(it) } }
-                if (card.state?.isWatched == true) Span({ classes("visually-hidden") }) { Text("Watched") }
-                if (card.mediaLinkId == null) Span({ classes("as-media-unavailable") }) { Text("Unavailable in library") }
-            }
+        Div({ classes("as-list-text") }) {
+            H2 { CardLink(url, {}) { Text(card.title) } }
+            val facts = card.facts + listOfNotNull("Not available".takeIf { card.mediaLinkId == null })
+            P { Text(facts.joinToString(" · ")) }
+            if (card.state?.isWatched == true) Span({ classes("visually-hidden") }) { Text("Watched") }
         }
-        Div({ classes("as-media-episode-actions") }) {
+        Div({ classes("as-list-row-actions") }) {
             card.mediaLinkId?.let { mediaLinkId ->
-                Button({
-                    classes("as-media-episode-button", "as-media-episode-play")
-                    attr("aria-label", "${if (card.state?.progress == null) "Play" else "Resume"} ${card.title}")
-                    onClick { playFromPlaylist(mediaLinkId, model.id) }
-                }) { MediaIcon("play-fill") }
+                IconButton("bi-play-fill", "${if (card.state?.progress == null) "Play" else "Resume"} ${card.title}") {
+                    playFromPlaylist(mediaLinkId, model.id)
+                }
             }
             Button({
-                classes("as-media-episode-button")
+                classes("as-iconbtn")
+                type(ButtonType.Button)
                 attr("aria-label", "More options for ${card.title}")
                 attr("aria-haspopup", "menu")
                 attr("aria-expanded", menu.isOpenFrom(menuButton).toString())
@@ -192,44 +205,54 @@ private fun PlaylistRow(
                     menuButton = it
                     onDispose { menuButton = null }
                 }
-                onClick {
+                onClick { event ->
+                    // Otherwise it counts as a click outside of the menu that is already open.
+                    event.stopPropagation()
                     val element = menuButton ?: return@onClick
-                    val items = card.actions.map { action ->
-                        ContextMenuItem.action(action.label, icon = "bi-${action.icon}") {
-                            when (action) {
-                                is MediaCardAction.Play -> {
-                                    playFromPlaylist(action.mediaLinkId, model.id)
-                                }
+                    if (menu.isOpenFrom(element)) return@onClick menu.close()
+                    val items = card.actions.toMenu { action ->
+                        when (action) {
+                            is MediaCardAction.Play -> {
+                                playFromPlaylist(action.mediaLinkId, model.id)
+                            }
 
-                                is MediaCardAction.Open -> {
-                                    router.navigate("/media/${action.metadataId}")
-                                }
+                            is MediaCardAction.Open -> {
+                                router.navigate("/media/${action.metadataId}")
+                            }
 
-                                is MediaCardAction.Change -> {
-                                    model.onChange(action)
-                                }
+                            is MediaCardAction.Change -> {
+                                model.onChange(action)
+                            }
 
-                                is MediaCardAction.EditPlaylist -> {
-                                    onMove()
-                                    model.onEdit(action)
-                                }
+                            is MediaCardAction.EditPlaylist -> {
+                                onMove()
+                                model.onEdit(action)
                             }
                         }
                     }
                     menu.openFrom(element, items)
                 }
-            }) { MediaIcon("three-dots") }
+            }) { BiIcon("bi-three-dots") }
         }
     }
 }
 
-internal val MediaCardAction.icon: String
+/** What changes the order and what removes the title are apart from the rest. */
+internal fun List<MediaCardAction>.toMenu(onAction: (MediaCardAction) -> Unit): List<ContextMenuItem> {
+    val (edits, others) = partition { it is MediaCardAction.EditPlaylist }
+    val (removals, moves) = edits.partition { (it as MediaCardAction.EditPlaylist).edit == PlaylistEdit.REMOVE }
+    return listOf(others, moves, removals)
+        .map { group -> group.map { ContextMenuItem.action(it.label, icon = "bi-${it.icon}") { onAction(it) } } }
+        .joinGroups()
+}
+
+private val MediaCardAction.icon: String
     get() = when (this) {
         is MediaCardAction.Play -> "play-fill"
 
         is MediaCardAction.Open -> "arrow-right"
 
-        is MediaCardAction.SetWatched -> if (isWatched) "check-circle" else "eye-slash"
+        is MediaCardAction.SetWatched -> if (isWatched) "check-circle" else "circle"
 
         is MediaCardAction.EditPlaylist -> when (edit) {
             PlaylistEdit.MOVE_UP -> "arrow-up"
@@ -241,5 +264,7 @@ internal val MediaCardAction.icon: String
 
         is MediaCardAction.SetRating -> "star"
 
-        is MediaCardAction.SetInWatchlist, is MediaCardAction.RemoveFromWatching -> "x-lg"
+        is MediaCardAction.SetInWatchlist -> if (isInWatchlist) "bookmark" else "bookmark-x"
+
+        is MediaCardAction.RemoveFromWatching -> "x-circle"
     }

@@ -29,7 +29,6 @@ import anystream.models.api.BackupsResponse
 import anystream.models.api.DatabaseBackup
 import anystream.models.api.HealthCheck
 import anystream.models.api.HealthStatus
-import anystream.models.api.PluginsResponse
 import anystream.models.api.RestoreResult
 import anystream.models.api.ServerLogEntry
 import anystream.models.api.ServerTask
@@ -54,7 +53,7 @@ import kotlin.time.Clock
 
 private const val BACKUPS = "/api/admin/backups"
 
-class AdvancedSectionTest {
+class MaintenanceSectionTest {
     private val root = document.createElement("div").also { document.body!!.appendChild(it) }
     private val server = FakeServer()
     private val now = Clock.System.now()
@@ -71,14 +70,16 @@ class AdvancedSectionTest {
 
     private fun check(
         permission: Permission = Permission.Global,
+        checks: List<HealthCheck> = listOf(
+            HealthCheck("Database", HealthStatus.OK, "Works"),
+            HealthCheck("FFmpeg", HealthStatus.ERROR, "Missing"),
+        ),
         response: BackupsResponse = BackupsResponse(listOf(backup), "/data/backups"),
         block: suspend () -> Unit,
     ): TestResult =
         runTest {
             server.session.writePermissions(setOf(permission))
-            server.bodies["/api/admin/health"] = json.encodeToString(
-                listOf(HealthCheck("Database", HealthStatus.OK, "Works"), HealthCheck("FFmpeg", HealthStatus.ERROR, "Missing")),
-            )
+            server.bodies["/api/admin/health"] = json.encodeToString(checks)
             server.bodies["/api/admin/tasks"] = json.encodeToString(
                 listOf(
                     ServerTask(
@@ -100,13 +101,11 @@ class AdvancedSectionTest {
                 ),
             )
             server.bodies[BACKUPS] = json.encodeToString(response)
-            server.bodies["/api/admin/webhooks"] = "[]"
-            server.bodies["/api/admin/plugins"] = json.encodeToString(PluginsResponse("/data/plugins"))
             listOf("backups.interval" to "\"36h\"", "backups.kept" to "7").forEach { (key, value) ->
                 server.bodies["/api/settings/$key"] =
                     json.encodeToString(SettingView(key, value, "", "", "", "", "", "", null, 0))
             }
-            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { AdvancedSection() } }
+            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { MaintenanceSection() } }
             waitUntil {
                 root.querySelector("ul[aria-label='Messages of the server']") != null &&
                     root.all("ul").all { it.childElementCount > 0 }
@@ -125,13 +124,24 @@ class AdvancedSectionTest {
     @Test
     fun problemsAreNamedAndTasksStarted() =
         check {
-            assertContains(text(), "Problem")
+            assertContains(root.querySelector("ul[aria-label='Problems']")?.textContent.orEmpty(), "FFmpeg")
+            assertFalse("Everything works" in text())
             assertContains(text(), "Failed the last time: Disk full")
             assertContains(text(), "file.mkv")
             assertEquals(1, root.all("button").count { it.textContent == "Run now" })
             button("Run now").click()
             waitUntil { "POST /api/admin/tasks/backup/start" in server.requests }
             assertContains(server.requests, "POST /api/admin/tasks/backup/start")
+        }
+
+    @Test
+    fun healthIsOneLineWithoutProblems() =
+        check(checks = listOf(HealthCheck("Database", HealthStatus.OK, "Connected"))) {
+            assertContains(text(), "Everything works")
+            assertFalse("Connected" in text())
+            button("Show all checks").click()
+            waitUntil { "Connected" in text() }
+            assertContains(text(), "Connected")
         }
 
     @Test
@@ -179,11 +189,9 @@ class AdvancedSectionTest {
         }
 
     @Test
-    fun backupsAndPluginsAreOnlyForAdministrators() =
+    fun backupsAreOnlyForAdministrators() =
         check(Permission.ConfigureSystem) {
             assertFalse("Back up now" in text())
-            assertFalse("Look for plugins" in text())
-            assertTrue(server.requests.none { "/api/admin/plugins" in it })
             assertTrue(server.requests.none { BACKUPS in it })
         }
 }

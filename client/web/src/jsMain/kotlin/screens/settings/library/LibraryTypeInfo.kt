@@ -19,30 +19,20 @@ package anystream.screens.settings.library
 
 import anystream.models.MediaKind
 
-/**
- * UI metadata for each library kind: label, Bootstrap icon, accent color, and whether
- * the server currently supports scanning this kind.
- */
+/** How a kind of library is shown. */
 data class LibraryTypeInfo(
-    val kind: MediaKind,
     val label: String,
     val icon: String,
     val tone: String,
-    val supported: Boolean,
 )
 
-val LIBRARY_TYPES: List<LibraryTypeInfo> = listOf(
-    LibraryTypeInfo(MediaKind.MOVIE, "Movies", "bi-film", "#ff3355", supported = true),
-    LibraryTypeInfo(MediaKind.TV, "TV Shows", "bi-tv", "#4db8ff", supported = true),
-    LibraryTypeInfo(MediaKind.MUSIC, "Music", "bi-music-note-beamed", "#a78bfa", supported = true),
-    LibraryTypeInfo(MediaKind.PHOTO, "Photos", "bi-images", "#7cf2a0", supported = false),
-    LibraryTypeInfo(MediaKind.AUDIOBOOK, "Audiobooks", "bi-headphones", "#ffb347", supported = true),
-    LibraryTypeInfo(MediaKind.BOOK, "Books & Comics", "bi-book", "#f27cb4", supported = true),
-    LibraryTypeInfo(MediaKind.PROGRAM, "Software", "bi-window", "#f27cb4", supported = false),
-    LibraryTypeInfo(MediaKind.GAME, "Games", "bi-controller", "#f27cb4", supported = false),
-)
-
-fun libraryTypeOf(kind: MediaKind): LibraryTypeInfo {
-    return LIBRARY_TYPES.firstOrNull { it.kind == kind }
-        ?: LibraryTypeInfo(kind, kind.name, "bi-question-lg", "#9aa0a6", supported = false)
-}
+fun libraryTypeOf(kind: MediaKind): LibraryTypeInfo =
+    when (kind) {
+        MediaKind.MOVIE -> LibraryTypeInfo("Movies", "bi-film", "#ff3355")
+        MediaKind.TV -> LibraryTypeInfo("Shows", "bi-tv", "#4db8ff")
+        MediaKind.MUSIC -> LibraryTypeInfo("Music", "bi-music-note-beamed", "#a78bfa")
+        MediaKind.PHOTO -> LibraryTypeInfo("Photos", "bi-images", "#7cf2a0")
+        MediaKind.AUDIOBOOK -> LibraryTypeInfo("Audiobooks", "bi-headphones", "#ffb347")
+        MediaKind.BOOK -> LibraryTypeInfo("Books and comics", "bi-book", "#f27cb4")
+        else -> LibraryTypeInfo("Other", "bi-collection", "#9aa0a6")
+    }

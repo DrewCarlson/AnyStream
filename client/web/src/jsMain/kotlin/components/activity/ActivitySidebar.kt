@@ -28,15 +28,14 @@ import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 
+/** What the server does at the moment, nothing is shown while it is idle. */
 @Composable
 fun ActivitySidebarBlock(
     activity: ActiveActivityView,
-    loading: Boolean,
-    failed: Boolean,
-    onRetry: () -> Unit,
     onOpen: () -> Unit,
     onOpenRun: (OperationSummaryView) -> Unit = {},
 ) {
+    if (activity.operations.isEmpty() && activity.previews.isEmpty()) return
     Div({ classes("as-activity-sidebar-section") }) {
         Div({ classes("as-activity-sidebar-header") }) {
             Span { Text("Activity") }
@@ -44,39 +43,14 @@ fun ActivitySidebarBlock(
                 classes("as-activity-sidebar-view")
                 onClick { onOpen() }
             }) {
-                Text("View")
+                Text("Show all")
                 BiIcon("bi-chevron-right")
             }
         }
-        when {
-            loading -> {
-                Div({ classes("as-activity-sidebar-empty") }) { Text("Loading activity…") }
-            }
-
-            failed -> {
-                Div({ classes("as-activity-sidebar-empty") }) {
-                    Text("Activity unavailable")
-                    Button({
-                        classes("as-activity-sidebar-view")
-                        onClick { onRetry() }
-                    }) { Text("Retry") }
-                }
-            }
-
-            activity.operations.isEmpty() && activity.previews.isEmpty() -> {
-                Div({ classes("as-activity-sidebar-empty") }) {
-                    Span({ classes("as-activity-sidebar-empty-dot") })
-                    Text("Nothing running")
-                }
-            }
-
-            else -> {
-                Div({ classes("as-activity-sidebar-list") }) {
-                    activity.operations.forEach { op -> ActivityScanLine(op) { onOpenRun(op) } }
-                    activity.previews.forEach {
-                        ActivityLine("Generating preview · ${it.libraryName}", it.fileName, it.startedAt, null)
-                    }
-                }
+        Div({ classes("as-activity-sidebar-list") }) {
+            activity.operations.forEach { op -> ActivityScanLine(op) { onOpenRun(op) } }
+            activity.previews.forEach {
+                ActivityLine("Creating previews · ${it.libraryName}", it.fileName, it.startedAt, null)
             }
         }
     }

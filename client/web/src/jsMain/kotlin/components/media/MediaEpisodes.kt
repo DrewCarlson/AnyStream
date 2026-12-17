@@ -18,9 +18,21 @@
 package anystream.components.media
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import anystream.components.EmptyState
+import anystream.components.ErrorBar
+import anystream.components.IconButton
 import anystream.components.LinkedText
+import anystream.components.SectionHeader
+import anystream.components.TextSkeleton
 import anystream.components.WatchedOverlay
 import anystream.models.Episode
+import anystream.models.MetadataId
+import anystream.models.TvSeason
 import anystream.models.UserMediaState
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.SeasonResponse
@@ -28,25 +40,121 @@ import anystream.models.asFriendlyString
 import anystream.playerMediaLinkId
 import anystream.state.WatchStates
 import anystream.util.formatReleaseDate
+import org.jetbrains.compose.web.attributes.ButtonType
+import org.jetbrains.compose.web.attributes.selected
+import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.*
 import kotlin.time.Clock
 import kotlin.time.Duration
 
+/**
+ * The episodes of [season], which is null until it is loaded. [seasons] can be switched, they are empty on the page of
+ * a season itself.
+ */
 @Composable
 internal fun MediaEpisodes(
     season: SeasonResponse?,
+    seasons: List<TvSeason>,
+    selectedSeason: MetadataId?,
+    hasFailed: Boolean,
+    states: WatchStates,
+    onSelectSeason: (MetadataId) -> Unit,
+    onWatchedChange: (id: MetadataId, title: String, isWatched: Boolean) -> Unit,
+    onRetry: () -> Unit,
+) {
+    Section({
+        classes("as-media-section")
+        attr("aria-labelledby", "media-episodes")
+    }) {
+        SectionHeader(seasons.singleOrNull()?.name ?: "Episodes", titleId = "media-episodes") {
+            if (seasons.size > 1) {
+                Select({
+                    classes("form-select", "as-media-season-select")
+                    attr("aria-label", "Season")
+                    onChange { onSelectSeason(MetadataId(it.value!!)) }
+                }) {
+                    seasons.forEach { Option(it.id.value, { if (it.id == selectedSeason) selected() }) { Text(it.name) } }
+                }
+            }
+            // The page of a season has this button at the top.
+            season?.takeIf { seasons.isNotEmpty() && it.episodes.isNotEmpty() }?.season?.let { shown ->
+                val isWatched = states[shown.id]?.isWatched == true
+                IconButton(
+                    icon = if (isWatched) "bi-check-circle-fill" else "bi-check-circle",
+                    label = "Mark ${shown.name} as ${if (isWatched) "unwatched" else "watched"}",
+                    isActive = isWatched,
+                ) { onWatchedChange(shown.id, shown.name, !isWatched) }
+            }
+        }
+        when {
+            hasFailed -> ErrorBar("Couldn't load this season.", onRetry)
+            season == null && selectedSeason != null -> EpisodesSkeleton()
+            season == null || season.episodes.isEmpty() -> EmptyState("bi-tv", "No episodes yet")
+            else -> EpisodeList(season, states) { episode, isWatched -> onWatchedChange(episode.id, episode.name, isWatched) }
+        }
+    }
+}
+
+@Composable
+private fun EpisodesSkeleton() {
+    Div({
+        attr("role", "status")
+        attr("aria-label", "Loading season")
+    }) {
+        repeat(4) {
+            Div({ classes("as-media-episode") }) {
+                Div({ classes("as-media-episode-image", "as-shimmer") })
+                TextSkeleton()
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeList(
+    season: SeasonResponse,
     states: WatchStates,
     onWatchedChange: (Episode, Boolean) -> Unit,
 ) {
-    if (season == null || season.episodes.isEmpty()) {
-        MediaEmpty("No episodes available.")
-        return
-    }
-    Div({ classes("as-media-episodes") }) {
-        season.episodes.sortedBy { it.number }.forEach { episode ->
-            MediaEpisode(episode, season, states[episode.id]) { onWatchedChange(episode, it) }
+    val episodes = season.episodes.sortedBy { it.number }
+    var isExpanded by remember(season.season.id) { mutableStateOf(false) }
+    val shownCount = shownEpisodes(episodes.size, episodes.indexOfFirst { it.id == season.upNext?.episode?.id })
+    P({ classes("as-media-season-summary") }) { Text(season.summary(states)) }
+    Div {
+        episodes.take(if (isExpanded) episodes.size else shownCount).forEach { episode ->
+            key(episode.id) { MediaEpisode(episode, season, states[episode.id]) { onWatchedChange(episode, it) } }
         }
     }
+    if (shownCount < episodes.size) {
+        ShowAllButton("Show all ${episodes.size} episodes", isExpanded) { isExpanded = !isExpanded }
+    }
+}
+
+private const val MAX_EPISODES = 10
+
+/** How many of [total] episodes are shown at first, always with the next one to watch and never hiding only a few. */
+internal fun shownEpisodes(
+    total: Int,
+    upNextIndex: Int,
+): Int {
+    val count = maxOf(MAX_EPISODES, upNextIndex + 3)
+    return if (total <= count + 3) total else count
+}
+
+private fun SeasonResponse.summary(states: WatchStates): String {
+    val playable = episodes.filter { mediaLinkMap[it.id]?.canPlay() == true }
+    val unwatched = playable.count { states[it.id]?.isWatched != true }
+    val missing = episodes.size - playable.size
+    return listOfNotNull(
+        count(episodes.size, "episode"),
+        when {
+            playable.isEmpty() -> null
+            unwatched == 0 -> "All watched"
+            unwatched < playable.size -> "$unwatched unwatched"
+            else -> null
+        },
+        "$missing not in your library".takeIf { missing > 0 },
+    ).joinToString(" · ")
 }
 
 @Composable
@@ -60,14 +168,23 @@ private fun MediaEpisode(
     val streams = season.streamEncodings[link?.id].orEmpty()
     val isWatched = state?.isWatched == true
     val progress = state?.progress
-    val name = "episode ${episode.number}: ${episode.name}"
     Article({ classes("as-media-episode") }) {
-        LinkedText("/media/${episode.id}", attrs = {
-            classes("as-media-episode-image")
-            attr("aria-label", "Details for ${episode.name}")
-        }) {
+        val still = @Composable {
             MediaArtwork(episode.id, "poster", "", 480)
             WatchedOverlay(state)
+        }
+        if (link == null) {
+            Div({ classes("as-media-episode-image") }) { still() }
+        } else {
+            Button({
+                classes("as-media-episode-image")
+                type(ButtonType.Button)
+                attr("aria-label", "${if (progress == null) "Play" else "Resume"} episode ${episode.number}: ${episode.name}")
+                onClick { playerMediaLinkId.value = link.id }
+            }) {
+                still()
+                MediaIcon("play-fill")
+            }
         }
         Div({ classes("as-media-episode-copy") }) {
             H3 { LinkedText("/media/${episode.id}") { Text("${episode.number}. ${episode.name}") } }
@@ -81,30 +198,20 @@ private fun MediaEpisode(
                     val text = time.asFriendlyString().ifBlank { "Less than a minute" }
                     Span { Text(if (progress == null) text else "$text left") }
                 }
-                streams.video()?.quality()?.let { Span { Text(it) } }
                 if (isWatched) Span({ classes("visually-hidden") }) { Text("Watched") }
                 if (link == null) {
                     val isUpcoming = episode.airDate?.let { it > Clock.System.now() } == true
-                    Span({ classes("as-media-unavailable") }) { Text(if (isUpcoming) "Not aired yet" else "Unavailable in library") }
+                    Span({ classes("as-media-unavailable") }) { Text(if (isUpcoming) "Not aired yet" else "Not in your library") }
                 }
             }
-            P { Text(episode.overview.ifBlank { "No overview available." }) }
+            if (episode.overview.isNotBlank()) P { Text(episode.overview) }
         }
         Div({ classes("as-media-episode-actions") }) {
-            Button({
-                classes("as-media-episode-button")
-                if (isWatched) classes("is-active")
-                attr("aria-label", "Mark $name as ${if (isWatched) "unwatched" else "watched"}")
-                title(if (isWatched) "Mark as unwatched" else "Mark as watched")
-                onClick { onWatchedChange(!isWatched) }
-            }) { MediaIcon(if (isWatched) "check-circle-fill" else "check-circle") }
-            if (link != null) {
-                Button({
-                    classes("as-media-episode-button", "as-media-episode-play")
-                    attr("aria-label", if (progress == null) "Play $name" else "Resume $name")
-                    onClick { playerMediaLinkId.value = link.id }
-                }) { MediaIcon("play-fill") }
-            }
+            IconButton(
+                icon = if (isWatched) "bi-check-circle-fill" else "bi-check-circle",
+                label = "Mark episode ${episode.number} as ${if (isWatched) "unwatched" else "watched"}",
+                isActive = isWatched,
+            ) { onWatchedChange(!isWatched) }
         }
     }
 }

@@ -22,71 +22,62 @@ import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel.State
 import anystream.presentation.auth.signup.generalMessage
 import anystream.presentation.auth.signup.message
-import anystream.screens.auth.*
+import anystream.screens.auth.AuthErrorBanner
+import anystream.screens.auth.AuthField
+import anystream.screens.auth.AuthForm
+import anystream.screens.auth.AuthLayout
+import anystream.screens.auth.AuthLink
+import anystream.screens.auth.AuthPrimaryButton
 import app.softwork.routingcompose.Router
 import org.jetbrains.compose.web.attributes.InputType
-import org.jetbrains.compose.web.dom.*
+import org.jetbrains.compose.web.dom.Div
+import org.jetbrains.compose.web.dom.Text
 
 @Composable
 fun SignupScreen(model: SignupScreenModel) {
     val router = Router.current
 
     AuthLayout(
-        headline = "Create your account",
-        subtext = "Your admin invited you to this AnyStream server. " +
-            "Create a profile to continue.",
+        headline = "Create an account",
+        subtext = "Choose a name and a password for this server.",
         form = {
-            AuthField(
-                label = "Username",
-                icon = "bi-person",
-                value = model.username,
-                onChange = model.onUsernameChanged,
-                placeholder = "you@home.local",
-                disabled = model.isInputLocked,
-                autoFocus = true,
-            )
-            AuthField(
-                label = "Password",
-                icon = "bi-shield-lock",
-                value = model.password,
-                onChange = model.onPasswordChanged,
-                placeholder = "••••••••",
-                type = InputType.Password,
-                disabled = model.isInputLocked,
-                extraAttrs = {
-                    onKeyDown {
-                        if (it.key == "Enter") {
-                            it.preventDefault()
-                            if (!model.isInputLocked) model.onSubmitSignup()
-                        }
-                    }
-                },
-            )
-            AuthField(
-                label = "Invite code",
-                icon = "bi-key",
-                value = model.inviteCode,
-                onChange = {
-                    if (!model.isInviteCodeLocked) model.onInviteCodeChanged(it)
-                },
-                placeholder = "Not needed for the first account",
-                disabled = model.isInputLocked || model.isInviteCodeLocked,
-                hint = if (model.isInviteCodeLocked) {
-                    "Invite code was provided by your link."
-                } else {
-                    "The first account of a new server becomes its administrator."
-                },
-            )
-
-            model.signupError
-                ?.run { usernameError?.message ?: passwordError?.message ?: generalMessage }
-                ?.let { AuthErrorBanner(it) }
-
-            AuthPrimaryButton(
-                label = "Create account",
-                disabled = model.isInputLocked,
-                onClick = model.onSubmitSignup,
-            )
+            AuthForm(isEnabled = !model.isInputLocked, onConfirm = model.onSubmitSignup) {
+                AuthField(
+                    label = "Username",
+                    icon = "bi-person",
+                    value = model.username,
+                    onChange = model.onUsernameChanged,
+                    autoComplete = "username",
+                    disabled = model.isInputLocked,
+                    autoFocus = true,
+                )
+                AuthField(
+                    label = "Password",
+                    icon = "bi-lock",
+                    value = model.password,
+                    onChange = model.onPasswordChanged,
+                    autoComplete = "new-password",
+                    type = InputType.Password,
+                    disabled = model.isInputLocked,
+                )
+                AuthField(
+                    label = "Invite code",
+                    icon = "bi-ticket-perforated",
+                    value = model.inviteCode,
+                    onChange = { if (!model.isInviteCodeLocked) model.onInviteCodeChanged(it) },
+                    autoComplete = "off",
+                    disabled = model.isInputLocked || model.isInviteCodeLocked,
+                    hint = if (model.isInviteCodeLocked) {
+                        "From the link you opened"
+                    } else {
+                        "Ask whoever runs this server for one. The first account doesn't need it and becomes the administrator."
+                    },
+                )
+                model.signupError
+                    ?.run { usernameError?.message ?: passwordError?.message ?: generalMessage }
+                    ?.let { AuthErrorBanner(it) }
+                AuthPrimaryButton("Create account", disabled = model.isInputLocked)
+            }
 
             Div({ classes("as-auth-footer") }) {
                 Text("Already have an account? ")

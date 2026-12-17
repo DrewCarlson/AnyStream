@@ -27,6 +27,7 @@ import anystream.models.api.CollectionBody
 import anystream.models.api.CollectionFilter
 import anystream.models.api.Notification
 import anystream.playerMediaLinkId
+import anystream.presentation.library.countLabel
 import anystream.routing.Routes
 import anystream.state.LibraryTitles
 import anystream.state.PlaybackEndEffect
@@ -46,8 +47,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.web.css.*
-import org.jetbrains.compose.web.dom.*
+import org.jetbrains.compose.web.dom.Button
+import org.jetbrains.compose.web.dom.Div
+import org.jetbrains.compose.web.dom.Span
+import org.jetbrains.compose.web.dom.Text
 
 private const val REFETCH_DEBOUNCE_MS = 500L
 
@@ -108,9 +111,20 @@ private fun FindLibrary(libraryId: LibraryId) {
         }
     }
     when {
-        isMissing?.isFailure == true -> LoadFailed("Couldn't load this library.") { attempt++ }
+        isMissing?.isFailure == true -> ErrorState("Couldn't load this library") { attempt++ }
         isMissing?.getOrNull() == true -> LibraryNotFound()
-        else -> FullSizeCenteredLoader()
+        else -> LibraryLoading()
+    }
+}
+
+@Composable
+private fun LibraryLoading() {
+    Div({ classes("as-library") }) {
+        Div({
+            classes("as-page-header")
+            attr("aria-hidden", "true")
+        }) { Div({ classes("as-title-skeleton", "as-shimmer") }) }
+        CardGridSkeleton(isSquare = false)
     }
 }
 
@@ -118,28 +132,11 @@ private fun FindLibrary(libraryId: LibraryId) {
 private fun LibraryNotFound() {
     val router = Router.current
     EmptyState(
-        kind = EmptyStateKind.LIBRARY,
-        title = "This library doesn't exist.",
+        icon = "bi-folder2-open",
+        title = "This library doesn't exist",
         body = "It may have been removed from the server.",
-        primary = EmptyAction("Go to home", onClick = { router.navigate("/home") }),
+        action = EmptyAction("Go to home") { router.navigate("/home") },
     )
-}
-
-@Composable
-internal fun LoadFailed(
-    message: String,
-    onRetry: () -> Unit,
-) {
-    Div({
-        classes("as-media-empty", "text-center")
-        attr("role", "alert")
-    }) {
-        P { Text(message) }
-        Button({
-            classes("as-btn-secondary")
-            onClick { onRetry() }
-        }) { Text("Try again") }
-    }
 }
 
 @Composable
@@ -162,9 +159,9 @@ private fun LibraryContent(
             .debounce(REFETCH_DEBOUNCE_MS)
             .collect { titles.refresh() }
     }
-    // Older servers have no filters and ignore the order.
-    val filters by produceState<LibraryFilters?>(null, library.id) {
-        value = runCatching { client.library.getLibraryFilters(library.id) }.getOrNull()
+    // Null until they are loaded. Older servers have no filters and ignore the order.
+    val filters by produceState<Result<LibraryFilters>?>(null, library.id) {
+        value = runCatching { client.library.getLibraryFilters(library.id) }
     }
     val total = titles.total
 
@@ -180,37 +177,19 @@ private fun LibraryContent(
     Div({ classes("as-library") }) {
         LibraryHeader(library, total, query, filters, ::setQuery)
         when {
-            total == null && titles.hasFailed -> LoadFailed("Couldn't load this library.", refresh)
+            total == null && titles.hasFailed -> ErrorState("Couldn't load this library", onRetry = refresh)
             total == 0 -> NoMatches { setQuery(query.withoutFilters()) }
             else -> key(titles) { WithLetters(library.id, query, titles) { TitleGrid(titles, states, selection) } }
         }
-        if (total != null && titles.hasFailed) {
-            Div({
-                classes("as-library-failure")
-                attr("role", "alert")
-            }) {
-                Text("Some titles couldn't be loaded.")
-                Button({
-                    classes("as-btn-ghost")
-                    onClick { refresh() }
-                }) { Text("Try again") }
-            }
-        }
+        if (total != null && titles.hasFailed) ErrorBar("Some titles couldn't be loaded.", refresh)
         if (total != null) SelectionBar(selection, titles.loaded.map(MediaItem::mediaId), total, states)
     }
 }
 
 @Composable
 internal fun NoMatches(onClear: () -> Unit) {
-    Div({
-        classes("as-media-empty", "text-center")
-        attr("role", "status")
-    }) {
-        P { Text("Nothing in this library matches the filters.") }
-        Button({
-            classes("as-btn-secondary")
-            onClick { onClear() }
-        }) { Text("Clear filters") }
+    Div({ attr("role", "status") }) {
+        EmptyState("bi-sliders", "Nothing matches these filters", action = EmptyAction("Clear filters", onClick = onClear))
     }
 }
 
@@ -251,11 +230,7 @@ internal fun <T> CardGrid(
 ) {
     val total = titles.total
     if (total == null) {
-        Div({
-            classes("as-library-loading")
-            attr("role", "status")
-            attr("aria-label", "Loading")
-        }) { repeat(40) { PosterCardSkeleton(isSquare = isSquare) } }
+        CardGridSkeleton(isSquare)
         return
     }
     val scope = rememberCoroutineScope()
@@ -287,34 +262,48 @@ internal fun <T> CardGrid(
 }
 
 @Composable
+private fun CardGridSkeleton(isSquare: Boolean) {
+    Div({
+        classes("as-library-loading")
+        attr("role", "status")
+        attr("aria-label", "Loading")
+    }) { repeat(40) { PosterCardSkeleton(isSquare = isSquare) } }
+}
+
+/** @param filters null until they are loaded. */
+@Composable
 private fun LibraryHeader(
     library: Library,
     total: Int?,
     query: LibraryQuery,
-    filters: LibraryFilters?,
+    filters: Result<LibraryFilters>?,
     onQueryChange: (LibraryQuery) -> Unit,
 ) {
     val randomPlayer = rememberWebRandomPlayer()
-    Div({ classes("as-library-header") }) {
-        Div({ classes("as-library-title-row") }) {
-            H1 { Text(library.name) }
-            Span({
-                classes("as-library-count")
-                attr("role", "status")
-            }) { Text(total?.let { library.mediaKind.countLabel(it) }.orEmpty()) }
-            if (filters?.hasCollections == true) {
-                LinkedText("/${Routes.Collections(library.id).path}", attrs = { classes("as-library-link") }) {
-                    BiIcon("bi-collection-play")
-                    Text(" Collections")
-                }
-                if (query.isFiltered) SaveAsCollection(library.id, query)
+    val isSupported = filters?.isFailure != true
+    val choices = filters?.getOrNull() ?: LibraryFilters()
+    val count = total?.let(library::countLabel)
+    PageHeader(library.name, count.orEmpty()) {
+        if (choices.hasCollections) {
+            CardLink("/${Routes.Collections(library.id).path}", {
+                classes("as-btn-secondary", "as-toolbar-button", "as-toolbar-start")
+                attr("aria-label", "Collections")
+            }) {
+                BiIcon(COLLECTION_ICON)
+                Span({ classes("as-toolbar-label") }) { Text("Collections") }
             }
-            // Older servers have neither filters nor this.
-            if (filters != null) PlaySomethingButton { randomPlayer.play(library.id, query) }
-            LibraryPinMenu(library)
         }
-        if (filters != null || query != LibraryQuery()) {
-            LibraryControls(library.mediaKind, query, filters ?: LibraryFilters(), onQueryChange)
+        if (isSupported || query != LibraryQuery()) {
+            LibraryToolbar(library.mediaKind, query, choices, onQueryChange, resultLabel = count.takeIf { total != 0 })
+        }
+        if (isSupported) IconButton("bi-shuffle", "Play a random title") { randomPlayer.play(library.id, query) }
+        OverflowMenu(listOf(listOfNotNull(rememberLibraryPin(library)?.menuItem())))
+    }
+    if (query.isFiltered) {
+        Div({ classes("as-library-filters") }) {
+            ActiveFilters(library.mediaKind, query, choices, onQueryChange) {
+                if (choices.hasCollections) SaveAsCollection(library.id, query)
+            }
         }
     }
 }
@@ -332,13 +321,10 @@ private fun SaveAsCollection(
     var isOpen by remember { mutableStateOf(false) }
     if (!Permission.check(Permission.ManageCollection, permissions.orEmpty())) return
     Button({
-        classes("as-library-link")
+        classes("as-chip-action")
         attr("type", "button")
         onClick { isOpen = true }
-    }) {
-        BiIcon("bi-plus-lg")
-        Text(" Save as collection")
-    }
+    }) { Text("Save as collection") }
     if (!isOpen) return
     PlaylistNameDialog(
         title = "Save as collection",
@@ -360,110 +346,30 @@ private fun SaveAsCollection(
     )
 }
 
-private fun MediaKind.countLabel(count: Int): String {
-    val noun = when (this) {
-        MediaKind.MOVIE -> if (count == 1) "movie" else "movies"
-        MediaKind.TV -> if (count == 1) "show" else "shows"
-        else -> if (count == 1) "title" else "titles"
-    }
-    return "${count.asDynamic().toLocaleString()} $noun"
-}
-
 private data class LibraryEmptyConfig(
-    val kind: EmptyStateKind,
-    val headerSubtitle: String,
-    val title: String,
-    val body: String,
-    val primaryLabel: String,
-    val features: List<String>,
+    val icon: String,
+    /** What will be in there. */
+    val content: String,
+    val advice: String,
 )
 
 private fun configFor(mediaKind: MediaKind): LibraryEmptyConfig =
     when (mediaKind) {
-        MediaKind.MOVIE -> LibraryEmptyConfig(
-            kind = EmptyStateKind.MOVIES,
-            headerSubtitle = "0 titles",
-            title = "No movies in your library yet.",
-            body = "Add a folder that contains movie files and AnyStream will automatically " +
-                "identify them, fetch posters, and metadata, and make them streamable " +
-                "everywhere.",
-            primaryLabel = "Add movies library",
-            features = listOf(
-                "MP4, MKV, MOV, WebM",
-                "HDR10, Dolby Vision",
-                "Hardware transcoding",
-            ),
-        )
+        MediaKind.MOVIE -> LibraryEmptyConfig("bi-film", "movies", "AnyStream finds their posters and details.")
 
-        MediaKind.TV -> LibraryEmptyConfig(
-            kind = EmptyStateKind.SERIES,
-            headerSubtitle = "0 shows",
-            title = "No shows tracked yet.",
-            body = "Add a folder of TV episodes (any standard naming like Show.S01E02 works) and " +
-                "AnyStream will organize them into seasons, track new episodes, and keep you " +
-                "watching across devices.",
-            primaryLabel = "Add TV library",
-            features = listOf(
-                "Automatic season grouping",
-                "New episode tracking",
-                "Up-next & continue watching",
-            ),
-        )
+        MediaKind.TV -> LibraryEmptyConfig("bi-tv", "shows", "AnyStream sorts the episodes into seasons and finds their pictures.")
 
-        MediaKind.MUSIC -> LibraryEmptyConfig(
-            kind = EmptyStateKind.MUSIC,
-            headerSubtitle = "0 albums",
-            title = "No music in your library yet.",
-            body = "Point AnyStream at a folder of audio files and we'll organize it by artist and " +
-                "album, with the covers and tags of your files, and stream your collection to any " +
-                "device.",
-            primaryLabel = "Add music library",
-            features = listOf(
-                "FLAC, MP3, Opus, AAC",
-                "Artist & album grouping",
-                "Shuffle & repeat",
-            ),
-        )
+        MediaKind.MUSIC -> LibraryEmptyConfig("bi-music-note-beamed", "music", "AnyStream sorts it by artist and album.")
 
         MediaKind.AUDIOBOOK -> LibraryEmptyConfig(
-            kind = EmptyStateKind.MUSIC,
-            headerSubtitle = "0 books",
-            title = "No audiobooks in your library yet.",
-            body = "Add a folder with one file or one folder per book, such as Author/Series/Title. " +
-                "AnyStream reads chapters, narrators and covers from your files, and remembers where " +
-                "you stopped on any device.",
-            primaryLabel = "Add audiobook library",
-            features = listOf(
-                "M4B and MP3",
-                "Authors & series",
-                "Chapters & speed",
-            ),
+            icon = "bi-headphones",
+            content = "audiobooks",
+            advice = "Use one file or one folder for each book, like Author/Series/Title.",
         )
 
-        MediaKind.BOOK -> LibraryEmptyConfig(
-            kind = EmptyStateKind.BOOKS,
-            headerSubtitle = "0 books",
-            title = "No books in your library yet.",
-            body = "Point AnyStream at a folder of books and comics and we'll organize them by author and " +
-                "series, with the covers and details of your files, and remember where everybody stopped " +
-                "reading.",
-            primaryLabel = "Add books library",
-            features = listOf(
-                "EPUB, PDF, CBZ",
-                "Series & reading order",
-                "Continue on any device",
-            ),
-        )
+        MediaKind.BOOK -> LibraryEmptyConfig("bi-book", "books", "AnyStream sorts books and comics by author and series.")
 
-        else -> LibraryEmptyConfig(
-            kind = EmptyStateKind.LIBRARY,
-            headerSubtitle = "0 items",
-            title = "This library is empty.",
-            body = "Add a folder of ${mediaKind.libraryName.lowercase()} and AnyStream will scan it " +
-                "and make everything available here.",
-            primaryLabel = "Add a folder",
-            features = emptyList(),
-        )
+        else -> LibraryEmptyConfig("bi-folder2-open", mediaKind.libraryName.lowercase(), "Everything in it appears here.")
     }
 
 @Composable
@@ -476,60 +382,17 @@ internal fun LibraryEmpty(library: Library) {
     val canConfigure = Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
     val config = remember(library.mediaKind) { configFor(library.mediaKind) }
 
-    Div({
-        classes("overflow-auto")
-        style {
-            paddingTop(16.px)
-            paddingBottom(60.px)
-            paddingLeft(32.px)
-            paddingRight(32.px)
-        }
-    }) {
-        Div({
-            classes("d-flex", "align-items-baseline", "justify-content-between")
-            style { marginBottom(28.px) }
-        }) {
-            Div {
-                H1({
-                    style {
-                        margin(0.px)
-                        fontSize(44.px)
-                        letterSpacing((-1.1).px)
-                        fontWeight(700)
-                    }
-                }) { Text(library.name) }
-                Div({
-                    style {
-                        opacity(0.55)
-                        fontSize(13.px)
-                        marginTop(4.px)
-                    }
-                }) { Text(config.headerSubtitle) }
-            }
-        }
-
+    Div({ classes("overflow-auto") }) {
+        PageHeader(library.name)
         EmptyState(
-            kind = config.kind,
-            title = config.title,
+            icon = config.icon,
+            title = "No ${config.content} yet",
             body = if (canConfigure) {
-                config.body
+                "Add a folder with ${config.content}. ${config.advice}"
             } else {
-                "Ask your server administrator to add a ${library.mediaKind.libraryName.lowercase()} " +
-                    "library. New items will appear here automatically."
+                "Everything appears here as soon as somebody adds it to the server."
             },
-            primary = if (canConfigure) {
-                EmptyAction(
-                    label = config.primaryLabel,
-                    icon = "bi-plus-lg",
-                    onClick = { router.navigate("/settings/library") },
-                )
-            } else {
-                null
-            },
-        ) {
-            if (config.features.isNotEmpty()) {
-                EmptyFeatureRow(config.features)
-            }
-        }
+            action = EmptyAction("Add a folder", icon = "bi-plus-lg") { router.navigate("/settings/library") }.takeIf { canConfigure },
+        )
     }
 }

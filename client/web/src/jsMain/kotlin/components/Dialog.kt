@@ -29,6 +29,7 @@ import org.jetbrains.compose.web.dom.AttrBuilderContext
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.ElementBuilder
 import org.jetbrains.compose.web.dom.H2
+import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.TagElement
 import org.jetbrains.compose.web.dom.Text
 import org.w3c.dom.Element
@@ -48,6 +49,15 @@ fun Dialog(
             content()
         }
     }
+}
+
+/** What didn't work, read aloud when it appears. */
+@Composable
+internal fun DialogError(message: String) {
+    P({
+        classes("as-dialog-error")
+        attr("role", "alert")
+    }) { Text(message) }
 }
 
 /** Keeps the keyboard inside until it is closed, also with Escape or a click next to it. The browser does most of it. */

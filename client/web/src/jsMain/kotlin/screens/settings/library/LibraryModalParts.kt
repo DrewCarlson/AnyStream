@@ -29,7 +29,7 @@ fun SectionLabel(
     Div({
         classes("text-uppercase", "fw-bold")
         style {
-            fontSize(11.px)
+            fontSize(12.px)
             letterSpacing(1.px)
             opacity(0.55)
             if (topMargin > 0) marginTop(topMargin.px)
@@ -43,7 +43,7 @@ fun SectionLabelInline(text: String) {
     Span({
         classes("text-uppercase", "fw-bold")
         style {
-            fontSize(11.px)
+            fontSize(12.px)
             letterSpacing(1.px)
             opacity(0.55)
         }
@@ -59,70 +59,5 @@ fun AddFolderButton(onClick: () -> Unit) {
     }) {
         I({ classes("bi", "bi-plus-lg") })
         Text("Add folder")
-    }
-}
-
-@Composable
-fun FolderListPanel(
-    folders: List<String>,
-    emptyMessage: String,
-    onRemove: (String) -> Unit,
-) {
-    Div({
-        classes("border", "rounded-3", "overflow-hidden")
-        style { minHeight(60.px) }
-    }) {
-        if (folders.isEmpty()) {
-            Div({
-                classes("text-center")
-                style {
-                    padding(24.px)
-                    fontSize(13.px)
-                    opacity(0.55)
-                }
-            }) { Text(emptyMessage) }
-        } else {
-            folders.forEachIndexed { index, path ->
-                FolderListRow(
-                    path = path,
-                    showDivider = index < folders.size - 1,
-                    onRemove = { onRemove(path) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FolderListRow(
-    path: String,
-    showDivider: Boolean,
-    onRemove: () -> Unit,
-) {
-    Div({
-        classes("d-flex", "align-items-center")
-        if (showDivider) classes("border-bottom")
-        style {
-            padding(11.px, 16.px)
-            gap(14.px)
-        }
-    }) {
-        I({
-            classes("bi", "bi-folder")
-            style { opacity(0.55) }
-        })
-        Div({
-            classes("flex-grow-1")
-            style {
-                fontSize(12.px)
-                fontFamily("var(--bs-font-monospace)")
-                property("word-break", "break-all")
-            }
-        }) { Text(path) }
-        A(attrs = {
-            classes("as-iconbtn")
-            title("Remove")
-            onClick { onRemove() }
-        }) { I({ classes("bi", "bi-trash") }) }
     }
 }

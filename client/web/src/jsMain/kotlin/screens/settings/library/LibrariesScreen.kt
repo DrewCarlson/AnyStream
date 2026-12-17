@@ -21,6 +21,9 @@ import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.client.util.CommandAction
 import anystream.commands.CommandAcceptance
+import anystream.components.EmptyState
+import anystream.components.ErrorState
+import anystream.components.IconButton
 import anystream.components.LocalToaster
 import anystream.components.ToastAction
 import anystream.components.ToastLevel
@@ -29,7 +32,6 @@ import anystream.components.submit
 import anystream.models.Library
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 
 @Composable
@@ -46,7 +48,6 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
     LaunchedEffect(refreshToken, libraries.size) { client.activityStore.invalidate() }
 
     var editing by remember { mutableStateOf<Library?>(null) }
-    var creating by remember { mutableStateOf(false) }
 
     if (activity.loading && activity.foldersByLibrary.isEmpty()) {
         Div({
@@ -59,11 +60,7 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
         return
     }
     if (activity.failed && activity.foldersByLibrary.isEmpty()) {
-        P { Text("Could not load library status.") }
-        Button({
-            classes("as-btn-secondary")
-            onClick { scope.launch { activity.refresh(client) } }
-        }) { Text("Retry") }
+        ErrorState("Your libraries could not be loaded") { scope.launch { activity.refresh(client) } }
         return
     }
 
@@ -101,19 +98,9 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
                     refreshToken += 1
                 }
             },
-            onNewLibrary = { creating = true },
         )
 
-        Div(
-            {
-                style {
-                    marginTop(22.px)
-                    display(DisplayStyle.Flex)
-                    flexDirection(FlexDirection.Column)
-                    gap(12.px)
-                }
-            },
-        ) {
+        Div({ classes("d-flex", "flex-column", "gap-3") }) {
             libraries.forEach { library ->
                 Div({ classes("as-library-entry") }) {
                     val summary = stats.perLibrary[library.id.value] ?: LibrarySummary()
@@ -150,7 +137,15 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
                         onRemoved = { refreshToken += 1 },
                     )
                     Div({ classes("as-library-folder-list") }) {
-                        if (folders.isEmpty()) P { Text("Use Manage folders to add a folder.") }
+                        if (folders.isEmpty()) {
+                            Div({ classes("as-library-no-folders") }) {
+                                P({ classes("as-setting-hint") }) { Text("Add a folder of the server to fill this library.") }
+                                Button({
+                                    classes("as-btn-secondary")
+                                    onClick { editing = library }
+                                }) { Text("Add a folder") }
+                            }
+                        }
                         folders.forEach { folder ->
                             anystream.components.activity.FolderCard(
                                 folder,
@@ -194,7 +189,7 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
                 }
             }
             if (libraries.isEmpty()) {
-                EmptyState()
+                EmptyState("bi-collection", "No libraries", "This server has none that you can manage.")
             }
         }
     }
@@ -208,10 +203,6 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
             },
         )
     }
-
-    if (creating) {
-        NewLibraryModal(onClose = { creating = false })
-    }
 }
 
 @Composable
@@ -220,81 +211,21 @@ private fun LibrariesHeader(
     totalItems: Int,
     totalUnknown: Int,
     onScanAll: () -> Unit,
-    onNewLibrary: () -> Unit,
 ) {
-    Div(
-        {
-            classes("d-flex", "align-items-end", "flex-wrap")
-            style {
-                gap(20.px)
-                marginBottom(6.px)
-            }
-        },
-    ) {
-        Div({ classes("flex-grow-1") }) {
-            Div(
-                {
-                    style {
-                        fontSize(13.px)
-                        opacity(0.55)
-                    }
-                },
-            ) {
-                val libraryString = remember(libraryCount, totalItems) {
-                    buildString {
-                        append(libraryCount)
-                        append(" ")
-                        if (libraryCount == 1) {
-                            append("library · ")
-                        } else {
-                            append("libraries · ")
-                        }
-                        append(" ")
-                        append(formatCount(totalItems))
-                        append(" ready")
-                    }
-                }
-                Text(libraryString)
-                if (totalUnknown > 0) {
-                    Span(
-                        {
-                            style {
-                                color(Color("#ffb347"))
-                                marginLeft(6.px)
-                            }
-                        },
-                    ) {
-                        Text("· ${formatCount(totalUnknown)} need attention")
-                    }
+    Div({ classes("as-libraries-header") }) {
+        Div({ classes("as-setting-hint") }) {
+            Text("${if (libraryCount == 1) "1 library" else "$libraryCount libraries"} · ${formatCount(totalItems)} ready")
+            if (totalUnknown > 0) {
+                Span({ classes("as-text-warning") }) {
+                    Text(" · ${formatCount(totalUnknown)} ${if (totalUnknown == 1) "needs" else "need"} attention")
                 }
             }
         }
-        Div(
-            {
-                classes("d-flex")
-                style { gap(10.px) }
-            },
-        ) {
-            Button(
-                attrs = {
-                    classes("as-btn-secondary", "d-inline-flex", "align-items-center")
-                    style { gap(8.px) }
-                    onClick { onScanAll() }
-                },
-            ) {
-                I({ classes("bi", "bi-arrow-clockwise") })
-                Text("Scan all libraries")
-            }
-            Button(
-                attrs = {
-                    classes("as-btn-primary", "d-inline-flex", "align-items-center")
-                    style { gap(8.px) }
-                    onClick { onNewLibrary() }
-                },
-            ) {
-                I({ classes("bi", "bi-plus-lg") })
-                Text("New library")
-            }
+        if (libraryCount > 0) {
+            Button({
+                classes("as-btn-secondary")
+                onClick { onScanAll() }
+            }) { Text("Scan all libraries") }
         }
     }
 }
@@ -313,36 +244,10 @@ private fun LibraryCard(
             Span { Text("${libraryTypeOf(library.mediaKind).label} · $folderCount folder${if (folderCount == 1) "" else "s"}") }
         }
         Div({ classes("as-library-heading-actions") }) {
-            Button({
-                classes("as-iconbtn")
-                title("Scan library")
-                onClick { onRescan() }
-            }) {
-                I({ classes("bi", "bi-arrow-clockwise") })
-            }
-            Button({
-                classes("as-iconbtn")
-                title("Manage folders")
-                onClick { onEdit() }
-            }) {
-                I({ classes("bi", "bi-pencil") })
-            }
+            IconButton("bi-arrow-clockwise", "Scan ${library.name}") { onRescan() }
+            IconButton("bi-folder-plus", "Manage folders of ${library.name}") { onEdit() }
         }
     }
-}
-
-@Composable
-private fun EmptyState() {
-    Div(
-        {
-            classes("text-center", "border", "rounded-3")
-            style {
-                padding(40.px)
-                fontSize(13.px)
-                opacity(0.55)
-            }
-        },
-    ) { Text("No libraries yet. Click \"New library\" to create one.") }
 }
 
 private data class LibrarySummary(

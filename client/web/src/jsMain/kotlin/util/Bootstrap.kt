@@ -21,9 +21,13 @@
 package anystream.util
 
 import org.w3c.dom.Element
+import kotlin.js.Json
 
 external object Tooltip {
-    fun getOrCreateInstance(element: Element): TooltipInstance
+    fun getOrCreateInstance(
+        element: Element,
+        options: Json,
+    ): TooltipInstance
 }
 
 external object Modal {

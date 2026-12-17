@@ -57,9 +57,6 @@ internal fun ApiKeyList(model: AccountScreenModel) {
     var isCreating by remember { mutableStateOf(false) }
     var newKey by remember { mutableStateOf<String?>(null) }
 
-    P {
-        Text("With a key, other programs can use this server for you, but not change your password or create more keys.")
-    }
     val keys = model.apiKeys.orEmpty()
     if (keys.isNotEmpty()) {
         Ul({
@@ -122,7 +119,7 @@ private fun ApiKeyForm(
         }
     }) {
         Label(attrs = { classes("d-block", "mb-3") }) {
-            Text("What the key is for")
+            Text("What is the key for?")
             Input(InputType.Text) {
                 value(name)
                 maxLength(API_KEY_NAME_LENGTH_MAX)
@@ -132,14 +129,14 @@ private fun ApiKeyForm(
         }
         SelectRow(
             label = "Access",
-            description = "A key never allows more than your account",
+            description = "A key never allows more than your account, and can't change your password",
             options = listOf(true to "Only read", false to "Read and change"),
             selected = isReadOnly,
             isEnabled = !isCreating,
         ) { isReadOnly = it }
         SelectRow(
             label = "Expires",
-            description = "It stops working then",
+            description = null,
             options = listOf(null to "Never", 30.days to "In 30 days", 90.days to "In 90 days", 365.days to "In a year"),
             selected = lifetime,
             isEnabled = !isCreating,

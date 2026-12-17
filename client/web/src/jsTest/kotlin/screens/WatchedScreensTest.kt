@@ -57,6 +57,7 @@ import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.HTMLElement
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -82,6 +83,10 @@ class WatchedScreensTest {
     }
 
     private fun isWatched() = root.querySelector(".as-poster-badge.watched") != null
+
+    /** One of the buttons at the top of a title. */
+    private fun action(name: String) =
+        root.all(".as-media-actions > button").firstOrNull { name in it.getAttribute("aria-label").orEmpty() }
 
     /** Marks the show as watched on its card and lets the screen load [path] again. */
     private fun checkCard(
@@ -209,14 +214,14 @@ class WatchedScreensTest {
             val props = MediaScreenProps(show.id, WatchedChanges(server.client, MainScope()))
             composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { MediaScreen(presenter.model(props)) } }
 
-            fun button() = root.all(".as-media-actions button").firstOrNull { "watchlist" in it.textContent!! }
-            waitUntil { button() != null }
-            assertEquals("Add to watchlist", button()?.textContent)
+            fun label() = action("watchlist")?.getAttribute("aria-label")
+            waitUntil { label() != null }
+            assertEquals("Add to watchlist", label())
             answer(true)
-            button()!!.click()
-            waitUntil { button()?.textContent == "In watchlist" }
+            action("watchlist")!!.click()
+            waitUntil { label() == "Remove from watchlist" }
             settle()
-            assertEquals("In watchlist", button()?.textContent)
+            assertEquals("Remove from watchlist", label())
             assertTrue("PUT /api/watchlist/show" in server.requests)
         }
 
@@ -232,19 +237,21 @@ class WatchedScreensTest {
             }
             settle()
 
-            fun button() = root.all(".as-media-actions button").first { "atched" in it.textContent!! }
-            assertEquals("Mark watched", button().textContent)
+            fun button() = action("watched")!!
+
+            fun label() = button().getAttribute("aria-label")
+            assertEquals("Mark as watched", label())
             server.bodies.clear()
             button().click()
             settle()
-            assertEquals("Watched", button().textContent)
+            assertEquals("Mark as unwatched", label())
 
             server.bodies["/api/media/show"] = response
             button().click()
             settle()
             button().click()
             settle()
-            assertEquals("Mark watched", button().textContent)
+            assertEquals("Mark as watched", label())
         }
 
     @Test
@@ -261,16 +268,26 @@ class WatchedScreensTest {
             val property = js("({ configurable: true })")
             property.value = share
             js("Object").defineProperty(navigator, "share", property)
+            val matchMedia = window.asDynamic().matchMedia
+            window.asDynamic().matchMedia = { _: String -> js("({ matches: true })") }
             val presenter = MediaScreenPresenter(server.client)
             val props = MediaScreenProps(show.id, WatchedChanges(server.client, MainScope()))
             composition = renderComposable(root) {
                 FakeApp(server.client, FakeRouter()) { MediaScreen(presenter.model(props)) }
             }
             settle()
-            root.all(".as-media-actions button").first { it.textContent == "Share" }.click()
+
+            suspend fun entry(label: String): HTMLElement {
+                action("More")!!.click()
+                waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+                return root.all("[role=menuitem]").single { it.textContent == label }
+            }
+            entry("Share").click()
+            settle()
             assertEquals(listOf("${show.name} https://test.invalid/media/show"), shared)
-            val link = root.all(".as-media-actions a").single { it.textContent == "Open in the app" }
+            val link = entry("Open in the app")
             assertEquals("anystream://open/media/show", link.getAttribute("href")!!.substringBefore('?'))
             js("Reflect").deleteProperty(navigator, "share")
+            window.asDynamic().matchMedia = matchMedia
         }
 }

@@ -18,6 +18,7 @@
 package anystream.components.together
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,6 +33,7 @@ import anystream.client.together.label
 import anystream.client.together.positionAfter
 import anystream.client.together.status
 import anystream.components.LocalToaster
+import anystream.components.RangeInput
 import anystream.models.MediaLinkId
 import anystream.models.api.DeviceId
 import anystream.models.api.PlayerCommand
@@ -43,7 +45,6 @@ import anystream.util.shareLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.attributes.max
 import org.jetbrains.compose.web.attributes.min
 import org.jetbrains.compose.web.attributes.selected
@@ -51,7 +52,6 @@ import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.H6
 import org.jetbrains.compose.web.dom.I
-import org.jetbrains.compose.web.dom.Input
 import org.jetbrains.compose.web.dom.Label
 import org.jetbrains.compose.web.dom.Option
 import org.jetbrains.compose.web.dom.Select
@@ -258,10 +258,9 @@ private fun Slider(
         chosen = null
     }
     val shown = chosen ?: value
-    Input(InputType.Range) {
+    RangeInput(valueText = text(shown)) {
         classes("form-range")
         attr("aria-label", label)
-        attr("aria-valuetext", text(shown))
         min("0")
         max("1000")
         value((shown * 1000).roundToInt())
@@ -288,6 +287,11 @@ private fun Choice(
             onChange { event -> event.value?.let(onChange) }
         }) {
             options.forEach { (id, text) -> Option(id, { if (id == value) selected() }) { Text(text) } }
+            // The browser ignores the selected attribute of an option once the user has chosen it.
+            DisposableEffect(value, options) {
+                scopeElement.selectedIndex = options.indexOfFirst { it.first == value }
+                onDispose { }
+            }
         }
     }
 }

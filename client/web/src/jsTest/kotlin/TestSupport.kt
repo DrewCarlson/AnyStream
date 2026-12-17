@@ -97,6 +97,10 @@ internal class FakeRouter(
 
 /** Answers with [bodies] by path, and with an error for any other path. Accepts every change that isn't [refused]. */
 internal class FakeServer {
+    init {
+        answerLikeSafari()
+    }
+
     val bodies = mutableMapOf<String, String>()
 
     /** What changes return by path. */

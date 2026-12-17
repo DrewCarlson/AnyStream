@@ -22,11 +22,6 @@ import anystream.LocalAnyStreamClient
 import anystream.client.util.CursorPage
 import anystream.client.util.CursorPager
 import anystream.client.util.PagingState
-import anystream.models.api.Notification
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.dom.Button
@@ -65,14 +60,16 @@ fun <T, C> PageControls(
             })
         }
         if (state.failed) {
-            Text("Could not load records. ")
+            Text("The list could not be loaded.")
             Button({
+                classes("as-btn-secondary")
                 onClick { scope.launch { pager.refresh() } }
                 if (state.loading) disabled()
-            }) { Text("Retry") }
+            }) { Text("Try again") }
         }
         if (state.hasMore) {
             Button({
+                classes("as-btn-secondary")
                 onClick { scope.launch { pager.loadMore() } }
                 if (state.loading) disabled()
             }) { Text("Load more") }

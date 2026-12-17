@@ -66,6 +66,8 @@ sealed interface PlayerShortcut {
 
     data object NextEpisode : PlayerShortcut
 
+    data object ShowKeys : PlayerShortcut
+
     /** Close what is open. */
     data object Back : PlayerShortcut
 }
@@ -109,7 +111,30 @@ fun playerShortcut(
         "h" -> PlayerShortcut.DelaySubtitles(DELAY_STEP)
         "p" -> PlayerShortcut.PreviousEpisode
         "n" -> PlayerShortcut.NextEpisode
+        "?" -> PlayerShortcut.ShowKeys
         "escape" -> PlayerShortcut.Back
         else -> key.singleOrNull()?.takeIf { it in '0'..'9' }?.let { PlayerShortcut.SeekTo(it.digitToInt() / 10.0) }
     }
 }
+
+/** @property keys as they are on the keyboard. */
+data class PlayerKeys(
+    val action: String,
+    val keys: List<String>,
+)
+
+/** What [playerShortcut] understands, for the user. */
+val PLAYER_KEYS = listOf(
+    PlayerKeys("Play or pause", listOf("Space", "K")),
+    PlayerKeys("Back or forward 10 seconds", listOf("←", "→")),
+    PlayerKeys("Back or forward 30 seconds", listOf("J", "L")),
+    PlayerKeys("Go to 0% to 90% of the video", listOf("0–9")),
+    PlayerKeys("Previous or next episode", listOf("P", "N")),
+    PlayerKeys("Volume up or down", listOf("↑", "↓")),
+    PlayerKeys("Sound on or off", listOf("M")),
+    PlayerKeys("Subtitles on or off", listOf("C")),
+    PlayerKeys("Subtitles earlier or later", listOf("G", "H")),
+    PlayerKeys("Fullscreen", listOf("F")),
+    PlayerKeys("Close the settings, then the large player", listOf("Esc")),
+    PlayerKeys("These shortcuts", listOf("?")),
+)

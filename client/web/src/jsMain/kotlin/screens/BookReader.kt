@@ -18,10 +18,14 @@
 package anystream.screens
 
 import androidx.compose.runtime.*
+import anystream.components.IconButton
+import anystream.components.RangeInput
 import anystream.components.activity.BiIcon
 import anystream.components.media.MediaPageError
 import anystream.components.media.MediaPageLoading
+import anystream.models.api.BookContentsEntry
 import anystream.models.api.BookFormat
+import anystream.models.api.ReaderStyle
 import anystream.models.api.ReaderTheme
 import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.books.ReadingPosition
@@ -85,7 +89,7 @@ private fun ReaderBar(
 ) {
     val router = Router.current
     Header({ classes("as-reader-bar") }) {
-        ReaderButton("Close the book", "bi-chevron-left") {
+        IconButton("bi-chevron-left", "Close book", tooltipPlacement = "bottom") {
             if (isInHistory() && window.history.length > 1) {
                 window.history.back()
             } else {
@@ -98,30 +102,11 @@ private fun ReaderBar(
 }
 
 @Composable
-private fun ReaderButton(
-    label: String,
-    icon: String,
-    isEnabled: Boolean = true,
-    isPressed: Boolean? = null,
-    onClick: () -> Unit,
-) {
-    Button({
-        classes("as-iconbtn")
-        attr("type", "button")
-        attr("aria-label", label)
-        attr("title", label)
-        if (isPressed != null) attr("aria-pressed", isPressed.toString())
-        if (!isEnabled) disabled()
-        onClick { onClick() }
-    }) { BiIcon(icon) }
-}
-
-@Composable
 private fun EpubReader(model: BookReaderScreenModel.Loaded) {
     val opened = model.opened
     val frame = remember { EpubFrame(opened.chapters.map { it.url }, model.start) }
     val look = model.style
-    var showsContents by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf<EpubPanel?>(null) }
     val currentModel by rememberUpdatedState(model)
     LaunchedEffect(frame) {
         // A document without scripts doesn't tell the page around it that it was scrolled, not in every browser.
@@ -132,39 +117,20 @@ private fun EpubReader(model: BookReaderScreenModel.Loaded) {
     }
     LaunchedEffect(look) { frame.setStyle(look.css) }
     ReaderBar(model, isInHistory = { !frame.hasFollowedLinks }) {
-        if (opened.contents.isNotEmpty()) {
-            ReaderButton("Contents", "bi-list-ul", isPressed = showsContents) { showsContents = !showsContents }
-        }
-        ReaderButton("Smaller text", "bi-dash-lg", look.canShrink) { model.onStyleChange(look.resized(-1)) }
-        ReaderButton("Larger text", "bi-plus-lg", look.canGrow) { model.onStyleChange(look.resized(1)) }
-        Select({
-            classes("as-reader-select")
-            attr("aria-label", "Colors")
-            onChange { event -> event.value?.let { model.onStyleChange(look.copy(theme = ReaderTheme.valueOf(it))) } }
-        }) {
-            ReaderTheme.entries.forEach { theme ->
-                Option(theme.name, { if (theme == look.theme) attr("selected", "") }) { Text(theme.label) }
-            }
-        }
+        if (opened.contents.isNotEmpty()) PanelButton(EpubPanel.CONTENTS, panel) { panel = it }
+        PanelButton(EpubPanel.TEXT, panel) { panel = it }
     }
+    ReaderKeys { key -> (key == "Escape" && panel != null).also { if (it) panel = null } }
     Div({ classes("as-reader-content") }) {
-        if (showsContents) {
-            Nav({
-                classes("as-reader-contents")
-                attr("aria-label", "Contents")
-            }) {
-                opened.contents.forEach { entry ->
-                    Button({
-                        attr("type", "button")
-                        style { property("--level", entry.level.toString()) }
-                        if (entry.chapter == frame.chapter) attr("aria-current", "true")
-                        onClick {
-                            frame.open(entry.chapter, anchor = entry.anchor)
-                            showsContents = false
-                        }
-                    }) { Text(entry.title) }
-                }
+        when (panel) {
+            EpubPanel.CONTENTS -> Contents(opened.contents, frame.chapter) { entry ->
+                frame.open(entry.chapter, anchor = entry.anchor)
+                panel = null
             }
+
+            EpubPanel.TEXT -> TextOptions(look, model.onStyleChange)
+
+            null -> Unit
         }
         // Without scripts, and only this page can look into it.
         Iframe({
@@ -183,15 +149,97 @@ private fun EpubReader(model: BookReaderScreenModel.Loaded) {
                 onDispose { }
             }
         }
-        if (frame.hasFailed) ReaderError("Couldn't load this chapter.") { window.location.reload() }
+        if (frame.hasFailed) ReaderError("Couldn't load this chapter") { window.location.reload() }
     }
     Footer({ classes("as-reader-bar") }) {
-        ReaderButton("Previous chapter", "bi-chevron-left", frame.chapter > 0) { frame.open(frame.chapter - 1) }
+        IconButton("bi-chevron-left", "Previous chapter", isEnabled = frame.chapter > 0) { frame.open(frame.chapter - 1) }
         Span({
             classes("as-reader-place")
             attr("role", "status")
         }) { Text("Chapter ${frame.chapter + 1} of ${opened.chapters.size}") }
-        ReaderButton("Next chapter", "bi-chevron-right", frame.chapter < opened.chapters.lastIndex) { frame.open(frame.chapter + 1) }
+        IconButton("bi-chevron-right", "Next chapter", isEnabled = frame.chapter < opened.chapters.lastIndex) {
+            frame.open(frame.chapter + 1)
+        }
+    }
+}
+
+/** What covers a part of the text. */
+private enum class EpubPanel(
+    val label: String,
+    val icon: String,
+) {
+    CONTENTS("Contents", "bi-list-ul"),
+    TEXT("Text size and colors", "bi-type"),
+}
+
+@Composable
+private fun PanelButton(
+    panel: EpubPanel,
+    shown: EpubPanel?,
+    onChange: (EpubPanel?) -> Unit,
+) {
+    val isShown = panel == shown
+    IconButton(
+        icon = panel.icon,
+        label = panel.label,
+        tooltipPlacement = "bottom",
+        attrs = { attr("aria-expanded", isShown.toString()) },
+    ) { onChange(panel.takeUnless { isShown }) }
+}
+
+@Composable
+private fun Contents(
+    entries: List<BookContentsEntry>,
+    chapter: Int,
+    onOpen: (BookContentsEntry) -> Unit,
+) {
+    Nav({
+        classes("as-reader-contents")
+        attr("aria-label", "Contents")
+    }) {
+        entries.forEach { entry ->
+            Button({
+                attr("type", "button")
+                style { property("--level", entry.level.toString()) }
+                if (entry.chapter == chapter) attr("aria-current", "true")
+                onClick { onOpen(entry) }
+            }) { Text(entry.title) }
+        }
+    }
+}
+
+@Composable
+private fun TextOptions(
+    look: ReaderStyle,
+    onChange: (ReaderStyle) -> Unit,
+) {
+    Div({
+        classes("as-reader-text")
+        attr("role", "group")
+        attr("aria-label", EpubPanel.TEXT.label)
+    }) {
+        Div({ classes("as-reader-size") }) {
+            IconButton("bi-dash-lg", "Smaller text", isEnabled = look.canShrink) { onChange(look.resized(-1)) }
+            Span({ attr("role", "status") }) { Text("${look.textSize}%") }
+            IconButton("bi-plus-lg", "Larger text", isEnabled = look.canGrow) { onChange(look.resized(1)) }
+        }
+        Div({
+            classes("as-reader-themes")
+            attr("role", "group")
+            attr("aria-label", "Colors")
+        }) {
+            ReaderTheme.entries.forEach { theme ->
+                Button({
+                    attr("type", "button")
+                    attr("aria-pressed", (theme == look.theme).toString())
+                    style {
+                        property("background-color", theme.background)
+                        property("color", theme.text)
+                    }
+                    onClick { onChange(look.copy(theme = theme)) }
+                }) { Text(theme.label) }
+            }
+        }
     }
 }
 
@@ -230,8 +278,16 @@ private fun ComicReader(model: BookReaderScreenModel.Loaded) {
         pages.forEach { number -> preloaded.getOrPut(number) { Image().apply { src = url(number) } } }
     }
     ReaderBar(model) {
-        ReaderButton("Fit to the width", "bi-arrows", isPressed = fitsWidth) { fitsWidth = !fitsWidth }
-        ReaderButton("Right to left", "bi-arrow-left", isPressed = isRightToLeft) { model.onRightToLeftChange(!isRightToLeft) }
+        IconButton(
+            icon = if (fitsWidth) "bi-arrows-vertical" else "bi-arrows",
+            label = if (fitsWidth) "Show the whole page" else "Fit to the width",
+            tooltipPlacement = "bottom",
+        ) { fitsWidth = !fitsWidth }
+        IconButton(
+            icon = if (isRightToLeft) "bi-arrow-right" else "bi-arrow-left",
+            label = if (isRightToLeft) "Read left to right" else "Read right to left",
+            tooltipPlacement = "bottom",
+        ) { model.onRightToLeftChange(!isRightToLeft) }
     }
     Div({ classes("as-reader-content") }) {
         // Another element for every page, so it starts at the top.
@@ -242,11 +298,10 @@ private fun ComicReader(model: BookReaderScreenModel.Loaded) {
         PageButton("right", if (isRightToLeft) "Previous page" else "Next page", right in 0 until pageCount) { show(right) }
     }
     Footer({ classes("as-reader-bar") }) {
-        Input(InputType.Range) {
+        RangeInput(valueText = "Page ${page + 1} of $pageCount") {
             classes("as-reader-slider")
             attr("aria-label", "Page")
             attr("dir", if (isRightToLeft) "rtl" else "ltr")
-            attr("aria-valuetext", "Page ${page + 1} of $pageCount")
             attr("min", "1")
             attr("max", pageCount.toString())
             value(page + 1)
@@ -269,7 +324,7 @@ private fun ComicPage(
         if (fitsWidth) classes("fits-width")
     }) {
         if (hasFailed) {
-            ReaderError("Couldn't load this page.") {
+            ReaderError("Couldn't load this page") {
                 attempt++
                 hasFailed = false
             }
@@ -351,6 +406,7 @@ private fun ReaderError(
         classes("as-reader-error")
         attr("role", "alert")
     }) {
+        BiIcon("bi-exclamation-circle")
         P { Text(message) }
         Button({
             classes("as-btn-secondary")

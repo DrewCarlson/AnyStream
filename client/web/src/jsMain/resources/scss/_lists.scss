@@ -1,0 +1,112 @@
+// Pages with a list of their own: playlists, collections, new episodes and problems.
+.as-list-page { width: 100%; }
+
+.as-list-body {
+  padding: 0 var(--as-page-margin) max(var(--as-space-48), env(safe-area-inset-bottom));
+  > .as-section-header { margin-top: var(--as-space-24); }
+  > .as-section-header:first-child { margin-top: 0; }
+}
+
+.as-list-header {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--as-space-24);
+  padding: var(--as-space-16) var(--as-page-margin) var(--as-space-32);
+  > .as-iconbtn { align-self: flex-start; margin-right: calc(-1 * var(--as-space-12)); }
+}
+
+.as-list-cover {
+  flex-shrink: 0;
+  width: 200px;
+  aspect-ratio: 1;
+  border-radius: var(--as-radius-medium);
+  overflow: hidden;
+  box-shadow: var(--as-shadow);
+}
+
+.as-list-heading {
+  flex: 1;
+  min-width: 0;
+  h1 { margin: 0; font-size: var(--as-text-title); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+  p { margin: var(--as-space-4) 0 0; color: var(--as-color-text-secondary); font-size: var(--as-text-item); }
+  .as-list-description { max-width: 720px; margin-top: var(--as-space-12); white-space: pre-line; overflow-wrap: anywhere; }
+}
+
+.as-list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--as-space-8);
+  margin-top: var(--as-space-16);
+  .as-btn-secondary { gap: var(--as-space-8); }
+  .as-btn-primary { gap: var(--as-space-8); .bi { font-size: 18px; line-height: 1; } }
+}
+
+// Rows have an inset for their hover color, their content still starts at the margin of the page.
+.as-list-row {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-16);
+  margin: 0 calc(-1 * var(--as-space-12));
+  padding: var(--as-space-8) var(--as-space-12);
+  border-radius: var(--as-radius-medium);
+  transition: background-color var(--as-motion-fast);
+  @media (hover: hover) { &:not([aria-hidden]):hover { background: var(--as-surface); } }
+}
+
+.as-list-picture {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  width: 144px;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--as-radius-small);
+  overflow: hidden;
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 2px; }
+}
+
+.as-list-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  h2, h3 { margin: 0; font-size: var(--as-text-item); font-weight: 600; line-height: 1.5; }
+  p { margin: 0; color: var(--as-color-text-secondary); font-size: var(--as-text-detail); }
+  a { color: inherit; text-decoration: none; &:hover { text-decoration: underline; } }
+  a:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 2px; border-radius: 4px; }
+}
+
+.as-list-row-actions { display: flex; flex-shrink: 0; gap: var(--as-space-4); }
+
+.as-list-tag {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: var(--as-radius-full);
+  background: var(--as-surface-active);
+  font-size: var(--as-text-smallest);
+  font-weight: 600;
+  &.is-new { background: var(--as-color-accent); }
+}
+
+.as-list-more { display: flex; margin: var(--as-space-16) auto 0; }
+
+.as-problem-row {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  padding-block: var(--as-space-16);
+  .as-list-text { flex-basis: 300px; }
+  .as-list-tag { margin-left: var(--as-space-8); }
+  .as-list-row-actions { gap: var(--as-space-8); }
+  .as-problem-text { margin: var(--as-space-8) 0; color: var(--as-color-text); white-space: pre-line; }
+}
+
+@media (max-width: 767px) {
+  .as-list-header {
+    flex-wrap: wrap;
+    gap: var(--as-space-16);
+    padding-top: 0;
+    > .as-iconbtn { flex-basis: 100%; justify-content: flex-start; margin: 0; border-radius: 0; background: none; }
+  }
+  .as-list-cover { width: 112px; }
+  .as-list-row { gap: var(--as-space-12); }
+  .as-list-picture { width: 112px; }
+}

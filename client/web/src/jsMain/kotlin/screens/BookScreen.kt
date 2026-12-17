@@ -21,8 +21,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import anystream.components.CardImage
 import anystream.components.CardLink
+import anystream.components.ContextMenuItem
+import anystream.components.IconButton
 import anystream.components.LocalToaster
 import anystream.components.MediaShelf
+import anystream.components.OverflowMenu
 import anystream.components.PosterImage
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
@@ -32,6 +35,7 @@ import anystream.models.api.Book
 import anystream.models.api.BookFile
 import anystream.models.api.BookResponse
 import anystream.presentation.books.BookScreenModel
+import anystream.presentation.books.mediaState
 import anystream.presentation.books.progressLabel
 import anystream.presentation.books.seriesLabel
 import anystream.presentation.books.summary
@@ -70,7 +74,7 @@ private fun BookPage(
                 book.author?.let { P({ classes("as-music-artist") }) { Text(it) } }
                 SeriesLink(content)
                 P({ classes("as-media-muted") }) { Text(content.summary()) }
-                book.progressLabel?.let { P({ classes("as-media-muted") }) { Text(it) } }
+                ReadingProgressBar(book.mediaState?.progress, book.progressLabel)
                 BookActions(content, model)
             }
         }
@@ -105,38 +109,60 @@ private fun BookActions(
     val file = content.files.firstOrNull() ?: return
     val progress = content.book.progress
     val isFinished = progress?.isFinished == true
-    Div({ classes("as-music-actions", "as-book-actions") }) {
+    Div({ classes("as-music-actions") }) {
         CardLink("/read/${content.book.id}", { classes("as-btn-primary") }) {
             BiIcon("bi-book")
             Text(
                 if (progress == null) {
-                    " Read"
+                    "Read"
                 } else if (isFinished) {
-                    " Read again"
+                    "Read again"
                 } else {
-                    " Continue"
+                    "Continue"
                 },
             )
         }
-        Button({
-            classes("as-btn-secondary")
-            attr("type", "button")
-            onClick { model.onFinishedChange(!isFinished) }
-        }) { Text(if (isFinished) "Mark as unread" else "Mark as read") }
-        if (progress != null && !isFinished) {
-            Button({
-                classes("as-btn-secondary")
-                attr("type", "button")
-                onClick { model.onFinishedChange(false) }
-            }) { Text("Forget progress") }
-        }
+        FinishedButton(isFinished, "Mark as read", "Mark as unread", model.onFinishedChange)
         if (content.files.size == 1) {
-            Button({
-                classes("as-btn-secondary")
-                attr("type", "button")
-                onClick { model.onOpenFile(file.mediaLinkId, ::download) }
-            }) { Text("Download") }
+            IconButton("bi-download", "Download") { model.onOpenFile(file.mediaLinkId, ::download) }
         }
+        if (progress != null && !isFinished) OverflowMenu(listOf(listOf(forgetProgress { model.onFinishedChange(false) })))
+    }
+}
+
+@Composable
+internal fun FinishedButton(
+    isFinished: Boolean,
+    finishLabel: String,
+    resetLabel: String,
+    onChange: (Boolean) -> Unit,
+) {
+    IconButton(
+        icon = if (isFinished) "bi-check-circle-fill" else "bi-check-circle",
+        label = if (isFinished) resetLabel else finishLabel,
+        isActive = isFinished,
+    ) { onChange(!isFinished) }
+}
+
+internal fun forgetProgress(onClick: () -> Unit) =
+    ContextMenuItem.action("Forget progress", icon = "bi-arrow-counterclockwise", onClick = onClick)
+
+/** How far the user has come in a book, [label] also tells when it is finished. */
+@Composable
+internal fun ReadingProgressBar(
+    share: Float?,
+    label: String?,
+) {
+    if (label == null) return
+    Div({ classes("as-book-progress") }) {
+        if (share != null) {
+            Progress({
+                attr("max", "1")
+                attr("value", share.toString())
+                attr("aria-hidden", "true")
+            })
+        }
+        Span { Text(label) }
     }
 }
 
@@ -155,12 +181,7 @@ private fun FileRow(
             classes("as-btn-secondary")
             attr("aria-label", "Read ${file.name}")
         }) { Text("Read") }
-        Button({
-            classes("as-btn-secondary")
-            attr("type", "button")
-            attr("aria-label", "Download ${file.name}")
-            onClick { model.onOpenFile(file.mediaLinkId, ::download) }
-        }) { Text("Download") }
+        IconButton("bi-download", "Download ${file.name}") { model.onOpenFile(file.mediaLinkId, ::download) }
     }
 }
 

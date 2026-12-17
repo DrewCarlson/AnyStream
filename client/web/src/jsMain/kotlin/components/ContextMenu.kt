@@ -18,6 +18,7 @@
 package anystream.components
 
 import androidx.compose.runtime.*
+import anystream.components.activity.BiIcon
 import anystream.libs.PopperElement
 import anystream.libs.popperFixedPosition
 import anystream.libs.popperOptions
@@ -35,6 +36,7 @@ import org.w3c.dom.events.KeyboardEvent
  *   - [ContextMenuItem.header]
  *   - [ContextMenuItem.divider]
  *   - [ContextMenuItem.action]
+ *   - [ContextMenuItem.link]
  */
 sealed class ContextMenuItem {
     data class Header(
@@ -53,6 +55,13 @@ sealed class ContextMenuItem {
     ) : ContextMenuItem() {
         enum class Tone { Default, Danger }
     }
+
+    data class Link(
+        val label: String,
+        val url: String,
+        val icon: String?,
+        val opensNewTab: Boolean,
+    ) : ContextMenuItem()
 
     companion object {
         fun header(text: String) = Header(text)
@@ -74,8 +83,22 @@ sealed class ContextMenuItem {
             disabled = disabled || onClick == null,
             onClick = onClick,
         )
+
+        /** For an address outside of this app. */
+        fun link(
+            label: String,
+            url: String,
+            icon: String? = null,
+            opensNewTab: Boolean = true,
+        ) = Link(label, url, icon, opensNewTab)
     }
 }
+
+/** Puts a divider between the groups that have entries. */
+internal fun List<List<ContextMenuItem>>.joinGroups(): List<ContextMenuItem> =
+    filter { it.isNotEmpty() }.flatMapIndexed { index, group ->
+        if (index == 0) group else listOf(ContextMenuItem.divider) + group
+    }
 
 /**
  * State holder for a floating context menu. Open via [openAt] (mouse position)
@@ -238,11 +261,19 @@ private fun MenuBody(
     }) {
         items.forEach { item ->
             when (item) {
-                ContextMenuItem.Divider -> Div({ classes("as-context-menu-divider") })
+                ContextMenuItem.Divider -> Div({
+                    classes("as-context-menu-divider")
+                    attr("role", "separator")
+                })
 
-                is ContextMenuItem.Header -> Div({ classes("as-context-menu-header") }) {
+                is ContextMenuItem.Header -> Div({
+                    classes("as-context-menu-header")
+                    attr("role", "presentation")
+                }) {
                     Text(item.text)
                 }
+
+                is ContextMenuItem.Link -> ContextMenuLink(item, onClose)
 
                 is ContextMenuItem.Action -> ContextMenuActionButton(item, onClose)
             }
@@ -280,12 +311,36 @@ private fun ContextMenuActionButton(
             }
         }
     }) {
-        if (action.icon != null) {
-            I({ classes("bi", action.icon, "as-context-menu-icon") })
-        }
-        Span({ classes("as-context-menu-label") }) { Text(action.label) }
+        ContextMenuLabel(action.label, action.icon)
         if (action.shortcut != null) {
             Span({ classes("as-context-menu-shortcut") }) { Text(action.shortcut) }
         }
     }
+}
+
+@Composable
+private fun ContextMenuLink(
+    link: ContextMenuItem.Link,
+    onClose: () -> Unit,
+) {
+    A(link.url, {
+        classes("as-context-menu-item")
+        attr("role", "menuitem")
+        attr("tabindex", "-1")
+        if (link.opensNewTab) {
+            attr("target", "_blank")
+            attr("rel", "noopener noreferrer")
+            attr("aria-label", "${link.label}, opens in a new tab")
+        }
+        onClick { onClose() }
+    }) { ContextMenuLabel(link.label, link.icon) }
+}
+
+@Composable
+private fun ContextMenuLabel(
+    label: String,
+    icon: String?,
+) {
+    if (icon != null) BiIcon(icon, listOf("as-context-menu-icon"))
+    Span({ classes("as-context-menu-label") }) { Text(label) }
 }

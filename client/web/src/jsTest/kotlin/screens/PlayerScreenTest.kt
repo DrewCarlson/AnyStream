@@ -23,7 +23,6 @@ import anystream.FakeApp
 import anystream.FakeRouter
 import anystream.FakeServer
 import anystream.all
-import anystream.answerLikeSafari
 import anystream.client.json
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -54,6 +53,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLMediaElement
 import org.w3c.dom.events.Event
@@ -64,6 +64,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
@@ -96,7 +97,6 @@ class PlayerScreenTest {
 
     @BeforeTest
     fun prepareBrowser() {
-        answerLikeSafari()
         mediaPrototype.play = {
             plays += 1
             Promise.resolve(Unit)
@@ -191,6 +191,22 @@ class PlayerScreenTest {
             assertEquals(ZERO, delays[MediaLinkId("other")])
         }
 
+    @Test
+    fun aKeyShowsAndHidesTheShortcuts() =
+        runTest {
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) { PlayerScreen(MediaLinkId("link")) }
+            }
+            settle()
+
+            fun press(target: Element) = target.dispatchEvent(KeyboardEvent("keydown", KeyboardEventInit(key = "?", bubbles = true)))
+            press(document.body!!)
+            waitUntil { root.all(".as-player-keys").isNotEmpty() }
+            press(root.all(".as-player-keys").single())
+            waitUntil { root.all(".as-player-keys").isEmpty() }
+            assertTrue(root.all(".as-player-keys").isEmpty())
+        }
+
     /** The sleep timer pauses the video, then the server can't be reached for a moment. */
     private fun checkPlaysAfter(action: suspend () -> Unit): TestResult =
         runTest {
@@ -208,6 +224,7 @@ class PlayerScreenTest {
             }
             waitUntil { plays > 0 }
             openOptions()
+            click("Sleep timer")
             click("At the end of the video")
             val video = root.querySelector("video") as HTMLMediaElement
             js("Object").defineProperty(video, "ended", js("({ value: true })"))
@@ -216,7 +233,7 @@ class PlayerScreenTest {
             waitUntil { root.all("[aria-label='Sleep timer'] [aria-checked=true]").singleOrNull()?.textContent == "Off" }
             openOptions()
             failure.complete(Unit)
-            waitUntil { buttons("Retry").isNotEmpty() }
+            waitUntil { buttons("Try again").isNotEmpty() }
 
             plays = 0
             action()
@@ -225,12 +242,13 @@ class PlayerScreenTest {
         }
 
     @Test
-    fun playsAgainAfterTheSleepTimerAndAnError() = checkPlaysAfter { click("Retry") }
+    fun playsAgainAfterTheSleepTimerAndAnError() = checkPlaysAfter { click("Try again") }
 
     @Test
     fun playsWithAnotherQualityAfterTheSleepTimerAndAnError() =
         checkPlaysAfter {
             click(PLAYER_MENU)
+            click("Quality")
             click("720p")
         }
 }

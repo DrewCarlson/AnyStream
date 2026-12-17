@@ -42,7 +42,7 @@ internal fun RatingDialog(
         Div({
             classes("as-rating-stars")
             attr("role", "group")
-            attr("aria-label", "My rating")
+            attr("aria-label", "Your rating")
         }) {
             (1..PersonalRating.MAX).forEach { value ->
                 Button({
@@ -61,7 +61,7 @@ internal fun RatingDialog(
                     classes("as-btn-secondary")
                     attr("type", "button")
                     onClick { choose(null) }
-                }) { Text("Remove my rating") }
+                }) { Text("Remove rating") }
             }
             CancelButton(onClose)
         }

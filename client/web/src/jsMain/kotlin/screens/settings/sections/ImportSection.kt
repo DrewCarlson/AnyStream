@@ -120,8 +120,8 @@ fun ImportSection() {
         }
 
     SettingsSection(
-        title = "Import",
-        subtitle = "Take over what everybody watched and rated, their positions, watchlists and playlists from Plex or Jellyfin.",
+        title = "Import from Plex or Jellyfin",
+        subtitle = "Brings over what everybody watched and rated, their positions, watchlists and playlists.",
     ) {
         SourceForm(
             source = source,
@@ -177,7 +177,7 @@ private fun SourceForm(
     }) {
         SelectRow(
             label = "Server",
-            description = "It has to run, and AnyStream has to reach it",
+            description = "It has to be running, in a network that this server can reach",
             options = ImportServerType.entries.map { it to it.label },
             selected = source.type,
             isEnabled = isEnabled,
@@ -227,7 +227,7 @@ private fun Assignment(
         key(remote.id) {
             SelectRow(
                 label = remote.name,
-                description = if (remote.hasEverything) "Everything" else "Only what was watched, the server doesn't tell more",
+                description = if (remote.hasEverything) "Everything" else "Only what was watched",
                 options = options,
                 selected = assigned[remote.id],
                 isEnabled = isEnabled,

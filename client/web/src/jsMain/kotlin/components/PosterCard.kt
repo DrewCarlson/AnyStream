@@ -23,7 +23,6 @@ import anystream.components.activity.BiIcon
 import anystream.models.ImageType
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
-import anystream.models.asFriendlyString
 import anystream.presentation.media.MediaCardModel
 import anystream.state.LocalMediaImageVersions
 import anystream.state.WatchStates
@@ -33,7 +32,6 @@ import org.jetbrains.compose.web.css.width
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLAnchorElement
 import org.w3c.dom.HTMLElement
-import kotlin.time.Duration.Companion.minutes
 
 internal data class CardImage(
     val id: MetadataId,
@@ -211,10 +209,6 @@ internal val MediaCardModel.wideImages: List<CardImage>
         }
     }
 
-/** Null for an unknown runtime. */
-internal val MediaCardModel.timeLeft: String?
-    get() = remaining?.let { if (it < 1.minutes) "Less than a minute left" else "${it.asFriendlyString()} left" }
-
 @Composable
 internal fun PosterImage(
     images: List<CardImage>,
@@ -265,26 +259,6 @@ internal fun PosterImage(
     }
 }
 
-/** An empty card of the same size. */
-@Composable
-internal fun PosterCardSkeleton(
-    isWide: Boolean = false,
-    isSquare: Boolean = false,
-) {
-    Div({
-        classes("as-poster-card")
-        if (isWide) classes("as-poster-wide")
-        if (isSquare) classes("as-poster-square")
-        attr("aria-hidden", "true")
-    }) {
-        Div({ classes("as-poster", "as-shimmer") })
-        Div({ classes("as-poster-caption") }) {
-            Div({ classes("as-poster-title") }) { Div({ classes("as-poster-skeleton-line", "as-shimmer") }) }
-            Div({ classes("as-poster-subtitle") }) { Text("\u00A0") }
-        }
-    }
-}
-
 /**
  * The menu of the card of [id], empty when there is nothing to choose.
  * [watchingId] is the movie or show that can be taken off the list with [listName].
@@ -300,7 +274,7 @@ internal fun WatchStates.cardMenu(
         val state = get(id)
         if (state != null) {
             if (!state.isWatched) {
-                add(ContextMenuItem.action("Mark as watched", icon = "bi-check2-circle") { setWatched(id, title, true) })
+                add(ContextMenuItem.action("Mark as watched", icon = "bi-check-circle") { setWatched(id, title, true) })
             }
             if (state.isWatched || state.unwatchedCount != null) {
                 add(ContextMenuItem.action("Mark as unwatched", icon = "bi-circle") { setWatched(id, title, false) })

@@ -20,10 +20,13 @@ package anystream.screens
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.client.LibrarySelection
+import anystream.components.CardLink
+import anystream.components.ErrorBar
+import anystream.components.ErrorState
 import anystream.components.LibraryControls
-import anystream.components.LinkedText
+import anystream.components.PageHeader
 import anystream.components.WithLetters
-import anystream.components.media.MediaIcon
+import anystream.components.activity.BiIcon
 import anystream.components.rememberContextMenuState
 import anystream.models.Library
 import anystream.models.LibraryFilters
@@ -51,7 +54,10 @@ import app.softwork.routingcompose.Router
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.web.dom.*
+import org.jetbrains.compose.web.dom.Button
+import org.jetbrains.compose.web.dom.Div
+import org.jetbrains.compose.web.dom.Span
+import org.jetbrains.compose.web.dom.Text
 
 private const val REFETCH_DEBOUNCE_MS = 500L
 
@@ -121,34 +127,29 @@ internal fun MusicLibraryScreen(library: Library) {
     val total = shown.total
     if (total == 0 && !query.isFiltered) return LibraryEmpty(library)
     Div({ classes("as-library") }) {
-        Div({ classes("as-library-header") }) {
-            Div({ classes("as-library-title-row") }) {
-                H1 { Text(library.name) }
-                Span({
-                    classes("as-library-count")
-                    attr("role", "status")
-                }) { Text(total?.let { countLabel(it, showsArtists) }.orEmpty()) }
-                LinkedText("/${Routes.MusicPlaylists.path}", attrs = { classes("as-library-link") }) {
-                    MediaIcon("music-note-list")
-                    Text(" Playlists")
-                }
-            }
-            Div({
-                classes("as-library-views")
-                attr("role", "group")
-                attr("aria-label", "Show")
+        PageHeader(library.name, total?.let { countLabel(it, showsArtists) }.orEmpty()) {
+            CardLink("/${Routes.MusicPlaylists.path}", {
+                classes("as-btn-secondary", "as-toolbar-button", "as-toolbar-start")
+                attr("aria-label", "Playlists")
             }) {
-                ViewButton("Albums", isSelected = !showsArtists) { setQuery(LibraryQuery()) }
-                ViewButton("Artists", isSelected = showsArtists) {
+                BiIcon(PLAYLIST_ICON)
+                Span({ classes("as-toolbar-label") }) { Text("Playlists") }
+            }
+            ViewSwitch(listOf(false to "Albums", true to "Artists"), showsArtists) { artists ->
+                if (artists) {
                     client.keepSelection(library.id, LibrarySelection(showsGroups = true))
                     router.navigate("/library/${library.id}?view=$ARTISTS", replace = true)
+                } else {
+                    setQuery(LibraryQuery())
                 }
             }
-            if (!showsArtists) LibraryControls(MediaKind.MUSIC, query, filters, ::setQuery)
+        }
+        if (!showsArtists) {
+            Div({ classes("as-library-header") }) { LibraryControls(MediaKind.MUSIC, query, filters, ::setQuery) }
         }
         val menu = rememberContextMenuState()
         when {
-            total == null && shown.hasFailed -> LoadFailed("Couldn't load this library.", refresh)
+            total == null && shown.hasFailed -> ErrorState("Couldn't load this library", onRetry = refresh)
 
             total == 0 -> NoMatches { setQuery(query.withoutFilters()) }
 
@@ -162,7 +163,7 @@ internal fun MusicLibraryScreen(library: Library) {
                 }
             }
         }
-        if (total != null && shown.hasFailed) LoadFailed("Some titles couldn't be loaded.", refresh)
+        if (total != null && shown.hasFailed) ErrorBar("Some titles couldn't be loaded.", refresh)
     }
 }
 
@@ -176,16 +177,24 @@ private fun countLabel(
         else -> "$count artists"
     }
 
+/** Which kind of entries of a library is listed. */
 @Composable
-internal fun ViewButton(
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
+internal fun <T> ViewSwitch(
+    views: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
 ) {
-    Button({
-        classes(if (isSelected) "as-btn-primary" else "as-btn-secondary")
-        attr("type", "button")
-        attr("aria-pressed", isSelected.toString())
-        onClick { onClick() }
-    }) { Text(label) }
+    Div({
+        classes("as-view-switch")
+        attr("role", "group")
+        attr("aria-label", "Show")
+    }) {
+        views.forEach { (view, label) ->
+            Button({
+                attr("type", "button")
+                attr("aria-pressed", (view == selected).toString())
+                onClick { onSelect(view) }
+            }) { Text(label) }
+        }
+    }
 }

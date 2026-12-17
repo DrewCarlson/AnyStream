@@ -61,6 +61,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.EventInit
+import org.w3c.dom.events.Event
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -137,7 +139,7 @@ class CollectionScreenTest {
             assertEquals("More options for C", document.activeElement?.getAttribute("aria-label"))
             assertEquals(listOf("""{"before":"B"}"""), server.changes)
 
-            root.all("button.as-media-play").single().click()
+            root.all("button").first { it.textContent == "Play all" }.click()
             waitUntil { playerMediaLinkId.value != null }
             assertEquals(MediaLinkId("file-A"), playerMediaLinkId.value)
             assertEquals(list, playerPlaylist.value?.playlistId)
@@ -177,31 +179,53 @@ class CollectionScreenTest {
             assertEquals(emptyList(), ratings)
             isOpen = true
             waitUntil { root.all("dialog").isNotEmpty() }
-            root.all("button").first { it.textContent == "Remove my rating" }.click()
+            root.all("button").first { it.textContent == "Remove rating" }.click()
             assertEquals(listOf<Int?>(null), ratings)
         }
 
     @Test
-    fun newFiltersAreOnlyOfferedByServersThatKnowThem() {
-        val filters = LibraryFilters(
-            minRatings = listOf(80),
-            resolutions = listOf(VideoResolution.UHD),
-            addedWithin = listOf(7),
-            hasCollections = true,
-            hasHdr = true,
-            audioLanguages = listOf("deu"),
-            hasMoreFilters = true,
-        )
-        composition = renderComposable(root) {
-            LibraryControls(MediaKind.TV, LibraryQuery(), filters) {}
-            LibraryControls(MediaKind.TV, LibraryQuery(), LibraryFilters()) {}
+    fun newFiltersAreOnlyOfferedByServersThatKnowThem() =
+        runTest {
+            val filters = LibraryFilters(
+                minRatings = listOf(80),
+                resolutions = listOf(VideoResolution.UHD),
+                addedWithin = listOf(7),
+                hasCollections = true,
+                hasHdr = true,
+                audioLanguages = listOf("deu"),
+                hasMoreFilters = true,
+            )
+            var shown by mutableStateOf(filters)
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) { LibraryControls(MediaKind.TV, LibraryQuery(), shown) {} }
+            }
+            root.all("[aria-haspopup=dialog]").single().click()
+            waitUntil { root.all("dialog").isNotEmpty() }
+
+            fun offered() = root.all(".as-library-controls option, dialog .as-chip").map { it.textContent.orEmpty() }.toSet()
+            val new = offered()
+            shown = LibraryFilters()
+            settle()
+            assertEquals(
+                setOf("My rating", "Last watched", "Newest episode", "Started", "80% or better", "4K", "HDR", "German", "Last week"),
+                new - offered(),
+            )
         }
-        val (new, old) = root.all(".as-library-controls").map { controls ->
-            controls.all("option").map { it.textContent.orEmpty() }.toSet()
+
+    @Test
+    fun anEmptyListOffersToCreateTheFirstCollection() =
+        runTest {
+            var created: String? = null
+            val model = CollectionsScreenModel.Loaded(emptyList(), onCreate = { name, _ -> created = name })
+            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { CollectionsScreen(model) } }
+            root.all("button").single { it.textContent == "New collection" }.click()
+            waitUntil { root.all("dialog input").isNotEmpty() }
+            val field = root.all("dialog input").single()
+            field.asDynamic().value = "Best"
+            field.dispatchEvent(Event("input", EventInit(bubbles = true)))
+            settle()
+            root.all("dialog button[type=submit]").single().click()
+            waitUntil { created != null }
+            assertEquals("Best", created)
         }
-        assertEquals(
-            setOf("My rating", "Last watched", "Newest episode", "Started", "80% or better", "4K", "HDR", "German", "Last week"),
-            new - old,
-        )
-    }
 }

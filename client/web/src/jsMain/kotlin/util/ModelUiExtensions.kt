@@ -28,3 +28,10 @@ val MediaKind.bootstrapIcon: String
         MediaKind.BOOK -> "bi-book"
         else -> "bi-question-lg"
     }
+
+/** Not every icon has a filled one. */
+val MediaKind.selectedBootstrapIcon: String
+    get() = when (this) {
+        MediaKind.TV, MediaKind.BOOK -> "$bootstrapIcon-fill"
+        else -> bootstrapIcon
+    }

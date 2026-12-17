@@ -91,11 +91,6 @@ internal fun BackupList() {
         }
     }
 
-    P {
-        Text(
-            "Backups contain users, settings, titles and what was watched, but not your files and pictures. Copy them to another computer to be safe when a disk breaks. They contain the passwords of all users in a protected form, so keep them private.",
-        )
-    }
     LoadingState(state, "The backups could not be loaded.")
     val loaded = state.value ?: return
     val response = loaded.response
@@ -115,7 +110,7 @@ internal fun BackupList() {
         // Always there, as screen readers only announce changes of its text.
         Span({ attr("role", "status") }) { Text(current.orEmpty()) }
     }
-    if (response.backups.isEmpty()) P({ classes("mt-3") }) { Text("There is no backup yet.") }
+    if (response.backups.isEmpty()) P({ classes("as-setting-hint", "mt-3") }) { Text("There is no backup yet.") }
     Ul({
         classes("list-unstyled", "mb-3")
         attr("aria-label", "Backups")
@@ -160,7 +155,8 @@ private fun RestoreState(
         }) {
             P {
                 Text(
-                    "Restart the server to restore $prepared. Until then nothing changes. What happens until the restart will be lost, and everybody has to sign in again. The current database is saved before.",
+                    "Restart the server to restore $prepared. Until then nothing changes. What happens until the restart will be lost, " +
+                        "and everybody has to sign in again. The current database is saved before.",
                 )
             }
             SettingsButton("Cancel the restore", isEnabled = isEnabled, onClick = onCancel)
@@ -185,7 +181,7 @@ private fun BackupSettings(
     settings[INTERVAL]?.let { setting ->
         SelectRow(
             label = "Automatic backups",
-            description = "Created while the server runs",
+            description = null,
             options = withCurrent(
                 listOf("0" to "Off", "12h" to "Every 12 hours", "24h" to "Every day", "72h" to "Every 3 days", "168h" to "Every week"),
                 setting.value,
@@ -196,9 +192,9 @@ private fun BackupSettings(
     }
     settings[KEPT]?.let { setting ->
         SelectRow(
-            label = "Automatic backups to keep",
-            description = "The oldest ones are deleted, but never those you create yourself",
-            options = withCurrent(listOf("3", "7", "14", "30").map { it to it }, setting.value),
+            label = "Keep",
+            description = "Older automatic ones are deleted, but never those you create yourself",
+            options = withCurrent(listOf("3", "7", "14", "30").map { it to "$it backups" }, setting.value),
             selected = setting.value.trim('"'),
             isEnabled = isEnabled,
         ) { onChange(KEPT, it) }

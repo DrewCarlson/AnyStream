@@ -22,6 +22,7 @@ import anystream.LocalAnyStreamClient
 import anystream.client.util.CommandAction
 import anystream.client.util.message
 import anystream.commands.CommandAcceptance
+import anystream.components.IconButton
 import anystream.components.LocalToaster
 import anystream.components.ToastAction
 import anystream.components.ToastLevel
@@ -33,11 +34,10 @@ import anystream.models.MediaKind
 import anystream.models.api.LibraryFolderList
 import anystream.models.api.LibraryNfoOptions
 import anystream.screens.settings.SettingsToggleRow
+import kotlinx.browser.window
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.web.attributes.InputType
-import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 import kotlin.time.Duration.Companion.seconds
@@ -84,7 +84,7 @@ fun EditLibraryModal(
     val typeInfo = libraryTypeOf(library.mediaKind)
 
     LibraryModal(
-        title = "Edit library",
+        title = library.name,
         subtitle = "${typeInfo.label} · ${directories.size} folder${if (directories.size == 1) "" else "s"}",
         onClose = onClosed,
         icon = { LibraryTypeBadge(library.mediaKind, size = 40) },
@@ -92,27 +92,9 @@ fun EditLibraryModal(
             SecondaryButton("Close") { onClosed() }
         },
     ) {
-        SectionLabel("Library name")
-        Input(InputType.Text) {
-            value(library.name)
-            classes("as-text-input")
-            disabled()
-            title("Renaming libraries is not supported yet")
-        }
-        Div({
-            style {
-                fontSize(11.px)
-                opacity(0.55)
-                marginTop(6.px)
-            }
-        }) { Text("Renaming is not available yet.") }
-
         Div({
             classes("d-flex", "align-items-center", "justify-content-between")
-            style {
-                marginTop(22.px)
-                marginBottom(10.px)
-            }
+            style { marginBottom(10.px) }
         }) {
             SectionLabelInline("Folders")
             AddFolderButton { pickerOpen = true }
@@ -120,25 +102,23 @@ fun EditLibraryModal(
 
         if (errorMessage != null) {
             Div({
-                classes("rounded-3", "border")
-                style {
-                    padding(10.px, 14.px)
-                    marginBottom(10.px)
-                    fontSize(12.px)
-                    background("color-mix(in oklab, #ff6b6b 14%, transparent)")
-                    color(Color("#ff9c9c"))
-                }
+                classes("as-setting-problem", "mb-2")
+                attr("role", "alert")
             }) { Text(errorMessage!!) }
         }
 
         DirectoriesPanel(
             directories = directories,
             stats = folderStats,
-            emptyMessage = "No folders yet. Click \"Add folder\" to browse the server.",
+            emptyMessage = "No folders yet",
             onRemove = { dir ->
-                scope.launch {
-                    toaster.submit(CommandAction.RemoveFolder, dir.filePath) { client.library.removeDirectory(dir.id) }
-                    refreshToken += 1
+                val question = "Remove ${dir.filePath} from ${library.name}? " +
+                    "Its titles disappear from AnyStream, but your files stay where they are."
+                if (window.confirm(question)) {
+                    scope.launch {
+                        toaster.submit(CommandAction.RemoveFolder, dir.filePath) { client.library.removeDirectory(dir.id) }
+                        refreshToken += 1
+                    }
                 }
             },
             onScan = { dir ->
@@ -294,25 +274,13 @@ private fun DirectoryRow(
         if (stats != null) {
             StatChip(
                 icon = "bi-check-lg",
-                label = "${formatCount(stats.added)} added",
+                label = "${formatCount(stats.added)} ready",
                 toneClass = "good",
             )
-            StatChip(
-                icon = "bi-question-diamond",
-                label = "${stats.unknown} unknown",
-                toneClass = if (stats.unknown > 0) "warn" else "muted",
-            )
+            if (stats.unknown > 0) StatChip("bi-question-diamond", "${formatCount(stats.unknown)} not recognized", "warn")
         }
-        A(attrs = {
-            classes("as-iconbtn")
-            attr("title", "Rescan")
-            onClick { onScan() }
-        }) { I({ classes("bi", "bi-arrow-clockwise") }) }
-        A(attrs = {
-            classes("as-iconbtn")
-            attr("title", "Remove folder")
-            onClick { onRemove() }
-        }) { I({ classes("bi", "bi-trash") }) }
+        IconButton("bi-arrow-clockwise", "Scan ${directory.filePath}") { onScan() }
+        IconButton("bi-trash", "Remove ${directory.filePath}") { onRemove() }
     }
 }
 

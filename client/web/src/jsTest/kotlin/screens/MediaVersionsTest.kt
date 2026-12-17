@@ -144,12 +144,10 @@ class MediaVersionsTest {
         }
 
     @Test
-    fun extrasArePlayedFromTheirTab() =
+    fun extrasArePlayedFromTheTitle() =
         runTest {
             val trailer = BonusFile(MediaLinkId("trailer"), "Trailer 2", ExtraType.TRAILER, 2.minutes)
             open(MovieResponse(movie, mediaLinks = listOf(file("4k")), bonusFiles = listOf(trailer)))
-            root.all("[role=tab]").single { it.textContent == "Extras" }.click()
-            waitUntil { root.all(".as-media-extra").isNotEmpty() }
             val button = root.all(".as-media-extra").single()
             assertEquals("Trailer 2 Trailer · 2 min", button.textContent)
             button.click()
@@ -157,10 +155,10 @@ class MediaVersionsTest {
         }
 
     @Test
-    fun aMovieWithoutExtrasHasNoTabForThem() =
+    fun aMovieWithoutExtrasHasNoSectionForThem() =
         runTest {
             open(MovieResponse(movie, mediaLinks = listOf(file("4k"))))
-            assertEquals(emptyList(), root.all("[role=tab]").filter { it.textContent == "Extras" })
+            assertEquals(emptyList(), root.all("h2").filter { it.textContent == "Extras" })
             assertEquals(emptyList(), root.all(".as-media-version"))
         }
 }

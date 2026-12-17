@@ -1,0 +1,197 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.screens
+
+import androidx.compose.runtime.Composition
+import anystream.FakeApp
+import anystream.FakeRouter
+import anystream.FakeServer
+import anystream.all
+import anystream.client.json
+import anystream.models.Library
+import anystream.models.LibraryId
+import anystream.models.MediaKind
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.Movie
+import anystream.models.PlaybackState
+import anystream.models.PlaybackStateId
+import anystream.models.TvShow
+import anystream.models.UserId
+import anystream.models.api.CurrentlyWatching
+import anystream.models.api.DiscoveryRow
+import anystream.models.api.HomeResponse
+import anystream.models.api.HomeRow
+import anystream.models.api.HomeRowType
+import anystream.models.api.Popular
+import anystream.models.api.RecentlyAdded
+import anystream.models.api.WatchlistItem
+import anystream.playerMediaLinkId
+import anystream.presentation.home.HomeScreenPresenter
+import anystream.presentation.home.HomeScreenProps
+import anystream.presentation.home.move
+import anystream.presentation.media.WatchedChanges
+import anystream.settle
+import anystream.waitUntil
+import kotlinx.browser.document
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
+import org.jetbrains.compose.web.renderComposable
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+
+private const val RECENT = "Recently added shows"
+private const val BECAUSE = "Because you watched something"
+
+class HomeScreenTest {
+    private val root = document.createElement("div").also { document.body!!.appendChild(it) }
+    private val server = FakeServer()
+    private val router = FakeRouter()
+    private val epoch = Instant.fromEpochSeconds(0)
+    private val usualRows = HomeRowType.entries.map { HomeRow(it.id, it.title) }
+    private var composition: Composition? = null
+
+    @AfterTest
+    fun cleanUp() {
+        composition?.dispose()
+        root.remove()
+        playerMediaLinkId.value = null
+    }
+
+    private fun show(id: String) = TvShow(MetadataId(id), id, 1, "", firstAirDate = null, createdAt = epoch)
+
+    private suspend fun openHome(
+        rows: List<HomeRow> = usualRows,
+        currentlyWatching: CurrentlyWatching = CurrentlyWatching(emptyList(), emptyMap(), emptyMap(), emptyList()),
+        recentShows: List<TvShow> = listOf(show("recent")),
+        backdropIds: Set<MetadataId> = emptySet(),
+    ) {
+        server.bodies["/api/library"] = json.encodeToString(listOf(Library(LibraryId("tv"), MediaKind.TV, "Shows")))
+        val home = HomeResponse(
+            currentlyWatching = currentlyWatching,
+            recentlyAdded = RecentlyAdded(emptyMap(), recentShows),
+            popular = Popular(emptyMap(), emptyList()),
+            layout = rows,
+            discovery = listOf(
+                DiscoveryRow(HomeRowType.BECAUSE_YOU_WATCHED.id, BECAUSE, listOf(WatchlistItem(tvShow = show("similar")))),
+            ).filter { recentShows.isNotEmpty() },
+            backdropIds = backdropIds,
+        )
+        server.bodies["/api/home"] = json.encodeToString(home)
+        val presenter = HomeScreenPresenter(server.client)
+        val props = HomeScreenProps(WatchedChanges(server.client, MainScope()))
+        composition = renderComposable(root) { FakeApp(server.client, router) { HomeScreen(presenter.model(props)) } }
+        waitUntil { root.querySelector(".as-home-content:not([role=status])") != null }
+        settle()
+    }
+
+    private fun shelves() = root.all(".as-shelf h2").map { it.textContent }
+
+    @Test
+    fun rowsAreInTheOrderOfTheUser() =
+        runTest {
+            val place = usualRows.indexOfFirst { it.id == HomeRowType.BECAUSE_YOU_WATCHED.id }
+            openHome(usualRows.move(place, -place))
+            assertEquals(listOf<String?>(BECAUSE, RECENT), shelves())
+            assertEquals(emptyList(), root.all(".as-home-content > button"))
+        }
+
+    @Test
+    fun hiddenRowsAreNotShown() =
+        runTest {
+            openHome(usualRows.map { it.copy(isHidden = it.id == HomeRowType.RECENTLY_ADDED_TV.id) })
+            assertEquals(listOf<String?>(BECAUSE), shelves())
+        }
+
+    @Test
+    fun anOlderServerHasTheUsualRows() =
+        runTest {
+            openHome(rows = emptyList())
+            // It doesn't send suggestions either, but their row has a usual place.
+            assertEquals(listOf<String?>(RECENT, BECAUSE), shelves())
+        }
+
+    @Test
+    fun theTitleOfARowLeadsToTheLibrary() =
+        runTest {
+            openHome()
+            root.all(".as-section-link").single().click()
+            assertEquals(listOf("/library/tv?sort=added"), router.opened)
+        }
+
+    @Test
+    fun withoutAnyRowTheSettingsAreOffered() =
+        runTest {
+            openHome(usualRows.map { it.copy(isHidden = true) }, recentShows = emptyList())
+            assertEquals(emptyList(), shelves())
+            root.all(".as-empty-state button").single().click()
+            assertEquals(listOf("/settings/home"), router.opened)
+        }
+
+    @Test
+    fun whatIsContinuedIsAlsoAtTheTop() =
+        runTest {
+            val movie = Movie(
+                id = MetadataId("movie"),
+                title = "Movie",
+                overview = "",
+                tmdbId = 1,
+                imdbId = null,
+                runtime = 100.minutes,
+                releaseDate = null,
+                createdAt = epoch,
+                contentRating = null,
+            )
+            val file = MediaLinkId("file")
+            val id = PlaybackStateId("state")
+            val state = PlaybackState(id, file, movie.id, UserId("user"), 76.minutes, 100.minutes, epoch, epoch)
+            openHome(currentlyWatching = CurrentlyWatching(listOf(state), mapOf(id to movie), emptyMap(), emptyList()))
+            val hero = root.all(".as-home-hero").single()
+            assertEquals("Movie", hero.querySelector("h2")?.textContent)
+            assertEquals("Continue watching", hero.querySelector(".as-home-hero-reason")?.textContent)
+            assertEquals("Continue watching", shelves().first())
+            assertEquals("24 min left", root.querySelector(".as-poster-wide .as-poster-subtitle")?.textContent)
+
+            hero.all("a").single().click()
+            assertEquals(listOf("/media/movie"), router.opened)
+            hero.all("button").single { it.textContent == "Resume" }.click()
+            assertEquals(file, playerMediaLinkId.value)
+        }
+
+    @Test
+    fun aShowThatWasAddedHasOnlyDetails() =
+        runTest {
+            openHome(backdropIds = setOf(MetadataId("recent")))
+            val hero = root.all(".as-home-hero").single()
+            assertEquals("Recently added", hero.querySelector(".as-home-hero-reason")?.textContent)
+            assertEquals(emptyList(), hero.all("button"))
+            assertEquals("Details", hero.all("a.as-btn-primary").single().textContent)
+        }
+
+    @Test
+    fun nothingIsAtTheTopWithoutABackdrop() =
+        runTest {
+            openHome()
+            assertNull(root.querySelector(".as-home-hero"))
+        }
+}

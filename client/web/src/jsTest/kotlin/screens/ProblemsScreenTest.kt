@@ -228,7 +228,9 @@ class ProblemsScreenTest {
             assertEquals(listOf(true, false), root.all("li").map { "New" in it.textContent.orEmpty() })
             root.all("li a").first().click()
             assertEquals(listOf("/media/e2"), router.opened)
-            root.all("input[role=switch]").single().click()
+            root.all("[aria-label='Choose which shows to follow']").single().click()
+            waitUntil { root.all("dialog input[role=switch]").isNotEmpty() }
+            root.all("dialog input[role=switch]").single().click()
             assertEquals(false, followsWatched)
         }
 }

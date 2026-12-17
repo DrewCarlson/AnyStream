@@ -26,12 +26,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.components.ErrorBar
 import anystream.models.Permission
 import anystream.models.api.PlaybackStats
 import anystream.models.asFriendlyString
 import anystream.presentation.media.toDateString
+import anystream.screens.settings.SettingsSection
 import anystream.screens.settings.SettingsStatGrid
-import anystream.screens.settings.SettingsSubheading
 import anystream.screens.settings.StatCardData
 import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.web.attributes.Scope
@@ -42,6 +43,11 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
 private val PERIODS = listOf(7 to "Last 7 days", 30 to "Last 30 days", 90 to "Last 90 days", 365 to "Last year")
+
+@Composable
+fun PlaybackStatisticsSection() {
+    SettingsSection("Activity and history", "What everybody watches on this server.") { PlaybackStatistics() }
+}
 
 /** How much all users watch, only for administrators. */
 @Composable
@@ -67,7 +73,6 @@ internal fun PlaybackStatistics() {
         }
     }
 
-    SettingsSubheading("Playback statistics")
     Select({
         classes("form-select", "w-auto", "mb-3")
         attr("aria-label", "Time of the statistics")
@@ -78,16 +83,15 @@ internal fun PlaybackStatistics() {
     val current = stats
     when {
         hasFailed -> {
-            FormMessage("The statistics could not be loaded.", isError = true)
-            SettingsButton("Retry") { loads += 1 }
+            ErrorBar("The statistics could not be loaded.") { loads += 1 }
         }
 
         current == null -> {
-            P { Text("Loading…") }
+            LoadingText()
         }
 
         current.plays == 0 -> {
-            P { Text("Nothing was watched in this time.") }
+            P { Text("Nobody watched anything in this time.") }
         }
 
         else -> {
@@ -101,7 +105,7 @@ private fun StatisticsTables(stats: PlaybackStats) {
     SettingsStatGrid(
         listOf(
             StatCardData("Watched", stats.watched.label, plays(stats.plays)),
-            StatCardData("Users", "${stats.users.size}", "watched something"),
+            StatCardData("Viewers", "${stats.users.size}", ""),
         ),
     )
     StatisticsTable(

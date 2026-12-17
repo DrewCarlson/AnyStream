@@ -70,7 +70,7 @@ class LibraryModalTest {
             composition = renderComposable(root) {
                 FakeApp(server.client, FakeRouter()) {
                     Button({ onClick { isOpen = true } }) { Text("Open") }
-                    if (isOpen) NewLibraryModal(onClose = { isOpen = false })
+                    if (isOpen) EditLibraryModal(Library(LibraryId("movies"), MediaKind.MOVIE, "Movies"), onClosed = { isOpen = false })
                 }
             }
             val opener = button("Open")
@@ -83,11 +83,11 @@ class LibraryModalTest {
             button("Add folder").click()
             waitUntil { titles.size == 2 }
             settle()
-            assertEquals(listOf<String?>("New library", "Add folder to new library"), titles)
+            assertEquals(listOf<String?>("Movies", "Add folder to Movies"), titles)
             assertTrue(root.all("dialog").last().contains(document.activeElement))
             escape()
             settle()
-            assertEquals(listOf<String?>("New library"), titles)
+            assertEquals(listOf<String?>("Movies"), titles)
             escape()
             settle()
             assertEquals(emptyList(), titles)

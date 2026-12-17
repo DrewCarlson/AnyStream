@@ -34,8 +34,10 @@ internal class MobileNavigationState {
 
 internal val LocalMobileNavigation = staticCompositionLocalOf<MobileNavigationState?> { null }
 
+/** @param hasMenu is false on pages for those who aren't signed in. */
 @Composable
 fun ResponsiveNavigation(
+    hasMenu: Boolean,
     menu: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -126,12 +128,13 @@ fun ResponsiveNavigation(
                         onClick { state.open = false }
                     }) { I({ classes("bi", "bi-x-lg") }) }
                 }
-                menu()
+                if (hasMenu) menu()
             }
             Div({
                 classes("as-app-main")
                 if (modal) attr("inert", "")
             }) { content() }
         }
+        if (state.mobile && hasMenu) TabBar(state)
     }
 }

@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.client.AnyStreamClientException
 import anystream.components.Dialog
+import anystream.components.DialogError
 import anystream.models.ImageType
 import anystream.models.MetadataId
 import anystream.models.api.EditedField
@@ -78,7 +79,7 @@ private val MediaField.label: String
         MediaField.TAGLINE -> "Tagline"
         MediaField.OVERVIEW -> "Overview"
         MediaField.RELEASE_DATE -> "Release date"
-        MediaField.CONTENT_RATING -> "Content rating"
+        MediaField.CONTENT_RATING -> "Age rating"
     }
 
 /** Lets the user correct the details of a title. */
@@ -155,7 +156,7 @@ internal fun EditDetailsDialog(
                     onUnlock = { if (stored.isLocked) changes[field] = null else changes -= field },
                 )
             }
-            failure?.let { P({ attr("role", "alert") }) { Text(it) } }
+            failure?.let { DialogError(it) }
             Div({ classes("as-dialog-actions") }) {
                 CancelButton(::close)
                 if (loaded != null) {
@@ -163,7 +164,7 @@ internal fun EditDetailsDialog(
                         classes("as-btn-primary")
                         type(ButtonType.Submit)
                         if (isSaving) attr("aria-disabled", "true")
-                    }) { Text(if (isSaving) "Saving" else "Save") }
+                    }) { Text(if (isSaving) "Saving…" else "Save") }
                 }
             }
         }
@@ -210,7 +211,7 @@ private fun EditField(
         }
         if (isLocked) {
             Div({ classes("as-edit-note") }) {
-                Span({ id(noteId) }) { Text("Edited, updates leave it alone") }
+                Span({ id(noteId) }) { Text("Changed by you, updates keep it") }
                 Button({
                     classes("as-btn-secondary")
                     type(ButtonType.Button)
@@ -256,7 +257,7 @@ internal fun ArtworkDialog(
     ) {
         if (isBusy) return
         isBusy = true
-        message = "Saving"
+        message = "Saving…"
         scope.launch {
             message = try {
                 block()
@@ -266,7 +267,7 @@ internal fun ArtworkDialog(
                 throw e
             } catch (e: Exception) {
                 when (e.status) {
-                    HttpStatusCode.UnsupportedMediaType -> "This file isn't a JPEG, PNG or WebP picture that can be used."
+                    HttpStatusCode.UnsupportedMediaType -> "This file can't be used. Choose a JPEG, PNG or WebP picture."
                     HttpStatusCode.PayloadTooLarge -> TOO_LARGE
                     HttpStatusCode.UnprocessableEntity -> "This picture can't be loaded. Choose another one."
                     else -> "Couldn't change the picture. Check your connection and try again."
@@ -298,7 +299,7 @@ internal fun ArtworkDialog(
             )
         }
         if (loaded?.isComplete == false) {
-            P({ classes("as-media-muted") }) { Text("The metadata provider didn't answer, so its other pictures are missing.") }
+            P({ classes("as-media-muted") }) { Text("More pictures are missing, because their provider didn't answer.") }
         }
         P({
             classes("as-artwork-status")
@@ -313,7 +314,7 @@ internal fun ArtworkDialog(
     }
 }
 
-private const val TOO_LARGE = "This file is too large, pictures can have up to 20 MB."
+private const val TOO_LARGE = "This file is too large. Choose a picture of up to 20 MB."
 
 @Composable
 private fun ArtworkSection(

@@ -1,0 +1,342 @@
+// What is around every page: side menu, top bar and the shortcuts of phones.
+:root {
+  --as-topbar-height: calc(var(--as-control-size) + 2 * var(--as-space-16));
+}
+
+// ── Side menu ───────────────────────────────────────────────────
+.as-navigation-panel { flex-shrink: 0; min-height: 0; }
+
+.as-sidebar {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 64px;
+  height: 100%;
+  background: var(--as-surface);
+  &.is-expanded { width: 232px; }
+}
+
+.as-sidebar-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--as-space-8);
+  padding: var(--as-space-16) var(--as-space-12);
+  .is-expanded > & { flex-direction: row; justify-content: space-between; }
+}
+
+.as-sidebar-logo {
+  display: flex;
+  align-items: center;
+  height: var(--as-control-size);
+  border-radius: var(--as-radius-small);
+  img { height: 32px; }
+  .is-expanded & { padding-left: var(--as-space-8); }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 2px; }
+}
+
+.as-sidebar-pages {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--as-space-8) var(--as-space-16);
+  overflow: hidden auto;
+  scrollbar-width: thin;
+}
+
+.as-sidebar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  + .as-sidebar-group { margin-top: var(--as-space-24); }
+}
+
+.as-sidebar-heading {
+  padding: 0 var(--as-space-12) var(--as-space-4);
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-smallest);
+  font-weight: 600;
+}
+
+.as-sidebar-footer {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: var(--as-space-8);
+}
+
+.as-sidenav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-12);
+  width: 100%;
+  min-height: var(--as-control-size);
+  padding: var(--as-space-8) 14px;
+  border: 0;
+  border-radius: var(--as-radius-small);
+  background: none;
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-item);
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  transition: background-color var(--as-motion-fast), color var(--as-motion-fast);
+
+  &:hover, &[aria-expanded="true"] { background-color: var(--as-surface); color: var(--as-color-text); }
+  // The list around it cuts off everything outside.
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: -2px; }
+
+  &.active {
+    background-color: var(--as-surface-hover);
+    color: var(--as-color-text);
+    .as-sidenav-icon { color: var(--as-color-accent); }
+  }
+}
+
+.as-sidenav-icon { flex-shrink: 0; width: 20px; font-size: 18px; line-height: 1; text-align: center; }
+
+.as-sidenav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  > div { overflow: hidden; text-overflow: ellipsis; }
+}
+
+.as-sidenav-detail { font-size: var(--as-text-smallest); font-weight: 400; }
+
+.as-sidenav-badge {
+  margin-left: auto;
+  color: white;
+  // In front of the icon while the menu is collapsed.
+  .as-sidenav-icon + & { position: absolute; top: 2px; right: 2px; }
+}
+
+.as-sidenav-account { min-height: 48px; padding-inline: var(--as-space-8); }
+
+.as-activity-sidebar-section { padding: 0 var(--as-space-4) var(--as-space-12); }
+
+// ── Top bar ─────────────────────────────────────────────────────
+.as-topbar {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--as-space-16);
+  width: 100%;
+  height: var(--as-topbar-height);
+  padding: 0 var(--as-page-margin);
+}
+
+.as-topbar-actions { display: flex; gap: var(--as-space-8); margin: 0 -8px 0 auto; }
+
+.as-topbar-logo {
+  border-radius: var(--as-radius-small);
+  img { height: 30px; }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 4px; }
+}
+
+.as-topbar-search { position: relative; flex: 0 1 360px; min-width: 0; }
+
+.as-topbar-search-field {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-12);
+  height: var(--as-control-size);
+  padding: 0 var(--as-space-4) 0 var(--as-space-16);
+  border-radius: var(--as-radius-full);
+  background: var(--as-surface-hover);
+  transition: background-color var(--as-motion-fast);
+  &:hover, &:focus-within { background: var(--as-surface-active); }
+  &:focus-within { outline: 2px solid var(--as-color-focus); }
+}
+
+.as-topbar-search-icon { flex-shrink: 0; color: var(--as-color-text-secondary); font-size: 16px; line-height: 1; }
+
+.as-topbar-search-input {
+  flex: 1;
+  // Otherwise it is never narrower than an empty text field.
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--as-color-text);
+  font-size: var(--as-text-item);
+  &::placeholder { color: var(--as-color-text-secondary); }
+  // There is a button for it.
+  &::-webkit-search-cancel-button { display: none; }
+}
+
+.as-topbar-clear-btn {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--as-radius-full);
+  background: none;
+  color: var(--as-color-text-secondary);
+  font-size: 14px;
+  &:hover { color: var(--as-color-text); }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: -2px; }
+}
+
+.as-topbar-search-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 100;
+  width: max(100%, 400px);
+}
+
+// ── Results below the search field ──────────────────────────────
+.as-search-dropdown {
+  max-height: min(480px, calc(100dvh - var(--as-topbar-height) - 16px));
+  padding: var(--as-space-8);
+  overflow-y: auto;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-medium);
+  background: var(--as-surface-solid);
+  box-shadow: var(--as-shadow);
+}
+
+.as-search-row {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-12);
+  padding: var(--as-space-8);
+  border-radius: var(--as-radius-small);
+  color: var(--as-color-text);
+  text-decoration: none;
+  &.clickable:hover { background: var(--as-surface-hover); }
+}
+
+// The panel cuts off everything outside of the rows.
+.as-search-dropdown a:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: -2px; }
+
+.as-search-poster,
+.as-search-poster-skel {
+  flex-shrink: 0;
+  width: 40px;
+  height: 60px;
+  border-radius: 4px;
+  object-fit: cover;
+  background: var(--as-surface);
+}
+
+.as-search-skel-line {
+  height: 12px;
+  margin-bottom: var(--as-space-8);
+  border-radius: 4px;
+  &.small { height: 10px; margin-bottom: 0; }
+}
+
+.as-search-row-title {
+  overflow: hidden;
+  font-size: var(--as-text-item);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.as-search-row-meta {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-smallest);
+}
+
+.as-search-row-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-search-highlight { font-weight: 700; }
+
+.as-search-see-all {
+  display: flex;
+  align-items: center;
+  min-height: var(--as-control-size);
+  padding: 0 var(--as-space-8);
+  border-radius: var(--as-radius-small);
+  color: var(--as-color-text);
+  font-size: var(--as-text-detail);
+  font-weight: 600;
+  text-decoration: none;
+  &:hover { background: var(--as-surface-hover); }
+}
+
+.as-search-empty { padding: var(--as-space-24) var(--as-space-16); text-align: center; }
+.as-search-empty .as-btn-secondary { margin-top: var(--as-space-16); }
+.as-search-empty-title { font-size: var(--as-text-item); font-weight: 600; overflow-wrap: anywhere; }
+.as-search-empty-body {
+  margin-top: var(--as-space-4);
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-detail);
+}
+
+// ── Phones ──────────────────────────────────────────────────────
+.as-tabbar {
+  display: flex;
+  flex-shrink: 0;
+  // Below the players, which come after it.
+  order: 1;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--as-surface-solid);
+}
+
+.as-tabbar-item {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: var(--as-tabbar-height);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-smallest);
+  font-weight: 500;
+  text-decoration: none;
+  .bi { font-size: 22px; line-height: 1.1; }
+  &.active { color: var(--as-color-text); .bi { color: var(--as-color-accent); } }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: -4px; }
+}
+
+#main-panel:has(> .as-tabbar) {
+  --as-tabbar-height: 56px;
+  .as-music-bar { padding-bottom: 0; }
+  > .as-toast-stack { bottom: calc(var(--as-tabbar-height) + 12px + env(safe-area-inset-bottom)); }
+}
+
+@media (max-width: 767px) {
+  :root { --as-topbar-height: calc(var(--as-control-size) + 2 * var(--as-space-8)); }
+
+  .as-navigation-panel {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 1050;
+    width: min(300px, calc(100vw - 48px));
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--bs-body-bg);
+    box-shadow: var(--as-shadow);
+    transform: translateX(-105%);
+    visibility: hidden;
+    transition: transform var(--as-motion-slow), visibility var(--as-motion-slow);
+    &.is-open { transform: none; visibility: visible; }
+    .as-sidebar { width: 100%; }
+  }
+  .as-navigation-close {
+    position: absolute;
+    top: calc(var(--as-space-16) + env(safe-area-inset-top));
+    right: var(--as-space-12);
+    z-index: 1;
+  }
+  .as-navigation-backdrop { position: fixed; inset: 0; z-index: 1040; background: rgba(0, 0, 0, .6); }
+}

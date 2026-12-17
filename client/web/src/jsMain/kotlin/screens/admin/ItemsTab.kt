@@ -234,7 +234,10 @@ fun ItemDrillIn(mediaLinkId: MediaLinkId) {
     Button({
         classes("as-back-btn")
         onClick { router.navigate("/settings/library/items") }
-    }) { Text("← Back to Needs attention") }
+    }) {
+        anystream.components.activity.BiIcon("bi-chevron-left")
+        Text("Needs attention")
+    }
 
     val view = page.items.firstOrNull()
     if (view == null) {

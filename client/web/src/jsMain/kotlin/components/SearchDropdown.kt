@@ -75,7 +75,8 @@ fun SearchDropdown(
 @Composable
 private fun LoadingState() {
     Div({
-        classes("d-flex", "flex-column")
+        attr("role", "status")
+        attr("aria-label", "Searching")
     }) {
         repeat(3) { i ->
             Div({ classes("as-search-row") }) {
@@ -94,10 +95,6 @@ private fun LoadingState() {
                 }
             }
         }
-        Div({ classes("as-search-loading-footer") }) {
-            Div({ classes("as-search-spinner") })
-            Span { Text("Searching your library…") }
-        }
     }
 }
 
@@ -110,7 +107,8 @@ private fun FailedState(onRetry: () -> Unit) {
         Div({ classes("as-search-empty-title") }) { Text("The search didn't work") }
         Div({ classes("as-search-empty-body") }) { Text("Check your connection and try again.") }
         Button({
-            classes("as-search-retry")
+            classes("as-btn-secondary")
+            attr("type", "button")
             onClick { onRetry() }
         }) { Text("Try again") }
     }
@@ -119,9 +117,6 @@ private fun FailedState(onRetry: () -> Unit) {
 @Composable
 private fun EmptyState(query: String) {
     Div({ classes("as-search-empty") }) {
-        Div({ classes("as-search-empty-icon") }) {
-            I({ classes("bi", "bi-search") })
-        }
         Div({ classes("as-search-empty-title") }) {
             Text("No results for \"$query\"")
         }
@@ -137,16 +132,12 @@ private fun ResultsState(
     query: String,
     onPick: () -> Unit,
 ) {
-    Div({
-        classes("as-search-section-label")
-    }) { Text("In your library") }
-
     response.movies.take(6).forEach { movie ->
         ResultRow("/media/${movie.id}", movie.title, "Movie", movie.releaseYear, query, onPick) { ResultPoster(movie.id) }
     }
     response.tvShows.take(6).forEach { result ->
         val show = result.tvShow
-        ResultRow("/media/${show.id}", show.name, "Series", show.releaseYear, query, onPick) { ResultPoster(show.id) }
+        ResultRow("/media/${show.id}", show.name, "Show", show.releaseYear, query, onPick) { ResultPoster(show.id) }
     }
     response.episodes.take(3).forEach { result ->
         val episode = result.episode
@@ -157,7 +148,7 @@ private fun ResultsState(
     response.collections.take(3).forEach { collection ->
         val url = "/${Routes.Collection(collection.id).path}"
         ResultRow(url, collection.name, "Collection", collection.sizeLabel, query, onPick) {
-            Div({ classes("as-search-collection") }) { CollectionPosters(collection.posterIds) }
+            Div({ classes("as-search-collection") }) { PosterCover(collection.posterIds, COLLECTION_ICON) }
         }
     }
     response.music.artists.take(3).forEach { artist ->
@@ -220,19 +211,13 @@ private fun ResultRow(
                 HighlightedText(title, query)
             }
             Div({ classes("as-search-row-meta") }) {
-                Span({
-                    classes("as-search-kind")
-                    if (kind == "Series") classes("series")
-                }) { Text(kind) }
+                Span { Text(kind) }
                 if (detail != null) {
                     Span { Text("·") }
                     Span({ classes("as-search-row-detail") }) { Text(detail) }
                 }
             }
         }
-        I({
-            classes("bi", "bi-chevron-right", "as-search-row-chevron")
-        })
     }
 }
 
@@ -246,7 +231,7 @@ private fun HighlightedText(
         Text(text)
         return
     }
-    val idx = text.lowercase().indexOf(trimmed.lowercase())
+    val idx = text.indexOf(trimmed, ignoreCase = true)
     if (idx < 0) {
         Text(text)
         return

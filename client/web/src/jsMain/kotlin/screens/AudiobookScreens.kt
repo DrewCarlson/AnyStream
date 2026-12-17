@@ -28,8 +28,13 @@ import anystream.components.CardImage
 import anystream.components.CardLink
 import anystream.components.ContextMenuState
 import anystream.components.ControlSelect
+import anystream.components.EmptyState
+import anystream.components.ErrorState
 import anystream.components.LocalToaster
+import anystream.components.OverflowMenu
+import anystream.components.PageHeader
 import anystream.components.PosterCard
+import anystream.components.PosterGridSkeleton
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
 import anystream.components.media.MediaBackButton
@@ -40,6 +45,7 @@ import anystream.models.api.Audiobook
 import anystream.models.api.AudiobookResponse
 import anystream.music.Cover
 import anystream.music.LocalMusicPlayer
+import anystream.music.RowNumber
 import anystream.presentation.audiobook.AudiobookGroup
 import anystream.presentation.audiobook.AudiobookGroupKey
 import anystream.presentation.audiobook.AudiobookLibraryScreenPresenter
@@ -87,9 +93,9 @@ internal fun AudiobookLibraryScreen(library: Library) {
     val sessions = remember { AudiobookSessions() }
     val model = presenter.model(AudiobookLibraryScreenProps(library.id, sessions = sessions, lastLoaded = lastLoaded))
     when (val state = model.state) {
-        MusicState.Loading -> FullSizeCenteredLoader()
+        MusicState.Loading -> LoadingBooks(library)
         MusicState.NotFound -> LibraryEmpty(library)
-        is MusicState.LoadingFailed -> LoadFailed("Couldn't load this library.", state.onRetry)
+        is MusicState.LoadingFailed -> ErrorState("Couldn't load this library", onRetry = state.onRetry)
         is MusicState.Loaded -> if (state.content.books.isEmpty()) LibraryEmpty(library) else Books(library, state.content.books, address)
     }
 }
@@ -108,16 +114,14 @@ private fun Books(
 }
 
 @Composable
-private fun LibraryTitle(
-    title: String,
-    count: Int,
-) {
-    Div({ classes("as-library-title-row") }) {
-        H1 { Text(title) }
-        Span({
-            classes("as-library-count")
+private fun LoadingBooks(library: Library) {
+    Div({ classes("as-library") }) {
+        PageHeader(library.name)
+        Div({
+            classes("as-book-grid")
             attr("role", "status")
-        }) { Text(bookCountLabel(count)) }
+            attr("aria-label", "Loading")
+        }) { PosterGridSkeleton(count = 24, isSquare = true) }
     }
 }
 
@@ -127,14 +131,22 @@ private fun GroupBooks(
     group: AudiobookGroup?,
     menu: ContextMenuState,
 ) {
-    Div({ classes("as-library-header") }) {
-        LibraryTitle(key.name, group?.books.orEmpty().size)
-        val view = if (key.isSeries) AudiobookView.SERIES else AudiobookView.AUTHORS
-        CardLink(audiobookAddress(key.libraryId, AudiobookSelection(view)), { classes("as-music-artist") }) {
-            Text(if (key.isSeries) "All series" else "All authors")
-        }
+    val books = group?.books.orEmpty()
+    PageHeader(key.name, bookCountLabel(books.size), hasBackButton = true) {
+        Views(key.libraryId, AudiobookSelection(if (key.isSeries) AudiobookView.SERIES else AudiobookView.AUTHORS))
     }
-    BookGrid(group?.books.orEmpty(), menu) { it.year?.toString() ?: it.authorNames }
+    BookGrid(books, menu) { it.year?.toString() ?: it.authorNames }
+}
+
+@Composable
+private fun Views(
+    libraryId: LibraryId,
+    selection: AudiobookSelection,
+) {
+    val router = Router.current
+    ViewSwitch(AudiobookView.entries.map { it to it.label }, selection.view) { view ->
+        router.navigate(audiobookAddress(libraryId, selection.copy(view = view)), replace = true)
+    }
 }
 
 @Composable
@@ -145,22 +157,13 @@ private fun AllBooks(
     menu: ContextMenuState,
 ) {
     val router = Router.current
-
-    fun select(selection: AudiobookSelection) = router.navigate(audiobookAddress(library.id, selection), replace = true)
-    Div({ classes("as-library-header") }) {
-        LibraryTitle(library.name, books.size)
-        Div({
-            classes("as-library-views")
-            attr("role", "group")
-            attr("aria-label", "Show")
-        }) {
-            AudiobookView.entries.forEach { view ->
-                ViewButton(view.label, isSelected = view == selection.view) { select(selection.copy(view = view)) }
+    PageHeader(library.name, bookCountLabel(books.size)) {
+        if (selection.view == AudiobookView.BOOKS) {
+            ControlSelect("Sort by", AudiobookSort.entries.map { it to it.label }, selection.sort) {
+                router.navigate(audiobookAddress(library.id, selection.copy(sort = it)), replace = true)
             }
         }
-        if (selection.view == AudiobookView.BOOKS) {
-            ControlSelect("Sort by", AudiobookSort.entries.map { it to it.label }, selection.sort) { select(selection.copy(sort = it)) }
-        }
+        Views(library.id, selection)
     }
     when (selection.view) {
         AudiobookView.BOOKS -> {
@@ -174,7 +177,7 @@ private fun AllBooks(
         AudiobookView.SERIES -> {
             val series = remember(books) { books.bySeries() }
             if (series.isEmpty()) {
-                P { Text("None of these books belong to a series.") }
+                EmptyState("bi-collection", "No series yet", "Books that belong to a series appear here.")
             } else {
                 GroupGrid(library.id, series, isSeries = true, menu)
             }
@@ -183,12 +186,17 @@ private fun AllBooks(
 }
 
 @Composable
+private fun Cards(content: @Composable () -> Unit) {
+    Div({ classes("as-book-grid") }) { Div({ classes("as-poster-grid") }) { content() } }
+}
+
+@Composable
 private fun BookGrid(
     books: List<Audiobook>,
     menu: ContextMenuState,
     subtitle: (Audiobook) -> String,
 ) {
-    Div({ classes("as-poster-grid") }) { books.forEach { key(it.id.value) { AudiobookCard(it, menu, subtitle(it)) } } }
+    Cards { books.forEach { key(it.id.value) { AudiobookCard(it, menu, subtitle(it)) } } }
 }
 
 @Composable
@@ -198,7 +206,7 @@ private fun GroupGrid(
     isSeries: Boolean,
     menu: ContextMenuState,
 ) {
-    Div({ classes("as-poster-grid") }) {
+    Cards {
         groups.forEach { group ->
             key(group.name) {
                 PosterCard(
@@ -263,41 +271,32 @@ private fun BookPage(
                     book.series?.let { GroupLink(content, book.seriesLabel ?: it, it, isSeries = true) }
                 }
                 if (book.narrators.isNotEmpty()) P { Text("Read by ${book.narrators.joinToString()}") }
-                P({ classes("as-media-muted") }) { Text(listOfNotNull(content.summary(), book.progressLabel).joinToString(" · ")) }
+                P({ classes("as-media-muted") }) { Text(content.summary()) }
+                ReadingProgressBar(book.playedShare, book.progressLabel)
                 Div({ classes("as-music-actions") }) {
                     if (content.parts.isNotEmpty()) {
                         Button({
                             classes("as-btn-primary")
+                            attr("type", "button")
                             onClick { player.continueBook(book.id, onFailure = { player.playBook(content) }) }
                         }) {
                             BiIcon("bi-play-fill")
-                            Text(if (book.playedShare == null) " Play" else " Continue")
+                            Text(if (book.playedShare == null) "Play" else "Continue")
                         }
                     }
                     // The player would store its own position again.
                     if (!isInPlayer) {
-                        if (book.progress?.isFinished != true) FinishedButton("Mark as finished") { onFinishedChange(true) }
-                        if (book.progress != null) FinishedButton("Mark as not started") { onFinishedChange(false) }
+                        FinishedButton(book.progress?.isFinished == true, "Mark as finished", "Mark as not finished", onFinishedChange)
+                        if (book.playedShare != null) OverflowMenu(listOf(listOf(forgetProgress { onFinishedChange(false) })))
                     }
                 }
             }
         }
     }
     Div({ classes("as-person-titles") }) {
-        content.overview?.ifBlank { null }?.let { P({ classes("as-book-overview") }) { Text(it) } }
+        content.overview?.ifBlank { null }?.let { P({ classes("as-media-overview", "as-book-description") }) { Text(it) } }
         if (content.chapters.isNotEmpty()) Chapters(content, isInPlayer)
     }
-}
-
-@Composable
-private fun FinishedButton(
-    label: String,
-    onClick: () -> Unit,
-) {
-    Button({
-        classes("as-btn-secondary")
-        onClick { onClick() }
-    }) { Text(label) }
 }
 
 @Composable
@@ -336,6 +335,7 @@ private fun Chapters(
                     if (index == playing) attr("aria-current", "true")
                     onClick { player.playBook(content, chapter.start) }
                 }) {
+                    RowNumber((index + 1).toString())
                     Span({ classes("as-music-names") }) {
                         Span({ classes("as-music-title") }) { Text(content.chapterTitle(index)) }
                     }

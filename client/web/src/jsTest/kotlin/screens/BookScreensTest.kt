@@ -35,6 +35,7 @@ import anystream.models.api.BookFile
 import anystream.models.api.BookFormat
 import anystream.models.api.BookResponse
 import anystream.models.api.OpenBookResponse
+import anystream.models.api.ReaderStyle
 import anystream.models.api.ReadingProgress
 import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.books.BookScreenModel
@@ -43,6 +44,7 @@ import anystream.presentation.music.MusicState
 import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
+import kotlinx.browser.localStorage
 import kotlinx.browser.window
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.compose.web.renderComposable
@@ -66,6 +68,8 @@ class BookScreensTest {
     fun cleanUp() {
         composition?.dispose()
         root.remove()
+        // The size of the text.
+        localStorage.clear()
     }
 
     private fun render(content: @Composable () -> Unit) {
@@ -102,7 +106,7 @@ class BookScreensTest {
             press("ArrowRight")
             press("ArrowRight")
             assertEquals("3 / 3", place())
-            root.all("[aria-label='Right to left']").single().click()
+            root.all("[aria-label='Read right to left']").single().click()
             settle()
             press("ArrowRight")
             assertEquals("2 / 3", place())
@@ -113,7 +117,12 @@ class BookScreensTest {
     private fun renderEpub() {
         val chapters = List(3) { BookChapter("${window.location.origin}/content/token/epub/chapter $it.xhtml") }
         val opened = OpenBookResponse(book, file(BookFormat.EPUB), "/missing", chapters = chapters)
-        render { BookReaderScreen(BookReaderScreenModel.Loaded(opened, ReadingPosition(0), positions::add)) }
+        var style by mutableStateOf(ReaderStyle())
+        render {
+            BookReaderScreen(
+                BookReaderScreenModel.Loaded(opened, ReadingPosition(0), positions::add, style = style, onStyleChange = { style = it }),
+            )
+        }
     }
 
     @Test
@@ -135,6 +144,14 @@ class BookScreensTest {
             waitUntil { positions.lastOrNull()?.position == 1 }
             assertEquals(1, positions.last().position)
             assertEquals("Chapter 2 of 3", place())
+
+            root.all("[aria-label='Text size and colors']").single().click()
+            waitUntil { root.all(".as-reader-text").isNotEmpty() }
+            root.all("[aria-label='Larger text']").single().click()
+            waitUntil { "110%" in root.querySelector(".as-reader-size")?.textContent.orEmpty() }
+            assertEquals("110%", root.querySelector(".as-reader-size")?.textContent)
+            press("Escape")
+            assertTrue(root.all(".as-reader-text").isEmpty())
         }
 
     @Test
@@ -148,7 +165,7 @@ class BookScreensTest {
             val links = root.all("a").associate { it.textContent.orEmpty().trim() to it.getAttribute("href") }
             assertEquals("/read/a", links["Read again"])
             assertEquals("/library/books?series=Saga+%26+Co", links["Saga & Co, 2"])
-            root.all("button").single { it.textContent == "Mark as unread" }.click()
+            root.all("button").single { it.getAttribute("aria-label") == "Mark as unread" }.click()
             assertEquals(listOf(false), changes)
         }
 }

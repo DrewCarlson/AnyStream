@@ -24,12 +24,13 @@ import org.w3c.dom.HTMLElement
 import web.resize.ResizeObserver
 import kotlin.random.Random
 
-/** A titled row that scrolls sideways. [items] need a unique [key]. */
+/** A titled row that scrolls sideways. [items] need a unique [key], [url] leads to all of them. */
 @Composable
 internal fun <T> MediaShelf(
     title: String,
     items: List<T>,
     key: (T) -> Any,
+    url: String? = null,
     itemBody: @Composable (T) -> Unit,
 ) {
     if (items.isEmpty()) return
@@ -48,8 +49,7 @@ internal fun <T> MediaShelf(
         classes("as-shelf")
         attr("aria-labelledby", titleId)
     }) {
-        Div({ classes("as-shelf-header") }) {
-            H2({ id(titleId) }) { Text(title) }
+        SectionHeader(title, url, titleId) {
             if (canGoBack || canGoForward) {
                 ShelfButton("bi-chevron-left", canGoBack) { list?.scrollByPage(-1) }
                 ShelfButton("bi-chevron-right", canGoForward) { list?.scrollByPage(1) }
@@ -98,15 +98,4 @@ private fun ShelfButton(
 
 private fun HTMLElement.scrollByPage(direction: Int) {
     scrollLeft += direction * clientWidth * 0.85
-}
-
-@Composable
-internal fun MediaShelfSkeleton(isWide: Boolean = false) {
-    Div({
-        classes("as-shelf")
-        attr("aria-hidden", "true")
-    }) {
-        Div({ classes("as-shelf-header") }) { Div({ classes("as-poster-skeleton-line", "as-shimmer") }) }
-        Div({ classes("as-shelf-items") }) { repeat(12) { PosterCardSkeleton(isWide) } }
-    }
 }

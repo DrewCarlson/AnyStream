@@ -20,24 +20,26 @@ package anystream.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import anystream.components.CoverCard
 import anystream.components.Dialog
-import anystream.components.LinkedText
+import anystream.components.DialogError
+import anystream.components.EmptyAction
+import anystream.components.EmptyState
 import anystream.components.LocalToaster
+import anystream.components.PosterGridSkeleton
 import anystream.components.ToastLevel
-import anystream.components.media.MediaBackButton
-import anystream.components.media.MediaEmpty
 import anystream.components.media.MediaIcon
 import anystream.components.media.MediaLoading
-import anystream.components.media.MediaPageError
-import anystream.components.media.MediaPageLoading
 import anystream.components.media.count
 import anystream.models.api.Playlist
 import anystream.models.api.PlaylistBody
 import anystream.presentation.playlist.PlaylistPickerModel
 import anystream.presentation.playlist.PlaylistsScreenModel
+import anystream.routing.Routes
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.maxLength
@@ -45,25 +47,26 @@ import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Form
-import org.jetbrains.compose.web.dom.H1
 import org.jetbrains.compose.web.dom.Label
-import org.jetbrains.compose.web.dom.P
-import org.jetbrains.compose.web.dom.Section
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.TextInput
+
+internal const val PLAYLIST_ICON = "bi-music-note-list"
 
 /** @param path where the pages of the playlists are. */
 @Composable
 fun PlaylistsScreen(
     model: PlaylistsScreenModel,
     title: String = "Playlists",
-    path: String = "playlists",
+    path: String = Routes.Playlists.path,
+    advice: String = "Put movies and episodes in the order you want to watch them.",
+    hasBackButton: Boolean = false,
 ) {
     when (model) {
-        PlaylistsScreenModel.Loading -> MediaPageLoading("Loading playlists")
-        is PlaylistsScreenModel.LoadingFailed -> MediaPageError(title, model.message, model.onRetry)
-        is PlaylistsScreenModel.Loaded -> PlaylistsPage(model, title, path)
+        PlaylistsScreenModel.Loading -> ListPage(title, hasBackButton = hasBackButton) { Loading { PosterGridSkeleton(isSquare = true) } }
+        is PlaylistsScreenModel.LoadingFailed -> ListPageError(title, model.message, hasBackButton, model.onRetry)
+        is PlaylistsScreenModel.Loaded -> PlaylistsPage(model, title, path, advice, hasBackButton)
     }
 }
 
@@ -72,25 +75,38 @@ private fun PlaylistsPage(
     model: PlaylistsScreenModel.Loaded,
     title: String,
     path: String,
+    advice: String,
+    hasBackButton: Boolean,
 ) {
     var isCreating by remember { mutableStateOf(false) }
+    val playlists = model.playlists
     PlaylistMessage(model.message, model.onMessageShown)
-    Div({ classes("as-media-page", "as-media-page-plain") }) {
-        Section({ classes("as-media-hero") }) {
-            MediaBackButton()
-            Div({ classes("as-person-header") }) {
-                Div {
-                    H1 { Text(title) }
-                    Div({ classes("as-media-actions") }) {
-                        PlaylistButton("New playlist", "plus-lg") { isCreating = true }
+    ListPage(
+        title = title,
+        count = playlists.size.toString().takeIf { playlists.isNotEmpty() },
+        hasBackButton = hasBackButton,
+        actions = { if (playlists.isNotEmpty()) NewButton("New playlist") { isCreating = true } },
+    ) {
+        if (playlists.isEmpty()) {
+            EmptyState(
+                icon = PLAYLIST_ICON,
+                title = "No playlists yet",
+                body = advice,
+                action = EmptyAction("New playlist", icon = "bi-plus-lg") { isCreating = true },
+            )
+        } else {
+            Div({ classes("as-poster-grid") }) {
+                playlists.forEach { playlist ->
+                    key(playlist.id) {
+                        CoverCard(
+                            title = playlist.name,
+                            url = "/$path/${playlist.id}",
+                            subtitle = count(playlist.size, "title"),
+                            posterIds = playlist.posterIds,
+                            icon = PLAYLIST_ICON,
+                        )
                     }
                 }
-            }
-        }
-        Div({ classes("as-person-titles") }) {
-            if (model.playlists.isEmpty()) MediaEmpty("You have no playlists yet.")
-            model.playlists.forEach { playlist ->
-                LinkedText("/$path/${playlist.id}", attrs = { classes("as-playlist-choice") }) { PlaylistName(playlist) }
             }
         }
     }
@@ -131,7 +147,7 @@ internal fun <T> ListPicker(
     Dialog(title, onDismiss) {
         when {
             failure != null -> {
-                P({ attr("role", "alert") }) { Text(failure) }
+                DialogError(failure)
             }
 
             lists == null -> {
@@ -218,21 +234,6 @@ internal fun CancelButton(onClick: () -> Unit) {
         type(ButtonType.Button)
         onClick { onClick() }
     }) { Text("Cancel") }
-}
-
-@Composable
-internal fun PlaylistButton(
-    label: String,
-    icon: String,
-    onClick: () -> Unit,
-) {
-    Button({
-        classes("as-media-action")
-        onClick { onClick() }
-    }) {
-        MediaIcon(icon)
-        Span { Text(label) }
-    }
 }
 
 @Composable

@@ -75,7 +75,7 @@ class PlaylistScreenTest {
         playerPlaylist.value = null
     }
 
-    private fun titles() = root.all(".as-media-episode h3").map { it.textContent }
+    private fun titles() = root.all(".as-list-row h2").map { it.textContent }
 
     @Test
     fun aMovedTitleKeepsTheFocusAndPlayingRemembersThePlaylist() =
@@ -105,6 +105,14 @@ class PlaylistScreenTest {
             }
             assertEquals(listOf("""{"before":"B"}""", """{"before":"A"}"""), server.changes)
 
+            // From one menu to the next.
+            root.all("[aria-label='More options for A']").single().click()
+            waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+            root.all("[aria-label='More options for B']").single().click()
+            settle()
+            assertEquals("true", root.all("[aria-label='More options for B']").single().getAttribute("aria-expanded"))
+            assertTrue(root.all("[role=menuitem]").isNotEmpty())
+
             root.all("[aria-label='Play B']").single().click()
             assertEquals(MediaLinkId("file-B"), playerMediaLinkId.value)
             assertEquals(id, playerPlaylist.value?.playlistId)
@@ -124,8 +132,8 @@ class PlaylistScreenTest {
                 homePin = HomePin(isPinned = false, onChange = { changes += it }),
             )
             composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { PlaylistScreen(model) } }
-            waitUntil { root.all("[aria-label='More options']").isNotEmpty() }
-            root.all("[aria-label='More options']").single().click()
+            waitUntil { root.all("[aria-label='More']").isNotEmpty() }
+            root.all("[aria-label='More']").single().click()
             waitUntil { root.all("[role=menuitem]").isNotEmpty() }
             root.all("[role=menuitem]").single { it.textContent == "Show on home" }.click()
             assertEquals(listOf(true), changes)

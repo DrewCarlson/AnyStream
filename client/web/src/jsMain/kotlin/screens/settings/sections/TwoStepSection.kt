@@ -22,10 +22,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import anystream.components.ErrorBar
 import anystream.libs.QRCodeImage
 import anystream.presentation.account.TwoStepModel
 import anystream.presentation.account.TwoStepState
-import anystream.screens.settings.SettingsSubheading
+import anystream.screens.settings.SettingsGroup
 import org.jetbrains.compose.web.attributes.AutoComplete
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.InputType
@@ -39,17 +40,23 @@ private const val CODE_GROUP = 4
 
 /** Lets the user ask for a code of an authenticator app after their password. */
 @Composable
-internal fun TwoStepSection(model: TwoStepModel) {
+internal fun TwoStepGroup(model: TwoStepModel) {
     val state = model.state ?: return
-    SettingsSubheading("Two-step login")
+    SettingsGroup("Two-step login") { TwoStepContent(model, state) }
+}
+
+@Composable
+private fun TwoStepContent(
+    model: TwoStepModel,
+    state: TwoStepState,
+) {
     when (state) {
         TwoStepState.FailedToLoad -> {
-            FormMessage("Two-step login could not be loaded.", isError = true)
-            SettingsButton("Retry", onClick = model.onRetry)
+            ErrorBar("Two-step login could not be loaded.", model.onRetry)
         }
 
         TwoStepState.Off -> {
-            P { Text("Signing in with your password also needs a code from an authenticator app on your phone.") }
+            P { Text("Protects your account with a code from an authenticator app when you sign in with your password.") }
             PasswordAction(model, "Set up two-step login", model.onStartSetup)
         }
 
@@ -69,7 +76,7 @@ internal fun TwoStepSection(model: TwoStepModel) {
         }
 
         is TwoStepState.On -> {
-            P { Text("It is on. Recovery codes left: ${state.recoveryCodesLeft}.") }
+            P { Text("Two-step login is on. Recovery codes left: ${state.recoveryCodesLeft}.") }
             PasswordAction(model, "New recovery codes", model.onReplaceRecoveryCodes, "Switch off two-step login", model.onDisable)
         }
     }
@@ -137,7 +144,7 @@ private fun TwoStepForm(
     field: @Composable () -> Unit,
 ) {
     Form(attrs = {
-        style { maxWidth(420.px) }
+        classes("as-settings-form")
         onSubmit {
             it.preventDefault()
             if (canSubmit) onDone()

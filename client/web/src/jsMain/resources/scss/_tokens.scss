@@ -1,0 +1,73 @@
+// The scale of the design, described in docs/development/web-design.md.
+:root {
+  --as-space-4: 4px;
+  --as-space-8: 8px;
+  --as-space-12: 12px;
+  --as-space-16: 16px;
+  --as-space-24: 24px;
+  --as-space-32: 32px;
+  --as-space-48: 48px;
+
+  // Cards have an inset for their focus ring, so rows and grids of them start that much earlier.
+  --as-page-margin: 40px;
+  --as-card-inset: 10px;
+
+  --as-radius-small: 8px;
+  --as-radius-medium: 12px;
+  --as-radius-large: 16px;
+  --as-radius-full: 999px;
+
+  --as-text-title: 32px;
+  --as-text-section: 20px;
+  --as-text-item: 14px;
+  --as-text-detail: 13px;
+  --as-text-smallest: 12px;
+
+  --as-color-accent: #{$primary};
+  --as-color-accent-quiet: color-mix(in oklab, #{$primary} 14%, transparent);
+  --as-color-text: #fff;
+  --as-color-text-secondary: rgba(255, 255, 255, .65);
+  --as-color-text-disabled: rgba(255, 255, 255, .4);
+  --as-color-danger: #ff6168;
+  --as-color-focus: #fff;
+
+  // Each one is lighter than what it is on. The solid one is for what covers content.
+  --as-surface: rgba(255, 255, 255, .04);
+  --as-surface-hover: rgba(255, 255, 255, .08);
+  --as-surface-active: rgba(255, 255, 255, .12);
+  --as-surface-solid: #15171b;
+  --as-border: #{$border-color};
+  --as-shadow: 0 16px 40px -12px rgba(0, 0, 0, .7);
+
+  --as-control-size: 40px;
+
+  --as-motion-fast: .15s ease-out;
+  --as-motion-slow: .25s ease-out;
+}
+
+@media (max-width: 1199px) {
+  :root { --as-page-margin: 24px; }
+}
+
+@media (max-width: 767px) {
+  :root {
+    --as-page-margin: 16px;
+    --as-card-inset: 6px;
+    --as-text-title: 28px;
+  }
+}
+
+@media (max-width: 767px), (hover: none) {
+  :root { --as-control-size: 44px; }
+}
+
+// Events of animations are still sent. What turns while something loads would look broken without moving.
+@media (prefers-reduced-motion: reduce) {
+  *:not(.spinner-border, .as-spin), *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}

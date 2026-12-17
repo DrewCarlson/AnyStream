@@ -78,6 +78,7 @@ fun Modal(
         tabIndex(-1)
         classes("modal", "fade")
         attr("aria-hidden", "true")
+        if (title != null || header != null) attr("aria-labelledby", labelId)
         ref { ref ->
             ref.addEventListener("hide.bs.modal", { onHide?.invoke() }, eventProperties)
             ref.addEventListener("hidden.bs.modal", { onHidden?.invoke() }, eventProperties)

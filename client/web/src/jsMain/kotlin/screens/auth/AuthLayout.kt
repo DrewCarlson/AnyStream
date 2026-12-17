@@ -22,17 +22,17 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import anystream.LocalAnyStreamClient
+import anystream.components.activity.BiIcon
 import anystream.libs.QRCodeImage
+import org.jetbrains.compose.web.attributes.ButtonType
+import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.*
 
-/**
- * Two-column auth shell: brand + glow backdrop, a form pane on the left,
- * and an optional secondary pane on the right (used for QR pairing on sign-in).
- */
+/** [rightPane] is for another way to sign in. */
 @Composable
 fun AuthLayout(
     headline: String,
-    subtext: String,
+    subtext: String?,
     form: @Composable () -> Unit,
     rightPane: (@Composable () -> Unit)? = null,
 ) {
@@ -52,15 +52,11 @@ fun AuthLayout(
         Div({ classes("as-auth-glow") })
 
         Div({ classes("as-auth-brand-header") }) {
-            Img(src = "/images/as-logo.svg") {
+            Img(src = "/images/as-logo.svg", alt = "AnyStream") {
                 classes("as-auth-brand-logo")
             }
             Span({ classes("as-auth-brand-host") }) { Text(host) }
         }
-        /*Div({ classes("as-auth-help") }) {
-            Text("Need help? ")
-            Span({ classes("as-auth-link") }) { Text("Contact server admin") }
-        }*/
 
         Div(
             {
@@ -72,8 +68,8 @@ fun AuthLayout(
         ) {
             Div({ classes("as-auth-form-column") }) {
                 H1({ classes("as-auth-headline") }) { Text(headline) }
-                P({ classes("as-auth-subtext") }) { Text(subtext) }
-                Div({ classes("as-auth-form") }) { form() }
+                if (subtext != null) P({ classes("as-auth-subtext") }) { Text(subtext) }
+                form()
             }
             if (rightPane != null) {
                 Div({ classes("as-auth-pair-column") }) { rightPane() }
@@ -82,13 +78,7 @@ fun AuthLayout(
     }
 }
 
-/**
- * Right-side pane shown on sign-in: QR pairing card + pairing code.
- * `code` is the pairing token emitted by the presenter; when null the pane
- * still renders a placeholder so the layout stays stable. When [expired] is
- * true an overlay invites the user to click [onRestart] to spin up a new
- * pairing session.
- */
+/** Signs in with a phone that already is. [code] is null while it is loaded. */
 @Composable
 fun AuthPairingPane(
     code: String?,
@@ -96,49 +86,36 @@ fun AuthPairingPane(
     failed: Boolean = false,
     onRestart: () -> Unit = {},
 ) {
-    Div({ classes("as-auth-pair-eyebrow") }) { Text("Pair with mobile") }
-    H2({ classes("as-auth-pair-title") }) { Text("Scan from AnyStream mobile") }
-    P({ classes("as-auth-pair-body") }) {
-        Text("Already signed in on your phone? Scan this QR to sign in here instantly.")
-    }
+    H2({ classes("as-auth-pair-title") }) { Text("Sign in with your phone") }
+    P({ classes("as-auth-pair-body") }) { Text("Scan this code with the AnyStream app on a phone where you are signed in.") }
 
     Div({ classes("as-auth-qr-card") }) {
         if (code == null) {
-            Div({ classes("as-auth-qr-placeholder") }) {
-                I({ classes("bi", "bi-qr-code") })
-            }
+            Div({ classes("as-auth-qr-placeholder") }) { BiIcon("bi-qr-code") }
         } else {
             QRCodeImage(code) { classes("as-auth-qr-canvas") }
         }
         if (expired || failed) {
-            Div({
-                classes("as-auth-qr-overlay")
-                onClick { onRestart() }
-            }) {
-                Div({ classes("as-auth-qr-overlay-pill") }) {
-                    I({ classes("bi", "bi-arrow-clockwise") })
-                    Span({ classes("ms-2") }) { Text("Restart Pairing") }
-                }
+            Div({ classes("as-auth-qr-overlay") }) {
+                Button({
+                    type(ButtonType.Button)
+                    classes("as-btn-primary")
+                    onClick { onRestart() }
+                }) { Text(if (failed) "Try again" else "New code") }
             }
         }
     }
 
-    Div({ classes("as-auth-code-chip") }) {
-        Span({ classes("as-auth-code-label") }) { Text("CODE") }
-        Span({ classes("as-auth-code-value") }) { Text(code ?: "— — —") }
-    }
-
-    Div({ classes("as-auth-pair-status") }) {
-        Span({
-            classes("as-auth-pair-dot")
-            if (expired || failed) classes("expired")
-        })
+    P({
+        classes("as-auth-pair-status")
+        attr("role", "status")
+    }) {
         Text(
             when {
-                expired -> "Pairing session expired"
-                failed -> "No code could be loaded, check the connection to the server"
-                code != null -> "Waiting for device…"
-                else -> "Generating pairing code…"
+                expired -> "The code has expired"
+                failed -> "The code could not be loaded"
+                code != null -> "Waiting for your phone…"
+                else -> "Loading the code…"
             },
         )
     }

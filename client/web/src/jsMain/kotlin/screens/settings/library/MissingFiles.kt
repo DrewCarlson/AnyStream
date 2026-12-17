@@ -68,7 +68,7 @@ fun MissingFiles(
         onClose = { isOpen = false },
         footer = {
             SecondaryButton("Close") { isOpen = false }
-            PrimaryButton(if (isRemoving) "Removing..." else "Remove from library", enabled = !isRemoving) {
+            PrimaryButton(if (isRemoving) "Removing…" else "Remove from library", enabled = !isRemoving) {
                 isRemoving = true
                 scope.launch {
                     try {
@@ -95,7 +95,8 @@ fun MissingFiles(
     ) {
         P {
             Text(
-                "These files are gone from the disk and hidden in the library. They return with their playback positions when a scan finds them again. ",
+                "These files are gone from the disk and hidden in the library. " +
+                    "They return with their playback positions when a scan finds them again. ",
             )
             Text("If their disk is only disconnected, connect it and scan the library instead of removing them.")
         }

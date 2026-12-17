@@ -22,20 +22,30 @@ import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.LoginScreenModel.State
 import anystream.presentation.auth.login.message
 import anystream.routing.ReturnAddress
-import anystream.screens.auth.*
+import anystream.screens.auth.AuthDivider
+import anystream.screens.auth.AuthErrorBanner
+import anystream.screens.auth.AuthField
+import anystream.screens.auth.AuthForm
+import anystream.screens.auth.AuthLayout
+import anystream.screens.auth.AuthLink
+import anystream.screens.auth.AuthOidcButton
+import anystream.screens.auth.AuthPairingPane
+import anystream.screens.auth.AuthPrimaryButton
 import anystream.util.findAppLink
 import app.softwork.routingcompose.Router
 import org.jetbrains.compose.web.attributes.InputType
-import org.jetbrains.compose.web.dom.*
+import org.jetbrains.compose.web.dom.A
+import org.jetbrains.compose.web.dom.Div
+import org.jetbrains.compose.web.dom.Text
 
 @Composable
 fun LoginScreen(model: LoginScreenModel) {
     val router = Router.current
 
     AuthLayout(
-        headline = "Welcome back",
-        subtext = "Sign in to access your household's libraries and watch history.",
-        rightPane = if (model.supportsPairing) {
+        headline = if (model.needsCode) "Enter your code" else "Sign in",
+        subtext = "From your authenticator app, or one of your recovery codes.".takeIf { model.needsCode },
+        rightPane = if (model.supportsPairing && !model.needsCode) {
             @Composable {
                 AuthPairingPane(
                     code = model.pairingCode,
@@ -53,38 +63,28 @@ fun LoginScreen(model: LoginScreenModel) {
                 return@AuthLayout
             }
             if (model.hasInternalAuth) {
-                AuthField(
-                    label = "Username",
-                    icon = "bi-person",
-                    value = model.username,
-                    onChange = model.onUsernameChanged,
-                    placeholder = "you@home.local",
-                    disabled = model.isInputLocked,
-                    autoFocus = true,
-                )
-                AuthField(
-                    label = "Password",
-                    icon = "bi-shield-lock",
-                    value = model.password,
-                    onChange = model.onPasswordChanged,
-                    placeholder = "••••••••",
-                    type = InputType.Password,
-                    disabled = model.isInputLocked,
-                    extraAttrs = {
-                        onKeyDown {
-                            if (it.key == "Enter") {
-                                it.preventDefault()
-                                if (!model.isInputLocked) model.onSubmitLogin()
-                            }
-                        }
-                    },
-                )
-                model.loginError?.let { AuthErrorBanner(it.message) }
-                AuthPrimaryButton(
-                    label = "Sign in",
-                    disabled = model.isInputLocked,
-                    onClick = model.onSubmitLogin,
-                )
+                AuthForm(isEnabled = !model.isInputLocked, onConfirm = model.onSubmitLogin) {
+                    AuthField(
+                        label = "Username",
+                        icon = "bi-person",
+                        value = model.username,
+                        onChange = model.onUsernameChanged,
+                        autoComplete = "username",
+                        disabled = model.isInputLocked,
+                        autoFocus = true,
+                    )
+                    AuthField(
+                        label = "Password",
+                        icon = "bi-lock",
+                        value = model.password,
+                        onChange = model.onPasswordChanged,
+                        autoComplete = "current-password",
+                        type = InputType.Password,
+                        disabled = model.isInputLocked,
+                    )
+                    model.loginError?.let { AuthErrorBanner(it.message) }
+                    AuthPrimaryButton("Sign in", disabled = model.isInputLocked)
+                }
             } else {
                 // The server can also refuse a scanned code.
                 model.loginError?.let { AuthErrorBanner(it.message) }
@@ -117,34 +117,25 @@ fun LoginScreen(model: LoginScreenModel) {
 /** After the right password of a user with two-step login. */
 @Composable
 private fun CodeForm(model: LoginScreenModel) {
-    AuthField(
-        label = "Code",
-        icon = "bi-shield-lock",
-        value = model.code,
-        onChange = model.onCodeChanged,
-        disabled = model.isInputLocked,
-        hint = "From your authenticator app, or one of your recovery codes.",
-        extraAttrs = {
-            attr("autocomplete", "one-time-code")
-            // The browser only does this for the first page.
-            ref {
-                it.focus()
-                onDispose { }
-            }
-            onKeyDown {
-                if (it.key == "Enter") {
-                    it.preventDefault()
-                    if (!model.isInputLocked) model.onSubmitLogin()
+    AuthForm(isEnabled = !model.isInputLocked, onConfirm = model.onSubmitLogin) {
+        AuthField(
+            label = "Code",
+            icon = "bi-shield-lock",
+            value = model.code,
+            onChange = model.onCodeChanged,
+            autoComplete = "one-time-code",
+            disabled = model.isInputLocked,
+            extraAttrs = {
+                // The browser only does this for the first page.
+                ref {
+                    it.focus()
+                    onDispose { }
                 }
-            }
-        },
-    )
-    model.loginError?.let { AuthErrorBanner(it.message) }
-    AuthPrimaryButton(
-        label = "Sign in",
-        disabled = model.isInputLocked,
-        onClick = model.onSubmitLogin,
-    )
+            },
+        )
+        model.loginError?.let { AuthErrorBanner(it.message) }
+        AuthPrimaryButton("Sign in", disabled = model.isInputLocked)
+    }
     Div({ classes("as-auth-footer") }) {
         AuthLink("Back") {
             if (model.state == State.IDLE) model.onCancelCode()

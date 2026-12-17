@@ -40,30 +40,40 @@ class BrowserMediaSession(
         title: String,
         subtitle: String?,
         artworkUrl: String,
-    ) = attempt {
-        session.metadata = MediaMetadata(
-            unsafeJso<dynamic> {
-                this.title = title
-                artist = subtitle.orEmpty()
-                artwork = arrayOf(unsafeJso<dynamic> { src = artworkUrl })
-            },
-        )
+    ) {
+        claim()
+        attempt {
+            session.metadata = MediaMetadata(
+                unsafeJso<dynamic> {
+                    this.title = title
+                    artist = subtitle.orEmpty()
+                    artwork = arrayOf(unsafeJso<dynamic> { src = artworkUrl })
+                },
+            )
+        }
     }
 
     /** @param handler gets the details of the browser, the button isn't shown when it is null. */
     fun setHandler(
         action: String,
         handler: ((details: dynamic) -> Unit)?,
-    ) = attempt {
-        // Browsers throw for actions they don't know.
-        val listener: ((dynamic) -> Unit)? = handler?.let {
-            { details: dynamic ->
-                onAction()
-                it(details)
-            }
+    ) {
+        if (handler != null) {
+            claim()
+        } else if (active !== this) {
+            return
         }
-        session.setActionHandler(action, listener)
-        if (handler == null) actions -= action else actions += action
+        attempt {
+            // Browsers throw for actions they don't know.
+            val listener: ((dynamic) -> Unit)? = handler?.let {
+                { details: dynamic ->
+                    onAction()
+                    it(details)
+                }
+            }
+            session.setActionHandler(action, listener)
+            if (handler == null) actions -= action else actions += action
+        }
     }
 
     fun setProgress(
@@ -84,14 +94,26 @@ class BrowserMediaSession(
         }
     }
 
-    fun clear() {
-        actions.toList().forEach { setHandler(it, null) }
+    /** @return false when something else is shown meanwhile, which stays. */
+    fun clear(): Boolean {
+        if (active !== this) return false
+        removeHandlers()
         attempt {
             session.metadata = null
             session.playbackState = "none"
             session.setPositionState()
         }
+        active = null
+        return true
     }
+
+    private fun claim() {
+        if (active === this) return
+        active?.removeHandlers()
+        active = this
+    }
+
+    private fun removeHandlers() = actions.toList().forEach { setHandler(it, null) }
 
     private inline fun attempt(block: () -> Unit) {
         if (session == null) return
@@ -100,5 +122,10 @@ class BrowserMediaSession(
         } catch (e: Throwable) {
             println("[player] not supported by the media session: ${e.message}")
         }
+    }
+
+    private companion object {
+        /** The page has only one, which the video and the music share. */
+        var active: BrowserMediaSession? = null
     }
 }

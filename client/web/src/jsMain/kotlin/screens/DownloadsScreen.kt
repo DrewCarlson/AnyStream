@@ -1,6 +1,6 @@
 /*
  * AnyStream
- * Copyright (C) 2021 AnyStream Maintainers
+ * Copyright (C) 2026 AnyStream Maintainers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -17,463 +17,254 @@
  */
 package anystream.screens
 
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import anystream.LocalAnyStreamClient
-import anystream.components.ContextMenuItem
 import anystream.components.EmptyState
-import anystream.components.EmptyStateKind
-import anystream.components.FullSizeCenteredLoader
-import anystream.components.rememberContextMenuState
-import anystream.libs.*
+import anystream.components.ErrorBar
+import anystream.components.ErrorState
+import anystream.components.IconButton
+import anystream.components.LocalToaster
+import anystream.components.PageHeader
+import anystream.components.ToastLevel
+import anystream.components.activity.BiIcon
 import anystream.models.Permission
-import anystream.models.api.ServerStats
-import anystream.util.ExternalClickMask
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.flow.onStart
+import anystream.screens.settings.SettingsGroup
+import anystream.screens.settings.sections.LoadingText
+import anystream.screens.settings.sections.formatBytes
+import anystream.screens.settings.sections.rememberLoaded
+import kotlinx.browser.window
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.web.css.*
-import org.jetbrains.compose.web.dom.*
-import org.w3c.dom.HTMLElement
+import org.jetbrains.compose.web.css.percent
+import org.jetbrains.compose.web.css.width
+import org.jetbrains.compose.web.dom.Div
+import org.jetbrains.compose.web.dom.Li
+import org.jetbrains.compose.web.dom.P
+import org.jetbrains.compose.web.dom.Text
+import org.jetbrains.compose.web.dom.Ul
 import qbittorrent.models.Torrent
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.seconds
 
+private val REFRESH_INTERVAL = 5.seconds
+
+/** What the torrent client of the server downloads. */
 @Composable
 fun DownloadsScreen() {
     val client = LocalAnyStreamClient.current
+    val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
-    val permissions by remember {
-        client.user.permissions
-    }.collectAsState(client.user.userPermissions())
-    val canViewServerStats = Permission.check(
-        Permission.ConfigureSystem,
-        permissions.orEmpty(),
-    )
+    val downloads = rememberLoaded(REFRESH_INTERVAL) { client.torrents.getTorrents() }
 
-    // null while the initial fetch is in flight; empty list means "no torrents".
-    val torrents by remember {
-        client.torrents
-            .torrentListChanges()
-            .debounce(2000)
-            .mapLatest<Any?, List<Torrent>?> { client.torrents.getTorrents() }
-            .onStart { emit(client.torrents.getTorrents()) }
-    }.collectAsState(null)
-
-    val serverStats by produceState<ServerStats?>(null, canViewServerStats) {
-        if (!canViewServerStats) return@produceState
-        runCatching { client.admin.getServerStats() }.getOrNull()?.let { value = it }
-    }
-
-    Div({
-        classes("overflow-auto")
-        style {
-            paddingTop(16.px)
-            paddingBottom(60.px)
-            paddingLeft(32.px)
-            paddingRight(32.px)
-        }
-    }) {
-        RequestsHeader()
-
-        when {
-            torrents == null -> FullSizeCenteredLoader()
-
-            torrents!!.isEmpty() -> RequestsEmpty()
-
-            else -> RequestsContent(
-                torrents = torrents!!,
-                serverStats = serverStats,
-                scope = scope,
-            )
-        }
-    }
-}
-
-@Composable
-private fun RequestsHeader() {
-    Div({ style { marginBottom(28.px) } }) {
-        H1({
-            style {
-                margin(0.px)
-                fontSize(44.px)
-                letterSpacing((-1.1).px)
-                fontWeight(700)
+    fun change(
+        failure: String,
+        request: suspend () -> Unit,
+    ) {
+        scope.launch {
+            try {
+                request()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                toaster.show(failure, ToastLevel.Error)
             }
-        }) { Text("Requests") }
-        Div({
-            style {
-                opacity(0.55)
-                fontSize(13.px)
-                marginTop(4.px)
-            }
-        }) { Text("What the torrent client of your server downloads.") }
-    }
-}
-
-@Composable
-private fun RequestsContent(
-    torrents: List<Torrent>,
-    serverStats: ServerStats?,
-    scope: CoroutineScope,
-) {
-    val active = torrents.filter { it.requestStatus().group == RequestGroup.ACTIVE }
-    val queued = torrents.filter { it.requestStatus().group == RequestGroup.QUEUED }
-    val done = torrents.filter { it.requestStatus().group == RequestGroup.COMPLETE }
-    val totalDlSpeed = active.sumOf { it.dlspeed }
-    val totalEta = active.maxOfOrNull { it.eta } ?: 0L
-
-    AggregateStatGrid(
-        activeCount = active.size,
-        activeSpeed = totalDlSpeed,
-        activeEta = totalEta,
-        queuedCount = queued.size,
-        serverStats = serverStats,
-    )
-
-    if (active.isNotEmpty() || queued.isNotEmpty()) {
-        SectionLabel("Active")
-        Div({
-            classes("d-flex", "flex-column")
-            style {
-                property("gap", "10px")
-                marginBottom(34.px)
-            }
-        }) {
-            (active + queued).forEach { torrent ->
-                RequestRow(torrent, scope)
-            }
+            downloads.load()
         }
     }
 
-    if (done.isNotEmpty()) {
-        SectionLabel("Recently added")
-        Div({
-            classes("d-flex", "flex-column")
-            style { property("gap", "10px") }
-        }) {
-            done.forEach { torrent ->
-                RequestRow(torrent, scope)
-            }
-        }
-    }
-}
+    Div({ classes("as-downloads-page") }) {
+        PageHeader("Downloads")
+        Div({ classes("as-downloads") }) {
+            val torrents = downloads.value
+            val retry: () -> Unit = { scope.launch { downloads.load() } }
+            when {
+                torrents == null && downloads.hasFailed -> {
+                    ErrorState("The downloads could not be loaded", "The server may not reach its torrent client.", retry)
+                }
 
-@Composable
-private fun SectionLabel(text: String) {
-    Div({
-        classes("as-requests-section-label")
-    }) { Text(text) }
-}
+                torrents == null -> {
+                    LoadingText()
+                }
 
-@Composable
-private fun AggregateStatGrid(
-    activeCount: Int,
-    activeSpeed: Long,
-    activeEta: Long,
-    queuedCount: Int,
-    serverStats: ServerStats?,
-) {
-    Div({ classes("as-requests-stat-grid") }) {
-        StatCard(
-            label = "Active downloads",
-            value = activeCount.toString(),
-            sub = if (activeCount > 0) {
-                buildString {
-                    append(formatBytesPerSecond(activeSpeed))
-                    if (activeEta > 0) {
-                        append(" · ")
-                        append(formatEta(activeEta))
-                        append(" left")
+                torrents.isEmpty() -> {
+                    EmptyState("bi-download", "No downloads", "What the torrent client of your server downloads appears here.")
+                }
+
+                else -> {
+                    if (downloads.hasFailed) ErrorBar("The downloads could not be updated.", retry)
+                    DownloadSummary(torrents)
+                    val groups = torrents.groupBy { it.status.group }
+                    DownloadGroup.entries.forEach { group ->
+                        val shown = groups[group] ?: return@forEach
+                        SettingsGroup(group.label) {
+                            Ul({ classes("list-unstyled") }) {
+                                shown.forEach { torrent ->
+                                    key(torrent.hash) {
+                                        DownloadRow(
+                                            torrent = torrent,
+                                            onPause = {
+                                                change("The download could not be paused") {
+                                                    client.torrents.pauseTorrent(torrent.hash)
+                                                }
+                                            },
+                                            onResume = {
+                                                change("The download could not be resumed") {
+                                                    client.torrents.resumeTorrent(torrent.hash)
+                                                }
+                                            },
+                                            onRemove = {
+                                                change("The download could not be removed") {
+                                                    client.torrents.deleteTorrent(torrent.hash)
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-            } else {
-                "no active transfers"
-            },
-        )
-        StatCard(
-            label = "Queued",
-            value = queuedCount.toString(),
-            sub = if (queuedCount > 0) "waiting for slot" else "queue clear",
-        )
-        // Not yet tracked server-side.
-        StatCard(
-            label = "This week",
-            value = "—",
-            sub = "history not yet tracked",
-        )
-        StatCard(
-            label = "Free space",
-            value = serverStats
-                ?.storage
-                ?.availableBytes
-                ?.takeIf { it > 0 }
-                ?.let(::formatBytes)
-                ?: "—",
-            sub = serverStats
-                ?.storage
-                ?.totalBytes
-                ?.takeIf { it > 0 }
-                ?.let { "of ${formatBytes(it)} total" }
-                ?: "stats unavailable",
-        )
+            }
+        }
     }
 }
 
+/** How fast it is, and the free space for those who may know it. */
 @Composable
-private fun StatCard(
-    label: String,
-    value: String,
-    sub: String,
-) {
-    Div({ classes("as-requests-stat-card") }) {
-        Div({ classes("as-requests-stat-label") }) { Text(label) }
-        Div({ classes("as-requests-stat-value") }) { Text(value) }
-        Div({ classes("as-requests-stat-sub") }) { Text(sub) }
-    }
-}
-
-@Composable
-private fun RequestRow(
-    torrent: Torrent,
-    scope: CoroutineScope,
-) {
+private fun DownloadSummary(torrents: List<Torrent>) {
     val client = LocalAnyStreamClient.current
-    val status = remember(torrent.state) { torrent.requestStatus() }
-    val progressPercent = (torrent.progress.toDouble() * 100.0).coerceIn(0.0, 100.0)
-    val isDownloading = status.group == RequestGroup.ACTIVE && torrent.state == Torrent.State.DOWNLOADING
-    val menu = rememberContextMenuState()
-    var moreButtonRef by remember { mutableStateOf<HTMLElement?>(null) }
+    val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
+    val canSeeStorage = Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
+    val freeBytes by produceState<Long?>(null, canSeeStorage) {
+        if (!canSeeStorage) return@produceState
+        value = try {
+            client.admin
+                .getServerStats()
+                .storage.availableBytes
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+    }
+    val speed = torrents.sumOf { it.dlspeed }
+    val summary = listOfNotNull(
+        if (speed > 0) "Downloading at ${formatBytes(speed)}/s" else "Nothing is downloading right now",
+        freeBytes?.takeIf { it > 0 }?.let { "${formatBytes(it)} free on the server" },
+    )
+    P({ classes("as-setting-hint", "mb-4") }) { Text(summary.joinToString(" · ")) }
+}
 
-    fun buildItems(): List<ContextMenuItem> =
-        buildList {
-            add(ContextMenuItem.header(torrent.name))
-            if (status.group == RequestGroup.COMPLETE) {
-                add(ContextMenuItem.action("Play now", icon = "bi-play", shortcut = "↵"))
-                add(ContextMenuItem.action("Open in library", icon = "bi-arrow-right"))
-            }
-            if (isDownloading) {
-                add(
-                    ContextMenuItem.action("Pause download", icon = "bi-pause", shortcut = "Space") {
-                        scope.launch { client.torrents.pauseTorrent(torrent.hash) }
-                    },
-                )
-                add(ContextMenuItem.action("Boost priority", icon = "bi-stars"))
-            }
-            if (status.group == RequestGroup.ACTIVE || status.group == RequestGroup.QUEUED) {
-                if (status.group == RequestGroup.QUEUED || torrent.state == Torrent.State.STOPPED_DL) {
-                    add(
-                        ContextMenuItem.action("Resume", icon = "bi-play-fill") {
-                            scope.launch { client.torrents.resumeTorrent(torrent.hash) }
-                        },
-                    )
-                }
-                add(ContextMenuItem.action("Move to top of queue", icon = "bi-arrow-up-short"))
-            }
-            if (status.label == "Searching") {
-                add(ContextMenuItem.action("Force re-search", icon = "bi-arrow-clockwise"))
-            }
-            add(ContextMenuItem.divider)
-            add(ContextMenuItem.action("Change quality profile…", icon = "bi-sliders"))
-            add(ContextMenuItem.action("Copy magnet link", icon = "bi-link-45deg", shortcut = "⌘C"))
-            add(ContextMenuItem.divider)
-            val cancelLabel = if (status.group == RequestGroup.COMPLETE) {
-                "Remove from history"
-            } else {
-                "Cancel request"
-            }
-            add(
-                ContextMenuItem.action(
-                    label = cancelLabel,
-                    icon = "bi-x-lg",
-                    shortcut = "⌫",
-                    danger = true,
-                ) {
-                    scope.launch { client.torrents.deleteTorrent(torrent.hash) }
-                },
+@Composable
+private fun DownloadRow(
+    torrent: Torrent,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val status = torrent.status
+    val percent = (torrent.progress.toDouble() * 100).coerceIn(0.0, 100.0)
+    val isUnfinished = status.group == DownloadGroup.ACTIVE || status.group == DownloadGroup.WAITING
+    val isPaused = torrent.state == Torrent.State.STOPPED_DL
+    Li({ classes("as-setting-row", "as-download") }) {
+        BiIcon(status.icon)
+        Div({ classes("as-setting-text") }) {
+            Div({ classes("as-setting-label") }) { Text(torrent.name) }
+            val details = listOfNotNull(
+                status.label,
+                "${percent.roundToInt()}%".takeIf { isUnfinished && percent > 0 },
+                formatBytes(torrent.size),
+                "${formatBytes(torrent.dlspeed)}/s".takeIf { torrent.dlspeed > 0 },
+                formatTimeLeft(torrent.eta).takeIf { torrent.dlspeed > 0 },
+                torrent.category.ifBlank { null },
             )
-        }
-
-    Div({
-        classes("as-requests-row")
-        if (menu.isOpen) classes("menu-open")
-        onContextMenu { event ->
-            event.preventDefault()
-            menu.openAt(event.clientX, event.clientY, buildItems())
-        }
-    }) {
-        Div({ classes("as-requests-poster-placeholder") }) {
-            I({ classes("bi", "bi-film") })
-        }
-
-        Div({ classes("as-requests-row-main") }) {
-            Div({
-                classes("d-flex", "align-items-center", "flex-wrap")
-                style { property("gap", "10px") }
-            }) {
-                Div({ classes("as-requests-row-title") }) { Text(torrent.name) }
-                Span({ classes("as-requests-pill") }) { Text(torrent.category.ifBlank { "torrent" }) }
-                Span({
-                    classes("as-requests-status")
-                    style { property("color", status.toneColor) }
-                }) {
-                    I({ classes("bi", status.icon) })
-                    Span({ classes("ms-1") }) { Text(status.label) }
-                }
+            Div({ classes(if (status.group == DownloadGroup.PROBLEM) "as-setting-problem" else "as-setting-hint") }) {
+                Text(details.joinToString(" · "))
             }
-            Div({ classes("as-requests-row-meta") }) {
-                MetaChip(formatBytes(torrent.size))
-                if (torrent.dlspeed > 0) MetaChip(formatBytesPerSecond(torrent.dlspeed))
-                if (isDownloading && torrent.eta > 0) MetaChip("${formatEta(torrent.eta)} left")
-                if (torrent.state == Torrent.State.STALLED_DL) MetaChip("stalled")
-            }
-            if (isDownloading) {
-                Div({ classes("as-requests-progress") }) {
-                    Div({
-                        classes("as-requests-progress-bar")
-                        style { width(progressPercent.percent) }
-                    })
-                }
+            if (isUnfinished && percent > 0) {
+                Div({
+                    classes("as-download-progress")
+                    attr("aria-hidden", "true")
+                }) { Div({ style { width(percent.percent) } }) }
             }
         }
-
-        Div({
-            classes("d-flex")
-            style { property("gap", "4px") }
-        }) {
-            if (isDownloading) {
-                A(attrs = {
-                    classes("as-iconbtn")
-                    attr("title", "Pause")
-                    onClick { event ->
-                        event.stopPropagation()
-                        scope.launch { client.torrents.pauseTorrent(torrent.hash) }
-                    }
-                }) { I({ classes("bi", "bi-pause-fill") }) }
-            } else if (status.group == RequestGroup.QUEUED || torrent.state == Torrent.State.STOPPED_DL) {
-                A(attrs = {
-                    classes("as-iconbtn")
-                    attr("title", "Resume")
-                    onClick { event ->
-                        event.stopPropagation()
-                        scope.launch { client.torrents.resumeTorrent(torrent.hash) }
-                    }
-                }) { I({ classes("bi", "bi-play-fill") }) }
-            }
-            A(attrs = {
-                classes("as-iconbtn")
-                attr("title", "More actions")
-                ref { element ->
-                    moreButtonRef = element
-                    onDispose { moreButtonRef = null }
-                }
-                onClick { event ->
-                    event.stopPropagation()
-                    moreButtonRef?.let { el -> menu.openFrom(el, buildItems()) }
-                }
-            }) { I({ classes("bi", "bi-three-dots") }) }
+        if (isPaused || torrent.state == Torrent.State.QUEUED_DL) {
+            IconButton("bi-play-fill", "Resume ${torrent.name}") { onResume() }
+        } else if (isUnfinished && torrent.state != Torrent.State.MOVING) {
+            IconButton("bi-pause-fill", "Pause ${torrent.name}") { onPause() }
         }
-
-        menu.Render()
+        IconButton("bi-x-lg", "Remove ${torrent.name}") {
+            val question = "Remove \"${torrent.name}\" from the downloads? What was downloaded so far stays on the server."
+            if (window.confirm(question)) onRemove()
+        }
     }
 }
 
-@Composable
-private fun MetaChip(text: String) {
-    Span { Text(text) }
+private enum class DownloadGroup(
+    val label: String,
+) {
+    PROBLEM("Needs attention"),
+    ACTIVE("Downloading"),
+    WAITING("Waiting"),
+    COMPLETE("Finished"),
 }
 
-@Composable
-private fun RequestsEmpty() {
-    EmptyState(
-        kind = EmptyStateKind.REQUESTS,
-        title = "Nothing in the queue.",
-        body = "Downloads that are added to the torrent client of your server appear here.",
-    )
-}
-
-private enum class RequestGroup { ACTIVE, QUEUED, COMPLETE, OTHER }
-
-private data class RequestStatus(
-    val group: RequestGroup,
+private class DownloadStatus(
+    val group: DownloadGroup,
     val label: String,
     val icon: String,
-    val toneColor: String,
 )
 
-private fun Torrent.requestStatus(): RequestStatus =
-    when (state) {
+private val Torrent.status: DownloadStatus
+    get() = when (state) {
         Torrent.State.DOWNLOADING,
         Torrent.State.FORCED_DL,
+        -> DownloadStatus(DownloadGroup.ACTIVE, "Downloading", "bi-arrow-down-circle")
+
         Torrent.State.CHECKING_DL,
         Torrent.State.CHECKING_RESUME_DATA,
-        -> RequestStatus(RequestGroup.ACTIVE, "Downloading", "bi-cloud-arrow-down", "var(--bs-primary)")
+        -> DownloadStatus(DownloadGroup.ACTIVE, "Checking files", "bi-arrow-repeat")
 
         Torrent.State.META_DL,
         Torrent.State.FORCED_META_DL,
         Torrent.State.STALLED_DL,
-        -> RequestStatus(RequestGroup.ACTIVE, "Searching", "bi-search", "#ffb347")
+        -> DownloadStatus(DownloadGroup.ACTIVE, "Looking for sources", "bi-search")
 
-        Torrent.State.QUEUED_DL,
+        Torrent.State.MOVING -> DownloadStatus(DownloadGroup.ACTIVE, "Moving files", "bi-folder-symlink")
+
+        Torrent.State.QUEUED_DL -> DownloadStatus(DownloadGroup.WAITING, "Queued", "bi-clock")
+
+        Torrent.State.STOPPED_DL -> DownloadStatus(DownloadGroup.WAITING, "Paused", "bi-pause-circle")
+
         Torrent.State.QUEUED_UP,
-        Torrent.State.STOPPED_DL,
-        -> RequestStatus(RequestGroup.QUEUED, "Queued", "bi-clock", "rgba(255,255,255,0.55)")
-
         Torrent.State.UPLOADING,
         Torrent.State.STOPPED_UP,
         Torrent.State.STALLED_UP,
         Torrent.State.FORCED_UP,
         Torrent.State.CHECKING_UP,
-        -> RequestStatus(RequestGroup.COMPLETE, "Added", "bi-check-lg", "#7cf2a0")
+        -> DownloadStatus(DownloadGroup.COMPLETE, "Finished", "bi-check-circle")
 
-        Torrent.State.MOVING -> RequestStatus(
-            RequestGroup.ACTIVE,
-            "Importing",
-            "bi-box-arrow-in-down",
-            "var(--bs-primary)",
-        )
+        Torrent.State.ERROR -> DownloadStatus(DownloadGroup.PROBLEM, "Failed", "bi-exclamation-triangle")
 
-        Torrent.State.ERROR,
-        Torrent.State.MISSING_FILES,
-        -> RequestStatus(RequestGroup.OTHER, "Error", "bi-exclamation-triangle", "#ff6b6b")
+        Torrent.State.MISSING_FILES -> DownloadStatus(DownloadGroup.PROBLEM, "Files are missing", "bi-exclamation-triangle")
 
-        Torrent.State.UNKNOWN -> RequestStatus(
-            RequestGroup.OTHER,
-            "Unknown",
-            "bi-question-circle",
-            "rgba(255,255,255,0.55)",
-        )
+        Torrent.State.UNKNOWN -> DownloadStatus(DownloadGroup.PROBLEM, "Unknown state", "bi-question-circle")
     }
 
-private fun formatBytes(bytes: Long): String {
-    if (bytes <= 0L) return "0 B"
-    val units = listOf("B", "KB", "MB", "GB", "TB", "PB")
-    var value = bytes.toDouble()
-    var unitIndex = 0
-    while (value >= 1024.0 && unitIndex < units.lastIndex) {
-        value /= 1024.0
-        unitIndex++
-    }
-    val rounded = when {
-        value >= 100 -> value.roundToInt().toString()
-        value >= 10 -> ((value * 10).roundToInt() / 10.0).toString()
-        else -> ((value * 100).roundToInt() / 100.0).toString()
-    }
-    return "$rounded ${units[unitIndex]}"
-}
-
-private fun formatBytesPerSecond(bytesPerSec: Long): String {
-    if (bytesPerSec <= 0L) return "0 B/s"
-    return "${formatBytes(bytesPerSec)}/s"
-}
-
-private fun formatEta(seconds: Long): String {
-    if (seconds <= 0L || seconds >= 8_640_000L) return "—"
+/** Null when the torrent client can't tell. */
+private fun formatTimeLeft(seconds: Long): String? {
+    if (seconds !in 1..<8_640_000L) return null
     val hours = seconds / 3600
     val minutes = (seconds % 3600) / 60
     return when {
-        hours > 0 -> "${hours}h ${minutes}m"
-        minutes > 0 -> "${minutes}m"
-        else -> "${seconds}s"
+        hours > 0 -> "$hours h $minutes min left"
+        minutes > 0 -> "$minutes min left"
+        else -> "$seconds s left"
     }
 }

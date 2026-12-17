@@ -21,13 +21,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import anystream.components.activity.BiIcon
 import anystream.presentation.player.NEXT_EPISODE_COUNTDOWN
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.STILL_WATCHING
 import anystream.presentation.player.UpNextOffer
 import org.jetbrains.compose.web.attributes.disabled
-import org.jetbrains.compose.web.css.*
-import org.jetbrains.compose.web.dom.*
+import org.jetbrains.compose.web.dom.Button
+import org.jetbrains.compose.web.dom.Div
+import org.jetbrains.compose.web.dom.Text
 
 /** Calls [onPlay] after the count down of [offer] unless the user objects. */
 @Composable
@@ -55,30 +57,23 @@ fun NextEpisodePrompt(
 ) {
     if (!offer.isVisible) return
     Div({
-        classes("position-fixed", "end-0", "rounded", "shadow", "text-white", "mx-3", "p-3")
+        classes("as-player-next")
         attr("role", "region")
         attr("aria-label", "Next ${next.kind}")
-        style {
-            property("bottom", "132px")
-            property("z-index", 2)
-            property("width", "min(320px, calc(100vw - 32px))")
-            backgroundColor(rgba(24, 26, 32, .95))
-            fontSize(14.px)
-        }
     }) {
         val secondsLeft = offer.secondsLeft
         val heading = when {
             offer.isAsking -> STILL_WATCHING
             secondsLeft == null -> "Next ${next.kind}"
-            else -> "Next ${next.kind} in $secondsLeft s"
+            else -> "Next ${next.kind} in $secondsLeft seconds"
         }
         Div({
-            classes("small", "opacity-75")
+            classes("as-player-next-label")
             // Screen readers would read every second.
             attr("aria-hidden", "true")
         }) { Text(heading) }
         Div({
-            classes("fw-bold", "text-truncate")
+            classes("as-player-next-title")
             title(next.title)
             attr("aria-hidden", "true")
         }) { Text(next.title) }
@@ -88,16 +83,15 @@ fun NextEpisodePrompt(
         }) {
             Text(if (secondsLeft == null) "$heading: ${next.title}" else "${next.title} starts in $NEXT_EPISODE_COUNTDOWN seconds")
         }
-        Div({
-            classes("d-flex", "mt-2")
-            style { gap(8.px) }
-        }) {
+        Div({ classes("as-player-next-actions") }) {
             Button({
-                classes("btn", "btn-sm", "btn-primary")
+                classes("as-btn-primary")
+                attr("type", "button")
                 onClick { onPlay() }
             }) { Text(if (offer.isAsking) "Continue" else "Play now") }
             Button({
-                classes("btn", "btn-sm", "btn-secondary")
+                classes("as-btn-secondary")
+                attr("type", "button")
                 onClick { offer.dismiss() }
             }) { Text("Dismiss") }
         }
@@ -113,6 +107,7 @@ fun EpisodeSkipButton(
 ) {
     Button({
         classes("as-player-button", "is-episode")
+        attr("type", "button")
         // Like the other buttons of the player.
         onMouseDown { it.preventDefault() }
         if (episode == null) {
@@ -120,9 +115,9 @@ fun EpisodeSkipButton(
             disabled()
         } else {
             val label = "${if (isNext) "Next" else "Previous"} ${episode.kind}: ${episode.title}"
-            title("$label (${if (isNext) "N" else "P"})")
+            attr("data-tooltip", "$label (${if (isNext) "N" else "P"})")
             attr("aria-label", label)
             onClick { onPlay(episode) }
         }
-    }) { I({ classes("bi", if (isNext) "bi-skip-end-fill" else "bi-skip-start-fill") }) }
+    }) { BiIcon(if (isNext) "bi-skip-end-fill" else "bi-skip-start-fill") }
 }

@@ -20,10 +20,11 @@ package anystream.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import anystream.components.Dialog
+import anystream.components.DialogError
+import anystream.components.media.MediaIcon
 import anystream.components.media.MediaLoading
 import anystream.presentation.prepared.PreparedVersionModel
 import anystream.presentation.prepared.PreparedVersionsModel
-import anystream.screens.settings.sections.FormMessage
 import anystream.screens.settings.sections.SelectRow
 import anystream.screens.settings.sections.SettingsButton
 import anystream.screens.settings.sections.SettingsRow
@@ -41,12 +42,12 @@ import org.jetbrains.compose.web.dom.Ul
 internal fun PreparedVersionsDialog(model: PreparedVersionsModel) {
     Dialog("Prepare versions", model.onDismiss) {
         P({ classes("as-media-muted") }) {
-            Text("The server converts the video now, and plays it later without converting it again.")
+            Text("Converts the video in advance, so that it starts right away and plays smoothly everywhere.")
         }
         if (model.targets.size > 1) {
             SelectRow(
                 label = "Episodes",
-                description = "Of the whole show or one season",
+                description = null,
                 options = model.targets.map { it to it.name },
                 selected = model.target,
                 isEnabled = true,
@@ -57,7 +58,7 @@ internal fun PreparedVersionsDialog(model: PreparedVersionsModel) {
         val failure = model.failure
         when {
             failure != null -> {
-                FormMessage(failure, isError = true)
+                DialogError(failure)
             }
 
             versions == null -> {
@@ -65,16 +66,20 @@ internal fun PreparedVersionsDialog(model: PreparedVersionsModel) {
             }
 
             else -> {
+                H3 { Text("Add a version") }
                 model.qualities.forEach { quality ->
                     Button({
                         classes("as-playlist-choice")
                         onClick { model.onOrder(quality) }
-                    }) { Span { Text(quality.label) } }
+                    }) {
+                        Span { Text(quality.label) }
+                        MediaIcon("plus-lg")
+                    }
                 }
                 // Always there, as screen readers only announce changes of its text.
                 Div({ attr("role", "status") }) { Text(model.message.orEmpty()) }
                 if (versions.isNotEmpty()) {
-                    H3({ classes("as-media-section-title", "mt-4") }) { Text("Ordered") }
+                    H3 { Text("Versions") }
                     model.waitingFor?.let { P({ classes("as-media-muted") }) { Text(it) } }
                     PreparedVersionList(versions, isEnabled = true, onRetry = model.onRetry, onDelete = model.onDelete)
                     if (model.moreCount > 0) P({ classes("as-media-muted") }) { Text("And ${model.moreCount} more") }

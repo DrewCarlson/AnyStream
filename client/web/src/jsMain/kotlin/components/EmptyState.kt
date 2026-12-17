@@ -18,140 +18,85 @@
 package anystream.components
 
 import androidx.compose.runtime.Composable
-import org.jetbrains.compose.web.dom.*
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
-
-enum class EmptyStateKind(
-    val icon: String,
-    val tone: String,
-) {
-    LIBRARY("bi-folder2-open", "#00afaa"),
-    MOVIES("bi-film", "#ff6b3d"),
-    SERIES("bi-tv", "#5ec8ff"),
-    MUSIC("bi-music-note-beamed", "#a78bfa"),
-    BOOKS("bi-book", "#f27cb4"),
-    REQUESTS("bi-cloud-arrow-down", "#f27cb4"),
-}
+import anystream.components.activity.BiIcon
+import org.jetbrains.compose.web.attributes.ButtonType
+import org.jetbrains.compose.web.attributes.type
+import org.jetbrains.compose.web.dom.Button
+import org.jetbrains.compose.web.dom.Div
+import org.jetbrains.compose.web.dom.H2
+import org.jetbrains.compose.web.dom.P
+import org.jetbrains.compose.web.dom.Text
 
 data class EmptyAction(
     val label: String,
     val icon: String? = null,
-    val onClick: (() -> Unit)? = null,
+    val onClick: () -> Unit,
 )
 
-/**
- * Reusable empty-state shell: decorative art, eyebrow, headline, body, and
- * an action button. Gate any action that requires elevated permissions on
- * the caller side, pass `primary = null` when the user
- * can't perform it.
- */
+/** Says why there is nothing, and with [action] what to do about it, if the user is allowed to. */
 @Composable
 fun EmptyState(
-    kind: EmptyStateKind,
-    title: String,
-    body: String? = null,
-    eyebrow: String? = null,
-    primary: EmptyAction? = null,
-    content: (@Composable () -> Unit)? = null,
-) {
-    Div({ classes("as-empty-state") }) {
-        EmptyArt(kind)
-        if (eyebrow != null) {
-            Div({ classes("as-empty-eyebrow") }) { Text(eyebrow) }
-        }
-        H1({ classes("as-empty-title") }) { Text(title) }
-        if (body != null) {
-            P({ classes("as-empty-body") }) { Text(body) }
-        }
-        if (primary != null) {
-            Div({ classes("as-empty-actions") }) { EmptyActionButton(primary) }
-        }
-        content?.invoke()
-    }
-}
-
-@Composable
-private fun EmptyActionButton(action: EmptyAction) {
-    Button(attrs = {
-        classes("as-empty-primary")
-        action.onClick?.let { handler -> onClick { handler() } }
-    }) {
-        if (action.icon != null) {
-            I({ classes("bi", action.icon, "me-2") })
-        }
-        Text(action.label)
-    }
-}
-
-@Composable
-private fun EmptyArt(kind: EmptyStateKind) {
-    val tone = kind.tone
-    Div({
-        classes("as-empty-art")
-        style {
-            property("--as-empty-tone", tone)
-        }
-    }) {
-        // Concentric decorative rings.
-        Div({ classes("as-empty-art-glow") })
-        Div({ classes("as-empty-art-ring-outer") })
-        Div({ classes("as-empty-art-ring-inner") })
-        Div({ classes("as-empty-art-ring-fade") })
-
-        // Rain dots distributed around the outer ring.
-        repeat(8) { i ->
-            val angle = (i / 8.0) * 2.0 * PI
-            val radius = 70.0
-            val x = 90.0 + cos(angle) * radius
-            val y = 90.0 + sin(angle) * radius
-            val accent = i % 3 == 0
-            val size = if (i % 2 == 0) 6 else 4
-            Div({
-                classes("as-empty-art-dot")
-                if (accent) classes("accent")
-                style {
-                    property("left", "${x - size / 2.0}px")
-                    property("top", "${y - size / 2.0}px")
-                    property("width", "${size}px")
-                    property("height", "${size}px")
-                }
-            })
-        }
-
-        Div({ classes("as-empty-art-chip") }) {
-            I({ classes("bi", kind.icon) })
-        }
-    }
-}
-
-@Composable
-fun EmptyStepCard(
-    number: Int,
     icon: String,
     title: String,
-    description: String,
+    body: String? = null,
+    action: EmptyAction? = null,
 ) {
-    Div({ classes("as-empty-step-card") }) {
-        Div({ classes("as-empty-step-head") }) {
-            Div({ classes("as-empty-step-num") }) { Text(number.toString()) }
-            I({ classes("bi", icon, "as-empty-step-icon") })
+    Div({ classes("as-empty-state") }) {
+        BiIcon(icon)
+        H2 { Text(title) }
+        if (body != null) P { Text(body) }
+        if (action != null) {
+            Button({
+                classes("as-btn-primary")
+                type(ButtonType.Button)
+                onClick { action.onClick() }
+            }) {
+                if (action.icon != null) BiIcon(action.icon)
+                Text(action.label)
+            }
         }
-        Div({ classes("as-empty-step-title") }) { Text(title) }
-        Div({ classes("as-empty-step-desc") }) { Text(description) }
     }
 }
 
-/** Small green-checked feature rows used below movies/series/music empty states. */
+/** Says what didn't work ("Couldn't load this library"). [onRetry] is null when trying again can't help. */
 @Composable
-fun EmptyFeatureRow(features: List<String>) {
-    Div({ classes("as-empty-features") }) {
-        features.forEach { feature ->
-            Span({ classes("as-empty-feature") }) {
-                I({ classes("bi", "bi-check-lg") })
-                Span({ classes("ms-1") }) { Text(feature) }
-            }
+internal fun ErrorState(
+    title: String,
+    body: String? = "Check your connection and try again.",
+    onRetry: (() -> Unit)?,
+) {
+    Div({
+        classes("as-empty-state")
+        attr("role", "alert")
+    }) {
+        BiIcon("bi-exclamation-circle")
+        H2 { Text(title) }
+        if (body != null) P { Text(body) }
+        if (onRetry != null) {
+            Button({
+                classes("as-btn-secondary")
+                type(ButtonType.Button)
+                onClick { onRetry() }
+            }) { Text("Try again") }
         }
+    }
+}
+
+/** Below a list of which a part couldn't be loaded. */
+@Composable
+internal fun ErrorBar(
+    message: String,
+    onRetry: () -> Unit,
+) {
+    Div({
+        classes("as-error-bar")
+        attr("role", "alert")
+    }) {
+        Text(message)
+        Button({
+            classes("as-btn-ghost")
+            type(ButtonType.Button)
+            onClick { onRetry() }
+        }) { Text("Try again") }
     }
 }

@@ -67,9 +67,8 @@ import anystream.routing.WebRouter
 import anystream.screens.*
 import anystream.screens.PlaylistScreen
 import anystream.screens.PlaylistsScreen
-import anystream.screens.admin.SystemSettingsScreen
+import anystream.screens.settings.SettingsOverview
 import anystream.screens.settings.SettingsScreen
-import anystream.screens.settings.firstSettingsPath
 import anystream.state.LocalMediaImageVersions
 import anystream.state.MediaImageVersions
 import app.softwork.routingcompose.BrowserRouter
@@ -285,15 +284,13 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                     SettingsScreen(subScreen)
                 }
                 noMatch {
-                    redirect(firstSettingsPath(client.user.userPermissions()))
+                    isWebExclusiveRoute = true
+                    SettingsOverview()
                 }
             }
             route("admin") {
                 route("settings") {
-                    noMatch {
-                        isWebExclusiveRoute = true
-                        SystemSettingsScreen()
-                    }
+                    noMatch { redirect("/settings/system") }
                 }
                 noMatch { redirect("/settings/library") }
             }
@@ -411,7 +408,13 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                     }
 
                     is MusicPlaylistsScreenModel -> {
-                        PlaylistsScreen(screenModel.playlists, "Music playlists", Routes.MusicPlaylists.path)
+                        PlaylistsScreen(
+                            model = screenModel.playlists,
+                            title = "Music playlists",
+                            path = Routes.MusicPlaylists.path,
+                            advice = "Open an album and choose \"Add to playlist\" in the menu of a track.",
+                            hasBackButton = true,
+                        )
                     }
 
                     is MusicPlaylistScreenModel -> {
@@ -461,9 +464,12 @@ private fun ScreenContainer(
     val isAuthenticated by client.user.authenticated.collectAsState(client.user.isAuthenticated())
     val router = Router.current
     val currentPath by router.getPath("/")
+    val toaster = LocalToaster.current
+    SideEffect { toaster.router = router }
 
     anystream.components.ResponsiveNavigation(
-        menu = { if (!authRoutes.any { currentPath.startsWith(it) }) SideMenu() },
+        hasMenu = authRoutes.none { currentPath.startsWith(it) },
+        menu = { SideMenu() },
     ) {
         Navbar()
         Div({ classes("as-app-content") }) {

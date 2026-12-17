@@ -23,6 +23,7 @@ import org.w3c.dom.asList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -52,6 +53,7 @@ class PlayerShortcutsTest {
             "0" to SeekTo(0.0),
             "9" to SeekTo(0.9),
             "Escape" to Back,
+            "?" to ShowKeys,
             "Tab" to null,
             "Enter" to null,
             "x" to null,
@@ -61,6 +63,14 @@ class PlayerShortcutsTest {
             // A digit, but not on the keys that are meant.
             "\u0663" to null,
         ).forEach { (key, shortcut) -> assertEquals(shortcut, playerShortcut(key), "'$key'") }
+    }
+
+    @Test
+    fun onlyExplainsKeysThatWork() {
+        val names = mapOf("Space" to " ", "Esc" to "Escape") + listOf("←", "→", "↑", "↓").zip(arrows)
+        PLAYER_KEYS.flatMap { it.keys }.flatMap { if ('–' in it) it.split('–') else listOf(it) }.forEach { key ->
+            assertNotNull(playerShortcut(names[key] ?: key), key)
+        }
     }
 
     @Test

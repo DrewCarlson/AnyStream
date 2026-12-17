@@ -71,8 +71,8 @@ private fun ProblemForm(model: ProblemFormModel) {
             model.onSend()
         }
     }) {
-        Label(null, { classes("as-dialog-field", "mb-3") }) {
-            Text("What is the problem?")
+        Label(null, { classes("as-dialog-field") }) {
+            Text("Problem")
             Select({
                 classes("form-select")
                 onChange { event -> ProblemType.entries.find { it.name == event.value }?.let(model.onTypeChanged) }
@@ -84,7 +84,7 @@ private fun ProblemForm(model: ProblemFormModel) {
             }
         }
         Label(null, { classes("as-dialog-field") }) {
-            Text("What is wrong?")
+            Text("What happens?")
             TextArea(model.text) {
                 classes("form-control")
                 attr("rows", "4")
@@ -92,12 +92,7 @@ private fun ProblemForm(model: ProblemFormModel) {
                 onInput { model.onTextChanged(it.value) }
             }
         }
-        model.error?.let { error ->
-            P({
-                classes("text-danger", "mt-3", "mb-0")
-                attr("role", "alert")
-            }) { Text(error) }
-        }
+        model.error?.let { DialogError(it) }
         Div({ classes("as-dialog-actions") }) {
             Button({
                 classes("as-btn-secondary")

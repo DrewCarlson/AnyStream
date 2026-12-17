@@ -28,40 +28,64 @@ import org.jetbrains.compose.web.dom.Article
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Text
 
-private const val POSTER_COUNT = 3
+private const val POSTER_COUNT = 4
 
+/** A list of titles, like a playlist, with the posters of the first ones as its cover. */
 @Composable
-internal fun CollectionCard(collection: MediaCollection) {
-    val url = "/${Routes.Collection(collection.id).path}"
-    Article({ classes("as-poster-card", "as-poster-wide") }) {
+internal fun CoverCard(
+    title: String,
+    url: String,
+    subtitle: String,
+    posterIds: List<MetadataId>,
+    icon: String,
+) {
+    Article({ classes("as-poster-card", "as-poster-square") }) {
         Div({ classes("as-poster") }) {
             CardLink(url, {
                 classes("as-poster-link")
-                attr("aria-label", "${collection.name}, ${collection.sizeLabel}")
-            }) { CollectionPosters(collection.posterIds) }
+                attr("aria-label", "$title, $subtitle")
+            }) { PosterCover(posterIds, icon) }
         }
         // The artwork is the link for the keyboard, a second stop with the same target is only in the way.
         Div({ classes("as-poster-caption") }) {
             CardLink(url, {
                 classes("as-poster-title")
-                attr("title", collection.name)
+                attr("title", title)
                 attr("tabindex", "-1")
-            }) { Text(collection.name) }
-            Div({ classes("as-poster-subtitle") }) { Text(collection.sizeLabel) }
+            }) { Text(title) }
+            Div({ classes("as-poster-subtitle") }) { Text(subtitle) }
         }
     }
 }
 
-/** The posters of the first titles next to each other. */
 @Composable
-internal fun CollectionPosters(posterIds: List<MetadataId>) {
+internal fun CollectionCard(collection: MediaCollection) {
+    CoverCard(
+        title = collection.name,
+        url = "/${Routes.Collection(collection.id).path}",
+        subtitle = collection.sizeLabel,
+        posterIds = collection.posterIds,
+        icon = COLLECTION_ICON,
+    )
+}
+
+internal const val COLLECTION_ICON = "bi-collection-play"
+
+/** Up to four posters that fill the square around them, or [icon] when there are none. */
+@Composable
+internal fun PosterCover(
+    posterIds: List<MetadataId>,
+    icon: String,
+) {
+    val shown = posterIds.take(POSTER_COUNT)
     Div({
-        classes("as-collection-posters")
+        classes("as-cover")
+        attr("data-count", shown.size.toString())
         attr("aria-hidden", "true")
     }) {
-        posterIds.take(POSTER_COUNT).forEach { id ->
+        shown.forEach { id ->
             key(id) { Div { PosterImage(listOf(CardImage(id)), "", 300) } }
         }
-        if (posterIds.isEmpty()) BiIcon("bi-collection-play")
+        if (shown.isEmpty()) BiIcon(icon)
     }
 }

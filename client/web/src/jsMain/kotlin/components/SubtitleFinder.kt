@@ -30,7 +30,6 @@ import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.H3
 import org.jetbrains.compose.web.dom.Label
 import org.jetbrains.compose.web.dom.Option
-import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Select
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
@@ -43,16 +42,19 @@ internal fun SubtitleFinder(
 ) {
     Dialog("Find subtitles", onClose) {
         model.language?.let { language ->
-            Label(null, { classes("as-media-version") }) {
-                Span { Text("Language") }
-                Select({ onChange { model.onSelectLanguage(it.value!!) } }) {
+            Label(null, { classes("as-dialog-field") }) {
+                Text("Language")
+                Select({
+                    classes("form-select")
+                    onChange { model.onSelectLanguage(it.value!!) }
+                }) {
                     model.languages.forEach { (code, name) ->
                         Option(code, { if (code == language) selected() }) { Text(name) }
                     }
                 }
             }
         }
-        model.message?.let { P({ attr("role", "alert") }) { Text(it) } }
+        model.message?.let { DialogError(it) }
         if (model.isSearching) MediaLoading("Searching for subtitles")
         model.results.orEmpty().forEach { subtitle ->
             val isDownloaded = model.isDownloaded(subtitle)

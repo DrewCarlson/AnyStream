@@ -17,6 +17,7 @@
  */
 package anystream.components.media
 
+import anystream.models.CastCredit
 import anystream.models.CreditJob
 import anystream.models.CrewCredit
 import anystream.models.MediaExtras
@@ -82,9 +83,23 @@ class MediaDetailsTest {
     }
 
     @Test
-    fun listsEveryoneOfTheCrewOnce() {
+    fun listsEveryoneOnceWithTheCastFirst() {
+        val actor = Person(TagId("actor"), "Actor", tmdbId = null)
         val crew = listOf(CreditJob.DIRECTOR, CreditJob.WRITER, CreditJob.WRITER).map { CrewCredit(person, it) }
-        assertEquals(mapOf(person to "Director, Writer"), MediaDetails(MovieResponse(movie, crew = crew)).crew)
+        val cast = listOf(CastCredit(actor, "", 0), CastCredit(person, "Ava", 1))
+        assertEquals(
+            listOf(actor to "", person to "Ava, Director, Writer"),
+            MediaDetails(MovieResponse(movie, cast = cast, crew = crew)).people,
+        )
+    }
+
+    @Test
+    fun theNextEpisodeIsNeverHidden() {
+        assertEquals(0, shownEpisodes(total = 0, upNextIndex = -1))
+        assertEquals(13, shownEpisodes(total = 13, upNextIndex = -1))
+        assertEquals(10, shownEpisodes(total = 14, upNextIndex = 2))
+        assertEquals(18, shownEpisodes(total = 24, upNextIndex = 15))
+        assertEquals(24, shownEpisodes(total = 24, upNextIndex = 20))
     }
 
     @Test

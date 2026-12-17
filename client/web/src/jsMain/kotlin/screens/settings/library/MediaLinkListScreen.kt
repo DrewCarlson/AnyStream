@@ -49,9 +49,9 @@ fun MediaLinkListScreen(libraryId: LibraryId) {
         Div {
             H3 {
                 if (mediaLinks.isEmpty()) {
-                    Text("Media Links")
+                    Text("Media links")
                 } else {
-                    Text("Media Links (${mediaLinks.size})")
+                    Text("Media links (${mediaLinks.size})")
                 }
             }
         }
@@ -77,7 +77,7 @@ fun MediaLinkListScreen(libraryId: LibraryId) {
                 onClick { }
             }) {
                 I({ classes("bi", "bi-folder-plus", "pe-1") })
-                Text("Add Folder")
+                Text("Add folder")
             }
         }*/
     }
@@ -85,7 +85,7 @@ fun MediaLinkListScreen(libraryId: LibraryId) {
     matchMediaLinkId?.let {
         Modal(
             "matchMetadata",
-            title = "Match Metadata",
+            title = "Match metadata",
             size = ModalSize.Large,
             contentAttrs = {
                 classes("bg-dark")
@@ -138,8 +138,8 @@ private fun MediaLinkRow(
             }
         }
         Div({ classes("hstack", "gap-2") }) {
-            MediaLinkAction("Scan Files", "arrow-clockwise") { onScanClicked(mediaLink) }
-            MediaLinkAction("Match Metadata", "binoculars") { onMatchMetadata(mediaLink) }
+            MediaLinkAction("Scan files", "arrow-clockwise") { onScanClicked(mediaLink) }
+            MediaLinkAction("Match metadata", "binoculars") { onMatchMetadata(mediaLink) }
         }
         Div { Text(mediaLink.mediaKind.name) }
         Div {

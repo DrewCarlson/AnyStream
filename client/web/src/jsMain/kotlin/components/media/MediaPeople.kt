@@ -20,44 +20,13 @@ package anystream.components.media
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.components.LinkedText
+import anystream.components.MediaShelf
 import anystream.models.Person
 import org.jetbrains.compose.web.dom.*
 
-private const val MAX_PEOPLE = 12
-
 @Composable
 internal fun MediaPeople(details: MediaDetails) {
-    val cast = remember(details) {
-        details.item.cast
-            .groupBy({ it.person }, { it.character })
-            .map { (person, characters) -> person to characters.filter(String::isNotBlank).distinct().joinToString(" / ") }
-    }
-    if (cast.isEmpty() && details.crew.isEmpty()) {
-        MediaEmpty("No cast information available.")
-        return
-    }
-    PeopleGrid(cast)
-    if (details.crew.isNotEmpty()) {
-        H2({ classes("as-media-section-title") }) { Text("Crew") }
-        PeopleGrid(details.crew.toList())
-    }
-}
-
-/** @param people with what they did, which may be blank. */
-@Composable
-private fun PeopleGrid(people: List<Pair<Person, String>>) {
-    var isExpanded by remember(people) { mutableStateOf(false) }
-    Div({ classes("as-media-cast") }) {
-        people.take(if (isExpanded) people.size else MAX_PEOPLE).forEach { (person, part) ->
-            key(person.id) { PersonCard(person, part) }
-        }
-    }
-    if (people.size > MAX_PEOPLE && !isExpanded) {
-        Button({
-            classes("as-btn-secondary", "as-media-show-all")
-            onClick { isExpanded = true }
-        }) { Text("Show all ${people.size}") }
-    }
+    MediaShelf("Cast & crew", details.people, key = { (person) -> person.id.value }) { (person, part) -> PersonCard(person, part) }
 }
 
 @Composable

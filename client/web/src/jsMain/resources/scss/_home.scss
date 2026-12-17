@@ -1,0 +1,121 @@
+.as-home-content {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  padding-bottom: 32px;
+}
+
+// ── The title at the top ────────────────────────────────────────
+.as-home-hero {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  height: clamp(380px, 55dvh, 680px);
+  overflow: hidden;
+}
+
+.as-home-hero-backdrop {
+  position: absolute;
+  inset: 0;
+  .as-poster-image { object-position: center 25%; }
+  // The title is already in front of it.
+  .as-poster-fallback > * { display: none; }
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(to top, var(--bs-body-bg), transparent 60%),
+      linear-gradient(to right, color-mix(in srgb, var(--bs-body-bg) 85%, transparent), transparent 65%);
+  }
+}
+
+.as-home-hero-content {
+  position: relative;
+  width: min(640px, 100%);
+  padding: var(--as-space-24) var(--as-page-margin);
+  h2 {
+    display: -webkit-box;
+    margin: 0;
+    overflow: hidden;
+    font-size: clamp(32px, 3.4vw, 52px);
+    font-weight: 700;
+    line-height: 1.15;
+    // Keeps the lower ends of letters, which the clamp cuts off.
+    padding-bottom: 0.12em;
+    overflow-wrap: anywhere;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+}
+
+.as-home-hero-reason {
+  margin: 0 0 var(--as-space-8);
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-detail);
+  font-weight: 600;
+}
+.as-home-hero-facts { margin: var(--as-space-8) 0 0; font-size: var(--as-text-item); }
+
+.as-home-hero-progress {
+  width: min(280px, 100%);
+  height: 4px;
+  margin-top: var(--as-space-16);
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, .25);
+  > div { height: 100%; background: var(--as-color-accent); }
+}
+
+.as-home-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--as-space-12);
+  margin-top: var(--as-space-24);
+  > * { justify-content: center; gap: var(--as-space-8); min-height: 44px; padding-inline: var(--as-space-24); text-decoration: none; }
+  .bi { font-size: 18px; line-height: 1; }
+  .bi-play-fill { font-size: 22px; }
+  .as-btn-secondary { border-color: transparent; background: rgba(255, 255, 255, .16); }
+  .as-btn-secondary:hover { background: rgba(255, 255, 255, .24); }
+}
+
+@media (min-width: 768px) {
+  // The backdrop goes up to the edge of the window, below the bar.
+  .as-app-main:has(.as-home-hero) {
+    .as-app-content { margin-top: calc(-1 * var(--as-topbar-height)); }
+    .as-home-content { scroll-padding-top: var(--as-topbar-height); }
+    .as-topbar { background: linear-gradient(to bottom, color-mix(in srgb, var(--bs-body-bg) 70%, transparent), transparent); }
+    &:has(.is-scrolled) .as-topbar { background: var(--bs-body-bg); }
+  }
+}
+
+@media (max-width: 767px) {
+  .as-home-hero {
+    height: min(60dvh, 115vw);
+    margin: 0 var(--as-page-margin) var(--as-space-8);
+    border-radius: var(--as-radius-large);
+    background: var(--as-surface);
+  }
+  .as-home-hero-backdrop {
+    .as-poster-image { object-position: 60% top; }
+    &::after { background: linear-gradient(to top, color-mix(in srgb, var(--bs-body-bg) 95%, transparent) 15%, transparent 75%); }
+  }
+  .as-home-hero-content { padding: var(--as-space-16); text-align: center; h2 { font-size: 28px; } }
+  .as-home-hero-progress { margin-inline: auto; }
+  .as-home-hero-actions { margin-top: var(--as-space-16); > * { flex: 1; padding-inline: var(--as-space-12); } }
+}
+
+// ── Settings > Home screen ──────────────────────────────────────
+.as-home-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  li { display: flex; align-items: center; }
+  li + li { border-top: 1px solid var(--as-border); }
+  .as-setting-row { flex: 1; min-width: 0; padding-left: var(--as-space-12); }
+  // The switches of all rows are below each other.
+  &.has-pinned li:not(:has(.as-home-row-remove)) .as-setting-row { margin-right: var(--as-control-size); }
+  [aria-disabled=true] { opacity: .3; cursor: default; }
+}
+
+.as-home-rows-reset { margin-top: var(--as-space-24); }

@@ -24,35 +24,38 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.components.LinkedText
+import anystream.components.activity.BiIcon
 import anystream.components.together.TOGETHER_LABEL
 import anystream.libs.VjsPlayer
 import anystream.models.MediaItem
 import anystream.models.MediaMarker
-import anystream.playerMediaLinkId
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.PlayNext
+import anystream.util.SEEK_STEP
 import anystream.util.formatProgressAndRuntime
+import anystream.util.formatted
 import kotlinx.browser.document
 import kotlinx.browser.localStorage
 import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.attributes.max
 import org.jetbrains.compose.web.attributes.min
 import org.jetbrains.compose.web.attributes.step
-import org.jetbrains.compose.web.css.fontSize
-import org.jetbrains.compose.web.css.px
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.I
 import org.jetbrains.compose.web.dom.Input
+import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.get
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 
-const val PLAYER_MENU = "Playback options"
+const val PLAYER_MENU = "Settings"
+const val TRACKS_MENU = "Audio and subtitles"
+const val CLOSE_PLAYER = "Close player"
 const val REPORT_PROBLEM = "Report a problem"
 const val PLAYER_MENU_BUTTON = "player-menu-button"
+const val TRACKS_MENU_BUTTON = "player-tracks-button"
 const val TOGETHER_BUTTON = "player-together-button"
 
 private const val VOLUME_KEY = "PLAYER_VOLUME"
@@ -61,7 +64,10 @@ private const val MUTED_KEY = "PLAYER_MUTED"
 /** Of the volume, from silent to full. */
 private const val VOLUME_STEPS = 20
 
-/** @param shortcut the key that does the same. */
+/**
+ * @param shortcut the key that does the same.
+ * @param number inside of the [icon].
+ */
 @Composable
 fun PlayerButton(
     label: String,
@@ -69,51 +75,67 @@ fun PlayerButton(
     shortcut: String? = null,
     id: String? = null,
     isExpanded: Boolean? = null,
+    number: Long? = null,
     onClick: () -> Unit,
 ) {
     Button({
         classes("as-player-button")
         id?.let(::id)
-        title(if (shortcut == null) label else "$label ($shortcut)")
+        attr("type", "button")
+        // Tooltips outside of the player aren't visible in fullscreen.
+        attr("data-tooltip", if (shortcut == null) label else "$label ($shortcut)")
         attr("aria-label", label)
         isExpanded?.let { attr("aria-expanded", it.toString()) }
         // Otherwise space would press it again after it was clicked, instead of pausing.
         onMouseDown { it.preventDefault() }
         onClick { onClick() }
-    }) { I({ classes("bi", icon) }) }
+    }) {
+        BiIcon(icon)
+        number?.let {
+            Span({
+                classes("as-player-number")
+                attr("aria-hidden", "true")
+            }) { Text(it.toString()) }
+        }
+    }
 }
 
 @Composable
 fun PlayerTopBar(
     isVisible: Boolean,
     isFullscreen: Boolean,
-    onToggleFullscreen: (() -> Unit)?,
+    mediaItem: MediaItem?,
     onEnterMiniMode: () -> Unit,
     onShowDevices: (() -> Unit)?,
-    onReportProblem: () -> Unit,
+    onClose: () -> Unit,
 ) {
     Div({
         classes("as-player-top-bar")
         if (!isVisible) classes("is-hidden")
     }) {
         PlayerButton("Small player", "bi-chevron-down", "Esc".takeUnless { isFullscreen }, onClick = onEnterMiniMode)
+        Div({ classes("as-player-info") }) { mediaItem?.let { MediaTitle(it, onEnterMiniMode) } }
         onShowDevices?.let { PlayerButton(TOGETHER_LABEL, "bi-display", id = TOGETHER_BUTTON, onClick = it) }
-        PlayerButton(REPORT_PROBLEM, "bi-flag", onClick = onReportProblem)
-        onToggleFullscreen?.let {
-            PlayerButton(
-                label = if (isFullscreen) "Exit fullscreen" else "Fullscreen",
-                icon = if (isFullscreen) "bi-arrows-angle-contract" else "bi-arrows-angle-expand",
-                shortcut = "F",
-                onClick = it,
-            )
-        }
+        PlayerButton(CLOSE_PLAYER, "bi-x-lg", onClick = onClose)
     }
 }
 
+/** What only the large player has room for. */
+class LargeControls(
+    val openMenu: PlayerMenu?,
+    /** Null closes the open one. */
+    val onMenuChange: (PlayerMenu?) -> Unit,
+    val hasSubtitles: Boolean,
+    val isFullscreen: Boolean,
+    /** Null when the browser can't do it. */
+    val onToggleFullscreen: (() -> Unit)?,
+    val onSeekBy: (Duration) -> Unit,
+    val seekBar: @Composable () -> Unit,
+)
+
 /**
  * @param duration zero while it is unknown.
- * @param onToggleTracks null in the small player.
- * @param seekBar above the controls in the large player.
+ * @param large null in the small player.
  */
 @Composable
 fun PlaybackControls(
@@ -127,39 +149,90 @@ fun PlaybackControls(
     episodes: AdjacentEpisodes,
     onPlayEpisode: (PlayNext) -> Unit,
     onEnterMiniMode: () -> Unit,
-    isChoosingTracks: Boolean,
-    onToggleTracks: (() -> Unit)?,
-    seekBar: (@Composable () -> Unit)?,
+    onClose: () -> Unit,
+    large: LargeControls?,
 ) {
     Div({
         classes("as-player-controls")
         if (!isVisible) classes("is-hidden")
     }) {
-        seekBar?.invoke()
-        Div({ classes("as-player-info") }) {
-            mediaItem?.let { MediaTitle(it, onEnterMiniMode) }
-            Div { Text(if (duration.isPositive()) formatProgressAndRuntime(position, duration) else "") }
+        if (large == null) {
+            Div({ classes("as-player-info") }) {
+                mediaItem?.let { MediaTitle(it, onEnterMiniMode) }
+                Div({ classes("as-player-time") }) {
+                    Text(if (duration.isPositive()) formatProgressAndRuntime(position, duration) else "")
+                }
+            }
+        } else {
+            Div({ classes("as-player-timeline") }) {
+                Span({ classes("as-player-time") }) { Text(position.formatted()) }
+                large.seekBar()
+                Span({ classes("as-player-time") }) { Text(if (duration.isPositive()) duration.formatted() else "") }
+            }
+            Div({ classes("as-player-sound") }) { VolumeControl(player) }
         }
 
         Div({ classes("as-player-buttons") }) {
             EpisodeSkipButton(episodes.previous, isNext = false, onPlayEpisode)
+            large?.let { SeekButton("Back", "bi-arrow-counterclockwise", "←") { it.onSeekBy(-SEEK_STEP) } }
             PlayerButton(
                 label = if (isPlaying) "Pause" else "Play",
                 icon = if (isPlaying) "bi-pause-fill" else "bi-play-fill",
                 shortcut = "K",
                 onClick = onTogglePlayback,
             )
+            large?.let { SeekButton("Forward", "bi-arrow-clockwise", "→") { it.onSeekBy(SEEK_STEP) } }
             EpisodeSkipButton(episodes.next, isNext = true, onPlayEpisode)
-            PlayerButton("Stop", "bi-stop-fill") { playerMediaLinkId.value = null }
         }
 
         Div({ classes("as-player-extras") }) {
-            VolumeControl(player)
-            onToggleTracks?.let {
-                PlayerButton(PLAYER_MENU, "bi-sliders", id = PLAYER_MENU_BUTTON, isExpanded = isChoosingTracks, onClick = it)
+            if (large == null) {
+                VolumeControl(player)
+                PictureInPictureButton(player)
+                PlayerButton(CLOSE_PLAYER, "bi-x-lg", onClick = onClose)
+            } else {
+                LargeExtras(player, large)
             }
-            PictureInPictureButton(player)
         }
+    }
+}
+
+@Composable
+private fun SeekButton(
+    direction: String,
+    icon: String,
+    shortcut: String,
+    onClick: () -> Unit,
+) {
+    val seconds = SEEK_STEP.inWholeSeconds
+    PlayerButton("$direction $seconds seconds", icon, shortcut, number = seconds, onClick = onClick)
+}
+
+@Composable
+private fun LargeExtras(
+    player: VjsPlayer,
+    controls: LargeControls,
+) {
+    val openMenu = controls.openMenu
+    val areTracksOpen = openMenu == PlayerMenu.TRACKS
+    PlayerButton(
+        label = TRACKS_MENU,
+        icon = if (controls.hasSubtitles) "bi-badge-cc-fill" else "bi-badge-cc",
+        id = TRACKS_MENU_BUTTON,
+        isExpanded = areTracksOpen,
+    ) { controls.onMenuChange(PlayerMenu.TRACKS.takeUnless { areTracksOpen }) }
+    val areSettingsOpen = openMenu != null && !areTracksOpen
+    PlayerButton(PLAYER_MENU, "bi-gear", id = PLAYER_MENU_BUTTON, isExpanded = areSettingsOpen) {
+        controls.onMenuChange(PlayerMenu.SETTINGS.takeUnless { areSettingsOpen })
+    }
+    PictureInPictureButton(player)
+    controls.onToggleFullscreen?.let {
+        PlayerButton(
+            label = if (controls.isFullscreen) "Exit fullscreen" else "Fullscreen",
+            icon = if (controls.isFullscreen) "bi-fullscreen-exit" else "bi-fullscreen",
+            shortcut = "F",
+            onClick = it,
+        )
     }
 }
 
@@ -172,15 +245,16 @@ private fun MediaTitle(
         url = "/media/${mediaItem.rootMetadataId ?: mediaItem.mediaId}",
         afterClick = onEnterMiniMode,
         singleLine = true,
+        attrs = { classes("as-player-title") },
     ) { Text(mediaItem.contentTitle) }
     // Or the name of an extra.
     val season = mediaItem.subtitle1 ?: return
     val episode = mediaItem.subtitle2
     if (episode == null) {
-        Div { Text(season) }
+        Div({ classes("as-player-subtitle") }) { Text(season) }
         return
     }
-    Div({ classes("d-flex", "gap-2") }) {
+    Div({ classes("as-player-subtitle") }) {
         LinkedText(
             url = "/media/${mediaItem.parentMetadataId}",
             afterClick = onEnterMiniMode,
@@ -219,30 +293,42 @@ private fun VolumeControl(player: VjsPlayer) {
     PlayerEvents(player, "volumechange") {
         volume = player.volume()
         isMuted = player.muted()
-        localStorage.setItem(VOLUME_KEY, volume.toString())
-        localStorage.setItem(MUTED_KEY, isMuted.toString())
+        StoredVolume(volume, isMuted).save()
     }
-    PlayerButton(
-        label = if (isMuted) "Unmute" else "Mute",
-        icon = when {
-            isMuted -> "bi-volume-mute-fill"
-            volume == 0f -> "bi-volume-off-fill"
-            volume < 0.5f -> "bi-volume-down-fill"
-            else -> "bi-volume-up-fill"
-        },
-        shortcut = "M",
-    ) { player.muted(!player.muted()) }
+    PlayerButton(if (isMuted) "Unmute" else "Mute", volumeIcon(volume, isMuted), "M") { player.muted(!player.muted()) }
+    VolumeSlider(volume, isMuted) {
+        player.muted(false)
+        player.volume(it)
+    }
+}
+
+fun volumeIcon(
+    volume: Float,
+    isMuted: Boolean,
+): String =
+    when {
+        isMuted -> "bi-volume-mute-fill"
+        volume == 0f -> "bi-volume-off-fill"
+        volume < 0.5f -> "bi-volume-down-fill"
+        else -> "bi-volume-up-fill"
+    }
+
+@Composable
+fun VolumeSlider(
+    volume: Float,
+    isMuted: Boolean,
+    onChange: (Float) -> Unit,
+) {
+    val percent = if (isMuted) 0 else (volume * 100).roundToInt()
     Input(InputType.Range) {
         classes("as-player-volume")
         attr("aria-label", "Volume")
         min("0")
         max("100")
         step(100 / VOLUME_STEPS)
-        value(if (isMuted) 0 else (volume * 100).roundToInt())
-        onInput { event ->
-            player.muted(false)
-            player.volume((event.value?.toFloat() ?: 0f) / 100)
-        }
+        style { property("--played", "$percent%") }
+        value(percent)
+        onInput { event -> onChange((event.value?.toFloat() ?: 0f) / 100) }
         // Gives the arrow keys back to the player.
         onMouseUp { (it.target as? HTMLElement)?.blur() }
     }
@@ -262,10 +348,26 @@ private fun PlayerEvents(
     }
 }
 
+/** What the user has chosen last, for videos and music. */
+data class StoredVolume(
+    val volume: Float,
+    val isMuted: Boolean,
+) {
+    fun save() {
+        localStorage.setItem(VOLUME_KEY, volume.toString())
+        localStorage.setItem(MUTED_KEY, isMuted.toString())
+    }
+
+    companion object {
+        fun load() = StoredVolume(localStorage.getItem(VOLUME_KEY)?.toFloatOrNull() ?: 1f, localStorage.getItem(MUTED_KEY).toBoolean())
+    }
+}
+
 /** Continue with the volume that was used last, of which only the part [loudness] is heard. */
 fun VjsPlayer.restoreVolume(loudness: Float = 1f) {
-    volume((localStorage.getItem(VOLUME_KEY)?.toFloatOrNull() ?: 1f) * loudness)
-    localStorage.getItem(MUTED_KEY)?.toBoolean()?.let(::muted)
+    val stored = StoredVolume.load()
+    volume(stored.volume * loudness)
+    muted(stored.isMuted)
 }
 
 /** @return the new volume in percent. */
@@ -294,11 +396,14 @@ fun SkipButton(
     }) {
         if (marker != null) {
             Button({
-                classes("btn", "btn-light")
-                style { fontSize(16.px) }
+                classes("as-player-pill")
+                attr("type", "button")
                 onMouseDown { it.preventDefault() }
                 onClick { onSkip(marker) }
-            }) { Text("Skip ${marker.type.name.lowercase()}") }
+            }) {
+                BiIcon("bi-skip-forward-fill")
+                Text("Skip ${marker.type.name.lowercase()}")
+            }
         }
     }
 }

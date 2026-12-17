@@ -24,21 +24,20 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import anystream.components.COLLECTION_ICON
 import anystream.components.CardImage
 import anystream.components.ContextMenuItem
 import anystream.components.ContextMenuState
 import anystream.components.Dialog
-import anystream.components.HomePinMenu
+import anystream.components.EmptyAction
+import anystream.components.EmptyState
 import anystream.components.LocalToaster
+import anystream.components.OverflowMenu
 import anystream.components.PosterCard
+import anystream.components.PosterGridSkeleton
 import anystream.components.ToastLevel
-import anystream.components.media.MediaArtwork
-import anystream.components.media.MediaBackButton
-import anystream.components.media.MediaEmpty
-import anystream.components.media.MediaIcon
-import anystream.components.media.MediaPageError
-import anystream.components.media.MediaPageLoading
 import anystream.components.media.count
+import anystream.components.menuItem
 import anystream.components.rememberContextMenuState
 import anystream.models.CollectionType
 import anystream.models.MetadataId
@@ -52,20 +51,37 @@ import app.softwork.routingcompose.Router
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.H1
 import org.jetbrains.compose.web.dom.P
-import org.jetbrains.compose.web.dom.Section
 import org.jetbrains.compose.web.dom.Text
 import org.w3c.dom.HTMLElement
 
 @Composable
 fun CollectionScreen(model: CollectionScreenModel) {
     when (model) {
-        CollectionScreenModel.Loading -> MediaPageLoading("Loading collection")
-        CollectionScreenModel.NotFound -> MediaPageError("Collection not found", "It doesn't exist anymore.", onRetry = null)
-        is CollectionScreenModel.LoadingFailed -> MediaPageError("Collection", model.message, model.onRetry)
+        CollectionScreenModel.Loading -> CollectionLoading()
+        CollectionScreenModel.NotFound -> CollectionNotFound()
+        is CollectionScreenModel.LoadingFailed -> ListPageError("Collection", model.message, hasBackButton = true, model.onRetry)
         is CollectionScreenModel.Loaded -> key(model.collection.id) { CollectionPage(model) }
     }
+}
+
+@Composable
+private fun CollectionLoading() {
+    Loading {
+        ListHeaderSkeleton()
+        Div({ classes("as-list-body") }) { PosterGridSkeleton() }
+    }
+}
+
+@Composable
+private fun CollectionNotFound() {
+    val router = Router.current
+    EmptyState(
+        icon = COLLECTION_ICON,
+        title = "This collection doesn't exist",
+        body = "It may have been deleted.",
+        action = EmptyAction("Go to home") { router.navigate("/home") },
+    )
 }
 
 @Composable
@@ -80,48 +96,31 @@ private fun CollectionPage(model: CollectionScreenModel.Loaded) {
         model.onMessageShown()
     }
     PlaybackEndEffect(model.onRefresh)
-    Div({ classes("as-media-page", "as-media-page-plain") }) {
-        model.cards.firstOrNull()?.let { first ->
-            Div({
-                classes("as-media-backdrop")
-                attr("aria-hidden", "true")
-            }) { MediaArtwork(first.metadataId, "backdrop", "", 1920) }
+    Div({ classes("as-list-page") }) {
+        ListHeader(
+            title = collection.name,
+            details = count(model.total, "title"),
+            posterIds = collection.posterIds.ifEmpty { model.cards.map { it.titleId } },
+            icon = COLLECTION_ICON,
+            description = collection.description,
+        ) {
+            if (model.cards.isNotEmpty()) PlayAllButton("Play all", isEnabled = !model.isStartingPlayback, model.onPlay)
+            val edit = ContextMenuItem.action("Edit name and description", icon = "bi-pencil") { isEditing = true }
+            val delete = ContextMenuItem.action("Delete collection", icon = "bi-trash", danger = true) { isDeleting = true }
+            OverflowMenu(
+                listOf(
+                    listOfNotNull(edit.takeIf { model.canEdit }, model.homePin?.menuItem()),
+                    listOfNotNull(delete.takeIf { model.canEdit }),
+                ),
+            )
         }
-        Section({ classes("as-media-hero") }) {
-            MediaBackButton()
-            Div({ classes("as-person-header") }) {
-                Div {
-                    H1 { Text(collection.name) }
-                    P({ classes("as-media-muted") }) { Text(count(model.total, "title")) }
-                    collection.description?.let { P({ classes("as-collection-description") }) { Text(it) } }
-                    Div({ classes("as-media-actions") }) {
-                        if (model.cards.isNotEmpty()) {
-                            Button({
-                                classes("as-media-play")
-                                if (model.isStartingPlayback) disabled()
-                                onClick { model.onPlay() }
-                            }) {
-                                MediaIcon("play-fill")
-                                Text("Play all")
-                            }
-                        }
-                        if (model.canEdit) {
-                            PlaylistButton("Edit", "pencil") { isEditing = true }
-                            PlaylistButton("Delete", "trash") { isDeleting = true }
-                        }
-                        model.homePin?.let { HomePinMenu(it) }
-                    }
-                }
-            }
-        }
-        Div({ classes("as-person-titles") }) {
+        Div({ classes("as-list-body") }) {
             if (model.cards.isEmpty()) {
-                MediaEmpty(
-                    when (collection.type) {
-                        CollectionType.SMART -> "Nothing matches this collection right now."
-                        else -> "Nothing here yet. Open a movie or show and choose \"Add to collection\"."
-                    },
-                )
+                if (collection.type == CollectionType.SMART) {
+                    EmptyState(COLLECTION_ICON, "Nothing matches right now", "New titles that fit appear here on their own.")
+                } else {
+                    EmptyState(COLLECTION_ICON, "This collection is empty", "Open a movie or show and choose \"Add to collection\".")
+                }
             }
             var movedId by remember { mutableStateOf<MetadataId?>(null) }
             Div({ classes("as-poster-grid") }) {
@@ -140,7 +139,7 @@ private fun CollectionPage(model: CollectionScreenModel.Loaded) {
             }
             if (model.paging != Paging.COMPLETE) {
                 Button({
-                    classes("as-btn-secondary", "as-media-show-all")
+                    classes("as-btn-secondary", "as-list-more")
                     if (model.paging == Paging.LOADING) disabled()
                     onClick { model.onLoadMore() }
                 }) { Text(if (model.paging == Paging.FAILED) "Couldn't load more. Try again" else "Show more") }
@@ -160,7 +159,7 @@ private fun CollectionPage(model: CollectionScreenModel.Loaded) {
     }
     if (isDeleting) {
         Dialog("Delete ${collection.name}?", onClose = { isDeleting = false }) {
-            P { Text("It is gone for everybody. The titles stay in the library.") }
+            P { Text("Nobody will see it anymore. The titles stay in the library.") }
             Div({ classes("as-dialog-actions") }) {
                 CancelButton { isDeleting = false }
                 Button({
@@ -204,25 +203,23 @@ private fun CollectionTitle(
             subtitle = card.subtitle ?: "\u00A0",
             state = card.state,
             onPlay = card.mediaLinkId?.let { { playerMediaLinkId.value = it } },
-            menuItems = card.actions.map { action ->
-                ContextMenuItem.action(action.label, icon = "bi-${action.icon}") {
-                    when (action) {
-                        is MediaCardAction.Play -> {
-                            playerMediaLinkId.value = action.mediaLinkId
-                        }
+            menuItems = card.actions.toMenu { action ->
+                when (action) {
+                    is MediaCardAction.Play -> {
+                        playerMediaLinkId.value = action.mediaLinkId
+                    }
 
-                        is MediaCardAction.Open -> {
-                            router.navigate("/media/${action.metadataId}")
-                        }
+                    is MediaCardAction.Open -> {
+                        router.navigate("/media/${action.metadataId}")
+                    }
 
-                        is MediaCardAction.Change -> {
-                            model.onChange(action)
-                        }
+                    is MediaCardAction.Change -> {
+                        model.onChange(action)
+                    }
 
-                        is MediaCardAction.EditPlaylist -> {
-                            onMove()
-                            model.onEdit(action)
-                        }
+                    is MediaCardAction.EditPlaylist -> {
+                        onMove()
+                        model.onEdit(action)
                     }
                 }
             },

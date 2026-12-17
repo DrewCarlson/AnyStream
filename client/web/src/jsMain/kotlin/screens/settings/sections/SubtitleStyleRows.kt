@@ -51,29 +51,29 @@ internal fun SubtitleStyleRows() {
     }
     Div({ classes("as-subtitle-preview") }) { SubtitleOverlay(exampleCues, look, isRaised = false) }
     SelectRow(
-        label = "Size of subtitles on this device",
-        description = "For all subtitles that are text. Those of Blu-rays and DVDs are pictures, which can't be changed.",
+        label = "Size",
+        description = null,
         options = sizes,
         selected = look.size,
         isEnabled = true,
     ) { change(look.copy(size = it)) }
     SelectRow(
-        label = "Color of subtitles on this device",
+        label = "Color",
         description = "Gray is easier on the eyes in a dark room",
         options = colors,
         selected = look.color,
         isEnabled = true,
     ) { change(look.copy(color = it)) }
     SelectRow(
-        label = "Background of subtitles on this device",
-        description = "Keeps the text readable on any picture",
+        label = "Background",
+        description = null,
         options = backgrounds,
         selected = look.background,
         isEnabled = true,
     ) { change(look.copy(background = it)) }
     SelectRow(
-        label = "Position of subtitles on this device",
-        description = "The distance from the bottom",
+        label = "Position",
+        description = null,
         options = positions,
         selected = look.position,
         isEnabled = true,

@@ -18,25 +18,33 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import anystream.components.CardImage
 import anystream.components.CardLink
-import anystream.components.media.MediaBackButton
-import anystream.components.media.MediaEmpty
-import anystream.components.media.MediaPageError
-import anystream.components.media.MediaPageLoading
+import anystream.components.Dialog
+import anystream.components.EmptyState
+import anystream.components.ErrorBar
+import anystream.components.IconButton
+import anystream.components.PosterImage
+import anystream.components.SectionHeader
+import anystream.models.ImageType
 import anystream.models.api.NewEpisode
 import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.newepisodes.details
 import anystream.presentation.newepisodes.groupByDay
-import anystream.screens.settings.SettingsSubheading
 import anystream.screens.settings.SettingsToggleRow
 import anystream.screens.settings.sections.FormMessage
+import org.jetbrains.compose.web.attributes.ButtonType
+import org.jetbrains.compose.web.attributes.type
+import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.H1
+import org.jetbrains.compose.web.dom.H3
 import org.jetbrains.compose.web.dom.Li
-import org.jetbrains.compose.web.dom.Section
-import org.jetbrains.compose.web.dom.Small
+import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.Ul
@@ -51,8 +59,8 @@ fun NewEpisodesScreen(model: NewEpisodesScreenModel) {
     val failure = model.failure
     when {
         episodes != null -> EpisodesPage(model, episodes)
-        failure != null -> MediaPageError(TITLE, failure, model.onRetry)
-        else -> MediaPageLoading("Loading new episodes")
+        failure != null -> ListPageError(TITLE, failure, onRetry = model.onRetry)
+        else -> ListPage(TITLE) { Loading { ListRowsSkeleton() } }
     }
 }
 
@@ -61,46 +69,70 @@ private fun EpisodesPage(
     model: NewEpisodesScreenModel,
     episodes: List<NewEpisode>,
 ) {
-    Div({ classes("as-media-page", "as-media-page-plain") }) {
-        Section({ classes("as-media-hero") }) {
-            MediaBackButton()
-            Div({ classes("as-person-header") }) { H1 { Text(TITLE) } }
+    var isChoosing by remember { mutableStateOf(false) }
+    ListPage(
+        title = TITLE,
+        actions = { IconButton("bi-gear", "Choose which shows to follow", tooltipPlacement = "bottom") { isChoosing = true } },
+    ) {
+        if (episodes.isEmpty()) {
+            EmptyState("bi-bell", "No new episodes", "Episodes of the shows you follow appear here when they arrive.")
         }
-        Div({ classes("as-person-titles") }) {
-            model.failure?.let { FormMessage(it, isError = true) }
-            if (model.hasFailedToChange) FormMessage("The setting could not be changed.", isError = true)
-            SettingsToggleRow(
-                label = "Follow shows that I watch",
-                description = "You can follow or leave each show on its page.",
-                checked = model.followsWatched,
-                onCheckedChange = model.onSetFollowsWatched,
-            )
-            if (episodes.isEmpty()) MediaEmpty("Episodes of the shows you follow appear here when they arrive.")
-            val days = remember(episodes) { episodes.groupByDay(Clock.System.now()) }
-            days.forEach { (day, dayEpisodes) ->
-                key(day) {
-                    SettingsSubheading(day)
-                    Ul({ classes("list-unstyled", "mb-3") }) {
-                        dayEpisodes.forEach { episode -> key(episode.metadataId) { EpisodeRow(episode) } }
-                    }
+        val days = remember(episodes) { episodes.groupByDay(Clock.System.now()) }
+        days.forEach { (day, dayEpisodes) ->
+            key(day) {
+                SectionHeader(day)
+                Ul({ classes("list-unstyled") }) {
+                    dayEpisodes.forEach { episode -> key(episode.metadataId) { EpisodeRow(episode) } }
                 }
             }
-            UpcomingEpisodes(model.upcoming)
-            CalendarFeed()
+        }
+        UpcomingEpisodes(model.upcoming)
+        CalendarFeed()
+        model.failure?.let { ErrorBar(it, model.onRetry) }
+    }
+    if (isChoosing) FollowedShowsDialog(model, onClose = { isChoosing = false })
+}
+
+@Composable
+private fun FollowedShowsDialog(
+    model: NewEpisodesScreenModel,
+    onClose: () -> Unit,
+) {
+    Dialog("Followed shows", onClose) {
+        SettingsToggleRow(
+            label = "Follow shows that I watch",
+            description = "You can follow or leave each show on its page.",
+            checked = model.followsWatched,
+            onCheckedChange = model.onSetFollowsWatched,
+        )
+        if (model.hasFailedToChange) FormMessage("Couldn't change this. Check your connection and try again.", isError = true)
+        Div({ classes("as-dialog-actions") }) {
+            Button({
+                classes("as-btn-primary")
+                type(ButtonType.Button)
+                onClick { onClose() }
+            }) { Text("Done") }
         }
     }
 }
 
 @Composable
 private fun EpisodeRow(episode: NewEpisode) {
-    Li({ classes("d-flex", "align-items-center", "gap-3", "border-bottom", "py-3") }) {
-        Div({
-            classes("flex-grow-1")
-            style { property("overflow-wrap", "anywhere") }
+    val url = "/media/${episode.metadataId}"
+    Li({ classes("as-list-row") }) {
+        CardLink(url, {
+            classes("as-list-picture")
+            // The title next to it has the same target.
+            attr("tabindex", "-1")
+            attr("aria-hidden", "true")
         }) {
-            CardLink("/media/${episode.metadataId.value}", {}) { Text(episode.showTitle) }
-            Small({ classes("d-block", "text-secondary") }) { Text(episode.details) }
+            val showId = episode.showId
+            PosterImage(listOf(CardImage(episode.metadataId), CardImage(showId, ImageType.BACKDROP), CardImage(showId)), "", 480)
         }
-        if (episode.isNew) Span({ classes("badge", "text-bg-primary") }) { Text("New") }
+        Div({ classes("as-list-text") }) {
+            H3 { CardLink(url, {}) { Text(episode.showTitle) } }
+            P { Text(episode.details) }
+        }
+        if (episode.isNew) Span({ classes("as-list-tag", "is-new") }) { Text("New") }
     }
 }

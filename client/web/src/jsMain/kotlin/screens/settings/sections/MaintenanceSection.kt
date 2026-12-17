@@ -18,33 +18,29 @@
 package anystream.screens.settings.sections
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
-import anystream.components.LinkedText
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
+import anystream.components.activity.BiIcon
+import anystream.components.activity.Disclosure
 import anystream.models.Permission
 import anystream.models.api.HealthCheck
 import anystream.models.api.HealthStatus
 import anystream.models.api.ServerTask
+import anystream.screens.settings.SettingsGroup
+import anystream.screens.settings.SettingsLink
 import anystream.screens.settings.SettingsSection
-import anystream.screens.settings.SettingsSubheading
 import anystream.util.friendlyDuration
 import anystream.util.relativeTimeAgo
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 import kotlin.js.Date
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
@@ -52,150 +48,77 @@ private val TASK_INTERVAL = 5.seconds
 
 /** What administrators need to find problems and to survive them. */
 @Composable
-fun AdvancedSection() {
+fun MaintenanceSection() {
     val client = LocalAnyStreamClient.current
     val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
-    val isAdministrator = Permission.Global in permissions.orEmpty()
-    SettingsSection(
-        title = "Advanced",
-        subtitle = "The state of the server, its backups, its regular work, who is told about it, its plugins, and its log.",
-    ) {
-        if (!isAdministrator && Permission.ConfigureSystem !in permissions.orEmpty()) {
-            P { Text("You need the permission to configure the server.") }
-            return@SettingsSection
+    SettingsSection("Maintenance") {
+        SettingsGroup("Health") { HealthOverview(hasDetails = true) }
+        if (Permission.Global in permissions.orEmpty()) {
+            SettingsGroup(
+                title = "Backups",
+                hint = "They contain users, settings, titles and what was watched, but not your files and pictures. " +
+                    "Copy them to another computer in case a disk breaks, and keep them private, as they also contain protected passwords.",
+            ) { BackupList() }
         }
-        SettingsSubheading("Health")
-        HealthList()
-        if (isAdministrator) {
-            SettingsSubheading("Backups")
-            BackupList()
+        SettingsGroup("Tasks", hint = "What the server does regularly.") { TaskList() }
+        SettingsGroup("More settings") {
+            SettingsLink("All server settings", "/settings/system", "Also those that are rarely needed")
         }
-        SettingsSubheading("Regular work")
-        TaskList()
-        SettingsSubheading("System settings")
-        P { LinkedText("/admin/settings") { Text("Change how the server works, and the keys of other services") } }
-        SettingsSubheading("Webhooks")
-        WebhookList()
-        if (isAdministrator) {
-            SettingsSubheading("Plugins")
-            PluginList()
-        }
-        SettingsSubheading("Log")
-        ServerLog()
+        SettingsGroup(
+            title = "Log",
+            hint = "The newest messages since the server started. It never contains passwords, but the names of your files.",
+        ) { ServerLog() }
     }
 }
 
-/** Something from the server that can be loaded again, and stays when that fails. */
-internal class Loaded<T>(
-    private val load: suspend () -> T,
-) {
-    var value by mutableStateOf<T?>(null)
-        private set
-    var hasFailed by mutableStateOf(false)
-        private set
-    var isLoading by mutableStateOf(false)
-        private set
-
-    suspend fun load() {
-        isLoading = true
-        try {
-            value = load.invoke()
-            hasFailed = false
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            hasFailed = true
-        } finally {
-            isLoading = false
-        }
-    }
-}
-
-/** Loads at once, and again after each [interval]. */
+/** One line as long as everything works. [hasDetails] also offers all checks and to repeat them. */
 @Composable
-internal fun <T> rememberLoaded(
-    interval: Duration = Duration.INFINITE,
-    load: suspend () -> T,
-): Loaded<T> {
-    val loaded = remember { Loaded(load) }
-    LaunchedEffect(loaded) {
-        while (true) {
-            loaded.load()
-            delay(interval)
-        }
-    }
-    return loaded
-}
-
-@Composable
-internal fun LoadingState(
-    loaded: Loaded<*>,
-    failure: String,
-) {
-    if (loaded.hasFailed) {
-        FormMessage(failure, isError = true)
-    } else if (loaded.value == null) {
-        P { Text("Loading…") }
-    }
-}
-
-/** A row of a list with its actions at the end, which move below the text on phones. */
-@Composable
-internal fun SettingsRow(
-    title: String,
-    details: List<String>,
-    problem: String? = null,
-    label: @Composable () -> Unit = {},
-    actions: @Composable () -> Unit = {},
-) {
-    Li({
-        classes("d-flex", "flex-wrap", "align-items-center", "border-bottom", "py-3")
-        style { gap(10.px) }
-    }) {
-        Div({
-            classes("flex-grow-1")
-            style {
-                property("flex-basis", "260px")
-                property("overflow-wrap", "anywhere")
-            }
-        }) {
-            Div {
-                Text(title)
-                label()
-            }
-            details.forEach { Div({ classes("text-secondary", "small") }) { Text(it) } }
-            if (problem != null) Div({ classes("text-danger", "small") }) { Text(problem) }
-        }
-        actions()
-    }
-}
-
-@Composable
-private fun HealthList() {
+internal fun HealthOverview(hasDetails: Boolean) {
     val client = LocalAnyStreamClient.current
     val scope = rememberCoroutineScope()
     val checks = rememberLoaded { client.admin.getHealth() }
     LoadingState(checks, "The state of the server could not be loaded.")
-    checks.value?.let { list ->
-        Ul({
-            classes("list-unstyled", "mb-3")
-            attr("aria-label", "Health")
-        }) { list.forEach { HealthRow(it) } }
+    val list = checks.value ?: return
+    val problems = list.filter { it.status != HealthStatus.OK }
+    if (problems.isEmpty()) {
+        P({ classes("as-health-ok") }) {
+            BiIcon("bi-check-circle-fill")
+            Text("Everything works")
+        }
+    } else {
+        HealthRows("Problems", problems)
     }
+    if (!hasDetails) return
+    if (problems.size < list.size) Disclosure("Show all checks") { HealthRows("All checks", list) }
     SettingsButton(if (checks.isLoading) "Checking…" else "Check again", isEnabled = !checks.isLoading) {
         scope.launch { checks.load() }
     }
 }
 
 @Composable
+private fun HealthRows(
+    label: String,
+    checks: List<HealthCheck>,
+) {
+    Ul({
+        classes("list-unstyled", "mb-3")
+        attr("aria-label", label)
+    }) { checks.forEach { HealthRow(it) } }
+}
+
+@Composable
 private fun HealthRow(check: HealthCheck) {
-    val (color, label) = when (check.status) {
-        HealthStatus.OK -> "text-bg-success" to "OK"
+    val badge = when (check.status) {
+        HealthStatus.OK -> null
         HealthStatus.WARNING -> "text-bg-warning" to "Warning"
         HealthStatus.ERROR -> "text-bg-danger" to "Problem"
         null -> "text-bg-secondary" to "Unknown"
     }
-    SettingsRow(check.name, listOf(check.message), label = { Span({ classes("badge", color, "ms-2") }) { Text(label) } })
+    SettingsRow(
+        title = check.name,
+        details = listOf(check.message),
+        label = { badge?.let { (color, text) -> Span({ classes("badge", color, "ms-2") }) { Text(text) } } },
+    )
 }
 
 @Composable

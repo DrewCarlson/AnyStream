@@ -74,9 +74,9 @@ class StreamLabelsTest {
 
     @Test
     fun namesWhatIsEncoded() {
-        assertEquals("Encoded", partialLabel(TranscodeDecision.FULL))
-        assertEquals("Video encoded", partialLabel(TranscodeDecision.VIDEO_ONLY))
-        assertEquals("Audio encoded", partialLabel(TranscodeDecision.AUDIO_ONLY))
+        assertEquals("Converted", partialLabel(TranscodeDecision.FULL))
+        assertEquals("Video converted", partialLabel(TranscodeDecision.VIDEO_ONLY))
+        assertEquals("Audio converted", partialLabel(TranscodeDecision.AUDIO_ONLY))
     }
 
     @Test

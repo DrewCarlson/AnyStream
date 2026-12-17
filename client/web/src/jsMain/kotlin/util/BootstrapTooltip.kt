@@ -1,6 +1,6 @@
 /*
  * AnyStream
- * Copyright (C) 2022 AnyStream Maintainers
+ * Copyright (C) 2026 AnyStream Maintainers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -17,20 +17,28 @@
  */
 package anystream.util
 
+import kotlinx.browser.document
 import org.jetbrains.compose.web.attributes.AttrsScope
 import org.w3c.dom.Element
+import kotlin.js.json
 
+/** Shows the `aria-label` of an element, which is [label] unless it is set again, while it has the mouse or the focus. */
 fun <TElement : Element> AttrsScope<TElement>.tooltip(
-    title: String,
+    label: String,
     placement: String = "top",
 ) {
-    attr("data-bs-toggle", "tooltip")
-    attr("data-bs-placement", placement)
-    title(title)
-    ref {
-        val tooltip = Tooltip.getOrCreateInstance(it)
-        onDispose {
-            tooltip.dispose()
-        }
+    attr("aria-label", label)
+    ref { element ->
+        val options = json(
+            // Asked every time, because the label can change.
+            "title" to { element.getAttribute("aria-label").orEmpty() },
+            "placement" to placement,
+            // An open dialog covers everything outside of it.
+            "container" to (element.closest("dialog") ?: document.body),
+        )
+        val tooltip = Tooltip.getOrCreateInstance(element, options)
+        // The focus stays on what was pressed and would keep it open.
+        element.addEventListener("click", { tooltip.hide() })
+        onDispose { tooltip.dispose() }
     }
 }

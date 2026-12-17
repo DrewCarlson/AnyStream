@@ -276,5 +276,5 @@ private val PluginFeature.label: String
         PluginFeature.METADATA -> "titles"
         PluginFeature.SUBTITLES -> "subtitles"
         PluginFeature.NOTIFICATIONS -> "notifications"
-        PluginFeature.TASKS -> "regular work"
+        PluginFeature.TASKS -> "tasks"
     }

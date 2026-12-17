@@ -19,13 +19,20 @@ package anystream.components
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import anystream.components.activity.BiIcon
 import anystream.models.LibraryFilters
 import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
 import anystream.models.MediaKind
-import anystream.models.TagId
+import anystream.models.VideoResolution
+import anystream.models.languageName
 import anystream.presentation.books.bookLabel
+import anystream.presentation.library.WatchedFilter
 import anystream.presentation.library.addedWithinLabel
 import anystream.presentation.library.watchedFilter
 import anystream.presentation.library.watchedFilters
@@ -34,15 +41,43 @@ import anystream.presentation.music.ALBUM_SORTS
 import anystream.util.isDescending
 import anystream.util.isFiltered
 import anystream.util.withoutFilters
-import org.jetbrains.compose.web.dom.*
+import org.jetbrains.compose.web.attributes.ButtonType
+import org.jetbrains.compose.web.attributes.disabled
+import org.jetbrains.compose.web.attributes.type
+import org.jetbrains.compose.web.dom.Button
+import org.jetbrains.compose.web.dom.Div
+import org.jetbrains.compose.web.dom.H2
+import org.jetbrains.compose.web.dom.H3
+import org.jetbrains.compose.web.dom.Label
+import org.jetbrains.compose.web.dom.Option
+import org.jetbrains.compose.web.dom.Select
+import org.jetbrains.compose.web.dom.Span
+import org.jetbrains.compose.web.dom.Text
 
-/** Order and filters of a library. A chosen value stays visible when [filters] doesn't contain it. */
+/** The [toolbar][LibraryToolbar] with the [chosen filters][ActiveFilters] below it. */
 @Composable
 internal fun LibraryControls(
     mediaKind: MediaKind,
     query: LibraryQuery,
     filters: LibraryFilters,
     onChange: (LibraryQuery) -> Unit,
+) {
+    LibraryToolbar(mediaKind, query, filters, onChange)
+    ActiveFilters(mediaKind, query, filters, onChange)
+}
+
+/**
+ * Order and filters of a library, in one line.
+ *
+ * @param resultLabel what the filters leave, like "16 movies".
+ */
+@Composable
+internal fun LibraryToolbar(
+    mediaKind: MediaKind,
+    query: LibraryQuery,
+    filters: LibraryFilters,
+    onChange: (LibraryQuery) -> Unit,
+    resultLabel: String? = null,
 ) {
     Div({
         classes("as-library-controls")
@@ -57,55 +92,171 @@ internal fun LibraryControls(
             selected = query.sort,
             onSelect = { onChange(query.copy(sort = it, descending = null)) },
         )
+        IconButton(
+            icon = if (query.isDescending) "bi-sort-down" else "bi-sort-up",
+            label = if (query.isDescending) "Sort in ascending order" else "Sort in descending order",
+        ) {
+            val flipped = query.copy(descending = !query.isDescending)
+            val usual = query.copy(descending = null)
+            onChange(if (usual.isDescending == flipped.isDescending) usual else flipped)
+        }
+        val groups = filterGroups(mediaKind, query, filters)
+        if (groups.isNotEmpty()) FilterButton(groups, resultLabel, onChange) { onChange(query.withoutFilters()) }
+    }
+}
+
+/** Every chosen filter as a chip that takes it back. [actions] are for what can be done with all of them. */
+@Composable
+internal fun ActiveFilters(
+    mediaKind: MediaKind,
+    query: LibraryQuery,
+    filters: LibraryFilters,
+    onChange: (LibraryQuery) -> Unit,
+    actions: @Composable () -> Unit = {},
+) {
+    if (!query.isFiltered) return
+    Chips("Active filters") {
+        filterGroups(mediaKind, query, filters).selected.forEach { option ->
+            key(option.chipLabel) { RemovableChip(option.chipLabel) { onChange(option.toggled) } }
+        }
         Button({
-            classes("as-iconbtn", "as-library-direction")
-            attr("type", "button")
-            val label = if (query.isDescending) "Descending" else "Ascending"
-            attr("aria-label", "$label, change direction")
-            attr("title", label)
-            onClick {
-                val flipped = query.copy(descending = !query.isDescending)
-                val usual = query.copy(descending = null)
-                onChange(if (usual.isDescending == flipped.isDescending) usual else flipped)
-            }
-        }) { BiIcon(if (query.isDescending) "bi-sort-down" else "bi-sort-up") }
-        if (mediaKind != MediaKind.MUSIC && mediaKind != MediaKind.BOOK) {
-            ControlSelect(
-                label = "Watched",
-                options = filters.watchedFilters(query.watchedFilter),
-                selected = query.watchedFilter,
-                isFilter = true,
-                onSelect = { onChange(query.withWatched(it)) },
-            )
-        }
-        FilterSelect("Genre", filters.genres.map { it.id to it.name }, query.genre, TagId::value) {
-            onChange(query.copy(genre = it))
-        }
-        FilterSelect("Decade", filters.decades.map { it to "${it}s" }, query.decade, { "${it}s" }) {
-            onChange(query.copy(decade = it))
-        }
-        FilterSelect("Rating", filters.contentRatings.map { it to it }, query.contentRating, { it }) {
-            onChange(query.copy(contentRating = it))
-        }
-        FilterSelect("Score", filters.minRatings.map { it to "$it% or better" }, query.minRating, { "$it% or better" }) {
-            onChange(query.copy(minRating = it))
-        }
-        FilterSelect("Resolution", filters.resolutions.map { it to it.label }, query.resolution, { it.label }) {
-            onChange(query.copy(resolution = it))
-        }
-        FileFilters(query, filters, onChange)
-        FilterSelect("Added", filters.addedWithin.map { it to addedWithinLabel(it) }, query.addedWithin, ::addedWithinLabel) {
-            onChange(query.copy(addedWithin = it))
-        }
-        if (query.isFiltered) {
+            classes("as-chip-action")
+            type(ButtonType.Button)
+            onClick { onChange(query.withoutFilters()) }
+        }) { Text("Clear all") }
+        actions()
+    }
+}
+
+private class FilterGroup(
+    val title: String,
+    val options: List<FilterOption>,
+)
+
+private class FilterOption(
+    val label: String,
+    /** Is also clear without the title of the group. */
+    val chipLabel: String,
+    val isSelected: Boolean,
+    /** What is listed after this option was pressed. */
+    val toggled: LibraryQuery,
+)
+
+private val List<FilterGroup>.selected: List<FilterOption>
+    get() = flatMap { it.options }.filter { it.isSelected }
+
+/** Only those with something to choose. */
+private fun filterGroups(
+    mediaKind: MediaKind,
+    query: LibraryQuery,
+    filters: LibraryFilters,
+): List<FilterGroup> {
+    /** The address can have a value that isn't among [values], it stays visible. */
+    fun <T : Any> group(
+        title: String,
+        values: List<T>,
+        selected: T?,
+        label: (T) -> String,
+        chipLabel: (T) -> String = label,
+        change: (T?) -> LibraryQuery,
+    ) = FilterGroup(
+        title = title,
+        options = (values + listOfNotNull(selected)).distinct().map { value ->
+            val isSelected = value == selected
+            FilterOption(label(value), chipLabel(value), isSelected, change(value.takeUnless { isSelected }))
+        },
+    )
+
+    val watchedFilters = if (mediaKind == MediaKind.MUSIC || mediaKind == MediaKind.BOOK) {
+        emptyList()
+    } else {
+        filters.watchedFilters(query.watchedFilter).mapNotNull { it.first }
+    }
+    val genreNames = filters.genres.associate { it.id to it.name }
+    return listOf(
+        group("Watched", watchedFilters, query.watchedFilter.takeIf { watchedFilters.isNotEmpty() }, WatchedFilter::label) {
+            query.withWatched(it)
+        },
+        group("Genre", filters.genres.map { it.id }, query.genre, { genreNames[it] ?: "Genre" }) { query.copy(genre = it) },
+        group("Decade", filters.decades, query.decade, { "${it}s" }) { query.copy(decade = it) },
+        group("Age rating", filters.contentRatings, query.contentRating, { it }) { query.copy(contentRating = it) },
+        group("Score", filters.minRatings, query.minRating, { "$it% or better" }, { "Score of $it% or better" }) {
+            query.copy(minRating = it)
+        },
+        group("Resolution", filters.resolutions, query.resolution, VideoResolution::label) { query.copy(resolution = it) },
+        group("Picture", if (filters.hasHdr) listOf(true) else emptyList(), query.isHdr, { if (it) "HDR" else "No HDR" }) {
+            query.copy(isHdr = it)
+        },
+        group("Audio", filters.audioLanguages, query.audioLanguage, ::languageName, { "${languageName(it)} audio" }) {
+            query.copy(audioLanguage = it)
+        },
+        group("Added", filters.addedWithin, query.addedWithin, ::addedWithinLabel, { "Added ${addedWithinLabel(it).lowercase()}" }) {
+            query.copy(addedWithin = it)
+        },
+    ).filter { it.options.isNotEmpty() }
+}
+
+@Composable
+private fun FilterButton(
+    groups: List<FilterGroup>,
+    resultLabel: String?,
+    onChange: (LibraryQuery) -> Unit,
+    onClear: () -> Unit,
+) {
+    var isOpen by remember { mutableStateOf(false) }
+    val count = groups.selected.size
+    Button({
+        classes("as-btn-secondary", "as-toolbar-button")
+        type(ButtonType.Button)
+        attr("aria-haspopup", "dialog")
+        attr("aria-expanded", isOpen.toString())
+        attr("aria-label", if (count == 0) "Filter" else "Filter, $count active")
+        onClick { isOpen = true }
+    }) {
+        BiIcon("bi-sliders")
+        Span({ classes("as-toolbar-label") }) { Text("Filter") }
+        if (count > 0) Span({ classes("as-filter-count") }) { Text(count.toString()) }
+    }
+    if (isOpen) FilterPanel(groups, resultLabel, onChange, onClear, onClose = { isOpen = false })
+}
+
+/** At the side of the window, or at the bottom of a phone. Every choice is applied at once. */
+@Composable
+private fun FilterPanel(
+    groups: List<FilterGroup>,
+    resultLabel: String?,
+    onChange: (LibraryQuery) -> Unit,
+    onClear: () -> Unit,
+    onClose: () -> Unit,
+) {
+    DialogFrame("Filter", onClose, attrs = { classes("as-filter-panel") }) {
+        Div({ classes("as-filter-header") }) {
+            H2 { Text("Filter") }
             Button({
-                classes("as-library-clear")
-                attr("type", "button")
-                onClick { onChange(query.withoutFilters()) }
-            }) {
-                BiIcon("bi-x-lg")
-                Text("Clear filters")
+                classes("as-chip-action")
+                type(ButtonType.Button)
+                if (groups.selected.isEmpty()) disabled()
+                onClick { onClear() }
+            }) { Text("Clear all") }
+        }
+        Div({ classes("as-filter-groups") }) {
+            groups.forEach { group ->
+                key(group.title) {
+                    H3 { Text(group.title) }
+                    Chips(group.title) {
+                        group.options.forEach { option ->
+                            key(option.label) { ChoiceChip(option.label, option.isSelected) { onChange(option.toggled) } }
+                        }
+                    }
+                }
             }
+        }
+        Div({ classes("as-filter-footer") }) {
+            Button({
+                classes("as-btn-primary")
+                type(ButtonType.Button)
+                onClick { onClose() }
+            }) { Text(if (resultLabel == null) "Done" else "Show $resultLabel") }
         }
     }
 }
@@ -136,38 +287,14 @@ private val LibrarySort.label: String
         LibrarySort.ARTIST -> "Artist"
     }
 
-/** Hidden when there is nothing to choose. */
-@Composable
-internal fun <T : Any> FilterSelect(
-    label: String,
-    options: List<Pair<T, String>>,
-    selected: T?,
-    unknownLabel: (T) -> String,
-    onSelect: (T?) -> Unit,
-) {
-    val unknown = selected?.takeIf { value -> options.none { it.first == value } }
-    if (options.isEmpty() && unknown == null) return
-    ControlSelect(
-        label = label,
-        options = listOf(null to "All") + options + listOfNotNull(unknown?.let { it to unknownLabel(it) }),
-        selected = selected,
-        isFilter = true,
-        onSelect = onSelect,
-    )
-}
-
 @Composable
 internal fun <T> ControlSelect(
     label: String,
     options: List<Pair<T, String>>,
     selected: T,
-    isFilter: Boolean = false,
     onSelect: (T) -> Unit,
 ) {
-    Label(attrs = {
-        classes("as-library-select")
-        if (isFilter && selected != null) classes("active")
-    }) {
+    Label(attrs = { classes("as-library-select") }) {
         Span { Text(label) }
         Select({
             onChange { event -> event.value?.toIntOrNull()?.let { onSelect(options[it].first) } }

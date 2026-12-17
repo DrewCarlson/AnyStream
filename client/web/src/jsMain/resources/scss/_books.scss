@@ -4,14 +4,24 @@
   width: 220px;
   aspect-ratio: 2 / 3;
   overflow: hidden;
-  border-radius: 8px;
-  background: #242933;
+  border-radius: var(--as-radius-small);
+  background: var(--as-surface-hover);
+  box-shadow: var(--as-shadow);
 }
 
-.as-book-actions { flex-wrap: wrap; a { text-decoration: none; } }
+.as-book-groups { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.as-book-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-12);
+  margin-top: var(--as-space-12);
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-detail);
+  progress { width: 160px; border-radius: 2px; overflow: hidden; }
+}
 .as-book-description { max-width: 900px; white-space: pre-line; }
 .as-book-file { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0; a { text-decoration: none; } }
-.as-library-none { padding: 40px; color: rgba(255, 255, 255, .6); }
+.as-book-grid { padding: 0 var(--as-page-margin); }
 
 // Nothing behind the reader can be reached with the keyboard or a screen reader.
 #main-panel:has(.as-reader) { visibility: hidden; }
@@ -39,30 +49,23 @@
   gap: 10px;
   min-height: 48px;
   padding: 4px 12px;
-  background: #1b1d22;
+  background: var(--as-surface-solid);
   h1 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-  .as-iconbtn {
-    flex-shrink: 0;
-    &[aria-pressed="true"] { color: $primary; }
-    &:disabled { opacity: .3; }
-  }
 }
 
 .as-reader-controls { display: flex; align-items: center; gap: 4px; }
-.as-reader-place { color: rgba(255, 255, 255, .7); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.as-reader-place { color: var(--as-color-text-secondary); font-size: var(--as-text-detail); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .as-reader-slider { flex: 1; min-width: 0; accent-color: $primary; }
 
-.as-reader-select,
 .as-reader-number {
-  height: 36px;
+  width: 72px;
+  height: var(--as-control-size);
   padding: 0 8px;
-  border: 1px solid $border-color;
-  border-radius: 8px;
-  background: #242933;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-small);
+  background: var(--as-surface-hover);
   color: white;
 }
-
-.as-reader-number { width: 72px; }
 
 .as-reader-content { position: relative; flex: 1; min-height: 0; }
 .as-reader-frame { display: block; width: 100%; height: 100%; border: 0; }
@@ -73,7 +76,9 @@
   z-index: 1;
   width: min(360px, 100%);
   overflow-y: auto;
-  background: #242933;
+  padding: var(--as-space-8) 0;
+  background: var(--as-surface-solid);
+  box-shadow: var(--as-shadow);
   button {
     display: block;
     width: 100%;
@@ -83,8 +88,35 @@
     background: none;
     color: white;
     text-align: left;
-    &:hover { background: rgba(255, 255, 255, .08); }
-    &[aria-current] { color: $primary; }
+    &:hover { background: var(--as-surface-hover); }
+    &[aria-current] { color: var(--as-color-accent); }
+  }
+}
+
+.as-reader-text {
+  position: absolute;
+  top: var(--as-space-8);
+  right: var(--as-space-12);
+  z-index: 1;
+  display: grid;
+  gap: var(--as-space-12);
+  width: min(280px, calc(100% - 24px));
+  padding: var(--as-space-16);
+  border-radius: var(--as-radius-medium);
+  background: var(--as-surface-solid);
+  box-shadow: var(--as-shadow);
+}
+.as-reader-size { display: flex; align-items: center; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.as-reader-themes {
+  display: flex;
+  gap: var(--as-space-8);
+  button {
+    flex: 1;
+    min-height: 44px;
+    border: 1px solid var(--as-border);
+    border-radius: var(--as-radius-small);
+    font-size: var(--as-text-detail);
+    &[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--as-surface-solid), 0 0 0 4px var(--as-color-accent); }
   }
 }
 
@@ -122,6 +154,8 @@
   justify-content: center;
   gap: 12px;
   background: black;
+  .bi { color: var(--as-color-text-secondary); font-size: 40px; line-height: 1; }
+  p { margin: 0; }
 }
 
 @media (max-width: 767px) {

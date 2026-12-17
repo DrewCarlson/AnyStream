@@ -28,6 +28,8 @@ import anystream.LocalAnyStreamClient
 import anystream.client.util.CommandAction
 import anystream.client.util.CursorPage
 import anystream.client.util.matches
+import anystream.components.EmptyState
+import anystream.components.ErrorState
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
@@ -37,16 +39,15 @@ import anystream.components.activity.rememberActivityPager
 import anystream.components.submit
 import anystream.models.DirectoryId
 import anystream.models.MediaLinkId
-import anystream.models.api.FolderView
 import anystream.models.api.ItemSummaryView
 import anystream.models.api.ItemVerbState
 import anystream.models.api.OperationSummaryView
+import anystream.screens.settings.sections.LoadingText
 import app.softwork.routingcompose.Router
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.H2
-import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 
@@ -90,21 +91,23 @@ fun FolderDrillIn(
     Button({
         classes("as-back-btn")
         onClick { router.navigate("/settings/library/folders") }
-    }) { Text("← Back to Libraries") }
+    }) {
+        BiIcon("bi-chevron-left")
+        Text("Libraries")
+    }
 
     if (lib == null || folder == null) {
         when {
             state.loading -> {
-                P { Text("Loading folder…") }
+                LoadingText()
             }
 
             state.failed -> {
-                P { Text("Could not load folder.") }
-                Button({ onClick { scope.launch { state.refresh(client) } } }) { Text("Retry") }
+                ErrorState("The folder could not be loaded") { scope.launch { state.refresh(client) } }
             }
 
             else -> {
-                P { Text("Folder not found.") }
+                EmptyState("bi-folder", "This folder is no longer part of a library")
             }
         }
         return
@@ -156,13 +159,7 @@ private fun ItemsInFolderSection(
     onOpen: (MediaLinkId) -> Unit,
 ) {
     if (items.isEmpty()) {
-        Div({ classes("as-activity-empty-shell") }) {
-            BiIcon("bi-folder")
-            Div({ classes("as-activity-empty-title") }) { Text("No files need attention") }
-            Div({ classes("as-activity-empty-body") }) {
-                Text("Any files that need a match or a retry will appear here.")
-            }
-        }
+        EmptyState("bi-check-circle", "No file needs attention")
         return
     }
     ItemTable(items, onOpen = onOpen)

@@ -45,12 +45,6 @@ internal class MediaDetails(
     }
     val rootId = item.rootMetadataId ?: item.mediaId
     val posterId = if (response is EpisodeResponse) response.show.id else item.mediaId
-    val label = when (response) {
-        is MovieResponse -> "Movie"
-        is TvShowResponse -> "Series"
-        is SeasonResponse -> "Season"
-        is EpisodeResponse -> "Episode"
-    }
     val tagline = when (response) {
         is MovieResponse -> response.movie.tagline
         is TvShowResponse -> response.tvShow.tagline
@@ -92,8 +86,11 @@ internal class MediaDetails(
         extras.showStatus?.label,
     )
 
-    /** Everyone once with all their jobs, in the order of the server. */
-    val crew = item.crew.groupBy({ it.person }, { it.job.label }).mapValues { (_, jobs) -> jobs.distinct().joinToString() }
+    /** Everyone once with all their parts and jobs, the cast first. */
+    val people: List<Pair<Person, String>> =
+        (item.cast.map { it.person to it.character } + item.crew.map { it.person to it.job.label })
+            .groupBy({ it.first }, { it.second })
+            .map { (person, parts) -> person to parts.filter(String::isNotBlank).distinct().joinToString() }
 
     /** The page of the title on the site of [rating]. */
     fun ratingUrl(rating: Rating): String? {

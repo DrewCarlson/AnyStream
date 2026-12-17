@@ -31,18 +31,15 @@ import anystream.models.api.*
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.toPlayModel
 import anystream.state.PlaybackEndEffect
-import anystream.state.WatchStates
 import anystream.state.rememberWatchStates
 import kotlinx.coroutines.CancellationException
-import org.jetbrains.compose.web.attributes.selected
 import org.jetbrains.compose.web.dom.*
-import org.w3c.dom.HTMLElement
 
 @Composable
 fun MediaScreen(screenModel: MediaScreenModel) {
     when (screenModel) {
         MediaScreenModel.Loading -> {
-            MediaPageLoading("Loading media details")
+            MediaHeroSkeleton()
         }
 
         MediaScreenModel.NotFound -> {
@@ -105,7 +102,10 @@ private fun MediaDetailsPage(
             val seasonId = selectedSeason
             val newSeason = seasonId?.let { client.library.lookupMedia(it) as SeasonResponse }
             response = client.library.lookupMedia(id)
-            if (newSeason != null && seasonId == selectedSeason) loadedSeason = newSeason
+            if (newSeason != null && seasonId == selectedSeason) {
+                loadedSeason = newSeason
+                seasonFailed = false
+            }
             loads++
         } catch (e: CancellationException) {
             throw e
@@ -132,17 +132,6 @@ private fun MediaDetailsPage(
     var selectedFile by remember { mutableStateOf<MediaLinkId?>(null) }
     val play = response.toPlayModel(selectedFile, states.changed)
     val hasEpisodes = response is TvShowResponse || season != null
-    val tabs = listOfNotNull("Episodes".takeIf { hasEpisodes }, EXTRAS.takeIf { details.bonusFiles.isNotEmpty() }, PEOPLE, "Files")
-    var chosenTab by remember { mutableStateOf(tabs.first()) }
-    // The extras can be gone.
-    val tab = chosenTab.takeIf(tabs::contains) ?: tabs.first()
-    var panel by remember { mutableStateOf<HTMLElement?>(null) }
-
-    fun openFiles() {
-        chosenTab = "Files"
-        panel?.scrollIntoView()
-    }
-    val filesResponse = if (hasEpisodes) season else response
     model.playlistPicker?.let { PlaylistPicker(it) }
     model.collectionPicker?.let { CollectionPicker(it) }
     var isEditingDetails by remember { mutableStateOf(false) }
@@ -161,155 +150,34 @@ private fun MediaDetailsPage(
         }
         MediaHero(
             details = details,
+            model = model,
             play = play,
+            isWatched = states[id]?.isWatched == true,
+            onWatchedChange = { onWatchedChange(id, details.title, it) },
             onSelectFile = {
                 selectedFile = it
                 model.onSelectFile(it)
             },
-            isWatched = states[id]?.isWatched == true,
-            onWatchedChange = { onWatchedChange(id, details.title, it) },
-            isInWatchlist = model.isInWatchlist,
-            onWatchlistChange = model.onSetInWatchlist,
-            onAddToPlaylist = model.onAddToPlaylist,
-            personalRating = model.personalRating,
-            onRate = model.onRate,
-            onAddToCollection = model.onAddToCollection,
-            follow = model.follow,
-            onReportProblem = model.onReportProblem,
-            options = model.menuOptions,
             onEditDetails = { isEditingDetails = true },
             onEditArtwork = { isEditingArtwork = true },
-            shareUrl = model.shareUrl,
-            onFiles = ::openFiles,
         )
-        Div({ classes("as-media-body") }) {
-            Div({
-                classes("as-media-primary")
-                ref {
-                    panel = it
-                    onDispose { panel = null }
-                }
-            }) {
-                MediaOverview(details)
-                (response as? EpisodeResponse)?.let { MediaEpisodeNavigation(it) }
-                Div({
-                    classes("as-media-tabs")
-                    attr("role", "tablist")
-                    attr("aria-label", "Media details")
-                }) {
-                    tabs.forEachIndexed { index, label ->
-                        Button({
-                            id("media-tab-$index")
-                            classes("as-media-tab")
-                            if (tab == label) classes("active")
-                            attr("role", "tab")
-                            attr("aria-selected", (tab == label).toString())
-                            attr("aria-controls", "media-panel")
-                            attr("tabindex", if (tab == label) "0" else "-1")
-                            onClick { chosenTab = label }
-                            onKeyDown { event ->
-                                val target = when (event.key) {
-                                    "ArrowRight" -> (index + 1) % tabs.size
-                                    "ArrowLeft" -> (index + tabs.size - 1) % tabs.size
-                                    "Home" -> 0
-                                    "End" -> tabs.lastIndex
-                                    else -> null
-                                }
-                                target?.let {
-                                    event.preventDefault()
-                                    chosenTab = tabs[it]
-                                    (kotlinx.browser.document.getElementById("media-tab-$it") as? HTMLElement)?.focus()
-                                }
-                            }
-                        }) { Text(label) }
-                    }
-                }
-                Div({
-                    id("media-panel")
-                    attr("role", "tabpanel")
-                    attr("aria-labelledby", "media-tab-${tabs.indexOf(tab)}")
-                    attr("tabindex", "0")
-                }) {
-                    if (hasEpisodes && (tab == "Episodes" || tab == "Files")) {
-                        Div({ classes("as-media-season-picker") }) {
-                            if (model.seasons.isNotEmpty()) {
-                                Select({
-                                    attr("aria-label", "Season")
-                                    onChange { selectedSeason = MetadataId(it.value!!) }
-                                }) {
-                                    model.seasons.forEach { s ->
-                                        Option(s.id.value, { if (s.id == selectedSeason) selected() }) { Text(s.name) }
-                                    }
-                                }
-                            }
-                            season?.let { SeasonSummary(it, states) }
-                            loadedSeason?.takeIf { tab == "Episodes" && it.episodes.isNotEmpty() }?.season?.let { shown ->
-                                val isWatched = states[shown.id]?.isWatched == true
-                                Button({
-                                    classes("as-btn-secondary", "as-media-mark-season")
-                                    onClick { onWatchedChange(shown.id, shown.name, !isWatched) }
-                                }) {
-                                    MediaIcon(if (isWatched) "check-circle-fill" else "check-circle")
-                                    Text(if (isWatched) "Mark season as unwatched" else "Mark season as watched")
-                                }
-                            }
-                        }
-                    }
-                    when (tab) {
-                        PEOPLE -> MediaPeople(details)
-
-                        EXTRAS -> MediaBonusFiles(details.bonusFiles)
-
-                        else -> when {
-                            seasonFailed -> Div({
-                                classes("as-media-empty")
-                                attr("role", "alert")
-                            }) {
-                                P { Text("Couldn't load this season.") }
-                                Button({
-                                    classes("as-btn-secondary")
-                                    onClick { retry++ }
-                                }) { Text("Try again") }
-                            }
-
-                            selectedSeason != null && season == null -> MediaLoading("Loading season")
-
-                            tab == "Episodes" -> MediaEpisodes(season, states) { episode, isWatched ->
-                                onWatchedChange(episode.id, episode.name, isWatched)
-                            }
-
-                            else -> MediaFiles(filesResponse, model.menuOptions.isNotEmpty())
-                        }
-                    }
-                }
-            }
-            MediaFacts(details, filesResponse)
+        if (hasEpisodes) {
+            MediaEpisodes(
+                season = season,
+                seasons = model.seasons,
+                selectedSeason = selectedSeason,
+                hasFailed = seasonFailed,
+                states = states,
+                onSelectSeason = { selectedSeason = it },
+                onWatchedChange = onWatchedChange,
+                onRetry = { retry++ },
+            )
         }
-        MediaShelf("Collections", model.collections, key = { it.id.value }) { CollectionCard(it) }
+        (response as? EpisodeResponse)?.let { MediaEpisodeNavigation(it) }
+        MediaPeople(details)
+        MediaBonusFiles(details.bonusFiles)
         MediaRelated(details.extras, id, states)
+        MediaShelf("Collections", model.collections, key = { it.id.value }) { CollectionCard(it) }
+        MediaDetailsSection(details, if (hasEpisodes) season else response, canManage = model.menuOptions.isNotEmpty())
     }
-}
-
-private const val PEOPLE = "Cast & crew"
-private const val EXTRAS = "Extras"
-
-@Composable
-private fun SeasonSummary(
-    season: SeasonResponse,
-    states: WatchStates,
-) {
-    val playable = season.episodes.filter { season.mediaLinkMap[it.id]?.canPlay() == true }
-    val unwatched = playable.count { states[it.id]?.isWatched != true }
-    val missing = season.episodes.size - playable.size
-    val parts = listOfNotNull(
-        count(season.episodes.size, "episode"),
-        when {
-            playable.isEmpty() -> null
-            unwatched == 0 -> "All watched"
-            unwatched < playable.size -> "$unwatched unwatched"
-            else -> null
-        },
-        "$missing unavailable in library".takeIf { missing > 0 },
-    )
-    Span { Text(parts.joinToString(" · ")) }
 }

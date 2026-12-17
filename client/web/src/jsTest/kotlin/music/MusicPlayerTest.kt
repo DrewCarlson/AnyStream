@@ -24,7 +24,6 @@ import anystream.FakeApp
 import anystream.FakeRouter
 import anystream.FakeServer
 import anystream.all
-import anystream.answerLikeSafari
 import anystream.client.json
 import anystream.models.Library
 import anystream.models.LibraryId
@@ -56,6 +55,7 @@ import anystream.presentation.music.MusicState
 import anystream.presentation.music.RepeatMode
 import anystream.screens.AlbumScreen
 import anystream.screens.MusicLibraryScreen
+import anystream.screens.StoredVolume
 import anystream.settle
 import anystream.waitUntil
 import io.ktor.websocket.Frame
@@ -108,11 +108,27 @@ class MusicPlayerTest {
             mediaLinkId = MediaLinkId("link-$it"),
         )
     }
+    private val book = AudiobookResponse(
+        book = Audiobook(
+            id = MetadataId("book"),
+            title = "Book",
+            duration = 120.minutes,
+            addedAt = Instant.fromEpochSeconds(0),
+            progress = AudiobookProgress(70.minutes, Instant.fromEpochSeconds(0)),
+        ),
+        parts = listOf(
+            AudiobookPart(MediaLinkId("one"), ZERO, 60.minutes),
+            AudiobookPart(MediaLinkId("two"), 60.minutes, 60.minutes),
+        ),
+        chapters = listOf(
+            AudiobookChapter("First", ZERO, 60.minutes),
+            AudiobookChapter("Second", 60.minutes, 60.minutes),
+        ),
+    )
     private val audio get() = document.querySelector("audio") as HTMLMediaElement
 
     @BeforeTest
     fun prepareBrowser() {
-        answerLikeSafari()
         mediaPrototype.play = {
             plays += 1
             if (plays >= refusedPlay) Promise.reject(Throwable("NotAllowedError")) else Promise.resolve(Unit)
@@ -312,6 +328,33 @@ class MusicPlayerTest {
         }
 
     @Test
+    fun theTrackBeforeIsNotHeardWhileTheNextOneLoads() =
+        runTest {
+            player.play(tracks)
+            awaitPlay(1)
+            js("Object").defineProperty(audio, "ended", js("({ value: true, configurable: true })"))
+            player.next()
+            player.togglePlaying()
+            assertEquals("Song b", player.queue?.current?.title)
+            assertFalse(player.isPlaying)
+            player.togglePlaying()
+            assertTrue(player.isPlaying)
+            assertEquals(1, plays)
+            awaitPlay(2)
+        }
+
+    @Test
+    fun aBookThatIsStillLoadingDoesNotCloseAVideo() =
+        runTest {
+            server.bodies["/api/audiobooks/book"] = json.encodeToString(book)
+            player.continueBook(MetadataId("book"), onFailure = {})
+            playerMediaLinkId.value = MediaLinkId("video")
+            settle()
+            assertEquals(MediaLinkId("video"), playerMediaLinkId.value)
+            assertNull(player.queue)
+        }
+
+    @Test
     fun aVideoPausesTheMusic() =
         runTest {
             show {}
@@ -342,9 +385,41 @@ class MusicPlayerTest {
             waitUntil { !button("Next track").hasAttribute("disabled") }
             button("Next track").click()
             assertEquals("Song a", player.queue?.current?.title)
-            button("Stop the music").click()
+            button("Close player").click()
             waitUntil { root.all(".as-music-bar").isEmpty() }
             assertNull(player.queue)
+        }
+
+    @Test
+    fun theQueuePlaysTheChosenTrack() =
+        runTest {
+            show {}
+            player.play(tracks)
+            awaitPlay(1)
+            waitUntil { root.all(".as-music-bar").isNotEmpty() }
+            button("Queue").click()
+            waitUntil { root.all(".as-music-queue [aria-current]").isNotEmpty() }
+            assertEquals("Play Song a, Artist", root.all(".as-music-queue [aria-current]").single().getAttribute("aria-label"))
+            button("Play Song c, Artist").click()
+            assertEquals("Song c", player.queue?.current?.title)
+            assertNull(player.queue?.next)
+            waitUntil { root.all("[aria-label='Hide queue']").isNotEmpty() }
+            button("Hide queue").click()
+            waitUntil { root.all(".as-music-queue").isEmpty() }
+            assertTrue(root.all(".as-music-queue").isEmpty())
+        }
+
+    @Test
+    fun theVolumeIsKept() =
+        runTest {
+            localStorage.clear()
+            player.play(tracks)
+            awaitPlay(1)
+            player.changeVolume(StoredVolume(0.5f, isMuted = true))
+            assertEquals(0.5, audio.volume, absoluteTolerance = 0.001)
+            assertTrue(audio.muted)
+            assertEquals(player.volume, StoredVolume.load())
+            localStorage.clear()
         }
 
     @Test
@@ -355,30 +430,13 @@ class MusicPlayerTest {
             show { MusicLibraryScreen(library) }
             waitUntil { root.querySelector("a[href*='/album/album']") != null }
             assertTrue(root.querySelector("a[href*='/album/album']") != null)
-            assertEquals("1 album", root.querySelector(".as-library-count")?.textContent)
+            assertEquals("1 album", root.querySelector(".as-page-count")?.textContent)
             assertTrue(root.all("button").none { "Watched" in it.textContent.orEmpty() })
         }
 
     @Test
     fun aBookContinuesInItsFileAndChangesItsSpeed() =
         runTest {
-            val book = AudiobookResponse(
-                book = Audiobook(
-                    id = MetadataId("book"),
-                    title = "Book",
-                    duration = 120.minutes,
-                    addedAt = Instant.fromEpochSeconds(0),
-                    progress = AudiobookProgress(70.minutes, Instant.fromEpochSeconds(0)),
-                ),
-                parts = listOf(
-                    AudiobookPart(MediaLinkId("one"), ZERO, 60.minutes),
-                    AudiobookPart(MediaLinkId("two"), 60.minutes, 60.minutes),
-                ),
-                chapters = listOf(
-                    AudiobookChapter("First", ZERO, 60.minutes),
-                    AudiobookChapter("Second", 60.minutes, 60.minutes),
-                ),
-            )
             server.bodies["/api/audiobooks/book"] = json.encodeToString(book)
             show {}
             player.continueBook(MetadataId("book"), onFailure = { error("Not loaded") })
@@ -484,21 +542,23 @@ class MusicPlayerTest {
 
             fun menuOf(title: String): HTMLElement {
                 val buttons = root.all(".as-music-queue button")
-                return buttons.single { it.getAttribute("aria-label") == "More options for $title" }
+                return buttons.last { it.getAttribute("aria-label") == "More options for $title" }
             }
 
             choose(button("More options for Song a"), "Add to queue")
-            button("Up next").click()
-            waitUntil { titles().size == 3 }
-            assertEquals(listOf<String?>("Song b", "Song c", "Song a"), titles())
+            button("Queue").click()
+            waitUntil { titles().size == 4 }
+            assertEquals(listOf<String?>("Song a", "Song b", "Song c", "Song a"), titles())
             choose(menuOf("Song a"), "Play next")
-            waitUntil { titles().first() == "Song a" }
-            assertEquals(listOf<String?>("Song a", "Song b", "Song c"), titles())
+            waitUntil { titles()[1] == "Song a" }
+            settle()
+            assertEquals(listOf<String?>("Song a", "Song a", "Song b", "Song c"), titles())
+            assertEquals(root.all(".as-music-queue li")[1], document.activeElement?.parentElement)
             choose(menuOf("Song b"), "Remove from queue")
-            waitUntil { titles().size == 2 }
-            assertEquals(listOf<String?>("Song a", "Song c"), titles())
+            waitUntil { titles().size == 3 }
+            assertEquals(listOf<String?>("Song a", "Song a", "Song c"), titles())
             root.all(".as-music-queue .as-music-row").last().click()
-            waitUntil { titles().isEmpty() }
+            waitUntil { "Nothing comes after this track" in root.querySelector(".as-music-queue")?.textContent.orEmpty() }
             assertEquals("Song c", player.queue?.current?.title)
             assertTrue("Nothing comes after this track" in root.querySelector(".as-music-queue")?.textContent.orEmpty())
         }

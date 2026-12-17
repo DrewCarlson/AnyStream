@@ -24,6 +24,8 @@ import anystream.models.*
 import anystream.models.api.Book
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
+import anystream.models.api.PinnedRowId
+import anystream.models.api.PinnedRowType
 import anystream.models.api.WatchlistItem
 import anystream.music.LocalMusicPlayer
 import anystream.playerMediaLinkId
@@ -31,12 +33,14 @@ import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.home.HomeSection
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
+import anystream.routing.Routes
 import anystream.state.PlaybackEndEffect
 import anystream.state.WatchStates
 import anystream.state.rememberWatchStates
+import anystream.util.toAddressQuery
 import app.softwork.routingcompose.Router
-import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
+import org.w3c.dom.HTMLElement
 
 @Composable
 fun HomeScreen(screenModel: HomeScreenModel) {
@@ -47,7 +51,7 @@ fun HomeScreen(screenModel: HomeScreenModel) {
     when (screenModel) {
         HomeScreenModel.Loading -> HomeLoading()
         HomeScreenModel.Empty -> HomeEmpty()
-        is HomeScreenModel.LoadingFailed -> HomeLoadFailed(screenModel.onRetry)
+        is HomeScreenModel.LoadingFailed -> ErrorState("Couldn't load your home screen", onRetry = screenModel.onRetry)
         is HomeScreenModel.Loaded -> HomeContent(screenModel)
     }
 }
@@ -59,8 +63,8 @@ private fun HomeLoading() {
         attr("role", "status")
         attr("aria-label", "Loading")
     }) {
+        HomeHeroSkeleton()
         MediaShelfSkeleton(isWide = true)
-        MediaShelfSkeleton()
         MediaShelfSkeleton()
     }
 }
@@ -80,20 +84,44 @@ private fun HomeContent(model: HomeScreenModel.Loaded) {
     }
     val states = rememberWatchStates(model.userStates, load = loads, onChanged = model.onRefresh)
     val menu = rememberContextMenuState()
-    val randomPlayer = rememberWebRandomPlayer()
     PlaybackEndEffect(model.onRefresh)
-    Div({ classes("as-home-content") }) {
+    var isScrolled by remember { mutableStateOf(false) }
+    Div({
+        classes("as-home-content")
+        if (isScrolled) classes("is-scrolled")
+        onScroll { isScrolled = (it.currentTarget as HTMLElement).scrollTop > 0 }
+    }) {
         H1({ classes("visually-hidden") }) { Text("Home") }
-        // Older servers can't do any of this.
-        if (model.rows.isNotEmpty()) HomeActions(model.rows, model.onRowsChange, { randomPlayer.play() })
+        val watching = model.sections.filter(HomeSection::isWatching).flatMap(HomeSection::cards)
+        model.featured?.let { card -> HomeHero(card, isContinued = watching.any { it.metadataId == card.metadataId }) }
+        if (model.sections.isEmpty()) {
+            if (model.rows.any(HomeRow::isHidden)) AllRowsHidden() else HomeEmpty()
+        }
         val rows = model.rows.ifEmpty { HomeRowType.entries.map { HomeRow(it.id) } }
         rows.filterNot(HomeRow::isHidden).forEach { row ->
             key(row.id) { HomeRowShelves(row.id, model, states, menu) }
         }
-        Movies("Popular movies", model.popular.movies, states, menu)
-        Shows("Popular TV", model.popular.tvShows, states, menu)
+        Movies("Popular movies", model.popular.movies, states, menu, model.libraryUrl(MediaKind.MOVIE))
+        Shows("Popular shows", model.popular.tvShows, states, menu, model.libraryUrl(MediaKind.TV))
         menu.Render()
     }
+}
+
+/** Of the library with more of [kind], null when there is none. */
+private fun HomeScreenModel.Loaded.libraryUrl(
+    kind: MediaKind,
+    sort: LibrarySort = LibrarySort.TITLE,
+): String? = libraries.firstOrNull { it.mediaKind == kind }?.let { "/library/${it.id}${LibraryQuery(sort).toAddressQuery()}" }
+
+@Composable
+private fun AllRowsHidden() {
+    val router = Router.current
+    EmptyState(
+        icon = "bi-eye-slash",
+        title = "Nothing to show here",
+        body = "The rows with something in them are hidden.",
+        action = EmptyAction("Choose rows") { router.navigate("/settings/home") },
+    )
 }
 
 @Composable
@@ -113,15 +141,19 @@ private fun HomeRowShelves(
         }
 
         HomeRowType.RECENTLY_ADDED_MOVIES.id -> {
-            Movies("Recently added movies", model.recentlyAdded.movies, states, menu)
+            val url = model.libraryUrl(MediaKind.MOVIE, LibrarySort.ADDED)
+            Movies("Recently added movies", model.recentlyAdded.movies, states, menu, url)
         }
 
         HomeRowType.RECENTLY_ADDED_TV.id -> {
-            Shows("Recently added TV", model.recentlyAdded.tvShows, states, menu)
+            val url = model.libraryUrl(MediaKind.TV, LibrarySort.ADDED)
+            Shows("Recently added shows", model.recentlyAdded.tvShows, states, menu, url)
         }
 
         HomeRowType.RECENTLY_ADDED_MUSIC.id -> {
-            MediaShelf("Recently added music", model.sections.flatMap(HomeSection::albums), key = { it.id.value }) { AlbumCard(it, menu) }
+            val albums = model.sections.flatMap(HomeSection::albums)
+            val url = model.libraryUrl(MediaKind.MUSIC, LibrarySort.ADDED)
+            MediaShelf("Recently added music", albums, key = { it.id.value }, url) { AlbumCard(it, menu) }
         }
 
         HomeRowType.CONTINUE_READING.id -> {
@@ -129,12 +161,13 @@ private fun HomeRowShelves(
         }
 
         HomeRowType.RECENTLY_ADDED_BOOKS.id -> {
-            MediaShelf("Recently added books", model.booksOf(id), key = { it.id.value }) { BookCard(it, menu) }
+            val url = model.libraryUrl(MediaKind.BOOK, LibrarySort.ADDED)
+            MediaShelf("Recently added books", model.booksOf(id), key = { it.id.value }, url) { BookCard(it, menu) }
         }
 
         else -> {
             model.discovery.filter { it.id == id }.forEach { row ->
-                MediaShelf(row.title, row.items, key = { it.metadataId.toString() }) { item ->
+                MediaShelf(row.title, row.items, key = { it.metadataId.toString() }, PinnedRowId.parse(id)?.url) { item ->
                     item.movie?.let { MovieCard(it, item.mediaLinkId, states, menu) }
                     item.tvShow?.let { ShowCard(it, states, menu) }
                 }
@@ -142,6 +175,14 @@ private fun HomeRowShelves(
         }
     }
 }
+
+/** Of the page with all of its titles. */
+private val PinnedRowId.url: String
+    get() = when (type) {
+        PinnedRowType.COLLECTION -> "/${Routes.Collection(CollectionId(targetId)).path}"
+        PinnedRowType.PLAYLIST -> "/${Routes.Playlist(UserListId(targetId)).path}"
+        PinnedRowType.LIBRARY -> "/library/$targetId${LibraryQuery(LibrarySort.ADDED).toAddressQuery()}"
+    }
 
 private fun HomeScreenModel.Loaded.booksOf(rowId: String): List<Book> = sections.filter { it.rowId == rowId }.flatMap(HomeSection::books)
 
@@ -163,8 +204,7 @@ private fun ContinueWatching(
                 url = "/audiobook/${card.metadataId}",
                 images = listOf(CardImage(card.metadataId)),
                 menu = menu,
-                subtitle = card.subtitle,
-                detail = card.timeLeft,
+                subtitle = card.progressLine,
                 progress = card.state?.progress,
                 isWide = true,
                 onPlay = { player.continueBook(card.metadataId, onFailure = { router.navigate("/audiobook/${card.metadataId}") }) },
@@ -178,8 +218,7 @@ private fun ContinueWatching(
             titleUrl = "/media/${showId ?: card.metadataId}",
             images = card.wideImages,
             menu = menu,
-            subtitle = card.subtitle,
-            detail = card.timeLeft,
+            subtitle = card.progressLine,
             progress = card.state?.progress,
             isWide = true,
             onPlay = card.mediaLinkId?.let { { playerMediaLinkId.value = it } },
@@ -193,6 +232,12 @@ private fun ContinueWatching(
         )
     }
 }
+
+/** Like "S1 E2 · 24 min left", or the name of an episode that wasn't started. */
+private val MediaCardModel.progressLine: String?
+    get() = remainingLabel?.let { remaining ->
+        listOfNotNull(subtitle?.substringBefore(" · ")?.takeIf { showId != null }, remaining).joinToString(" · ")
+    } ?: subtitle
 
 @Composable
 private fun Watchlist(
@@ -214,8 +259,9 @@ private fun Movies(
     movies: Map<Movie, MediaLink?>,
     states: WatchStates,
     menu: ContextMenuState,
+    url: String?,
 ) {
-    MediaShelf(title, movies.toList(), key = { it.first.id.value }) { (movie, link) ->
+    MediaShelf(title, movies.toList(), key = { it.first.id.value }, url) { (movie, link) ->
         MovieCard(movie, link?.id, states, menu)
     }
 }
@@ -246,8 +292,9 @@ private fun Shows(
     shows: List<TvShow>,
     states: WatchStates,
     menu: ContextMenuState,
+    url: String?,
 ) {
-    MediaShelf(title, shows, key = { it.id.value }) { show ->
+    MediaShelf(title, shows, key = { it.id.value }, url) { show ->
         ShowCard(show, states, menu)
     }
 }
@@ -278,85 +325,18 @@ private fun HomeEmpty() {
         client.user.permissions
     }.collectAsState(client.user.userPermissions())
     val canConfigure = Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
-
-    Div({
-        classes("overflow-auto", "w-100")
-    }) {
-        Div({
-            style {
-                paddingTop(72.px)
-                paddingBottom(40.px)
-                paddingLeft(32.px)
-                paddingRight(32.px)
-            }
-        }) {
-            EmptyState(
-                kind = EmptyStateKind.LIBRARY,
-                eyebrow = "Welcome to AnyStream",
-                title = "Your home library is empty.",
-                body = if (canConfigure) {
-                    "Get started by pointing AnyStream at a folder of movies, shows, music, or books. " +
-                        "We'll match titles, fetch artwork, and make everything streamable in seconds."
-                } else {
-                    "Ask your server administrator to add a library. Once media appears here, " +
-                        "you'll see it on your home screen."
-                },
-                primary = if (canConfigure) {
-                    EmptyAction(
-                        label = "Add your first library",
-                        icon = "bi-plus-lg",
-                        onClick = { router.navigate("/settings/library") },
-                    )
-                } else {
-                    null
-                },
-            )
-
-            if (canConfigure) {
-                Div({
-                    classes("as-empty-step-grid")
-                }) {
-                    EmptyStepCard(
-                        number = 1,
-                        icon = "bi-folder2-open",
-                        title = "Add a folder",
-                        description = "Point AnyStream at where your media lives.",
-                    )
-                    EmptyStepCard(
-                        number = 2,
-                        icon = "bi-arrow-clockwise",
-                        title = "Scan & match",
-                        description = "We identify titles, fetch art and metadata.",
-                    )
-                    EmptyStepCard(
-                        number = 3,
-                        icon = "bi-play",
-                        title = "Watch anywhere",
-                        description = "Stream to browser, TV, phone — or download.",
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeLoadFailed(onRetry: () -> Unit) {
-    Div({
-        classes("overflow-auto")
-        style {
-            paddingTop(72.px)
-            paddingBottom(40.px)
-            paddingLeft(32.px)
-            paddingRight(32.px)
-        }
-    }) {
-        EmptyState(
-            kind = EmptyStateKind.LIBRARY,
-            title = "We couldn't load your home screen.",
-            body = "Check your connection and try again. If the problem persists, your " +
-                "server may be temporarily unreachable.",
-            primary = EmptyAction(label = "Try again", onClick = onRetry),
-        )
-    }
+    EmptyState(
+        icon = "bi-folder2-open",
+        title = "Nothing to watch yet",
+        body = if (canConfigure) {
+            "Add a folder with movies, shows, music or books to get started."
+        } else {
+            "Ask the administrator of your server to add a library."
+        },
+        action = if (canConfigure) {
+            EmptyAction("Add a library", icon = "bi-plus-lg") { router.navigate("/settings/library") }
+        } else {
+            null
+        },
+    )
 }

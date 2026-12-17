@@ -34,6 +34,7 @@ import anystream.client.together.waitingText
 import anystream.components.Dialog
 import anystream.components.LocalToaster
 import anystream.playerMediaLinkId
+import anystream.util.tooltip
 import io.ktor.http.Url
 import kotlinx.browser.window
 import kotlinx.coroutines.delay
@@ -99,7 +100,13 @@ private fun Invitation(together: TogetherClient) {
         attr("role", "alertdialog")
         attr("aria-labelledby", "invitation-title")
         attr("aria-describedby", "invitation-text")
-        onKeyDown { if (it.key == "Escape") together.dismissInvitation() }
+        onKeyDown {
+            if (it.key == "Escape") {
+                // It would also make the player small.
+                it.stopPropagation()
+                together.dismissInvitation()
+            }
+        }
     }) {
         H5({ id("invitation-title") }) { Text("Watch together?") }
         Div({ id("invitation-text") }) {
@@ -123,17 +130,23 @@ private fun Invitation(together: TogetherClient) {
     }
 }
 
-/** Opens [TogetherPanel] outside of the player, nothing is shown for older servers. */
+/** A button that opens [TogetherPanel] outside of the player, nothing is shown for older servers. */
 @Composable
 internal fun TogetherButton(
     offer: PlayOffer?,
     button: @Composable (isPlaying: Boolean, onClick: () -> Unit) -> Unit,
 ) {
-    val together = LocalAnyStreamClient.current.together
-    val isConnected by together.isConnected.collectAsState()
-    val devices by together.devices.collectAsState()
+    val devices by LocalAnyStreamClient.current.together.devices
+        .collectAsState()
+    togetherAction(offer)?.let { button(devices.isPlaying, it) }
+}
+
+/** Opens [TogetherPanel] in a dialog, null for older servers. */
+@Composable
+internal fun togetherAction(offer: PlayOffer?): (() -> Unit)? {
+    val isConnected by LocalAnyStreamClient.current.together.isConnected
+        .collectAsState()
     var isOpen by remember { mutableStateOf(false) }
-    if (isConnected) button(devices.isPlaying) { isOpen = true }
     if (isOpen) {
         val close = { isOpen = false }
         Dialog(TOGETHER_LABEL, close) {
@@ -147,6 +160,7 @@ internal fun TogetherButton(
             }
         }
     }
+    return if (isConnected) ({ isOpen = true }) else null
 }
 
 /** [TogetherPanel] in the player, which is all that can be seen in fullscreen. */
@@ -206,8 +220,7 @@ internal fun DevicesButton() {
         Button({
             classes("as-iconbtn", "position-relative")
             attr("type", "button")
-            title(TOGETHER_LABEL)
-            attr("aria-label", if (isPlaying) "$TOGETHER_LABEL, something is playing" else TOGETHER_LABEL)
+            tooltip(if (isPlaying) "$TOGETHER_LABEL, something is playing" else TOGETHER_LABEL, "bottom")
             onClick { onClick() }
         }) {
             I({ classes("bi", "bi-display") })

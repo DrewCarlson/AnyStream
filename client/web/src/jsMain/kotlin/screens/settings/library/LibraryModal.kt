@@ -19,9 +19,8 @@ package anystream.screens.settings.library
 
 import androidx.compose.runtime.Composable
 import anystream.components.DialogFrame
-import org.jetbrains.compose.web.attributes.ButtonType
+import anystream.components.IconButton
 import org.jetbrains.compose.web.attributes.disabled
-import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 
@@ -70,12 +69,7 @@ fun LibraryModal(
                     }) { Text(subtitle) }
                 }
             }
-            Button({
-                classes("as-iconbtn")
-                type(ButtonType.Button)
-                attr("aria-label", "Close")
-                onClick { onClose() }
-            }) { I({ classes("bi", "bi-x-lg") }) }
+            IconButton("bi-x-lg", "Close") { onClose() }
         }
         Div({
             classes("flex-grow-1", "overflow-auto")

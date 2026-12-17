@@ -1,0 +1,387 @@
+// Shared components, in the order of docs/development/web-design.md.
+
+// ── Page and section headers ────────────────────────────────────
+.as-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--as-space-8) var(--as-space-12);
+  padding: var(--as-space-16) var(--as-page-margin);
+  h1 {
+    margin: 0;
+    min-width: 0;
+    font-size: var(--as-text-title);
+    font-weight: 700;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+}
+
+.as-page-count { color: var(--as-color-text-secondary); font-size: var(--as-text-item); }
+
+.as-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--as-space-8);
+  margin-left: auto;
+  .as-btn-secondary { gap: var(--as-space-8); text-decoration: none; }
+}
+
+.as-section-header {
+  display: flex;
+  align-items: center;
+  min-height: var(--as-control-size);
+  h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--as-text-section); font-weight: 600; overflow-wrap: anywhere; }
+}
+
+.as-section-link {
+  color: inherit;
+  text-decoration: none;
+  .bi { display: inline-block; margin-left: var(--as-space-8); font-size: 14px; opacity: 0; transition: opacity var(--as-motion-fast); }
+  &:hover .bi, &:focus-visible .bi { opacity: 1; }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 4px; border-radius: 4px; }
+  @media (hover: none) { .bi { opacity: .65; } }
+}
+
+// ── Icon buttons ────────────────────────────────────────────────
+.as-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--as-control-size);
+  height: var(--as-control-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--as-radius-full);
+  background: transparent;
+  color: var(--as-color-text-secondary);
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color var(--as-motion-fast), color var(--as-motion-fast), opacity var(--as-motion-fast);
+
+  &:hover, &[aria-expanded="true"] { background-color: var(--as-surface-hover); color: var(--as-color-text); }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 2px; }
+  &:disabled { opacity: .4; cursor: default; }
+  &.active { color: var(--as-color-text); }
+
+  i { font-size: 18px; line-height: 1; }
+}
+
+// Bootstrap has a gray for light pages.
+.text-secondary { color: var(--as-color-text-secondary) !important; }
+
+// ── Buttons ──────────────────────────────────────────────────────
+.as-btn-primary,
+.as-btn-secondary,
+.as-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-8);
+  min-height: var(--as-control-size);
+  padding: 8px 16px;
+  border-radius: var(--as-radius-small);
+  font-size: var(--as-text-item);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid transparent;
+  background: none;
+  color: #fff;
+  transition: background-color var(--as-motion-fast), color var(--as-motion-fast), opacity var(--as-motion-fast);
+
+  &:disabled,
+  &.disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 2px; }
+}
+
+.as-btn-primary {
+  background: $primary;
+  color: #fff;
+
+  &:hover:not(:disabled):not(.disabled) {
+    background: darken($primary, 5%);
+  }
+
+  &:disabled,
+  &.disabled {
+    background: var(--as-surface-hover);
+    color: var(--as-color-text-secondary);
+  }
+}
+
+.as-btn-secondary {
+  background: var(--as-surface);
+  border-color: var(--bs-border-color);
+  color: #fff;
+  font-weight: 500;
+
+  &:hover:not(:disabled):not(.disabled) {
+    background: var(--as-surface-hover);
+  }
+}
+
+.as-btn-ghost {
+  min-height: 0;
+  padding: 7px 12px;
+  font-size: 13px;
+  background: var(--as-surface);
+  border-color: var(--bs-border-color);
+
+  &:hover:not(:disabled):not(.disabled) {
+    background: var(--as-surface-hover);
+  }
+}
+
+// ── Context menu ────────────────────────────────────────────────
+@keyframes as-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.as-context-menu {
+  min-width: 220px;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: var(--as-radius-medium);
+  background: var(--as-surface-solid);
+  border: 1px solid var(--as-border);
+  box-shadow: var(--as-shadow);
+  font-size: 14px;
+  animation: as-menu-in var(--as-motion-fast);
+}
+
+.as-context-menu-header {
+  padding: 6px 10px 4px;
+  font-size: var(--as-text-smallest);
+  font-weight: 600;
+  color: var(--as-color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 280px;
+}
+
+.as-context-menu-divider {
+  height: 1px;
+  background: var(--bs-border-color);
+  margin: 4px;
+}
+
+.as-context-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border-radius: var(--as-radius-small);
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #fff;
+  text-align: left;
+  text-decoration: none;
+  font-size: 14px;
+  transition: background-color var(--as-motion-fast);
+
+  @media (hover: none) { min-height: 44px; }
+
+  &:hover:not(.disabled):not(:disabled) {
+    background: var(--as-surface-hover);
+  }
+
+  &:focus-visible {
+    background: var(--as-surface-hover);
+    outline: 2px solid white;
+    outline-offset: -2px;
+  }
+
+  &.disabled,
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  &.danger {
+    color: var(--as-color-danger);
+
+    &:hover:not(.disabled):not(:disabled) {
+      background: rgba(255, 80, 90, 0.12);
+    }
+  }
+}
+
+.as-context-menu-icon {
+  font-size: 16px;
+  color: var(--as-color-text-secondary);
+  flex-shrink: 0;
+  width: 18px;
+  text-align: center;
+
+  .as-context-menu-item.danger & { color: var(--as-color-danger); }
+  .as-context-menu-item.disabled &,
+  .as-context-menu-item:disabled & { color: var(--as-color-text-disabled); }
+}
+
+.as-context-menu-label {
+  flex: 1;
+  margin-left: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.as-context-menu-shortcut {
+  font-size: var(--as-text-smallest);
+  color: var(--as-color-text-secondary);
+  font-family: var(--bs-font-monospace);
+  margin-left: 12px;
+  flex-shrink: 0;
+}
+
+// ── Toggle ──────────────────────────────────────────────────────
+.as-toggle {
+  display: inline-block;
+  width: 42px;
+  height: 24px;
+  border-radius: var(--as-radius-medium);
+  position: relative;
+  background: rgba(255, 255, 255, 0.1);
+  transition: background-color var(--as-motion-fast);
+  flex-shrink: 0;
+
+  &.is-on {
+    background: $primary;
+  }
+
+  &:focus-within {
+    box-shadow: 0 0 0 3px color-mix(in oklab, $primary 35%, transparent);
+  }
+}
+
+.as-toggle-input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.as-toggle-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  transition: transform var(--as-motion-fast);
+  pointer-events: none;
+
+  .as-toggle.is-on & {
+    transform: translateX(18px);
+  }
+}
+
+// ── Chips ───────────────────────────────────────────────────────
+.as-chips { display: flex; flex-wrap: wrap; gap: var(--as-space-8); }
+
+.as-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-8);
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--as-radius-full);
+  background: var(--as-surface-hover);
+  color: var(--as-color-text);
+  font-size: var(--as-text-detail);
+  text-decoration: none;
+  transition: background-color var(--as-motion-fast);
+  &:hover { background: var(--as-surface-active); }
+  &[aria-pressed="true"] { background: #fff; color: #0b0d0f; font-weight: 600; }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 2px; }
+  span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bi { font-size: 12px; color: var(--as-color-text-secondary); }
+  @media (hover: none) { min-height: 44px; }
+}
+
+// Next to chips, for something to do with all of them.
+.as-chip-action {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--as-radius-small);
+  background: none;
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-detail);
+  font-weight: 600;
+  &:hover:not(:disabled) { color: var(--as-color-text); }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 2px; }
+  &:disabled { opacity: .4; }
+  @media (hover: none) { min-height: 44px; }
+}
+
+// ── Empty and error states ──────────────────────────────────────
+.as-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: var(--as-space-48) var(--as-space-24);
+  text-align: center;
+  > .bi { margin-bottom: var(--as-space-16); color: var(--as-color-text-secondary); font-size: 40px; line-height: 1; }
+  h2 { margin: 0; font-size: var(--as-text-section); font-weight: 600; overflow-wrap: anywhere; }
+  p { margin: var(--as-space-8) 0 0; color: var(--as-color-text-secondary); font-size: var(--as-text-item); line-height: 1.5; }
+  button { gap: var(--as-space-8); margin-top: var(--as-space-24); }
+}
+
+// ── Skeletons ───────────────────────────────────────────────────
+@keyframes as-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+.as-shimmer, .as-skeleton-line {
+  background: linear-gradient(90deg, rgba(255, 255, 255, .04) 0%, rgba(255, 255, 255, .08) 50%, rgba(255, 255, 255, .04) 100%);
+  background-size: 200% 100%;
+  animation: as-shimmer 1.4s linear infinite;
+}
+
+.as-skeleton-line {
+  height: 16px;
+  margin-bottom: 22px;
+  border-radius: 4px;
+  &:first-child { width: 30%; height: 12px; }
+  &:nth-child(2) { width: 70%; height: 28px; }
+  &:last-child { width: 90%; }
+}
+
+.as-skeleton-text {
+  > div { height: 12px; margin-block: var(--as-space-8); border-radius: 4px; }
+  > div:last-child:not(:first-child) { width: 60%; }
+}
+
+// ── Covers ──────────────────────────────────────────────────────
+.as-cover {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--as-surface-hover);
+  &[data-count="2"], &[data-count="3"], &[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  &[data-count="3"], &[data-count="4"] { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+  &[data-count="3"] > :first-child { grid-row: span 2; }
+  > div { min-width: 0; min-height: 0; overflow: hidden; }
+  > .bi { place-self: center; color: var(--as-color-text-secondary); font-size: 32px; }
+}

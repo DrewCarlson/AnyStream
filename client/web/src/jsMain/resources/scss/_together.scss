@@ -13,7 +13,7 @@
   min-height: 48px;
   padding: 6px 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--as-radius-small);
   background: none;
   color: inherit;
   text-align: start;
@@ -35,7 +35,7 @@ button.as-together-row:hover, button.as-together-row:focus-visible { background:
   max-height: calc(100% - var(--as-player-controls) - 92px);
   padding: 8px;
   overflow-y: auto;
-  border-radius: 8px;
+  border-radius: var(--as-radius-small);
   background: rgba(24, 26, 32, .97);
 }
 
@@ -52,7 +52,7 @@ button.as-together-row:hover, button.as-together-row:focus-visible { background:
   max-width: calc(100% - 32px);
   transform: translateX(-50%);
   pointer-events: none;
-  > div { padding: 6px 14px; border-radius: 8px; background: rgba(20, 21, 24, .85); }
+  > div { padding: 6px 14px; border-radius: var(--as-radius-small); background: rgba(20, 21, 24, .85); }
 }
 .as-player-mini .as-group-messages { top: auto; bottom: 100%; margin-bottom: 8px; }
 
@@ -64,7 +64,7 @@ button.as-together-row:hover, button.as-together-row:focus-visible { background:
   width: min(400px, calc(100vw - 32px));
   padding: 20px;
   transform: translateX(-50%);
-  border-radius: 12px;
+  border-radius: var(--as-radius-medium);
   background: #242730;
   box-shadow: 0 8px 32px rgba(0, 0, 0, .5);
 }

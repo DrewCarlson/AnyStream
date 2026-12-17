@@ -21,7 +21,7 @@ import androidx.compose.runtime.Composable
 import anystream.components.MediaShelf
 import anystream.components.PosterImage
 import anystream.components.WatchedOverlay
-import anystream.components.timeLeft
+import anystream.components.activity.BiIcon
 import anystream.components.wideImages
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.NEXT_EPISODE_COUNTDOWN
@@ -64,28 +64,26 @@ internal fun UpNextScreen(
                     }) { Text(STILL_WATCHING) }
                 } else if (startsNext) {
                     Div({
+                        classes("as-up-next-time")
                         // Screen readers would read every second.
                         attr("aria-hidden", "true")
-                    }) { Text(if (secondsLeft == null) "Starts at the end" else "Starts in $secondsLeft s") }
+                    }) { Text(if (secondsLeft == null) "Starts at the end" else "Starts in $secondsLeft seconds") }
                     Div({
                         classes("visually-hidden")
                         attr("role", "status")
                     }) { Text("$title starts ${if (secondsLeft == null) "at the end" else "in $NEXT_EPISODE_COUNTDOWN seconds"}") }
                 }
                 Button({
-                    classes("btn", "btn-primary")
+                    classes("as-btn-primary")
                     attr("type", "button")
                     onClick { onPlayNext() }
-                }) { Text(if (isAsking) "Continue" else "Play now") }
+                }) {
+                    BiIcon("bi-play-fill")
+                    Text(if (isAsking) "Continue" else "Play now")
+                }
             }
         }
-        Button({
-            classes("as-player-button", "as-up-next-close")
-            attr("type", "button")
-            attr("title", "Close player")
-            attr("aria-label", "Close player")
-            onClick { onClose() }
-        }) { I({ classes("bi", "bi-x-lg") }) }
+        Div({ classes("as-up-next-close") }) { PlayerButton(CLOSE_PLAYER, "bi-x-lg", onClick = onClose) }
         MediaShelf("Continue watching", cards, key = { it.metadataId.value }) { card -> UpNextCard(card) { onPlay(card) } }
     }
 }
@@ -96,7 +94,7 @@ private fun UpNextCard(
     card: MediaCardModel,
     onPlay: () -> Unit,
 ) {
-    val details = listOfNotNull(card.subtitle, card.timeLeft)
+    val details = card.facts
     Button({
         classes("as-poster-card", "as-poster-wide", "as-up-next-card")
         attr("type", "button")

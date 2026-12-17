@@ -52,6 +52,7 @@ import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
 import anystream.screens.ERROR_DECODE
 import anystream.screens.ERROR_NOT_SUPPORTED
+import anystream.screens.StoredVolume
 import anystream.screens.restoreVolume
 import anystream.screens.setSpeed
 import anystream.util.BrowserMediaSession
@@ -80,7 +81,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
 
-private const val PLAYBACK_FAILED = "This track could not be played"
+private const val PLAYBACK_FAILED = "This track couldn't be played"
 
 private const val APP_TITLE = "AnyStream"
 
@@ -188,6 +189,10 @@ internal class MusicPlayer(
     private var deck: Deck? = null
     private val player: VjsPlayer? get() = deck?.player
 
+    /** Until then [deck] still has the track before. */
+    private var hasSource = false
+    private val hasEnded: Boolean get() = hasSource && deck?.element?.ended == true
+
     /** Isn't heard, or fades out. */
     private var spareDeck: Deck? = null
     private var fadeJob: Job? = null
@@ -201,11 +206,15 @@ internal class MusicPlayer(
     private var canStartNext = true
 
     /** iPhones and iPads leave it to their buttons. */
-    private val canChangeVolume by lazy {
+    val canChangeVolume by lazy {
         val audio = document.createElement("audio").unsafeCast<HTMLAudioElement>()
         audio.volume = 0.5
         audio.volume == 0.5
     }
+
+    /** Of music and videos. How loud the current track is also depends on its own loudness. */
+    var volume by mutableStateOf(StoredVolume.load())
+        private set
 
     private var session: PlaybackSessionHandle? = null
     private var sessionJob: Job? = null
@@ -256,7 +265,7 @@ internal class MusicPlayer(
         if (tracks.isEmpty()) return
         val oldQueue = queue?.takeIf { book == null } ?: return play(tracks)
         val newQueue = extend(oldQueue)
-        val isOver = deck?.element?.ended == true && oldQueue.following == null
+        val isOver = hasEnded && oldQueue.following == null
         newQueue.next?.takeIf { isOver }?.let { return start(it) }
         change(newQueue)
     }
@@ -346,8 +355,7 @@ internal class MusicPlayer(
         show(newQueue)
         if (isSame) {
             seekInTrack(startAt)
-            isPlaying = true
-            player?.play()
+            resume()
             return
         }
         attempts = PlaybackAttempts()
@@ -390,12 +398,14 @@ internal class MusicPlayer(
         }
         val element = deck.element
         val player = deck.player
+        volume = StoredVolume.load()
         applyLoudness()
         position = startAt
         errorMessage = null
         isPlaying = true
         isLoading = true
         isRestored = false
+        hasSource = false
         player.pause()
         element.setSpeed(speed)
         sessionJob = scope.launch {
@@ -414,6 +424,7 @@ internal class MusicPlayer(
                     true
                 }
                 player.src(source.toVjsSource())
+                hasSource = true
                 if (isPlaying) player.play()
             } catch (_: PlaybackSessionException) {
                 // Reported by the failure flow
@@ -547,7 +558,7 @@ internal class MusicPlayer(
                 if (next === newNext) {
                     canStartNext = false
                     dropNext()
-                    if (deck?.element?.ended == true) start(newNext.queue)
+                    if (hasEnded) start(newNext.queue)
                 }
             },
         )
@@ -562,6 +573,7 @@ internal class MusicPlayer(
         next = null
         endSession()
         deck = newNext.deck
+        hasSource = true
         spareDeck = oldDeck
         session = newNext.session
         sessionJob = newNext.job
@@ -765,7 +777,7 @@ internal class MusicPlayer(
                 if (book == null) updatePreferences()
             }
 
-            deck?.element?.ended == true -> {
+            hasEnded -> {
                 val book = book
                 val following = queue.following
                 when {
@@ -780,10 +792,15 @@ internal class MusicPlayer(
             }
 
             else -> {
-                isPlaying = true
-                player?.play()
+                resume()
             }
         }
+    }
+
+    /** What is still loading starts by itself. */
+    private fun resume() {
+        isPlaying = true
+        if (hasSource) player?.play()
     }
 
     private fun pause() {
@@ -861,12 +878,21 @@ internal class MusicPlayer(
         queue?.let { change(it.withShuffle(isShuffled)) }
     }
 
+    fun changeVolume(newVolume: StoredVolume) {
+        volume = newVolume
+        newVolume.save()
+        // Fading reads it again with every step.
+        if (fadeJob == null) applyLoudness()
+    }
+
     fun setRepeat(repeat: RepeatMode) {
         queue?.let { change(it.copy(repeat = repeat)) }
     }
 
     /** The queue stays, so the user can continue later. */
     private fun release() {
+        // A book that is still loading would take over again.
+        openJob?.cancel()
         val oldDeck = deck ?: return
         endSession()
         oldDeck.dispose()
@@ -876,12 +902,10 @@ internal class MusicPlayer(
         failedNext = null
         isPlaying = false
         isLoading = false
-        mediaSession.clear()
-        document.title = APP_TITLE
+        if (mediaSession.clear()) document.title = APP_TITLE
     }
 
     fun stop() {
-        openJob?.cancel()
         sleepTimer.choose(null)
         release()
         queue = null

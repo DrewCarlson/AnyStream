@@ -22,6 +22,7 @@ import anystream.components.CardImage
 import anystream.components.CardLink
 import anystream.components.ContextMenuState
 import anystream.components.LocalToaster
+import anystream.components.OverflowMenu
 import anystream.components.PosterCard
 import anystream.components.media.MediaBackButton
 import anystream.components.media.MediaPageError
@@ -39,6 +40,7 @@ import anystream.music.LocalMusicPlayer
 import anystream.music.MixMessage
 import anystream.music.MusicMenuButton
 import anystream.music.PlayMixButton
+import anystream.music.RowNumber
 import anystream.music.menuItem
 import anystream.music.queueItems
 import anystream.presentation.music.AddToMusicPlaylistModel
@@ -77,10 +79,22 @@ internal fun <T> MusicPage(
     content: @Composable (T) -> Unit,
 ) {
     when (state) {
-        MusicState.Loading -> MediaPageLoading("Loading $name")
-        MusicState.NotFound -> MediaPageError("Not found", "This $name isn't in your library anymore.", onRetry = null)
-        is MusicState.LoadingFailed -> MediaPageError("Couldn't load this $name", "Check your connection and try again.", state.onRetry)
-        is MusicState.Loaded -> Div({ classes("as-media-page", "as-media-page-plain") }) { content(state.content) }
+        MusicState.Loading -> {
+            MediaPageLoading("Loading $name")
+        }
+
+        MusicState.NotFound -> {
+            val title = "${name.replaceFirstChar(Char::titlecaseChar)} not found"
+            MediaPageError(title, "This $name isn't in your library anymore.", onRetry = null)
+        }
+
+        is MusicState.LoadingFailed -> {
+            MediaPageError("Couldn't load this $name", "Check your connection and try again.", state.onRetry)
+        }
+
+        is MusicState.Loaded -> {
+            Div({ classes("as-media-page", "as-media-page-plain") }) { content(state.content) }
+        }
     }
 }
 
@@ -103,9 +117,12 @@ private fun AlbumPage(
                 CardLink("/artist/${album.artistId}", { classes("as-music-artist") }) { Text(album.artist) }
                 P({ classes("as-media-muted") }) { Text(content.summary()) }
                 MusicActions(content.tracks) {
-                    MusicMenuButton(album.title, menu) {
-                        player.queueItems(content.tracks, toaster) + mix.menuItem(album.id, player) + adding.menuItem(album.id)
-                    }
+                    OverflowMenu(
+                        listOf(
+                            player.queueItems(content.tracks, toaster) + mix.menuItem(album.id, player),
+                            listOf(adding.menuItem(album.id)),
+                        ),
+                    )
                 }
             }
         }
@@ -160,7 +177,7 @@ internal fun TrackRow(
             if (isCurrent) attr("aria-current", "true")
             onClick { onPlay() }
         }) {
-            Span({ classes("as-music-number") }) { Text(number?.toString().orEmpty()) }
+            RowNumber(number?.toString().orEmpty())
             Span({ classes("as-music-names") }) {
                 Span({ classes("as-music-title") }) { Text(track.title) }
                 if (subtitle != null) Span({ classes("as-music-muted") }) { Text(subtitle) }
@@ -180,18 +197,20 @@ private fun ArtistPage(
 ) {
     Section({ classes("as-media-hero") }) {
         MediaBackButton()
-        Div({ classes("as-music-header") }) {
+        Div({ classes("as-music-header", "is-artist") }) {
+            Cover(content.artist.coverId, 600)
             Div {
                 H1 { Text(content.artist.name) }
                 P({ classes("as-media-muted") }) { Text(albumCountLabel(content.albums.size)) }
                 Div({ classes("as-music-actions") }) {
                     PlayMixButton(mix, content.artist.id)
-                    MusicMenuButton(content.artist.name, menu) { listOf(adding.menuItem(content.artist.id)) }
+                    OverflowMenu(listOf(listOf(adding.menuItem(content.artist.id))))
                 }
             }
         }
     }
     Div({ classes("as-person-titles") }) {
+        H2({ classes("as-media-section-title") }) { Text("Albums") }
         Div({ classes("as-poster-grid") }) {
             content.albums.forEach { AlbumCard(it, menu, subtitle = it.year?.toString() ?: "\u00A0") }
         }

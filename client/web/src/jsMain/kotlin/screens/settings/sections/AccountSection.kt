@@ -24,14 +24,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.components.ErrorBar
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.account.AccountScreenPresenter
 import anystream.presentation.account.AccountScreenProps
 import anystream.presentation.account.details
 import anystream.presentation.account.title
+import anystream.screens.settings.SettingsGroup
 import anystream.screens.settings.SettingsSection
-import anystream.screens.settings.SettingsSubheading
 import org.jetbrains.compose.web.attributes.AutoComplete
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.InputType
@@ -39,7 +40,6 @@ import org.jetbrains.compose.web.attributes.autoComplete
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.onSubmit
 import org.jetbrains.compose.web.attributes.type
-import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 import kotlin.time.Clock
 
@@ -50,20 +50,15 @@ fun AccountSection() {
     val presenter = remember(client) { AccountScreenPresenter(client) }
     val model = presenter.model(AccountScreenProps)
     SettingsSection(
-        title = "Your account",
-        subtitle = "Where you are signed in, your password, and keys for other programs.",
+        title = "Account",
+        subtitle = client.user.authedUser()?.let { "You are signed in as ${it.displayName}." },
     ) {
-        SettingsSubheading("Signed in devices")
-        DeviceList(model)
-        if (model.hasPassword) {
-            SettingsSubheading("Change password")
-            PasswordForm(model)
-        }
-        TwoStepSection(model.twoStep)
+        SettingsGroup("Signed in devices") { DeviceList(model) }
+        if (model.hasPassword) SettingsGroup("Change password") { PasswordForm(model) }
+        TwoStepGroup(model.twoStep)
         // Older servers have none.
         if (model.apiKeys != null) {
-            SettingsSubheading("API keys")
-            ApiKeyList(model)
+            SettingsGroup("API keys", hint = "Other programs can use this server for you with a key.") { ApiKeyList(model) }
         }
     }
 }
@@ -71,15 +66,14 @@ fun AccountSection() {
 @Composable
 private fun DeviceList(model: AccountScreenModel) {
     val devices = model.devices
-    if (devices == null && !model.hasFailedToLoad) P { Text("Loading…") }
+    if (devices == null && !model.hasFailedToLoad) LoadingText()
     if (!devices.isNullOrEmpty()) {
         Ul({ classes("list-unstyled", "mb-3") }) {
             devices.forEach { DeviceRow(it, onSignOut = { model.onSignOutDevice(it) }) }
         }
     }
     if (model.hasFailedToLoad) {
-        FormMessage("Your devices could not be loaded.", isError = true)
-        SettingsButton("Retry", onClick = model.onRetry)
+        ErrorBar("Your devices could not be loaded.", model.onRetry)
     }
     if (model.hasFailedToSignOut) FormMessage("The device could not be signed out.", isError = true)
     if (devices.orEmpty().any { !it.isCurrent }) {
@@ -92,17 +86,7 @@ private fun DeviceRow(
     device: UserDevice,
     onSignOut: () -> Unit,
 ) {
-    Li({
-        classes("d-flex", "align-items-center", "border-bottom", "py-3")
-        style { gap(16.px) }
-    }) {
-        Div({
-            classes("flex-grow-1")
-            style { property("overflow-wrap", "anywhere") }
-        }) {
-            Div { Text(device.title) }
-            Small({ classes("text-secondary") }) { Text(device.details(Clock.System.now())) }
-        }
+    SettingsRow(device.title, listOf(device.details(Clock.System.now()))) {
         if (!device.isCurrent) SettingsButton("Sign out", "Sign out ${device.title}", onClick = onSignOut)
     }
 }
@@ -120,7 +104,7 @@ private fun PasswordForm(model: AccountScreenModel) {
         }
     }
     Form(attrs = {
-        style { maxWidth(420.px) }
+        classes("as-settings-form")
         onSubmit {
             it.preventDefault()
             if (currentPassword.isNotEmpty() && newPassword.isNotEmpty()) model.onChangePassword(currentPassword, newPassword)

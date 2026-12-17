@@ -24,6 +24,7 @@ import anystream.client.util.FeedbackLevel
 import anystream.client.util.commandFeedback
 import anystream.commands.CommandAcceptance
 import anystream.components.activity.BiIcon
+import app.softwork.routingcompose.Router
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.Node
@@ -53,6 +54,9 @@ class Toaster {
 
     /** The open ones, the last is in front. Nothing outside of it can be seen well or used, so it shows the messages. */
     internal val dialogs = mutableStateListOf<Any>()
+
+    /** The messages are outside of the pages. Without it, their links load the app again and end what plays. */
+    internal var router: Router? = null
 
     fun show(
         text: String,
@@ -131,7 +135,7 @@ internal fun ToastStack(toaster: Toaster) {
     }) {
         toaster.messages.forEach { message ->
             key(message.id) {
-                ToastView(message, onDismiss = { toaster.dismiss(message.id) })
+                ToastView(message, toaster.router, onDismiss = { toaster.dismiss(message.id) })
             }
         }
     }
@@ -140,6 +144,7 @@ internal fun ToastStack(toaster: Toaster) {
 @Composable
 private fun ToastView(
     message: ToastMessage,
+    router: Router?,
     onDismiss: () -> Unit,
 ) {
     var hovered by remember { mutableStateOf(false) }
@@ -179,7 +184,10 @@ private fun ToastView(
                 message.detail?.let { detail -> Div({ classes("as-toast-detail") }) { Text(detail) } }
             }
             message.action?.let { action ->
-                A(href = action.href, attrs = { classes("as-toast-action") }) {
+                A(href = action.href, attrs = {
+                    classes("as-toast-action")
+                    router?.let { navigateOnClick(it, action.href, afterClick = onDismiss) }
+                }) {
                     Text(action.label)
                     BiIcon("bi-arrow-right")
                 }

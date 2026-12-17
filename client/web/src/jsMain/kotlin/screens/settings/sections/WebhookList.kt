@@ -81,12 +81,6 @@ internal fun WebhookList() {
         }
     }
 
-    P {
-        Text(
-            "The server can tell other programs what happens, like a home automation that dims the lights. " +
-                "They get the names of users and of all titles, also of those that others can't see.",
-        )
-    }
     LoadingState(webhooks, "The webhooks could not be loaded.")
     val list = webhooks.value ?: return
     if (list.isNotEmpty()) {
@@ -243,5 +237,5 @@ private val WebhookEvent.label: String
         WebhookEvent.PLAYBACK_WATCHED -> "Title watched"
         WebhookEvent.TITLES_ADDED -> "Titles added"
         WebhookEvent.USER_NEW_DEVICE -> "User signed in on a new device"
-        WebhookEvent.JOB_FAILED -> "Work of the server failed"
+        WebhookEvent.JOB_FAILED -> "A task of the server failed"
     }

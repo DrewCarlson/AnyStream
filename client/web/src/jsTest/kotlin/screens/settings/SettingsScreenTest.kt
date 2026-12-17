@@ -21,16 +21,20 @@ import androidx.compose.runtime.Composition
 import anystream.FakeApp
 import anystream.FakeRouter
 import anystream.FakeServer
+import anystream.all
 import anystream.models.Permission
 import anystream.waitUntil
-import app.softwork.routingcompose.route
 import kotlinx.browser.document
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.HTMLInputElement
+import org.w3c.dom.events.Event
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 class SettingsScreenTest {
     private val root = document.createElement("div").also { document.body!!.appendChild(it) }
@@ -43,21 +47,48 @@ class SettingsScreenTest {
         root.remove()
     }
 
-    private fun openUnknown(permission: Permission): TestResult =
+    private val entries get() = root.all("nav[aria-label='Settings'] a")
+
+    private val addresses get() = entries.map { it.getAttribute("href").orEmpty().substringAfterLast("/settings/") }
+
+    private fun check(
+        permission: Permission,
+        block: suspend () -> Unit,
+    ): TestResult =
         runTest {
             server.session.writePermissions(setOf(permission))
-            val router = FakeRouter()
-            composition = renderComposable(root) {
-                FakeApp(server.client, router) { router.route("/") { SettingsScreen("libraries") } }
-            }
-            waitUntil { router.opened.isNotEmpty() }
-            val expected = if (permission == Permission.Global) "/settings/server" else "/settings/profiles"
-            assertEquals(listOf(expected), router.opened.toList())
+            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { SettingsOverview() } }
+            waitUntil { entries.isNotEmpty() }
+            block()
         }
 
     @Test
-    fun anUnknownSectionLeadsToTheFirstOne() = openUnknown(Permission.Global)
+    fun viewersOnlySeeWhatIsAboutThem() =
+        check(Permission.ViewCollection) {
+            assertEquals(listOf("account", "profiles", "home", "playback", "subtitles", "history"), addresses)
+            assertFalse("Server" in root.querySelector("nav")!!.textContent.orEmpty())
+        }
 
     @Test
-    fun anUnknownSectionLeadsToOneThatTheUserMaySee() = openUnknown(Permission.ViewCollection)
+    fun whoManagesLibrariesSeesTheirSections() =
+        check(Permission.ManageCollection) {
+            assertEquals(listOf("library", "conversion"), addresses.drop(6))
+        }
+
+    @Test
+    fun theSearchFindsWhatIsOnAPage() =
+        check(Permission.Global) {
+            assertEquals(14, addresses.size)
+            val search = root.querySelector("nav input") as HTMLInputElement
+            search.value = "webhook"
+            search.dispatchEvent(Event("input", js("({ bubbles: true })")))
+            waitUntil { entries.size == 1 }
+            assertEquals(listOf("integrations"), addresses)
+            assertContains(entries.single().textContent.orEmpty(), "Webhooks")
+
+            search.value = "nowhere"
+            search.dispatchEvent(Event("input", js("({ bubbles: true })")))
+            waitUntil { entries.isEmpty() }
+            assertContains(root.querySelector("nav [role=status]")!!.textContent.orEmpty(), "Nothing found")
+        }
 }
