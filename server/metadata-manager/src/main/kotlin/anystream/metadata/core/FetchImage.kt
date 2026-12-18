@@ -27,6 +27,8 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.readRemaining
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.io.readByteArray
 import org.slf4j.LoggerFactory
 
@@ -55,6 +57,7 @@ suspend fun HttpClient.fetchImage(source: ProviderImageSource): WorkerOutcome<Pr
             }
         }
     } catch (e: Throwable) {
+        currentCoroutineContext().ensureActive()
         logger.debug("Image fetch failed for {}", source.remoteUrl, e)
         WorkerOutcome.Failure.IoFailure(cause = e)
     }

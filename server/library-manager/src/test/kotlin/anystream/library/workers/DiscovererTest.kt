@@ -327,6 +327,18 @@ class DiscovererTest :
                 coVerify(exactly = 1) { watcher.unwatch(directory.id) }
             }
 
+        test("a folder is only added once, however its path is written")
+            .config(timeout = Duration.parse("10s")) {
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+                fs.getPath("/movies").createDirectory()
+                listOf("/movies/../movies/", "/movies/", "/movies").forEach { path ->
+                    discover(TargetKind.LIBRARY, library.id.value, JobPayload.AddLibraryRoot(path).encode())
+                        .shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+                }
+                libraryDao.fetchLibraryRootDirectories(library.id).map { it.filePath } shouldBe listOf("/movies")
+            }
+
         test("an unavailable root is reported without skipping the other roots")
             .config(timeout = Duration.parse("10s")) {
                 libraryDao.insertDefaultLibraries().shouldBeTrue()

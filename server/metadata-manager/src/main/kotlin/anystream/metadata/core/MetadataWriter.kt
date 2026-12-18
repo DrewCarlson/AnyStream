@@ -34,6 +34,8 @@ import anystream.models.api.MediaField
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.Serializable
@@ -111,6 +113,7 @@ class MetadataWriter(
                 },
             )
         } catch (e: Throwable) {
+            currentCoroutineContext().ensureActive()
             logger.warn("MetadataWriter failure on ${record.remoteId}", e)
             WorkerOutcome.Failure.DatabaseFailure(cause = e)
         }

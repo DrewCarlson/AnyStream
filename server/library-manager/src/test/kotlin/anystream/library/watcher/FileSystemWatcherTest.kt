@@ -34,6 +34,7 @@ import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
 import com.google.common.jimfs.WatchServiceConfiguration
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +49,8 @@ import java.nio.file.FileSystem
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.WatchKey
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.deleteRecursively
@@ -306,6 +309,25 @@ class FileSystemWatcherTest :
                         watcher.stop()
                     }
                 }
+            }
+
+        test("a folder that can't be read doesn't keep the others from being watched")
+            .config(timeout = Duration.parse("10s")) {
+                val root = makeTempRoot()
+                val folders = listOf("a", "locked", "z").map { Files.createDirectory(root.resolve(it)) }
+                val locked = folders[1]
+                Files.setPosixFilePermissions(locked, emptySet())
+                val watched = mutableMapOf<WatchKey, Path>()
+                try {
+                    coroutineScope {
+                        realFs.newWatchService().use { service ->
+                            makeWatcher(InMemoryJobDao(), this).registerRecursively(root, service, watched)
+                        }
+                    }
+                } finally {
+                    Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwx------"))
+                }
+                watched.values shouldContainAll listOf(root, folders.first(), folders.last())
             }
 
         test("a root isn't watched when watching is turned off")

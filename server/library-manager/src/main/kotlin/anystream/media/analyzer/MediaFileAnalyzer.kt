@@ -81,6 +81,7 @@ class MediaFileAnalyzer(
                         }
                         result
                     } catch (e: Throwable) {
+                        currentCoroutineContext().ensureActive()
                         logger.error("Failed to update stream data", e)
                         MediaAnalyzerResult.ErrorDatabaseException(e.stackTraceToString())
                     }
@@ -91,7 +92,7 @@ class MediaFileAnalyzer(
             .ifEmpty { listOf(MediaAnalyzerResult.ErrorNothingToImport) }
     }
 
-    /** Reads the file again when a scan noticed meanwhile that it was replaced. */
+    /** Reads the file again when a scan noticed meanwhile that it was replaced, or moved before it could be read. */
     private suspend fun processCurrentFile(mediaLink: MediaLink): MediaAnalyzerResult {
         val result: Result<MediaAnalyzerResult> = try {
             Result.success(processMediaFileStreams(mediaLink))
@@ -102,7 +103,8 @@ class MediaFileAnalyzer(
         val current = mediaLinkDao.findById(mediaLink.id) ?: return MediaAnalyzerResult.ErrorFileNotFound
         val isReplaced = mediaLink.modifiedAt != null &&
             (current.sizeBytes != mediaLink.sizeBytes || current.modifiedAt != mediaLink.modifiedAt)
-        return if (isReplaced) processCurrentFile(current) else result.getOrThrow()
+        val isMoved = current.filePath != mediaLink.filePath && result.getOrNull() !is MediaAnalyzerResult.Success
+        return if (isReplaced || isMoved) processCurrentFile(current) else result.getOrThrow()
     }
 
     private suspend fun processMediaFileStreams(mediaLink: MediaLink): MediaAnalyzerResult {

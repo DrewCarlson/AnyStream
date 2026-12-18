@@ -25,6 +25,7 @@ import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.pojos.toMediaLink
+import anystream.db.tables.references.MEDIA_LINK
 import anystream.library.jobs.JobResult
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
@@ -35,6 +36,7 @@ import anystream.models.Descriptor
 import anystream.models.ItemChangeKind
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
+import anystream.models.MediaLink
 import anystream.models.ProblemCode
 import anystream.models.Stage
 import com.github.kokorin.jaffree.JaffreeException
@@ -49,15 +51,21 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.jooq.DSLContext
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.Path
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectory
 import kotlin.io.path.createFile
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.deleteRecursively
+import kotlin.io.path.moveTo
 import kotlin.io.path.writeText
 import kotlin.time.Duration
 
@@ -223,6 +231,73 @@ class AnalyzerTest :
                 mediaLinkDao.countStreamDetails(link.id) shouldBe 1
             } finally {
                 folder.deleteRecursively()
+            }
+        }
+
+        /** Analyzes a video file, [onRead] is called whenever ffprobe reads it. */
+        suspend fun analyzeVideo(
+            onRead: (MediaLink) -> Unit,
+            block: suspend (link: MediaLink, analyze: suspend () -> WorkerOutcome<JobResult>) -> Unit,
+        ) {
+            libraryDao.insertDefaultLibraries().shouldBeTrue()
+            val folder = createTempDirectory("analyzer-test-")
+            try {
+                val root = libraryDao.insertDirectory(null, libraryDao.fetchLibraries().first().id, folder.absolutePathString())
+                val file = folder.resolve("Movie (2000).mkv").apply { writeText("video") }
+                val link = file.toMediaLink(MediaKind.MOVIE, Descriptor.VIDEO, root.id)
+                mediaLinkDao.insertLink(link).shouldBeTrue()
+                mediaLinkDao.setLifecycleState(link.id, LifecycleState.MATCHED)
+                val ffprobe = mockk<FFprobe>(relaxed = true)
+                every { ffprobe.execute() } answers {
+                    onRead(link)
+                    mockk(relaxed = true) { every { streams } returns emptyList() }
+                }
+                val queue = SqliteJobQueue(SqliteJobDao(db))
+                queue.submit(
+                    testNewJobRow(
+                        stage = Stage.ANALYZE,
+                        targetKind = TargetKind.MEDIA_LINK,
+                        targetId = link.id.value,
+                        targetPath = "/x/${link.id.value}",
+                        nextAttemptAt = 0,
+                    ),
+                )
+                val job = queue.claimNext(Stage.ANALYZE, "test")!!
+                val worker = Analyzer(MediaFileAnalyzer({ ffprobe }, mediaLinkDao), mediaLinkDao, queue, LifecyclePublisher())
+                block(link) { worker.run(job) }
+            } finally {
+                folder.deleteRecursively()
+            }
+        }
+
+        test("a file that is renamed before it could be read is read at its new path") {
+            val isRenamed = AtomicBoolean()
+            val rename = { link: MediaLink ->
+                if (!isRenamed.getAndSet(true)) {
+                    val old = Path(link.filePath!!)
+                    val new = old.moveTo(old.resolveSibling("Movie (2001).mkv"))
+                    db
+                        .update(MEDIA_LINK)
+                        .set(MEDIA_LINK.FILE_PATH, new.absolutePathString())
+                        .where(MEDIA_LINK.ID.eq(link.id))
+                        .execute()
+                    throw JaffreeException("No such file or directory")
+                }
+            }
+            analyzeVideo(rename) { link, analyze ->
+                analyze().shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+                mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.ANALYZED
+            }
+        }
+
+        test("a file doesn't become FAILED when the server is stopped while it is read") {
+            lateinit var running: Job
+            analyzeVideo(onRead = { running.cancel() }) { link, analyze ->
+                coroutineScope {
+                    running = launch(start = CoroutineStart.LAZY) { analyze() }
+                    running.join()
+                }
+                mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.MATCHED
             }
         }
 

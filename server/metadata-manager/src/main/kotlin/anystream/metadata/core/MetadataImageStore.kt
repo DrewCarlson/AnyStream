@@ -31,6 +31,8 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -141,6 +143,7 @@ class MetadataImageStore(
                     .await()
                 WorkerOutcome.Success(path)
             } catch (e: Throwable) {
+                currentCoroutineContext().ensureActive()
                 logger.warn("Failed to persist image for {} type={}", metadataId, imageType, e)
                 WorkerOutcome.Failure.IoFailure(cause = e)
             }

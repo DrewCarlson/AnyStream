@@ -81,6 +81,8 @@ import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.slf4j.LoggerFactory
@@ -136,6 +138,7 @@ class Identifier(
                 else -> WorkerOutcome.Failure.UnsupportedMediaKind
             }
         } catch (t: Throwable) {
+            currentCoroutineContext().ensureActive()
             logger.error("Identifier failed on ${job.row.targetKind}/${job.row.targetId}", t)
             WorkerOutcome.Failure.IoFailure(cause = t, message = t.message)
         }

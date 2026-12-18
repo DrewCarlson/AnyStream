@@ -73,6 +73,13 @@ class HomeLayoutDaoTest :
             layouts.find(user) shouldBe saved
         }
 
+        test("a hidden row that an older app doesn't know stays hidden at its place") {
+            val user = library.addUser("user")
+            val rows = layouts.find(user).reversed().map { it.copy(isHidden = it.id == usual[2]) }
+            layouts.save(user, rows)
+            layouts.save(user, rows.filterNot(HomeRow::isHidden)) shouldContainExactly rows
+        }
+
         test("adding a hidden row shows it again") {
             val user = library.addUser("user")
             layouts.pin(user, collection("a"))

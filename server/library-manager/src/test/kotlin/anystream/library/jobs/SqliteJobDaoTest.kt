@@ -175,6 +175,15 @@ class SqliteJobDaoTest :
             dao.shouldCancel(id) shouldBe true
         }
 
+        test("a cancelled job that fails isn't tried again") {
+            val id = dao.enqueue(newRow(maxAttempts = 3))
+            dao.claim(Stage.DISCOVER, "w", 100).shouldNotBeNull()
+            dao.cancel(id, 200)
+            dao.fail(id, "boom", now = 500)
+            dao.get(id).shouldBeNull()
+            dao.operationSummary(id)!!.state shouldBe ScanState.Cancelled
+        }
+
         test("listByPathPrefix returns descendants of /lib_a/dir_b but not /lib_a/dir_c") {
             dao.enqueue(newRow(path = "/lib_a/dir_b", targetId = "x1"))
             dao.enqueue(newRow(path = "/lib_a/dir_b/file_y", targetId = "y1"))

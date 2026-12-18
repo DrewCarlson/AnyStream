@@ -38,6 +38,8 @@ import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.slf4j.LoggerFactory
 
 /**
@@ -75,6 +77,7 @@ class Analyzer(
         val results = try {
             analyzer.analyzeMediaFiles(listOf(mediaLinkId), overwrite = false)
         } catch (t: Throwable) {
+            currentCoroutineContext().ensureActive()
             logger.error("Analyzer threw on $mediaLinkId", t)
             mediaLinkDao.setLifecycleState(mediaLinkId, LifecycleState.FAILED)
             val failure = WorkerOutcome.Failure.Problem(ProblemCode.FILE_UNREADABLE, t.message ?: t::class.simpleName)

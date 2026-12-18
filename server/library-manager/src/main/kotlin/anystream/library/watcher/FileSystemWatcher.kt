@@ -40,10 +40,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.nio.file.ClosedWatchServiceException
 import java.nio.file.FileSystem
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardWatchEventKinds
 import java.nio.file.WatchKey
 import java.nio.file.WatchService
@@ -260,23 +263,68 @@ class FileSystemWatcher(
         return kotlinx.coroutines.currentCoroutineContext()[Job]?.isActive ?: true
     }
 
-    private fun registerRecursively(
+    /** Folders that can't be read or watched are left out, the others are still watched. */
+    internal fun registerRecursively(
         start: Path,
         watchService: WatchService,
         keyToDir: MutableMap<WatchKey, Path>,
     ) {
         if (!start.exists() || !start.isDirectory()) return
-        Files.walk(start).use { stream ->
-            stream.filter { Files.isDirectory(it) }.forEach { p ->
-                val key = p.register(
+        var skipped = 0
+        var firstError: IOException? = null
+
+        fun skip(error: IOException) {
+            skipped++
+            if (firstError == null) firstError = error
+        }
+
+        fun register(folder: Path) {
+            try {
+                val key = folder.register(
                     watchService,
                     StandardWatchEventKinds.ENTRY_CREATE,
                     StandardWatchEventKinds.ENTRY_DELETE,
                     StandardWatchEventKinds.ENTRY_MODIFY,
                 )
-                keyToDir[key] = p
+                keyToDir[key] = folder
+            } catch (e: IOException) {
+                skip(e)
             }
         }
+        Files.walkFileTree(
+            start,
+            object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(
+                    dir: Path,
+                    attrs: BasicFileAttributes,
+                ): FileVisitResult {
+                    register(dir)
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFile(
+                    file: Path,
+                    attrs: BasicFileAttributes,
+                ): FileVisitResult {
+                    if (attrs.isSymbolicLink && file.isDirectory()) register(file)
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFileFailed(
+                    file: Path,
+                    exc: IOException,
+                ): FileVisitResult {
+                    skip(exc)
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun postVisitDirectory(
+                    dir: Path,
+                    exc: IOException?,
+                ): FileVisitResult = FileVisitResult.CONTINUE
+            },
+        )
+        if (skipped > 0) logger.warn("{} folder(s) in '{}' can't be watched: {}", skipped, start, firstError.toString())
     }
 
     /**

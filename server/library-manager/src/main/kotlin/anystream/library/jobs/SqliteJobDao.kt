@@ -458,6 +458,12 @@ class SqliteJobDao(
             if (row.targetKind == TargetKind.MEDIA_LINK) runs.addFiles(runId, listOf(MediaLinkId(row.targetId)))
             if (cancelled) {
                 job(id)?.let { finish(it, row.nextAttemptAt) }
+            } else {
+                // Nothing would release this job when the one it waits for has just failed.
+                row.parentJobId
+                    ?.let { job(it) }
+                    ?.takeIf { it.state == JobState.FAILED || it.state == JobState.CANCELLED }
+                    ?.let { failDependents(it, null, row.nextAttemptAt) }
             }
             if (row.rootJobId == null) runs.deleteReplacedRuns()
             id
@@ -575,7 +581,13 @@ class SqliteJobDao(
         val reported = problem ?: JobProblem(ProblemCode.INTERNAL, error)
         transaction {
             val job = job(jobId)?.takeUnless { it.state.terminal } ?: return@transaction
-            if (!terminal && job.attemptCount < job.maxAttempts) {
+            if (job.shouldCancel) {
+                // Its run would stay active until the retry.
+                setState(job, JobState.CANCELLED, now, error = null)
+                val cancelled = job.copy(state = JobState.CANCELLED)
+                failDependents(cancelled, null, now)
+                finish(cancelled, now)
+            } else if (!terminal && job.attemptCount < job.maxAttempts) {
                 // attemptCount is 1-based (incremented at claim). First retry
                 // uses schedule[0], so index by (attemptCount - 1).
                 val next = retryAt ?: (now + computeBackoffMs((job.attemptCount - 1).coerceAtLeast(0)))

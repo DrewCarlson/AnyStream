@@ -73,7 +73,6 @@ class HomeLayoutDao(
             rows
                 .distinctBy(HomeRow::id)
                 .mapNotNull { row -> storedById[row.id]?.copy(isHidden = row.isHidden) }
-                .withMissing(USUAL_ROWS)
                 .withMissing(stored)
         }
 

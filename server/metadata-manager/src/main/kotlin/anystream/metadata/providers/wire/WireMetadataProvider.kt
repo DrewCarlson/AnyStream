@@ -40,6 +40,8 @@ import dev.zacsweers.metro.binding
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.ResponseException
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.slf4j.LoggerFactory
@@ -234,10 +236,11 @@ class WireMetadataProvider(
             if (e.response.status == HttpStatusCode.NotFound) null else throw e
         }
 
-    private inline fun <T> wireCall(block: () -> T): WorkerOutcome<T> =
+    private suspend inline fun <T> wireCall(block: () -> T): WorkerOutcome<T> =
         try {
             WorkerOutcome.Success(block())
         } catch (e: Throwable) {
+            currentCoroutineContext().ensureActive()
             logger.debug("Wire provider call failed", e)
             WorkerOutcome.Failure.ProviderFailure(providerId = id.value, cause = e)
         }

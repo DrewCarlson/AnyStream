@@ -379,6 +379,18 @@ class LibraryRunStorageTest :
             dao.operationSummary(child)!!.state shouldBe ScanState.Failed
         }
 
+        test("a job fails at once when the one it waits for has failed already") {
+            val dao = SqliteJobDao(db)
+            // Keeps the failed job, the work of a settled run is deleted.
+            val run = dao.enqueue(testNewJobRow(Stage.DISCOVER, TargetKind.LIBRARY, "library", "/library", 0))
+            val parent = dao.enqueue(testNewJobRow(Stage.REFRESH_METADATA, TargetKind.METADATA, "show", "/show", 0, rootJobId = run))
+            dao.fail(parent, "Not found", 1, terminal = true)
+            dao.get(parent)!!.state shouldBe JobState.FAILED
+
+            val child = dao.enqueue(testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, "episode", "/episode", 2, parentJobId = parent))
+            dao.operationSummary(child)!!.state shouldBe ScanState.Failed
+        }
+
         test("resolving an unmatched file replaces its issue rather than retaining error history") {
             val libraries = LibraryDao(db)
             libraries.insertDefaultLibraries()

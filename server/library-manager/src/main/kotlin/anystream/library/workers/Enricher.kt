@@ -38,6 +38,8 @@ import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.slf4j.LoggerFactory
 
 /**
@@ -107,6 +109,7 @@ class Enricher(
             }
             WorkerOutcome.Success(JobResult.None)
         } catch (t: Throwable) {
+            currentCoroutineContext().ensureActive()
             logger.error("Enricher failed on $videoId", t)
             mediaLinkDao.setLifecycleState(videoId, LifecycleState.FAILED)
             val failure = WorkerOutcome.Failure.DatabaseFailure(cause = t, message = t.message)

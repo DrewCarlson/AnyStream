@@ -50,6 +50,8 @@ import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.slf4j.LoggerFactory
 import java.nio.file.FileSystem
 import kotlin.io.path.exists
@@ -120,6 +122,7 @@ class Discoverer(
                 }
             }
         } catch (t: Throwable) {
+            currentCoroutineContext().ensureActive()
             logger.error("Discoverer failed on ${job.row.targetKind}/${job.row.targetId}", t)
             WorkerOutcome.Failure.IoFailure(cause = t, message = t.message)
         }
@@ -138,7 +141,7 @@ class Discoverer(
         trigger: JobTrigger,
     ): WorkerOutcome<JobResult> {
         if (path != null) {
-            val resolved = runCatching { fs.getPath(path) }.getOrNull()
+            val resolved = runCatching { fs.getPath(path).toAbsolutePath().normalize() }.getOrNull()
                 ?: return WorkerOutcome.Failure.IoFailure(
                     cause = null,
                     message = "Invalid path '$path'",
@@ -149,7 +152,7 @@ class Discoverer(
             if (!resolved.isDirectory()) {
                 return WorkerOutcome.Failure.IoFailure(cause = null, message = "Path is not a directory: $path")
             }
-            val directoryId = ensureRootDirectory(libraryId, path)
+            val directoryId = ensureRootDirectory(libraryId, resolved.toString())
                 ?: return WorkerOutcome.Failure.NoLibraryForTarget
             return discoverDirectory(directoryId, rootJobId, trigger)
         }

@@ -162,6 +162,17 @@ class AudiobookDaoTest :
             db.fetchCount(AUDIOBOOK_STATE) shouldBe 2
         }
 
+        test("a position moves into a book that only has a speed") {
+            val old = read(library.addAudiobook("old")).parts.single().mediaLinkId
+            val copy = library.addAudiobook("copy")
+            val new = read(copy).parts.single().mediaLinkId
+            dao.savePosition(user, old, 5.minutes, startsBook = true)
+            dao.saveSpeed(user, copy, 2f)
+
+            MediaLinkDao(db).mergeInto(old, new, RenamedTitle.FORGET) shouldBe true
+            read(copy).book.progress?.position shouldBe 5.minutes
+        }
+
         test("a position doesn't move into another file of the book") {
             val (first, second) = read(library.addAudiobook("book", files = 2)).parts.map { it.mediaLinkId }
             dao.savePosition(user, first, 10.minutes, startsBook = true)
