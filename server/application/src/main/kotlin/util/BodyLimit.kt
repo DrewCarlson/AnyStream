@@ -30,7 +30,8 @@ import io.ktor.utils.io.*
  */
 fun Application.limitBodies(maxBytes: Long) {
     receivePipeline.intercept(ApplicationReceivePipeline.Before) { body ->
-        if (body !is ByteReadChannel || call.request.header(HttpHeaders.Upgrade) != null) return@intercept
+        val isWebSocket = call.request.httpMethod == HttpMethod.Get && call.request.header(HttpHeaders.Upgrade) != null
+        if (body !is ByteReadChannel || isWebSocket) return@intercept
         if ((call.request.contentLength() ?: 0) > maxBytes) throw PayloadTooLargeException(maxBytes)
         val limited = call.writer {
             body.copyTo(channel, maxBytes)

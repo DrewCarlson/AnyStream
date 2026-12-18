@@ -41,8 +41,11 @@ import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.contentType
+import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
 
 class AuthIntegrationTest :
@@ -229,7 +232,13 @@ class AuthIntegrationTest :
                         }.status
                 send(login + ByteArray(1024) { ' '.code.toByte() }) shouldBe HttpStatusCode.OK
                 val tooLarge = login + ByteArray(MAX_IMAGE_BYTES + 2 * 1024 * 1024) { ' '.code.toByte() }
-                listOf(tooLarge, ByteReadChannel(tooLarge)).forEach { body ->
+                // The client refuses this header anywhere else.
+                val withUpgrade = object : OutgoingContent.ByteArrayContent() {
+                    override val headers = headersOf(HttpHeaders.Upgrade, "other")
+
+                    override fun bytes() = tooLarge
+                }
+                listOf(tooLarge, ByteReadChannel(tooLarge), withUpgrade).forEach { body ->
                     listOf(HttpStatusCode.PayloadTooLarge, HttpStatusCode.UnprocessableEntity) shouldContain send(body)
                 }
             }

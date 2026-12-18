@@ -36,10 +36,11 @@ import io.ktor.http.isSuccess
 import io.ktor.http.takeFrom
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.OAuthServerSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -62,9 +63,32 @@ class OidcProviderService(
 
     val logins = OidcLoginStore()
 
-    private val discoveryData = scope.async(start = CoroutineStart.LAZY) {
+    private val discoveryLock = Mutex()
+
+    @Volatile
+    private var discoveryData: JsonObject? = null
+
+    init {
+        if (config.oidc.enable && config.oidc.provider != null) {
+            scope.launch {
+                try {
+                    discover()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.warn("The OIDC provider can't be reached, the next login tries it again", e)
+                }
+            }
+        }
+    }
+
+    /** Only remembers what was found, as the provider can start later than this server. */
+    private suspend fun discover(): JsonObject =
+        discoveryData ?: discoveryLock.withLock { discoveryData ?: fetchDiscovery().also { discoveryData = it } }
+
+    private suspend fun fetchDiscovery(): JsonObject {
         checkNotNull(config.oidc.provider)
-        http
+        return http
             .get {
                 url {
                     val endpoint = config.oidc.provider.endpoint
@@ -76,12 +100,6 @@ class OidcProviderService(
                     "OIDC discovery failed for ${config.oidc.provider.endpoint}:\n${bodyAsText()}"
                 }
             }.body<JsonObject>()
-    }
-
-    init {
-        if (config.oidc.enable && config.oidc.provider != null) {
-            scope.launch { discoveryData.await() }
-        }
     }
 
     fun urlProvider(call: ApplicationCall): String {
@@ -148,7 +166,7 @@ class OidcProviderService(
 
     suspend fun providerLookup(): OAuthServerSettings {
         checkNotNull(config.oidc.provider)
-        val discovery = discoveryData.await()
+        val discovery = discover()
         val authorizeUrl = requireNotNull(discovery["authorization_endpoint"]) {
             "OIDC discovery result did not contain `authorization_endpoint`"
         }.jsonPrimitive.content
@@ -178,7 +196,7 @@ class OidcProviderService(
         val provider = checkNotNull(config.oidc.provider)
         val userInfo = getUserInfo(accessToken)
         return OidcIdentity(
-            issuer = requireNotNull(discoveryData.await()["issuer"]) {
+            issuer = requireNotNull(discover()["issuer"]) {
                 "OIDC discovery result did not contain `issuer`"
             }.jsonPrimitive.content,
             subject = requireNotNull(userInfo["sub"]?.jsonPrimitive?.contentOrNull) {
@@ -193,7 +211,7 @@ class OidcProviderService(
 
     private suspend fun getUserInfo(accessToken: String): JsonObject {
         checkNotNull(config.oidc.provider)
-        val discovery = discoveryData.await()
+        val discovery = discover()
         val userInfoUrl = checkNotNull(discovery["userinfo_endpoint"]) {
             "OIDC discovery result did not contain `userinfo_endpoint`"
         }.jsonPrimitive.content

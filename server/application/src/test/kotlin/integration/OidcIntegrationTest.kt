@@ -25,11 +25,13 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.respondError
 import io.ktor.client.plugins.cookies.HttpCookies
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
@@ -139,6 +141,20 @@ class OidcIntegrationTest :
             }
         }
 
+        test("a provider that starts after the server can be used") {
+            var isUp = false
+            val lateProvider: ExternalHttpHandler = { request ->
+                if (isUp) PROVIDER(request) else respondError(HttpStatusCode.ServiceUnavailable)
+            }
+            integrationTest(oidc = OIDC, httpHandler = lateProvider) {
+                val browser = newBrowser()
+                // The test server throws what users see as an error.
+                runCatching { browser.get("/api/users/oidc/start") }.getOrNull()?.status shouldNotBe HttpStatusCode.Found
+                isUp = true
+                login(browser, null).status shouldBe HttpStatusCode.Found
+            }
+        }
+
         test("an untrusted redirect url is ignored") {
             integrationTest(oidc = OIDC, httpHandler = PROVIDER) {
                 val callback = login(newBrowser(), "https://evil.example/steal")
@@ -195,7 +211,7 @@ class OidcIntegrationTest :
                         parameter("redirect", redirect)
                     }
                 adopt("/library").headers[HttpHeaders.Location] shouldBe "/library"
-                listOf("https://evil.example/", "//evil.example/", "/\\evil.example/").forEach {
+                listOf("https://evil.example/", "//evil.example/", "/\\evil.example/", "/\t/evil.example/").forEach {
                     adopt(it).status shouldBe HttpStatusCode.BadRequest
                 }
             }

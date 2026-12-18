@@ -323,8 +323,9 @@ class UserRoutes(
         call.respondRedirect(redirectLocation)
     }
 
-    // Browsers treat `//host` and `/\host` as links to another site.
-    private fun isLocalPath(location: String): Boolean = location.startsWith('/') && location.getOrNull(1).let { it != '/' && it != '\\' }
+    // Browsers treat `//host` and `/\host` as links to another site, and skip tabs and line breaks.
+    private fun isLocalPath(location: String): Boolean =
+        location.startsWith('/') && location.getOrNull(1).let { it != '/' && it != '\\' } && location.none(Char::isISOControl)
 
     suspend fun RoutingContext.createSession() {
         val body = runCatching { call.receive<CreateSessionBody?>() }
